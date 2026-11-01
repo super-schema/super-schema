@@ -67,7 +67,7 @@ const j = (o: unknown) => JSON.stringify(o);
 
 export const VARIATIONS: Variation[] = [
   {
-    id: "acme-address-ref-allof",
+    id: "org-address-ref-allof",
     title: "Acme-style address: in-document $ref and allOf",
     kind: "multi",
     entityName: "Account",

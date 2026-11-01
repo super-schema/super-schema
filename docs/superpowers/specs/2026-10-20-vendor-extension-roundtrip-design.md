@@ -355,8 +355,8 @@ weren't there (not inlined, not approximated into some invented shape).
 `refToEntityName` (`jsonschema.importer.ts:407-410`) strips an external `$ref`
 down to its basename and calls that the entity name — no actual fetch, no
 disambiguation. Confirmed broken against the real Acme schema set
-(`identity.CommonComponentsSpecification`, fetched via `gh api --hostname
-git.example.com` during this conversation): `address.json` contains
+(`common-components`, fetched via `gh api --hostname
+github.example.com` during this conversation): `address.json` contains
 `"$ref": "../../common_components/v5/schema/json/openapi-3.0/components/schemas/address/address_portable.json"`
 — a relative path that climbs out of the current repo into a *different* repo
 entirely. Basename-only naming can't tell that apart from a same-named file
@@ -391,7 +391,7 @@ importer's normal root-schema-to-entity path, one entity per file.
 
 ## Resolving relative paths across our internal git hosts
 
-A plain HTTP(S) resolver doesn't reach `git.example.com` (private, needs
+A plain HTTP(S) resolver doesn't reach `github.example.com` (private, needs
 auth) or resolve a relative path like `../../common_components/...` into a
 fetch from the right repo/ref. `json-schema-ref-parser` supports pluggable
 custom resolvers (`options.resolve`); this design adds one that, given a

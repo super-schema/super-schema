@@ -46,7 +46,7 @@ const field = (e: { fields: { name: string }[] }, name: string) => e.fields.find
 describe("importJsonSchemaFromUrl", () => {
   it("(a) Acme-shaped set: resolved enums by final name, dangling base recorded", async () => {
     const ROOT =
-      "https://git.example.com/ApiSpecifications-R/identity.CommonComponentsSpecification/blob/master/v1/schema/json/openapi-3.0/components/schemas/address.json";
+      "https://github.example.com/Acme/common-components/blob/master/v1/schema/json/openapi-3.0/components/schemas/address.json";
     const dir = "v1/schema/json/openapi-3.0/components/schemas/";
     const served: Record<string, string> = {
       [`${dir}address.json`]: json({
@@ -77,7 +77,7 @@ describe("importJsonSchemaFromUrl", () => {
         throw new Error("http must not be called");
       },
       lookup: PUBLIC,
-      gitImportConfig: { mode: "restricted", scopes: ["ApiSpecifications-R"] },
+      gitImportConfig: { mode: "restricted", scopes: ["Acme"] },
     });
     if (!r.success) throw new Error(r.error.message);
     const d = r.data;

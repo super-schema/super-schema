@@ -42,7 +42,7 @@ const shot = (page: import("@playwright/test").Page, name: string) => page.scree
 const label = (key: string) => ENABLED_TARGETS.find((t) => t.key === key)!.displayName;
 
 const PUBLIC_SCHEMA_URL = "https://www.schemastore.org/bower.json";
-const GIT_URL = "https://git.example.com/some-org/some-repo/blob/main/schema.json";
+const GIT_URL = "https://github.example.com/some-org/some-repo/blob/main/schema.json";
 
 async function openUrlMode(page: import("@playwright/test").Page, productUrl: string) {
   await openWorkbench(page, productUrl);

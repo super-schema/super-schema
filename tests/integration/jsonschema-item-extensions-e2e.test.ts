@@ -17,7 +17,7 @@ import { emitOfficialTypeSpecTargetFromData } from "@/lib/typespec-official/emit
 
 vi.mock("server-only", () => ({}));
 
-const ACME_LIKE = {
+const ORG_LIKE = {
   title: "Payment",
   type: "object",
   description: "A payment with HATEOAS links.",
@@ -43,7 +43,7 @@ let rows: Row[];
 let warnings: string[];
 
 async function persist(): Promise<void> {
-  const parsed = parseJsonSchemaDocument(JSON.stringify(ACME_LIKE));
+  const parsed = parseJsonSchemaDocument(JSON.stringify(ORG_LIKE));
   if (!parsed.success) throw new Error(parsed.error.message);
   warnings = parsed.data.warnings;
   const payload = buildImportAssetsPayload(toAssetImportResult(parsed.data), {

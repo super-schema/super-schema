@@ -53,7 +53,7 @@ repeat the spec's reasoning, only the decisions that bind implementation).
 ## Review Focus
 
 - A document whose root is the `allOf: [{$ref}, {properties}]`
-  inheritance shape (real case: an `address.json`) must produce an
+  inheritance shape (real case: Acme's `address.json`) must produce an
   entity with `extends` set *and* fields from the inline member — not just
   the first `allOf` member, which is what today's code does.
 - A field-level extension whose value is a nested object
@@ -401,7 +401,7 @@ git commit -m "feat(import): capture unknown JSON Schema keys as extensions"
   `@apidevtools/json-schema-ref-parser`'s `resolve()` with a custom
   `options.resolve` entry per supported scheme: a `github-enterprise`
   resolver matching a configurable list of internal hostnames (start with
-  `git.example.com`), translating a resolved URI's path back into
+  `github.example.com`), translating a resolved URI's path back into
   `gh api --hostname <host> repos/<owner>/<repo>/contents/<path>?ref=<branch>`
   (owner/repo/branch parsed from the *root* document's own source URL,
   passed in by the caller — never hardcoded); a default resolver for plain
@@ -688,7 +688,7 @@ entity's fields.
 (Original Task 9 text follows; superseded where it conflicts with the
 amendment above — `ImportDialog` and the unmounted review screens are not
 used; the Acme `address.json` check below still applies as a second
-fixture, skipped when `gh auth status --hostname git.example.com` fails.)
+fixture, skipped when `gh auth status --hostname github.example.com` fails.)
 
 **Interfaces:**
 - Consumes: everything above.
@@ -696,10 +696,10 @@ fixture, skipped when `gh auth status --hostname git.example.com` fails.)
 
 - [ ] **Step 1: Write the end-to-end integration test.** Fetch
   `v1/schema/json/openapi-3.0/components/schemas/address.json` from
-  `identity.CommonComponentsSpecification` via `gh api --hostname
-  git.example.com` (same call already verified reachable in this
+  `common-components` via `gh api --hostname
+  github.example.com` (same call already verified reachable in this
   session) inside the test's setup (skip the test gracefully if `gh auth
-  status --hostname git.example.com` fails, so CI without that
+  status --hostname github.example.com` fails, so CI without that
   credential doesn't break), run it through
   `importJsonSchemaFromUrlAction`, and assert: `address` entity has
   `extends` set to the resolved name of `address_portable` (reachable,
