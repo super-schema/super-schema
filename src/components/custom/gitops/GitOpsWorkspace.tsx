@@ -191,7 +191,9 @@ export function GitOpsWorkspace({ initial }: { initial: Workspace }) {
               ? "Git is the source of truth"
               : "Database mode · GitOps setup"}
           </Badge>
-          {data.link ? (
+          {data.developmentAuth ? (
+            <Badge variant="outline">Development · @{data.developmentAuth.login}</Badge>
+          ) : data.link ? (
             <>
               <span className="text-sm">@{data.link.login}</span>
               <Button
@@ -214,7 +216,7 @@ export function GitOpsWorkspace({ initial }: { initial: Workspace }) {
         </div>
       </header>
       {error && <FieldError>{error}</FieldError>}
-      {!data.app && (
+      {!data.app && !data.developmentAuth && (
         <p className="text-sm text-muted-foreground">
           A platform administrator must configure the GitHub App before the
           repository can be connected.
@@ -304,7 +306,7 @@ export function GitOpsWorkspace({ initial }: { initial: Workspace }) {
       {data.canConfigure && (
         <BindingSettings data={data} busy={busy} run={run} />
       )}
-      {data.canManageApp && <AppSettings busy={busy} run={run} />}
+      {data.canManageApp && !data.developmentAuth && <AppSettings busy={busy} run={run} />}
       {product && (
         <>
           {data.canRun && (
@@ -820,7 +822,7 @@ function BindingSettings({
 }) {
   const b = data.tenantBinding,
     [repositoryUrl, setUrl] = useState(b?.repositoryUrl ?? ""),
-    [installationId, setInstallation] = useState(b?.installationId ?? ""),
+    [installationId, setInstallation] = useState(b?.installationId ?? (data.developmentAuth ? "0" : "")),
     [branch, setBranch] = useState(b?.branch ?? "main"),
     [basePath, setRoot] = useState(b?.basePath ?? "superschema");
   return (
@@ -838,13 +840,13 @@ function BindingSettings({
               placeholder="https://github.com/your-organization/your-repository"
             />
           </Field>
-          <Field id="gitops-installation" label="GitHub App installation ID">
+          {!data.developmentAuth && <Field id="gitops-installation" label="GitHub App installation ID">
             <Input
               id="gitops-installation"
               value={installationId}
               onChange={(e) => setInstallation(e.target.value)}
             />
-          </Field>
+          </Field>}
           <Field id="gitops-branch" label="Canonical source branch">
             <Input
               id="gitops-branch"
@@ -1089,13 +1091,13 @@ function ProductSettings({
                 onChange={(e) => setUrl(e.target.value)}
               />
             </Field>
-            <Field id="product-git-installation" label="Installation ID">
+            {!data.developmentAuth && <Field id="product-git-installation" label="Installation ID">
               <Input
                 id="product-git-installation"
                 value={installationId}
                 onChange={(e) => setInstallation(e.target.value)}
               />
-            </Field>
+            </Field>}
             <Field id="product-git-branch" label="Source branch">
               <Input
                 id="product-git-branch"

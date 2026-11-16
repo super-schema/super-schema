@@ -2,9 +2,10 @@ import { prisma } from "@/lib/db";
 import { ctxCan } from "@/lib/access";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
 import { compareVersion, validateDocument } from "@/lib/gitops/canonical";
+import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import type { ServiceContext } from "@/types/service-context";
-import { productFor, rootBinding } from "./settings";
+import { developmentGitHubIdentity, productFor, rootBinding } from "./settings";
 
 export async function getGitOpsWorkspace(
   tenantId: string,
@@ -99,6 +100,8 @@ export async function getGitOpsWorkspace(
           })
         : Promise.resolve([]),
     ]);
+  const development = getGitOpsDevelopmentAuth();
+  const developmentIdentity = await developmentGitHubIdentity(ctx.userId, tenantId);
   const visibleDocuments = documents
     .filter((row) => {
       const d = validateDocument(row.document);
@@ -160,7 +163,10 @@ export async function getGitOpsWorkspace(
     documents: visibleDocuments,
     errors: visibleErrors,
     deliveries,
-    link,
+    link: developmentIdentity ?? link,
+    ...(development?.tenantId === tenantId
+      ? { developmentAuth: { login: development.login, repositoryUrl: development.repositoryUrl } }
+      : {}),
     app,
     jobs,
     changeSets: changeSets.map((c) => ({

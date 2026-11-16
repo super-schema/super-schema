@@ -1,4 +1,6 @@
 import { gitOpsWorkflowPolicy, assertGitOpsWorkflowRevision, gitOpsStageDestinations } from "@/lib/gitops/workflow-policy";
+import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
+import { userProvider } from "@/services/gitops/settings";
 import { gitBranchForEnvironment } from "@/lib/deployments/git-branch";
 import { randomUUID } from "node:crypto";
 import { Prisma, type DeploymentConnection } from "@/generated/prisma/client";
@@ -32,7 +34,18 @@ const CONNECTION_VIEW_SELECT = { id: true, name: true, method: true, config: tru
 const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true, artifactVersion: true, environment: true, status: true, createdAt: true, attemptCount: true, error: true, receipt: true, planHash: true, expiresAt: true } as const;
 type RunSummary = Prisma.DeploymentRunGetPayload<{ select: typeof RUN_VIEW_SELECT }>;
 export const connectionView = (row: Pick<DeploymentConnection, keyof typeof CONNECTION_VIEW_SELECT>): ConnectionView => ({ id: row.id, name: row.name, method: methodOf(row), config: ConnectionConfigSchema.parse(row.config), revision: row.revision, active: row.active });
-const credentialsOf = (row: DeploymentConnection): Credentials => CredentialsSchema.parse(JSON.parse(openSecret(row.credentials, secretField)));
+const storedCredentials = (row: DeploymentConnection) => JSON.parse(openSecret(row.credentials, secretField));
+const credentialsOf = async (row: DeploymentConnection, userId: string, destinationUrl?: string): Promise<Credentials> => {
+  const stored = storedCredentials(row);
+  if (stored.authType !== "gitops-development") return CredentialsSchema.parse(stored);
+  const development = getGitOpsDevelopmentAuth();
+  if (!development || row.method !== "git") return asError("Start the configured local GitOps development process to use this connection");
+  const repositoryUrl = ConnectionConfigSchema.parse(row.config).url;
+  if (destinationUrl && parseRepository(destinationUrl).web.toLowerCase() !== development.repositoryUrl.toLowerCase())
+    return asError("The development credential cannot deliver to a different repository");
+  await userProvider({ tenantId: row.tenantId, repositoryUrl, installationId: "0" }, userId);
+  return { authType: "bearer", token: development.token };
+};
 export const runView = (row: RunSummary): RunView => ({ id: row.id, workflowId: row.workflowId, method: methodOf(row), format: row.format, artifactVersion: row.artifactVersion, environment: row.environment, status: row.status, createdAt: row.createdAt.toISOString(), attemptCount: row.attemptCount, error: row.error, receipt: row.receipt as unknown as DeliveryReceipt | null, planHash: row.planHash, expiresAt: row.expiresAt.toISOString() });
 
 async function entityFor(entityId: string, ctx: ServiceContext, action: "deploy.read" | "deploy.run" | "deploy.configure") {
@@ -128,7 +141,8 @@ export async function saveTenantDeploymentConnection(tenantId: string, raw: unkn
   const old = input.id ? await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } }) : null;
   if (input.id && !old) asError("Connection not found");
   if (old && old.method !== input.method) asError("Create a separate connection to change its deployment method");
-  const credentials = input.credentials ?? (old ? credentialsOf(old) : asError("Connection credentials are required"));
+  if (old && storedCredentials(old).authType === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
+  const credentials = input.credentials ?? (old ? await credentialsOf(old, ctx.userId) : asError("Connection credentials are required"));
   if (input.method === "git" && !["bearer", "github-app"].includes(credentials.authType)) asError("GitHub requires a token or GitHub App credentials");
   if (input.method !== "git") authHeaders(credentials);
   const data = { name: input.name, method: input.method, config: json(config), credentials: sealSecret(JSON.stringify(credentials), secretField), active: input.active };
@@ -150,7 +164,7 @@ export async function verifyTenantDeploymentConnection(tenantId: string, id: str
   const entity = { tenantId };
   const connection = await prisma.deploymentConnection.findFirst({ where: { id, tenantId: entity.tenantId, active: true } });
   if (!connection) return asError("Connection not found");
-  const config = destination(connection.config, methodOf(connection)), credentials = credentialsOf(connection);
+  const config = destination(connection.config, methodOf(connection)), credentials = await credentialsOf(connection, ctx.userId);
   if (connection.method === "git") { await new GitHubClient(config.url, credentials).verify(); return "GitHub repository access verified"; }
   if (connection.method === "registry") { await new RegistryClient(config.url, credentials).verify(); return "Schema Registry access verified"; }
   const response = await requestExternal(config.url, { method: "GET", headers: authHeaders(credentials) });
@@ -348,7 +362,7 @@ export async function previewDeployment(entityId: string, raw: unknown, ctx: Ser
     // The deployer may target another base branch for this PR; the PR itself is still reviewed in the repository.
     config = { ...baseConfig, url: target.url, baseBranch: input.baseBranch ?? target.branch, gitRoot: target.gitRoot };
   } else if (input.baseBranch) return asError("A base branch applies only to Git deployments");
-  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment }, credentialsOf(connection));
+  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.requestHash = requestHash;
   const row = await prisma.deploymentRun.create({ data: { id, tenantId: entity.tenantId, entityId, workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: version.version, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
@@ -384,7 +398,7 @@ export async function refreshDeploymentReceipt(entityId: string, id: string, ctx
   if (run.method === "git" && receipt?.prNumber) {
     if (!run.connection.active) asError("The connection is disabled");
     if (run.connection.revision !== run.connectionRevision) asError("The connection changed; use the recorded PR link or configure a new delivery");
-    const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, credentialsOf(run.connection)).prStatus(receipt.prNumber);
+    const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsOf(run.connection, ctx.userId)).prStatus(receipt.prNumber);
     return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json({ ...receipt, state: result.state }) } }));
   }
   return runView(run);
@@ -414,7 +428,7 @@ export async function processDeploymentRun(id: string): Promise<void> {
     const plan = run.snapshot as unknown as PreparedPlan;
     if (digest(plan) !== run.planHash || run.connection.revision !== run.connectionRevision || run.workflow.revision !== plan.workflowRevision) asError("Workflow or connection changed; create a new preview");
     await readableBundle(plan.bundle, principal!, run.tenantId);
-    receipt = await deliverPrepared(id, methodOf(run), plan, credentialsOf(run.connection), run.idempotencyKey);
+    receipt = await deliverPrepared(id, methodOf(run), plan, await credentialsOf(run.connection, run.createdBy), run.idempotencyKey);
   } catch (e) {
     const failure = e instanceof DeliveryError ? e : new DeliveryError("Deployment could not be completed; verify configuration and create a new preview");
     error = failure.message;

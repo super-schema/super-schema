@@ -18,6 +18,10 @@ security:
   encryptionKeyEnv: SECRETS_ENCRYPTION_KEY
 
 github:
+  auth: github-app # github-app | development-token (local development only)
+  development:
+    login: "" # required only for development-token; exact GitHub.com CLI account
+    tokenEnv: GITOPS_DEV_TOKEN # populated in memory by npm run gitops:dev
   baseUrl: https://github.com
   allowedHosts: [github.com]
   app:
@@ -32,7 +36,7 @@ github:
 
 repository:
   url: "" # REQUIRED: https://github.com/<organization>/<repository>
-  installationId: "" # REQUIRED: installation authorized for this repository
+  installationId: "" # REQUIRED for github-app; unused in development-token mode
   sourceBranch: gitops/development
   root: superschema # empty string means repository root
   enabled: true

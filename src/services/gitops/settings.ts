@@ -15,6 +15,7 @@ import {
   GitOpsError,
   type ProductSettings,
 } from "@/lib/gitops/contracts";
+import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
 import { GitHubProvider, type GitProvider } from "@/lib/gitops/provider";
 
@@ -94,9 +95,43 @@ export async function saveApp(raw: unknown, ctx: ServiceContext) {
   });
   return { configured: true };
 }
+type ProviderBinding = Pick<TenantGitBinding, "repositoryUrl" | "installationId"> &
+  Partial<Pick<TenantGitBinding, "tenantId">>;
+
+/** Only the explicitly named local operator can author using the development credential. */
+export async function developmentGitHubIdentity(userId: string, tenantId: string) {
+  const auth = getGitOpsDevelopmentAuth();
+  if (!auth || auth.tenantId !== tenantId) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, disabledAt: true },
+  });
+  return user && !user.disabledAt && user.email.toLowerCase() === auth.operatorEmail
+    ? { login: auth.login }
+    : null;
+}
+
+async function developmentProvider(binding: ProviderBinding, userId?: string) {
+  const auth = getGitOpsDevelopmentAuth();
+  if (!auth) return null;
+  const repository = parseRepository(binding.repositoryUrl);
+  if (binding.tenantId !== auth.tenantId ||
+      repository.web.toLowerCase() !== auth.repositoryUrl.toLowerCase())
+    throw new GitOpsError("The development credential is restricted to its configured tenant and repository", "FORBIDDEN");
+  if (userId && !(await developmentGitHubIdentity(userId, auth.tenantId)))
+    throw new GitOpsError("Only the configured development operator can use this GitHub credential", "FORBIDDEN");
+  const provider = new GitHubProvider(binding.repositoryUrl, auth.token);
+  const actor = await provider.actor();
+  if (actor.login.toLowerCase() !== auth.login.toLowerCase())
+    throw new GitOpsError("The development GitHub credential belongs to a different account", "FORBIDDEN");
+  return provider;
+}
+
 export async function installationProvider(
-  binding: Pick<TenantGitBinding, "repositoryUrl" | "installationId">,
+  binding: ProviderBinding,
 ): Promise<GitHubProvider> {
+  const development = await developmentProvider(binding);
+  if (development) return development;
   const app = await configuredApp();
   if (new URL(binding.repositoryUrl).origin !== app.baseUrl)
     throw new GitOpsError(
@@ -118,9 +153,11 @@ export type ProviderFactory = (
 export const providerFor: ProviderFactory = async (binding, authorId) =>
   authorId ? userProvider(binding, authorId) : installationProvider(binding);
 export async function userProvider(
-  binding: Pick<TenantGitBinding, "repositoryUrl" | "installationId">,
+  binding: ProviderBinding,
   userId: string,
 ): Promise<GitHubProvider> {
+  const development = await developmentProvider(binding, userId);
+  if (development) return development;
   const app = await configuredApp();
   const link = await prisma.$transaction(
     async (tx) => {
@@ -242,14 +279,17 @@ export async function ensureDefaultWorkflow(
   userId: string,
   stages: ProductSettings["stages"],
 ) {
-  const app = await configuredApp();
+  const development = getGitOpsDevelopmentAuth();
+  const app = development ? null : await configuredApp();
+  // Persist a mode marker only. The developer's token is resolved from the process
+  // environment for the actual operator when a deployment is verified or executed.
   const credentials = sealSecret(
-    JSON.stringify({
+    JSON.stringify(app ? {
       authType: "github-app",
       appId: app.appId,
       installationId: binding.installationId,
       privateKey: openSecret(app.privateKey, "GitProviderApp.privateKey"),
-    }),
+    } : { authType: "gitops-development" }),
     "DeploymentConnection.credentials",
   );
   const name = `GitOps repository ${binding.id}`;

@@ -121,6 +121,14 @@ export const GitOpsConfigSchema = z
       .prefault({}),
     github: z
       .object({
+        auth: z.enum(["github-app", "development-token"]).default("github-app"),
+        development: z
+          .object({
+            login: z.string().max(100).default(""),
+            tokenEnv: envName.default("GITOPS_DEV_TOKEN"),
+          })
+          .strict()
+          .prefault({}),
         baseUrl: githubOrigin.default("https://github.com"),
         allowedHosts: z
           .array(z.string().regex(/^[a-zA-Z0-9.-]+$/))
@@ -316,7 +324,10 @@ export function loadGitOpsConfig(options = {}) {
 export function requiredGitOpsSetupFields(config) {
   return [
     !config.repository.url && "repository.url",
-    !config.repository.installationId && "repository.installationId",
+    config.github.auth !== "development-token" &&
+      !config.repository.installationId && "repository.installationId",
+    config.github.auth === "development-token" &&
+      !config.github.development.login && "github.development.login",
     !config.scope.tenantId && "scope.tenantId",
     !config.scope.operatorEmail && "scope.operatorEmail",
   ].filter(Boolean);
@@ -338,6 +349,15 @@ export function applyGitOpsEnvironment(loaded, env = process.env) {
   set("DATABASE_URL", env[c.database.connectionStringEnv]);
   set("SECRETS_ENCRYPTION_KEY", env[c.security.encryptionKeyEnv]);
   set("DEPLOYMENT_GIT_HOSTS", c.github.allowedHosts.join(","));
+  set("GITOPS_AUTH_MODE", c.github.auth);
+  if (c.github.auth === "development-token") {
+    set("GITOPS_DEV_LOGIN", c.github.development.login);
+    set("GITOPS_DEV_TOKEN", env[c.github.development.tokenEnv]);
+    set("GITOPS_DEV_OPERATOR_EMAIL", c.scope.operatorEmail);
+    set("GITOPS_DEV_TENANT_ID", c.scope.tenantId);
+    set("GITOPS_DEV_REPOSITORY", c.repository.url);
+  }
+  getGitOpsDevelopmentAuth(env);
   set("GITOPS_WORKER_TOKEN", env[c.worker.tokenEnv]);
   set(
     "GITOPS_WORKER_URL",
@@ -390,6 +410,11 @@ export function getGitOpsWorkerSettings(env = process.env) {
  */
 export function resolveGitOpsApp(loaded, env = process.env) {
   const c = loaded.config.github.app;
+  if (loaded.config.github.auth === "development-token") {
+    if (c.appId || c.clientId)
+      throw new GitOpsConfigurationError("Leave GitHub App IDs empty in development-token mode");
+    return null;
+  }
   if (!c.appId && !c.clientId) return null; // Reuse the App already saved through the UI.
   if (!c.appId || !c.clientId)
     throw new GitOpsConfigurationError(
@@ -421,5 +446,43 @@ export function resolveGitOpsApp(loaded, env = process.env) {
     privateKey,
     clientSecret: secret(c.clientSecretEnv),
     webhookSecret: secret(c.webhookSecretEnv),
+  };
+}
+
+
+/** Explicit local-only credential. Never serialize this result to a client or a log.
+ * @param {Record<string,string|undefined>} [env]
+ */
+export function getGitOpsDevelopmentAuth(env = process.env) {
+  if (!env.GITOPS_AUTH_MODE || env.GITOPS_AUTH_MODE === "github-app") return null;
+  if (env.GITOPS_AUTH_MODE !== "development-token")
+    throw new GitOpsConfigurationError("Invalid GITOPS_AUTH_MODE");
+  if (env.NODE_ENV !== "development")
+    throw new GitOpsConfigurationError("GitOps development-token authentication requires NODE_ENV=development");
+  for (const name of ["GITOPS_DEV_TOKEN", "GITOPS_DEV_LOGIN", "GITOPS_DEV_OPERATOR_EMAIL", "GITOPS_DEV_TENANT_ID", "GITOPS_DEV_REPOSITORY"])
+    if (!env[name]?.trim())
+      throw new GitOpsConfigurationError(`Set ${name}; start with npm run gitops:dev`);
+  let application, repository;
+  try {
+    application = new URL(env.AUTH_URL ?? env.NEXTAUTH_URL ?? "http://localhost:3000");
+    repository = new URL(env.GITOPS_DEV_REPOSITORY);
+  } catch {
+    throw new GitOpsConfigurationError("Invalid GitOps development application or repository URL");
+  }
+  if (!["http:", "https:"].includes(application.protocol) ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(application.hostname))
+    throw new GitOpsConfigurationError("GitOps development-token authentication requires a loopback application URL");
+  if (repository.origin !== "https://github.com" || repository.username || repository.password ||
+      repository.search || repository.hash ||
+      !/^\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*\/?$/.test(repository.pathname))
+    throw new GitOpsConfigurationError("GitOps development-token authentication requires one GitHub.com repository");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(env.GITOPS_DEV_LOGIN))
+    throw new GitOpsConfigurationError("Invalid GITOPS_DEV_LOGIN");
+  return {
+    token: env.GITOPS_DEV_TOKEN ?? "",
+    login: env.GITOPS_DEV_LOGIN ?? "",
+    operatorEmail: env.GITOPS_DEV_OPERATOR_EMAIL.toLowerCase(),
+    tenantId: env.GITOPS_DEV_TENANT_ID ?? "",
+    repositoryUrl: `https://github.com${repository.pathname.replace(/\/$/, "").replace(/\.git$/, "")}`,
   };
 }

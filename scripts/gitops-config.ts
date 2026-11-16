@@ -42,7 +42,9 @@ async function main() {
     if (missing.length)
       console.log(`Required before apply: ${missing.join(", ")}`);
     console.log(
-      "App credentials must be supplied through secret references or already configured in the UI. No database or GitHub changes were made.",
+      loaded.config.github.auth === "development-token"
+        ? "Development authentication uses npm run gitops:dev and the named local GitHub CLI account. No database or GitHub changes were made."
+        : "App credentials must be supplied through secret references or already configured in the UI. No database or GitHub changes were made.",
     );
     return;
   }
@@ -88,7 +90,9 @@ async function main() {
     });
     console.log(JSON.stringify(result, null, 2));
     console.log(
-      "Settings applied. Connect GitHub and bootstrap content through /gitops. Git-owned workflow changes appear as private change sets requiring a PR.",
+      loaded.config.github.auth === "development-token"
+        ? "Settings applied. Start npm run gitops:dev and create the initial import at /admin/tenant/storage. Review and merge in GitHub; keep the GitOps worker running."
+        : "Settings applied. Connect GitHub and bootstrap content through /gitops. Git-owned workflow changes appear as private change sets requiring a PR.",
     );
   } finally {
     await prisma.$disconnect();

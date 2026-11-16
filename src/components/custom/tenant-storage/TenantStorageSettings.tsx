@@ -147,9 +147,11 @@ function TextField({
 export function GitProfileFields({
   value,
   onChange,
+  development = false,
 }: {
   value: TenantGitProfile;
   onChange: (profile: TenantGitProfile) => void;
+  development?: boolean;
 }) {
   const [ownerText, setOwnerText] = useState(value.owners.join(", "));
   function binding(key: keyof TenantGitProfile["binding"], next: string) {
@@ -199,14 +201,14 @@ export function GitProfileFields({
           placeholder="https://github.com/your-org/schema-catalog"
           required
         />
-        <TextField
+        {!development && <TextField
           label="Installation ID"
           value={value.binding.installationId}
           onChange={(e) => binding("installationId", e.target.value)}
           inputMode="numeric"
           placeholder="GitHub App installation ID"
           required
-        />
+        />}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
@@ -750,6 +752,11 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
         </div>
         <Badge variant="outline">{STATUS[data.state]}</Badge>
       </section>
+      {data.developmentAuth && (
+        <p className="text-sm text-muted-foreground">
+          Development authentication · @{data.developmentAuth.login}. Keep the GitOps worker running to synchronize merged changes.
+        </p>
+      )}
       {error && (
         <FieldError className="rounded-lg border border-destructive/30 p-3">
           {error}
@@ -799,9 +806,10 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
                 key={data.tenant.id}
                 value={profile}
                 onChange={setProfile}
+                development={!!data.developmentAuth}
               />
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={!data.app}>
+                <Button type="submit" disabled={!data.app && !data.developmentAuth}>
                   {busy && (
                     <LoaderCircle
                       data-icon="inline-start"
@@ -811,7 +819,9 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
                   Verify &amp; save repository
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  {data.app
+                  {data.developmentAuth
+                    ? `Development account @${data.developmentAuth.login} verifies access to every configured branch.`
+                    : data.app
                     ? "The App verifies access to every configured branch."
                     : "A platform administrator must configure the shared GitHub App first."}
                 </span>
@@ -890,7 +900,7 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
                     : "Source PRs are attributed to the person making the change."}
                 </p>
               </div>
-              <Button
+              {!data.developmentAuth && <Button
                 variant="outline"
                 nativeButton={false}
                 disabled={!data.app || busy}
@@ -898,7 +908,7 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
               >
                 <GitHubIcon data-icon="inline-start" />
                 {data.github?.connected ? "Reconnect GitHub" : "Connect GitHub"}
-              </Button>
+              </Button>}
             </li>
             <li className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -984,7 +994,7 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
           </div>
         </section>
       )}
-      {data.canManageApp && (
+      {data.canManageApp && !data.developmentAuth && (
         <AppConfiguration
           key={data.app?.appId ?? "setup"}
           data={data}

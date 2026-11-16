@@ -11,6 +11,7 @@ import {
   GitOpsError,
 } from "@/lib/gitops/contracts";
 import {
+  getGitOpsDevelopmentAuth,
   loadGitOpsConfig,
   requiredGitOpsSetupFields,
   resolveGitOpsApp,
@@ -86,7 +87,7 @@ export async function applyGitOpsConfiguration(
     );
   const binding = BindingSchema.parse({
     repositoryUrl: c.repository.url,
-    installationId: c.repository.installationId,
+    installationId: c.repository.installationId || (getGitOpsDevelopmentAuth() ? "0" : ""),
     branch: c.repository.sourceBranch,
     basePath: c.repository.root,
     enabled: c.repository.enabled,
@@ -107,7 +108,7 @@ export async function applyGitOpsConfiguration(
     );
   const appInput = resolveGitOpsApp(loaded),
     app = appInput ? AppSchema.parse(appInput) : null;
-  if (!app) await configuredApp();
+  if (!app && !getGitOpsDevelopmentAuth()) await configuredApp();
   const provider: ProviderFactory =
     injectedProvider ??
     (app

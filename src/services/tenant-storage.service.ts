@@ -10,9 +10,10 @@ import {
   type TenantGitProfile,
 } from "@/lib/gitops/tenant-storage-contracts";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
-import { DEFAULT_GITOPS_STAGES } from "@/lib/gitops/config.mjs";
+import { DEFAULT_GITOPS_STAGES, getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { GitHubProvider } from "@/lib/gitops/provider";
 import {
+  developmentGitHubIdentity,
   requireAccess,
   rootBinding,
   saveBinding,
@@ -87,6 +88,11 @@ export async function getTenantStorageSettings(
       where: { tenantId, state: { notIn: ["MERGED", "CLOSED"] } },
     }),
   ]);
+  const development = getGitOpsDevelopmentAuth();
+  const developmentAuth = development?.tenantId === tenantId
+    ? { login: development.login, repositoryUrl: development.repositoryUrl }
+    : undefined;
+  const developmentIdentity = await developmentGitHubIdentity(ctx.userId, tenantId);
   const mode = resolveTenantStorage(tenant.contentStorage);
   const manifests = await prisma.gitCanonicalDocument.findMany({
     where: { tenantId, kind: "Product" },
@@ -129,7 +135,7 @@ export async function getTenantStorageSettings(
   const state =
     mode === "database"
       ? "database"
-      : !app
+      : !app && !developmentAuth
         ? "app_required"
         : !root?.enabled
           ? "repository_required"
@@ -158,9 +164,12 @@ export async function getTenantStorageSettings(
     app: app
       ? { appId: app.appId, clientId: app.clientId, baseUrl: app.baseUrl }
       : null,
-    github: link
-      ? { login: link.login, connected: link.appRevision === app?.revision }
-      : null,
+    ...(developmentAuth ? { developmentAuth } : {}),
+    github: developmentIdentity
+      ? { login: developmentIdentity.login, connected: true }
+      : link
+        ? { login: link.login, connected: link.appRevision === app?.revision }
+        : null,
     canCreateTenant: ctxCan(ctx, "platform.admin"),
     canManageApp: ctxCan(ctx, "git.manage"),
     canReturnToDatabase,
@@ -179,8 +188,8 @@ export async function getTenantStorageSettings(
       : null,
     profile: {
       binding: {
-        repositoryUrl: root?.repositoryUrl ?? "",
-        installationId: root?.installationId ?? "",
+        repositoryUrl: root?.repositoryUrl ?? developmentAuth?.repositoryUrl ?? "",
+        installationId: root?.installationId ?? (developmentAuth ? "0" : ""),
         branch: root?.branch ?? stages[0]?.branch ?? "gitops/development",
         basePath: root?.basePath ?? `superschema/${tenant.slug}`,
         enabled: true,
@@ -464,8 +473,8 @@ export async function startTenantBootstrap(
   const link = await prisma.gitUserLink.findUnique({
     where: { userId: ctx.userId },
   });
-  // A supplied provider is used by isolated protocol tests; production always requires the real human link.
-  if (provider === providerFor && !link)
+  // The local development credential is usable only by its configured operator.
+  if (provider === providerFor && !link && !(await developmentGitHubIdentity(ctx.userId, tenantId)))
     throw new GitOpsError(
       "Connect your GitHub account before creating the initial import PR",
     );

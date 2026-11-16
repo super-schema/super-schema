@@ -172,3 +172,21 @@ it("onboards a Git tenant with the customized root and environment mappings", as
     ),
   );
 });
+
+
+it("uses development authentication without App setup, installation fields or OAuth prompts", () => {
+  const initial = {
+    ...storageFixture("git"),
+    app: null,
+    state: "bootstrap_required" as const,
+    developmentAuth: { login: "test_author", repositoryUrl: "https://github.com/example/schema-catalog" },
+    github: { login: "test_author", connected: true },
+  };
+  render(<TenantStorageSettings initial={initial} />);
+  expect(screen.getByRole("button", { name: "Verify & save repository" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Create initial PRs" })).toBeEnabled();
+  expect(screen.queryByLabelText("Installation ID")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Client secret")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Connect GitHub|Reconnect GitHub/ })).not.toBeInTheDocument();
+  expect(screen.getByText(/Development authentication/)).toHaveTextContent("@test_author");
+});

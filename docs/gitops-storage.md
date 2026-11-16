@@ -4,6 +4,52 @@ Configure storage at **Admin → Settings → Tenant storage** (`/admin/settings
 
 Authors use the GitOps workspace's canonical YAML editor. **Save private draft → Submit PR → GitHub review/merge → synchronization** is the content lifecycle. Saving an entry already in review updates the same PR. Existing direct database content writers are blocked in Git mode; the dashboard banner links to GitOps authoring.
 
+## Local development without a GitHub App
+
+Use the existing GitHub CLI login with an explicit development configuration. This mode requires
+`NODE_ENV=development`, a loopback application URL, and exactly one configured GitHub.com account,
+repository, tenant and enabled application operator. The operator must already have the normal RBAC
+permissions. Source PRs use that person's credential. Other application users cannot borrow it.
+
+Copy `gitops.config.example.yaml` to the gitignored `gitops.config.yaml`, then set:
+
+```yaml
+github:
+  auth: development-token
+  development:
+    login: your-github-login
+repository:
+  url: https://github.com/your-owner/your-dev-repository
+  installationId: "" # unused in this mode
+scope:
+  tenantId: your-existing-tenant-id
+  operatorEmail: your-existing-app-login@example.com
+  contentStorage: git
+```
+
+Keep the other example settings, including the source branch, root and ordered stage branches.
+Every configured branch must already exist. Use a dedicated development repository or folder;
+`apply` saves settings and changes the selected tenant's storage mode when requested. It does not
+create a repository, branches, PRs or an initial import. Keep the existing secret encryption key.
+Configure the same `GITOPS_WORKER_TOKEN` in the application and worker environment.
+
+```bash
+npm run gitops:dev -- validate # offline; opens no database
+npm run gitops:dev -- check    # verifies the named GitHub.com account, without printing its token
+# With the app stopped when using PGlite:
+npm run gitops:dev -- apply
+npm run gitops:dev            # starts the app on 127.0.0.1
+# In another terminal:
+npm run gitops:dev -- worker
+```
+
+The launcher asks `gh auth token --hostname github.com --user <configured-login>` for that
+specific account. Ambient `GH_TOKEN`/`GITHUB_TOKEN` credentials do not select a different account.
+The token stays in the launched process environment; it is not saved to YAML, the database or logs.
+Use **Tenant → Storage → Create initial PRs**, review and merge in GitHub, then index the repository.
+The worker polls for changes; GitHub App OAuth callbacks and signed App webhooks are not exercised.
+Production continues to require the GitHub App flow below. A production process rejects this mode.
+
 ## Copyable configuration
 
 Copy the organization-neutral template and edit its blank installation-specific fields:

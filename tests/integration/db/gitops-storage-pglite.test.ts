@@ -49,7 +49,10 @@ import { promoteEnvironment } from "@/services/gitops/delivery";
 import { getGitOpsWorkspace } from "@/services/gitops/workspace";
 import { applyGitOpsConfiguration } from "@/services/gitops/configuration";
 import { GitOpsConfigSchema } from "@/lib/gitops/config.mjs";
-import { sealSecret } from "@/lib/crypto/secret-box";
+import { sealSecret, openSecret } from "@/lib/crypto/secret-box";
+import { GitHubProvider } from "@/lib/gitops/provider";
+import { GitHubClient } from "@/lib/deployments/github";
+import { verifyTenantDeploymentConnection, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
 import { initializeLegacyTenantStorage } from "@/lib/gitops/tenant-mode";
 import {
   getTenantStorageSettings,
@@ -1451,4 +1454,62 @@ describe("GitOps on actual migrated PGlite tables", () => {
       ).attempts,
     ).toBe(1);
   });
+});
+
+
+it("applies a development configuration without an App and returns safe operator identity to the UI", async () => {
+  for (const [key, value] of Object.entries({
+    SECRETS_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+    NODE_ENV: "development", AUTH_URL: "http://localhost:3000", GITOPS_AUTH_MODE: "development-token",
+    GITOPS_DEV_TOKEN: "development-test-secret", GITOPS_DEV_LOGIN: "test_author",
+    GITOPS_DEV_OPERATOR_EMAIL: "author@example.test", GITOPS_DEV_TENANT_ID: "tenant",
+    GITOPS_DEV_REPOSITORY: "https://github.com/owner/repo",
+  })) vi.stubEnv(key, value);
+  await h.db.gitProviderApp.deleteMany();
+  await h.db.gitUserLink.deleteMany();
+  const loaded = configuration();
+  loaded.config.scope.contentStorage = "git";
+  loaded.config.github.auth = "development-token";
+  loaded.config.github.development.login = "test_author";
+  loaded.config.repository.installationId = "";
+  await applyGitOpsConfiguration(loaded, configurationContext(), async () => repo);
+  expect(await h.db.gitProviderApp.count()).toBe(0);
+  const snapshot = await getTenantStorageSettings("tenant", ctx());
+  expect(snapshot.app).toBeNull();
+  expect(snapshot.state).toBe("bootstrap_required");
+  expect(snapshot.github).toEqual({ login: "test_author", connected: true });
+  expect(snapshot.developmentAuth).toEqual({ login: "test_author", repositoryUrl: "https://github.com/owner/repo" });
+  expect(JSON.stringify(snapshot)).not.toContain("development-test-secret");
+  const binding = await h.db.tenantGitBinding.findFirstOrThrow({ where: { tenantId: "tenant", productId: null } });
+  const connection = await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: binding.connectionId! } });
+  expect(JSON.parse(openSecret(connection.credentials, "DeploymentConnection.credentials"))).toEqual({ authType: "gitops-development" });
+  const actor = vi.spyOn(GitHubProvider.prototype, "actor").mockResolvedValue({ id: 123, login: "test_author", type: "User" });
+  const verify = vi.spyOn(GitHubClient.prototype, "verify").mockResolvedValue({ repository: "owner/repo", writable: true });
+  const protocol = [
+    vi.spyOn(GitHubProvider.prototype, "base").mockImplementation(repo.base.bind(repo)),
+    vi.spyOn(GitHubProvider.prototype, "readFiles").mockImplementation(repo.readFiles.bind(repo)),
+    vi.spyOn(GitHubProvider.prototype, "commit").mockImplementation(repo.commit.bind(repo)),
+    vi.spyOn(GitHubProvider.prototype, "pullRequest").mockImplementation(repo.pullRequest.bind(repo)),
+  ];
+  try {
+    const initial = await startTenantBootstrap("tenant", ctx());
+    expect(initial.pullRequests).toHaveLength(1);
+    repo.merge(initial.pullRequests[0].number!);
+    await synchronizeBinding(binding.id);
+    expect((await getTenantStorageSettings("tenant", ctx())).state).toBe("ready");
+    expect(await verifyTenantDeploymentConnection("tenant", connection.id, ctx())).toBe("GitHub repository access verified");
+    expect(verify).toHaveBeenCalledOnce();
+    await expect(verifyTenantDeploymentConnection("tenant", connection.id, ctx("other"))).rejects.toThrow("configured development operator");
+    await expect(saveTenantDeploymentConnection("tenant", { id: connection.id, name: connection.name, method: "git", config: connection.config }, ctx())).rejects.toThrow("Tenant storage");
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(verifyTenantDeploymentConnection("tenant", connection.id, ctx())).rejects.toThrow("NODE_ENV=development");
+    expect(verify).toHaveBeenCalledOnce();
+  } finally {
+    actor.mockRestore();
+    verify.mockRestore();
+    for (const spy of protocol) spy.mockRestore();
+  }
+  vi.stubEnv("NODE_ENV", "development");
+  const other = await getTenantStorageSettings("tenant", ctx("other"));
+  expect(other.github?.login).not.toBe("test_author");
 });
