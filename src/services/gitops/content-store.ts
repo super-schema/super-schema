@@ -6,6 +6,7 @@ import type { ServiceContext } from "@/types/service-context";
 import { minimumVersion } from "@/lib/gitops/versioning";
 import {
   canonicalPath,
+  isCanonicalPath,
   compareVersion,
   equal,
   objectKey,
@@ -264,10 +265,9 @@ export class GitContentStore implements ContentStore {
             stage: "RELEASED",
           },
         })) {
-          const frozen = validateDocument(released.document),
-            parts = released.path.split("/");
-          parts[parts.length - 3] = documentSlug(doc);
-          const moved = parts.join("/");
+          const frozen = validateDocument(released.document);
+          // The released bytes keep their frozen slug; directory and file name both take the new one.
+          const moved = canonicalPath(binding.basePath, frozen, documentSlug(doc));
           await tx.changeSetItem.upsert({
             where: {
               changeSetId_objectKey: {
@@ -422,9 +422,7 @@ export class GitContentStore implements ContentStore {
         sha,
         (path) =>
           path.startsWith(prefix) &&
-          /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-            path,
-          ),
+          isCanonicalPath(path),
       );
       const candidate = new Map(
         base.map((f) => [f.path, { path: f.path, content: f.content }]),
@@ -546,7 +544,7 @@ export class GitContentStore implements ContentStore {
       sha,
       (path) =>
         path.startsWith(binding.basePath ? `${binding.basePath}/` : "") &&
-        path.endsWith(".yaml"),
+        isCanonicalPath(path),
     );
     const pr = cs.prNumber ? await remote.pullRequest(cs.prNumber) : null;
     const branchFiles =
@@ -555,7 +553,7 @@ export class GitContentStore implements ContentStore {
             pr.headSha,
             (p) =>
               p.startsWith(binding.basePath ? `${binding.basePath}/` : "") &&
-              p.endsWith(".yaml"),
+              isCanonicalPath(p),
           )
         : null;
     return prisma.$transaction(async (tx) => {

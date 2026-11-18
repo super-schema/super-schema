@@ -77,7 +77,7 @@ describe("portable GitOps configuration", () => {
       application: { url: "http://localhost:3000", contentStorage: "database" },
       repository: {
         url: "",
-        root: "superschema",
+        root: "schemas",
         sourceBranch: "gitops/development",
       },
       workflow: { owners: [], targets: [] },

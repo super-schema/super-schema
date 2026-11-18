@@ -38,7 +38,7 @@ try {
     });
     const files = [
       [
-        "tenant.yaml",
+        "tenant/.superschema/tenant.superschema.yaml",
         doc(
           "Tenant",
           "tenant",
@@ -47,7 +47,7 @@ try {
         ),
       ],
       [
-        "domains/identity/domain.yaml",
+        "tenant/identity/.superschema/identity.superschema.yaml",
         doc(
           "Domain",
           "domain",
@@ -66,7 +66,7 @@ try {
         ),
       ],
       [
-        "domains/identity/products/accounts/product.yaml",
+        "tenant/identity/accounts/.superschema/accounts.superschema.yaml",
         doc("Product", "product", scope, {
           id: "product",
           domainId: "domain",
@@ -75,7 +75,7 @@ try {
         }),
       ],
       [
-        "domains/identity/products/accounts/entities/account/1.0.0/entity.yaml",
+        "tenant/identity/accounts/account/1.0.0/.superschema/account.superschema.yaml",
         {
           ...doc("Entity", "account", scope, {
             id: "account",
@@ -95,7 +95,9 @@ try {
       mkdirSync(dirname(absolute), { recursive: true });
       writeFileSync(absolute, JSON.stringify(document, null, 2) + "\n");
     }
+    // Outside the root, and a physical level file inside it: neither is a canonical document.
     if (root) writeFileSync(join(repo, "entity.yaml"), "invalid: [");
+    writeFileSync(join(repo, root, "tenant/tenant.tenant.yaml"), "version: 1.0.0\nkind: Tenant\nname: Tenant\n");
     const run = (extra = [], env = {}) =>
       spawnSync(
         process.execPath,

@@ -153,3 +153,20 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     notes,
   };
 }
+
+/**
+ * GitOps artifact targets render one canonical object per directory (`pathTemplate`); this maps their raw output onto the
+ * version-directory names of the layout. Protobuf keeps its emitted closure files (they import each other by file name).
+ */
+export function artifactTargetFiles(slug: string, target: string, files: readonly ArtifactFile[], rootId: string): ArtifactFile[] {
+  if (target === "asyncapi") {
+    const yaml = files.find((f) => f.path.endsWith(".yaml") || f.path.endsWith(".yml"));
+    return yaml ? [{ path: eventFileName(slug), content: yaml.content }] : files.map((f) => ({ path: f.path, content: f.content }));
+  }
+  if (target === "protobuf") return files.map((f) => ({ path: f.path, content: f.content }));
+  if (target === "java-pojo") return files.map((f) => ({ path: `${generatedLanguageDir("java")}/${f.path}`, content: f.content }));
+  const primary = files.find((f) => f.entityId === rootId) ?? (files.length === 1 ? files[0] : undefined);
+  if (!primary) throw new Error("The artifact does not identify its root schema file");
+  const content = target === "json-schema" ? bundleJsonSchema(jsonReachable(files, primary), primary.path) : primary.content;
+  return [{ path: payloadFileName(slug, target), content }];
+}

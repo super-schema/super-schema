@@ -214,7 +214,7 @@ try {
       repositoryUrl: url,
       installationId: "1",
       branch: binding.branch,
-      pathTemplate: "artifacts/{product}/{object}/{version}/{target}",
+      pathTemplate: "{tenant}/{domain}/{product}/{object}/{version}",
       enabled: true,
     },
   ];

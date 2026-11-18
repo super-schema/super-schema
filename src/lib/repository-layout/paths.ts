@@ -84,7 +84,7 @@ export function generatedLanguageDir(language: string, role?: string): string {
 }
 
 const KIND_DIRS: Record<string, string> = {
-  Trait: "traits", Enum: "enums", Scalar: "scalars", Union: "unions", Service: "services", Interface: "interfaces", Model: "models", Decorator: "decorators",
+  Entity: "entities", Event: "events", Trait: "traits", Enum: "enums", Scalar: "scalars", Union: "unions", Service: "services", Interface: "interfaces", Model: "models", Decorator: "decorators",
 };
 /** Directory of the owning level (tenant, domain or product) of a shared type. */
 export function ownerDir(root: string | undefined, owner: { tenant: string; domain?: string | null; product?: string | null }): string {

@@ -202,7 +202,7 @@ export async function getTenantStorageSettings(
     defaults: {
       stages: DEFAULT_GITOPS_STAGES.map((s) => ({ ...s })),
       branch: "gitops/development",
-      basePath: "superschema",
+      basePath: "schemas",
     },
     products: products.map((p) => ({
       id: p.id,

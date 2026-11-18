@@ -487,7 +487,7 @@ function NewTenantDialog({
       repositoryUrl: "",
       installationId: "",
       branch: data.defaults.branch,
-      basePath: "superschema",
+      basePath: "schemas",
       enabled: true,
     },
     owners: [],

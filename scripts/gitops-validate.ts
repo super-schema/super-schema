@@ -3,7 +3,7 @@ import { resolve, relative, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { basePath } from "../src/lib/gitops/contracts";
-import { validateRepository } from "../src/lib/gitops/canonical";
+import { validateRepository, isCanonicalPath } from "../src/lib/gitops/canonical";
 const args = parseArgs({
   options: {
     repo: { type: "string", default: process.env.GITHUB_WORKSPACE ?? "." },
@@ -22,9 +22,7 @@ const git = (...argv: string[]) =>
   });
 const select = (path: string) =>
   path.startsWith(root ? `${root}/` : "") &&
-  /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-    path,
-  );
+  isCanonicalPath(path);
 function committed(ref: string) {
   const sha = git(
     "rev-parse",

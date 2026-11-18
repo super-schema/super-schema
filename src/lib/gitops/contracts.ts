@@ -127,7 +127,7 @@ export const TargetSchema = z
       .string()
       .min(1)
       .max(500)
-      .default("artifacts/{product}/{object}/{version}/{target}"),
+      .default("{tenant}/{domain}/{product}/{object}/{version}"),
     enabled: z.boolean().default(true),
   })
   .strict();
@@ -157,7 +157,7 @@ export const BindingSchema = z
     repositoryUrl: z.string().url(),
     installationId: z.string().regex(/^\d+$/),
     branch: branch.default("main"),
-    basePath: basePath.default("superschema"),
+    basePath: basePath.default("schemas"),
     enabled: z.boolean().default(true),
   })
   .strict();

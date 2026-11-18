@@ -133,7 +133,7 @@ export async function getGitOpsWorkspace(
     );
   const prefix = [
     binding?.basePath,
-    selected && `domains/${selected.domain.slug}/products/${selected.slug}/`,
+    selected && `${tenant.slug}/${selected.domain.slug}/${selected.slug}/`,
   ]
     .filter(Boolean)
     .join("/");

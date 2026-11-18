@@ -13,7 +13,7 @@ import {
   validateDocument,
   objectKey,
 } from "@/lib/gitops/canonical";
-import { MODELS, objectIdentity } from "@/lib/gitops/canonical";
+import { MODELS, objectIdentity, isCanonicalPath } from "@/lib/gitops/canonical";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { rebuildProjection } from "@/lib/gitops/projection";
 import { verifyWebhook } from "@/lib/gitops/provider";
@@ -75,9 +75,7 @@ export async function synchronizeBinding(
         sha,
         (p) =>
           p.startsWith(prefix) &&
-          /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-            p,
-          ),
+          isCanonicalPath(p),
       );
       const previous = await prisma.gitCanonicalDocument.findMany({
         where: { bindingId: id },

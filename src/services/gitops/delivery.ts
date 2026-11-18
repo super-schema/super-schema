@@ -11,6 +11,7 @@ import {
 } from "@/lib/gitops/contracts";
 import {
   canonicalPath,
+  isCanonicalPath,
   documentSlug,
   objectKey,
   rootedPath,
@@ -18,6 +19,7 @@ import {
   validateRepository,
 } from "@/lib/gitops/canonical";
 import { renderCanonicalArtifact } from "@/lib/gitops/render";
+import { artifactTargetFiles } from "@/lib/repository-layout";
 import {
   bindingFor,
   json,
@@ -79,7 +81,7 @@ export async function deliverArtifacts(
         repositoryUrl: binding.repositoryUrl,
         installationId: binding.installationId,
         branch: binding.branch,
-        pathTemplate: "artifacts/{product}/{object}/{version}/{target}",
+        pathTemplate: "{tenant}/{domain}/{product}/{object}/{version}",
         enabled: true,
       }));
   for (const target of targets) {
@@ -133,13 +135,14 @@ export async function deliverArtifacts(
           binding.createdBy,
         );
         await cacheGitArtifact(d, target.target, outputs, input.sha);
-        for (const f of outputs)
+        // Layout names: generated/<slug>.event.yaml, <slug>.schema.avsc, …; provenance is bookkeeping under .superschema/.
+        for (const f of artifactTargetFiles(documentSlug(d), target.target, outputs, d.id))
           files.push({
             path: rootedPath(root, `${directory}/${f.path}`),
             content: f.content,
           });
         files.push({
-          path: rootedPath(root, `${directory}/superschema-provenance.json`),
+          path: rootedPath(root, `${directory}/.superschema/${target.target}.provenance.json`),
           content:
             JSON.stringify(
               {
@@ -248,7 +251,7 @@ export async function synchronizeOwners(
     .filter((d) => d.owners.length)
     .map(
       (d) =>
-        `/${canonicalPath(binding.basePath, d).replace(/(?:domain|product)\.yaml$/, "")} ${d.owners.join(" ")}`,
+        `/${canonicalPath(binding.basePath, d).replace(/\.superschema\/[^/]+\.superschema\.yaml$/, "")} ${d.owners.join(" ")}`,
     );
   // GitHub does not load nested CODEOWNERS. Folder bindings receive a fragment; no file outside the configured root is touched.
   const path = rootedPath(
@@ -368,9 +371,7 @@ export async function promoteEnvironment(
       sourceSha,
       (p) =>
         p.startsWith(prefix) &&
-        /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-          p,
-        ),
+        isCanonicalPath(p),
     );
   const selected = sourceFiles.filter((f) => {
     const d = validateRepository([f], binding.basePath).documents[0]?.document;
@@ -385,9 +386,7 @@ export async function promoteEnvironment(
     baseSha,
     (p) =>
       p.startsWith(prefix) &&
-      /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-        p,
-      ),
+      isCanonicalPath(p),
   );
   const candidate = new Map(
     baseline.map((f) => [f.path, { path: f.path, content: f.content }]),

@@ -1000,14 +1000,14 @@ var require_foldFlowLines = __commonJS({
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
     var FOLD_QUOTED = "quoted";
-    function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
+    function foldFlowLines(text2, indent, mode = "flow", { indentAtStart, lineWidth = 80, minContentWidth = 20, onFold, onOverflow } = {}) {
       if (!lineWidth || lineWidth < 0)
-        return text;
+        return text2;
       if (lineWidth < minContentWidth)
         minContentWidth = 0;
       const endStep = Math.max(1 + minContentWidth, 1 + lineWidth - indent.length);
-      if (text.length <= endStep)
-        return text;
+      if (text2.length <= endStep)
+        return text2;
       const folds = [];
       const escapedFolds = {};
       let end = lineWidth - indent.length;
@@ -1024,14 +1024,14 @@ var require_foldFlowLines = __commonJS({
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
+        i = consumeMoreIndentedLines(text2, i, indent.length);
         if (i !== -1)
           end = i + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text2[i += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
           escStart = i;
-          switch (text[i + 1]) {
+          switch (text2[i + 1]) {
             case "x":
               i += 3;
               break;
@@ -1048,12 +1048,12 @@ var require_foldFlowLines = __commonJS({
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
+            i = consumeMoreIndentedLines(text2, i, indent.length);
           end = i + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text2[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
               split = i;
           }
@@ -1065,12 +1065,12 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text2[i += 1];
                 overflow = true;
               }
               const j = i > escEnd + 1 ? i - 2 : escStart - 1;
               if (escapedFolds[j])
-                return text;
+                return text2;
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
@@ -1085,39 +1085,39 @@ var require_foldFlowLines = __commonJS({
       if (overflow && onOverflow)
         onOverflow();
       if (folds.length === 0)
-        return text;
+        return text2;
       if (onFold)
         onFold();
-      let res = text.slice(0, folds[0]);
+      let res = text2.slice(0, folds[0]);
       for (let i2 = 0; i2 < folds.length; ++i2) {
         const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+        const end2 = folds[i2 + 1] || text2.length;
         if (fold === 0)
           res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text2.slice(0, end2)}`;
         else {
           if (mode === FOLD_QUOTED && escapedFolds[fold])
-            res += `${text[fold]}\\`;
+            res += `${text2[fold]}\\`;
           res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text2.slice(fold + 1, end2)}`;
         }
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
+    function consumeMoreIndentedLines(text2, i, indent) {
       let end = i;
       let start = i + 1;
-      let ch = text[start];
+      let ch = text2[start];
       while (ch === " " || ch === "	") {
         if (i < start + indent) {
-          ch = text[++i];
+          ch = text2[++i];
         } else {
           do {
-            ch = text[++i];
+            ch = text2[++i];
           } while (ch && ch !== "\n");
           end = i;
           start = i + 1;
-          ch = text[start];
+          ch = text2[start];
         }
       }
       return end;
@@ -9092,18 +9092,18 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path) {
-    if (typeof seg === "number")
-      segs.push(`[${seg}]`);
-    else if (typeof seg === "symbol")
-      segs.push(`[${JSON.stringify(String(seg))}]`);
-    else if (/[^\w$]/.test(seg))
-      segs.push(`[${JSON.stringify(seg)}]`);
+  const path = _path.map((seg2) => typeof seg2 === "object" ? seg2.key : seg2);
+  for (const seg2 of path) {
+    if (typeof seg2 === "number")
+      segs.push(`[${seg2}]`);
+    else if (typeof seg2 === "symbol")
+      segs.push(`[${JSON.stringify(String(seg2))}]`);
+    else if (/[^\w$]/.test(seg2))
+      segs.push(`[${JSON.stringify(seg2)}]`);
     else {
       if (segs.length)
         segs.push(".");
-      segs.push(seg);
+      segs.push(seg2);
     }
   }
   return segs.join("");
@@ -16719,8 +16719,8 @@ function ko_default() {
 }
 
 // node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -23081,8 +23081,8 @@ function processSchema(schema, ctx, _params = { path: [], schemaPath: [] }) {
   const _result = ctx.seen.get(schema);
   return _result.schema;
 }
-function encodeJSONPointerSegment(segment) {
-  return segment.replace(/~/g, "~0").replace(/\//g, "~1");
+function encodeJSONPointerSegment(segment2) {
+  return segment2.replace(/~/g, "~0").replace(/\//g, "~1");
 }
 function extractDefs(ctx, schema) {
   const root2 = ctx.seen.get(schema);
@@ -26224,8 +26224,8 @@ function detectVersion(schema, defaultTarget) {
 function applyMinItems(items, minItems) {
   return items.map((item, index) => index < minItems ? item : item.optional());
 }
-function decodeJSONPointerSegment(segment) {
-  return segment.replace(/~1/g, "/").replace(/~0/g, "~");
+function decodeJSONPointerSegment(segment2) {
+  return segment2.replace(/~1/g, "/").replace(/~0/g, "~");
 }
 function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
@@ -27158,7 +27158,7 @@ var TargetSchema = external_exports.object({
   repositoryUrl: external_exports.string().url(),
   installationId: external_exports.string().regex(/^\d+$/),
   branch,
-  pathTemplate: external_exports.string().min(1).max(500).default("artifacts/{product}/{object}/{version}/{target}"),
+  pathTemplate: external_exports.string().min(1).max(500).default("{tenant}/{domain}/{product}/{object}/{version}"),
   enabled: external_exports.boolean().default(true)
 }).strict();
 var ProductSettingsSchema = external_exports.object({
@@ -27177,7 +27177,7 @@ var BindingSchema = external_exports.object({
   repositoryUrl: external_exports.string().url(),
   installationId: external_exports.string().regex(/^\d+$/),
   branch: branch.default("main"),
-  basePath: basePath.default("superschema"),
+  basePath: basePath.default("schemas"),
   enabled: external_exports.boolean().default(true)
 }).strict();
 var AppSchema = external_exports.object({
@@ -27592,6 +27592,160 @@ function createObjectReaders(bad) {
   };
 }
 
+// src/lib/metadata-attributes/value-schema.ts
+var TYPES = /* @__PURE__ */ new Set(["string", "number", "integer", "boolean", "array", "object"]);
+var KEYWORDS = /* @__PURE__ */ new Set([
+  "type",
+  "enum",
+  "format",
+  "pattern",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "items",
+  "properties",
+  "required"
+]);
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var MAX_PATTERN_LENGTH = 256;
+var MAX_SCHEMA_DEPTH = 10;
+function hasNestedQuantifier(pattern) {
+  const stack = [{ quantified: false, alternation: false }];
+  const top = () => stack[stack.length - 1];
+  const repeatAt = (i) => {
+    const c = pattern[i];
+    if (c === "*" || c === "+") return 1;
+    if (c === "{") {
+      const m = /^\{\d+(,\d*)?\}/.exec(pattern.slice(i));
+      return m ? m[0].length : 0;
+    }
+    return 0;
+  };
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === "\\") {
+      i++;
+      continue;
+    }
+    if (c === "[") {
+      let j = i + 1;
+      if (pattern[j] === "^") j++;
+      if (pattern[j] === "]") j++;
+      for (; j < pattern.length && pattern[j] !== "]"; j++) if (pattern[j] === "\\") j++;
+      i = j;
+      continue;
+    }
+    if (c === "(") {
+      stack.push({ quantified: false, alternation: false });
+      if (pattern[i + 1] === "?") i++;
+      continue;
+    }
+    if (c === "|") {
+      top().alternation = true;
+      continue;
+    }
+    if (c === ")") {
+      const group = stack.length > 1 ? stack.pop() : { quantified: false, alternation: false };
+      const repeat = repeatAt(i + 1);
+      if (repeat > 0 && (group.quantified || group.alternation)) return true;
+      if (group.quantified) top().quantified = true;
+      continue;
+    }
+    if (repeatAt(i) > 0 || c === "?") top().quantified = true;
+  }
+  return false;
+}
+function checkValueSchema(schema, path = "", depth = 0) {
+  const at = path === "" ? "valueSchema" : `valueSchema${path}`;
+  if (depth > MAX_SCHEMA_DEPTH) return [`${at}: the schema is nested more than ${MAX_SCHEMA_DEPTH} levels`];
+  if (!isObj(schema)) return [`${at} must be an object`];
+  const problems = [];
+  for (const k of Object.keys(schema)) {
+    if (!KEYWORDS.has(k)) problems.push(`${at}: keyword "${k}" is not supported`);
+  }
+  if (typeof schema.type !== "string" || !TYPES.has(schema.type)) {
+    problems.push(`${at}.type must be one of ${[...TYPES].join(", ")}`);
+  }
+  if ("enum" in schema && (!Array.isArray(schema.enum) || schema.enum.length === 0)) problems.push(`${at}.enum must be a non-empty array`);
+  if ("format" in schema && typeof schema.format !== "string") problems.push(`${at}.format must be a string`);
+  if ("pattern" in schema) {
+    if (typeof schema.pattern !== "string") problems.push(`${at}.pattern must be a string`);
+    else if (schema.pattern.length > MAX_PATTERN_LENGTH) problems.push(`${at}.pattern must be at most ${MAX_PATTERN_LENGTH} characters`);
+    else if (hasNestedQuantifier(schema.pattern)) {
+      problems.push(`${at}.pattern has a nested quantifier (a repeated group that repeats inside, e.g. (a+)+ or (a|aa)+), which can take exponential time`);
+    } else {
+      try {
+        new RegExp(schema.pattern);
+      } catch {
+        problems.push(`${at}.pattern is not a valid regular expression`);
+      }
+    }
+  }
+  for (const k of ["minimum", "maximum", "minLength", "maxLength"]) {
+    if (k in schema && (typeof schema[k] !== "number" || !Number.isFinite(schema[k]))) problems.push(`${at}.${k} must be a number`);
+  }
+  if ("required" in schema && (!Array.isArray(schema.required) || !schema.required.every((r) => typeof r === "string"))) {
+    problems.push(`${at}.required must be an array of strings`);
+  }
+  if ("items" in schema) problems.push(...checkValueSchema(schema.items, `${path}/items`, depth + 1));
+  if ("properties" in schema) {
+    if (!isObj(schema.properties)) problems.push(`${at}.properties must be an object`);
+    else for (const [name, sub] of Object.entries(schema.properties)) problems.push(...checkValueSchema(sub, `${path}/properties/${name}`, depth + 1));
+  }
+  return problems;
+}
+
+// src/types/schemas/metadata-attribute.ts
+var METADATA_ATTRIBUTE_TARGETS = ["field", "entity", "operation", "channel", "message"];
+var METADATA_ATTRIBUTE_KEY_REGEX = /^x-[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+var MetadataAttributeKeySchema = external_exports.string().max(64).regex(METADATA_ATTRIBUTE_KEY_REGEX, 'Key must start with "x-" followed by letters, digits, "_", "." or "-"');
+var ValueSchemaField = external_exports.custom((v) => checkValueSchema(v).length === 0, {
+  message: "valueSchema is outside the supported subset"
+});
+var ObjectShape = external_exports.object({
+  key: MetadataAttributeKeySchema,
+  label: external_exports.string().min(1),
+  description: external_exports.string().default(""),
+  valueSchema: ValueSchemaField,
+  targets: external_exports.array(external_exports.enum(METADATA_ATTRIBUTE_TARGETS)).min(1),
+  scope: external_exports.enum(["schema", "internal"]).default("schema"),
+  placement: external_exports.enum(["field", "abc-primitive"]).default("field"),
+  derive: external_exports.record(external_exports.string(), external_exports.string()).nullish(),
+  requiredWhen: external_exports.enum(["never", "always", "primitive"]).default("never"),
+  pack: external_exports.string().nullish()
+});
+function refine2(v, ctx) {
+  if (v.derive) {
+    const props = v.valueSchema?.type === "object" ? Object.keys(v.valueSchema.properties ?? {}) : null;
+    for (const k of Object.keys(v.derive)) {
+      if (!props || !props.includes(k)) {
+        ctx.addIssue({ code: "custom", path: ["derive", k], message: `derive key "${k}" must be a property of an object valueSchema` });
+      }
+    }
+  }
+  if (v.placement === "abc-primitive" && !v.targets.includes("field")) {
+    ctx.addIssue({ code: "custom", path: ["targets"], message: 'placement "abc-primitive" requires targets to include "field"' });
+  }
+}
+var MetadataAttributeDefinitionSchema = ObjectShape.superRefine(refine2);
+
+// src/lib/events/document/extensions.ts
+var isAttributeKey = (key) => key.length <= 64 && METADATA_ATTRIBUTE_KEY_REGEX.test(key);
+var MAX_DEPTH = 64;
+function isJsonValue(value, depth = 1) {
+  if (depth > MAX_DEPTH) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every((v) => isJsonValue(v, depth + 1));
+  if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.values(value).every((v) => isJsonValue(v, depth + 1));
+  }
+  return false;
+}
+
 // src/lib/events/document/parse.ts
 var FORMATS = ["avro", "json-schema", "protobuf"];
 var DIALECTS = ["draft-07", "2020-12"];
@@ -27717,7 +27871,25 @@ function createReaders(bad) {
     else return { key, keyOk: true };
     return { key, keyOk: false };
   };
-  return { item, array: array2, opt, req, obj, record: record2, list, pin, origin, docKey };
+  const extensions = (src, pointer) => {
+    const v = src.extensions;
+    if (v === void 0 || v === null) return void 0;
+    const at = `${pointer}/extensions`;
+    if (!isBag(v)) {
+      bad(at, "extensions must be an object");
+      return void 0;
+    }
+    const out = {};
+    for (const [key, value] of Object.entries(v)) {
+      if (!isAttributeKey(key)) {
+        bad(`${at}${ptr(key)}`, `Attribute key "${key}" must start with "x-" followed by letters, digits, "_", "." or "-" (at most 64 characters)`);
+      } else if (!isJsonValue(value)) {
+        bad(`${at}${ptr(key)}`, `The value of "${key}" must be JSON (and not nested more than 64 levels)`);
+      } else Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+    }
+    return Object.keys(out).length > 0 ? out : void 0;
+  };
+  return { item, array: array2, opt, req, obj, record: record2, list, pin, origin, docKey, extensions };
 }
 function parseEventDocument(value) {
   const problems = [];
@@ -27847,7 +28019,8 @@ function parseEventDocument(value) {
         parameters,
         tags: ax.read(c, "tags", p, ax.tags),
         externalDocs: ax.read(c, "externalDocs", p, ax.externalDocs),
-        messageKeys: r.list(c, "messageKeys", p)
+        messageKeys: r.list(c, "messageKeys", p),
+        extensions: r.extensions(c, p)
       })
     };
   });
@@ -27874,7 +28047,8 @@ function parseEventDocument(value) {
         payload: r.pin(m, "payload", p, true) ?? { entityId: "", entityVersionId: null },
         headers: r.pin(m, "headers", p, false),
         keyPin: r.pin(m, "keyPin", p, false),
-        traitKeys: r.list(m, "traitKeys", p)
+        traitKeys: r.list(m, "traitKeys", p),
+        extensions: r.extensions(m, p)
       })
     };
   });
@@ -27933,7 +28107,8 @@ function parseEventDocument(value) {
         tags: ax.read(o, "tags", p, ax.tags),
         externalDocs: ax.read(o, "externalDocs", p, ax.externalDocs),
         bindings: r.obj(o, "bindings", p),
-        reply
+        reply,
+        extensions: r.extensions(o, p)
       })
     };
   });
@@ -27965,6 +28140,7 @@ function parseEventDocument(value) {
     documentVersion: DOCUMENT_VERSION,
     info,
     defaultContentType: r.opt(value, "defaultContentType", ""),
+    cloudEventsSource: r.opt(value, "cloudEventsSource", ""),
     servers: servers.map((e) => e.value),
     channels: channels.map((e) => e.value),
     messages: messages.map((e) => e.value),
@@ -28077,8 +28253,8 @@ function parseEventDocument(value) {
 }
 
 // src/lib/references/entity-reference.ts
-var encodeSegment = (segment) => segment.replace(/%/g, "%25").replace(/\//g, "%2F");
-var decodeSegment = (segment) => segment.replace(/%(2F|25)/gi, (_match, hex3) => hex3 === "25" ? "%" : "/");
+var encodeSegment = (segment2) => segment2.replace(/%/g, "%25").replace(/\//g, "%2F");
+var decodeSegment = (segment2) => segment2.replace(/%(2F|25)/gi, (_match, hex3) => hex3 === "25" ? "%" : "/");
 function qualifiedName(ref) {
   return `${encodeSegment(ref.domain)}/${encodeSegment(ref.product)}/${encodeSegment(ref.entity)}`;
 }
@@ -28869,13 +29045,230 @@ function minimumVersion(previous2, current2) {
   return `${bump === "MAJOR" ? major + 1 : major}.${bump === "MAJOR" ? 0 : bump === "MINOR" ? minor + 1 : minor}.${bump === "PATCH" ? patch + 1 : 0}_snapshot`;
 }
 
-// src/lib/gitops/canonical.ts
-var import_node_crypto = require("node:crypto");
-var import_yaml = __toESM(require_dist());
-var COLLECTIONS = {
-  Tenant: "",
-  Domain: "domains",
-  Product: "products",
+// src/lib/codegen/catalog.ts
+var safeText = external_exports.string().max(250).regex(/^(?:[^-\s\p{Cc}][^\p{Cc}]*)?$/u, "Use plain text that does not start with '-'");
+var packageName = external_exports.string().max(250).regex(/^(?:[a-zA-Z_][\w]*(?:\.[a-zA-Z_][\w]*)*)?$/, "Use a dotted package name like com.acme.events");
+function optionsSchema(fields) {
+  const shape = {};
+  for (const f of fields) {
+    shape[f.key] = f.kind === "boolean" ? external_exports.boolean().default(f.default) : f.kind === "select" ? external_exports.enum(f.choices).default(f.default) : (f.format === "package" ? packageName : safeText).default(f.default);
+  }
+  return external_exports.object(shape).strict();
+}
+var text = (key, label, value, help) => ({ key, label, kind: "text", default: value, help });
+var pkg = (key, label, language, source = "event") => ({ key, label, kind: "text", default: "", format: "package", package: { language, source }, help: "Leave empty to derive it from the schema's place in the hierarchy." });
+var select = (key, label, choices, help) => ({ key, label, kind: "select", choices, default: choices[0], help });
+var pojo = (key, label, value) => flag(`jsonschema2pojo.${key}`, label, value);
+var flag = (key, label, value) => ({ key, label, kind: "boolean", default: value });
+var server = text("server", "Server", "", "Server name from the contract's servers; leave empty when it has none.");
+var template = (id2, label, language, artifact, version2, fields, category = "code") => ({ id: `asyncapi-${id2}`, label, language, category, engine: "asyncapi-template", artifact, version: version2, fields });
+var modelina = (language, label, fields = []) => ({ id: `modelina-${language}`, label: `${label} models \xB7 Modelina`, language: label, category: "models", engine: "modelina", artifact: language, version: MODELINA_VERSION, fields });
+var MODELINA_VERSION = "5.10.1";
+var ZENWAVE_VERSION = "2.8.1";
+var SCS_PLUGIN = "io.zenwave360.sdk.plugins.SpringCloudStreams3Plugin";
+var POJO_PLUGIN = "io.zenwave360.sdk.plugins.AsyncApiJsonSchema2PojoPlugin";
+var POJO_OPTIONS = ["includeToString", "includeHashcodeAndEquals", "useJakartaValidation", "useLongIntegers", "dateTimeType"].map((k) => `jsonschema2pojo.${k}`);
+var CODE_GENERATOR_ID = "code";
+var LEGACY_IDS = { "zenwave-spring-cloud-streams": CODE_GENERATOR_ID, "zenwave-jsonschema-pojo": CODE_GENERATOR_ID };
+var DEFINITIONS = [
+  template("nodejs", "Node.js", "Node.js", "@asyncapi/nodejs-template", "3.0.4", [server]),
+  template("nodejs-ws", "Node.js WebSockets", "Node.js", "@asyncapi/nodejs-ws-template", "0.10.0", [server]),
+  template("java-spring", "Java Spring Boot", "Java", "@asyncapi/java-spring-template", "1.6.0", [pkg("javaPackage", "Java package", "java")]),
+  template("java-spring-cloud-stream", "Java Spring Cloud Stream", "Java", "@asyncapi/java-spring-cloud-stream-template", "0.13.0", [pkg("javaPackage", "Java package", "java")]),
+  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.15", []),
+  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.79", [text("moduleName", "Go module", "example.com/events")]),
+  template("dotnet-rabbitmq", ".NET RabbitMQ", "C#", "@asyncapi/dotnet-rabbitmq-template", "1.0.0", [server]),
+  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.4", []),
+  template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
+  template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
+  // The code generator: payload model classes (each shared entity in its owner's package) plus the Spring Cloud Stream
+  // producers and consumers that import them, from one selection. Built on the ZenWave SDK, which stays an implementation detail.
+  {
+    id: CODE_GENERATOR_ID,
+    label: "Code generator",
+    language: "Java",
+    category: "code",
+    engine: "zenwave",
+    artifact: SCS_PLUGIN,
+    version: ZENWAVE_VERSION,
+    steps: [
+      { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS] },
+      // Producers and consumers come from the contract's operations; a contract without any gets the models only.
+      { artifact: SCS_PLUGIN, label: "messaging code", options: ["role", "style", "apiPackage", "modelPackage"], requires: "operations" }
+    ],
+    fields: [
+      select("role", "Role", ["provider", "client"], "Provider publishes the contract's send operations; client consumes them."),
+      select("style", "Style", ["imperative", "reactive"]),
+      pkg("apiPackage", "API package", "java"),
+      pkg("modelPackage", "Model package", "java", "payload"),
+      pojo("includeToString", "Generate toString()", true),
+      pojo("includeHashcodeAndEquals", "Generate equals() and hashCode()", true),
+      pojo("useJakartaValidation", "Jakarta Bean Validation annotations", true),
+      pojo("useLongIntegers", "Use long for integers", false),
+      select("jsonschema2pojo.dateTimeType", "Date-time type", ["java.time.OffsetDateTime", "java.time.Instant", "java.time.LocalDateTime"])
+    ]
+  },
+  modelina("typescript", "TypeScript", [select("modelType", "Model type", ["class", "interface"]), select("enumType", "Enum type", ["enum", "union"]), select("exportType", "Export", ["named", "default"]), flag("marshalling", "Marshalling helpers", false)]),
+  modelina("java", "Java", [pkg("packageName", "Package", "java"), select("collectionType", "Collection type", ["List", "Array"]), flag("jackson", "Jackson annotations", true), flag("constraints", "Bean Validation constraints", true), flag("commonMethods", "equals(), hashCode() and toString()", true)]),
+  modelina("python", "Python"),
+  modelina("go", "Go", [pkg("packageName", "Package", "go")]),
+  modelina("csharp", "C#", [pkg("packageName", "Namespace", "csharp"), select("collectionType", "Collection type", ["Array", "List"]), flag("autoImplementedProperties", "Auto-implemented properties", true)]),
+  modelina("kotlin", "Kotlin", [pkg("packageName", "Package", "kotlin"), select("collectionType", "Collection type", ["List", "Array"])]),
+  modelina("rust", "Rust"),
+  modelina("php", "PHP", [pkg("packageName", "Namespace", "php")])
+];
+var VERIFIED = /* @__PURE__ */ new Set([CODE_GENERATOR_ID]);
+var CATALOG = DEFINITIONS.map((d) => ({ ...d, options: optionsSchema(d.fields), verified: VERIFIED.has(d.id) }));
+var BY_ID = new Map(CATALOG.map((e) => [e.id, e]));
+function canonicalCodegenId(id2) {
+  return LEGACY_IDS[id2] ?? id2;
+}
+
+// src/lib/codegen/packages.ts
+var RESERVED = {
+  java: new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield".split(" ")),
+  kotlin: new Set("as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while".split(" ")),
+  csharp: /* @__PURE__ */ new Set(),
+  go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" ")),
+  php: /* @__PURE__ */ new Set()
+};
+
+// src/lib/codegen/settings.ts
+var optionValues = external_exports.record(external_exports.string(), external_exports.union([external_exports.string().max(250), external_exports.boolean()]));
+var CodeGeneratorSettingsSchema = external_exports.object({
+  enabled: external_exports.record(external_exports.string(), external_exports.boolean()).default({}),
+  defaults: external_exports.record(external_exports.string(), optionValues).default({}),
+  locked: external_exports.record(external_exports.string(), external_exports.array(external_exports.string().max(100)).max(50)).default({}),
+  packagePattern: external_exports.string().max(250).optional()
+}).strict();
+function mergeLegacySelection(raw) {
+  const isItem = (v) => !!v && typeof v === "object" && typeof v.generatorId === "string";
+  if (!Array.isArray(raw) || !raw.every(isItem) || !raw.some((i) => canonicalCodegenId(i.generatorId) !== i.generatorId)) return raw;
+  const merged = /* @__PURE__ */ new Map();
+  for (const item of raw) {
+    const id2 = canonicalCodegenId(item.generatorId);
+    merged.set(id2, { ...item, generatorId: id2, options: { ...merged.get(id2)?.options, ...item.options } });
+  }
+  return [...merged.values()];
+}
+var CodegenSelectionSchema = external_exports.preprocess(mergeLegacySelection, external_exports.array(external_exports.object({
+  generatorId: external_exports.string().min(1).max(100),
+  options: external_exports.record(external_exports.string(), external_exports.union([external_exports.string().max(250), external_exports.boolean()])).default({})
+}).strict()).max(20).refine((s) => new Set(s.map((e) => e.generatorId)).size === s.length, "Each code generator can be selected once"));
+
+// src/lib/deployments/contracts.ts
+var METHODS = ["git", "http", "registry"];
+var identifier = external_exports.string().min(1).max(128);
+var segment = external_exports.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use a lowercase kebab-case identifier");
+var contractVersion = external_exports.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:_snapshot)?$/, "Use a semantic version, such as 1.0.0_snapshot");
+var CredentialsSchema = external_exports.object({
+  authType: external_exports.enum(["none", "bearer", "basic", "github-app"]).default("none"),
+  token: external_exports.string().max(16e3).optional(),
+  username: external_exports.string().max(500).optional(),
+  password: external_exports.string().max(16e3).optional(),
+  appId: external_exports.string().max(128).optional(),
+  installationId: external_exports.string().max(128).optional(),
+  privateKey: external_exports.string().max(32e3).optional(),
+  signingSecret: external_exports.string().max(16e3).optional()
+}).strict().superRefine((c, ctx) => {
+  if (c.authType === "bearer" && !c.token) ctx.addIssue({ code: "custom", message: "A bearer token is required" });
+  if (c.authType === "basic" && (!c.username || !c.password)) ctx.addIssue({ code: "custom", message: "A username and password are required" });
+  if (c.authType === "github-app" && (!c.appId || !c.installationId || !c.privateKey)) ctx.addIssue({ code: "custom", message: "App ID, installation ID and private key are required" });
+});
+var ConnectionConfigSchema = external_exports.object({
+  url: external_exports.string().url().max(2e3),
+  baseBranch: external_exports.string().min(1).max(200).default("main"),
+  gitRoot: external_exports.string().max(400).refine((s) => !s.startsWith("/") && !s.endsWith("/") && !s.includes("\\") && s.split("/").every((p) => p !== "." && p !== ".." && (p !== "" || s === "")), "Use a safe repository root").optional(),
+  supportsIdempotency: external_exports.boolean().default(false)
+}).strict();
+var SaveConnectionSchema = external_exports.object({
+  id: identifier.optional(),
+  name: external_exports.string().trim().min(1).max(100),
+  method: external_exports.enum(METHODS),
+  config: ConnectionConfigSchema,
+  credentials: CredentialsSchema.optional(),
+  active: external_exports.boolean().default(true)
+}).strict();
+var WorkflowSettingsSchema = external_exports.object({
+  contractVersion: contractVersion.default("1.0.0_snapshot"),
+  // Packaging is optional; generic Git layout is always <root>/domain/product/schema/version.
+  eventContract: external_exports.boolean().default(false),
+  contractKind: external_exports.enum(["Topic", "Entity"]).default("Topic"),
+  change: external_exports.enum(["create", "new-version", "update-snapshot"]).default("create"),
+  expectedPayloadHash: external_exports.string().max(100).optional(),
+  metadata: external_exports.string().max(1e5).default("{}"),
+  example: external_exports.string().max(1e5).default(""),
+  topicConfig: external_exports.string().max(1e5).default(""),
+  subject: external_exports.string().max(250).default(""),
+  referenceSubjects: external_exports.record(external_exports.string(), external_exports.string().min(1).max(250)).default({}),
+  title: external_exports.string().max(250).default(""),
+  /** Code generators whose output joins an AsyncAPI Git PR (events only). */
+  codegen: CodegenSelectionSchema.default([])
+}).strict();
+var SaveWorkflowSchema = external_exports.object({
+  id: identifier.optional(),
+  name: external_exports.string().trim().min(1).max(100),
+  connectionId: identifier,
+  format: external_exports.string().min(1).max(100).optional(),
+  supportedTargets: external_exports.array(external_exports.string().min(1).max(100)).min(1).max(100).refine((targets) => new Set(targets).size === targets.length, "Supported targets must be unique").optional(),
+  environment: external_exports.string().trim().min(1).max(100),
+  settings: WorkflowSettingsSchema,
+  active: external_exports.boolean().default(true),
+  /** The product's default workflow, preselected when delivering its schemas and events. */
+  isDefault: external_exports.boolean().default(false)
+}).strict().superRefine((input2, ctx) => {
+  if (!input2.supportedTargets?.length && !input2.format) ctx.addIssue({ code: "custom", message: "Select at least one supported target" });
+  if (input2.format && input2.supportedTargets && !input2.supportedTargets.includes(input2.format)) ctx.addIssue({ code: "custom", message: "The primary target must be included in supported targets" });
+}).transform((input2) => {
+  const supportedTargets = input2.supportedTargets ?? [input2.format];
+  return { ...input2, format: input2.format ?? supportedTargets[0], supportedTargets };
+});
+var EnvironmentListSchema = external_exports.array(external_exports.string().trim().min(1).max(100)).min(1).max(50).refine((names) => new Set(names).size === names.length, "Environment names must be unique");
+var EnvironmentDefinitionSchema = external_exports.object({
+  name: external_exports.string().trim().min(1, "Name every environment").max(100),
+  description: external_exports.string().trim().max(500).default(""),
+  branch: external_exports.union([external_exports.literal(""), branch]).optional()
+}).strict();
+var EnvironmentDefinitionsSchema = external_exports.array(EnvironmentDefinitionSchema).min(1, "Define at least one environment").max(50).refine((list) => new Set(list.map((e) => e.name.toLowerCase())).size === list.length, "Environment names must be unique");
+var SaveEnvironmentsSchema = external_exports.object({
+  environments: EnvironmentDefinitionsSchema,
+  renames: external_exports.record(external_exports.string(), external_exports.string()).default({}),
+  reassign: external_exports.record(external_exports.string(), external_exports.string().nullable()).default({})
+}).strict();
+var EnvironmentDetailsSchema = external_exports.record(external_exports.string(), external_exports.object({ description: external_exports.string().optional(), branch: external_exports.string().optional() }).passthrough()).catch({});
+var WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
+var PreviewSchema = external_exports.object({ workflowId: identifier, format: external_exports.string().min(1).max(100).optional(), version: external_exports.number().int().positive(), idempotencyKey: external_exports.string().uuid(), environment: external_exports.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: branch.optional(), variables: WorkflowVariablesSchema.optional() }).strict();
+var ExecuteSchema = external_exports.object({ runId: identifier, planHash: external_exports.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
+
+// src/lib/repository-layout/paths.ts
+var LOGICAL_DIR = ".superschema";
+var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function kebabName(name) {
+  const s = String(name).replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!s || !KEBAB.test(s) || s.length > 100) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
+  return s;
+}
+var seg = (value) => segment.parse(value);
+var join = (root2, ...parts) => [root2, ...parts].filter(Boolean).join("/");
+function tenantDir(root2, id2) {
+  return join(root2, seg(id2.tenant));
+}
+function domainDir(root2, id2) {
+  return join(tenantDir(root2, id2), seg(id2.domain));
+}
+function productDir(root2, id2) {
+  return join(domainDir(root2, id2), seg(id2.product));
+}
+function schemaDir(root2, id2) {
+  return join(productDir(root2, id2), seg(id2.schema));
+}
+function versionDir(root2, id2, version2) {
+  return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
+}
+function logicalSourceName(schema, kind) {
+  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
+}
+var KIND_DIRS = {
   Entity: "entities",
   Event: "events",
   Trait: "traits",
@@ -28887,6 +29280,25 @@ var COLLECTIONS = {
   Model: "models",
   Decorator: "decorators"
 };
+function ownerDir(root2, owner) {
+  if (owner.product && !owner.domain) throw new Error("A product owner needs its domain");
+  if (owner.domain && owner.product) return productDir(root2, { tenant: owner.tenant, domain: owner.domain, product: owner.product });
+  if (owner.domain) return domainDir(root2, { tenant: owner.tenant, domain: owner.domain });
+  return tenantDir(root2, owner);
+}
+function sharedTypePath(root2, owner, kind, slug2, version2) {
+  const dir = KIND_DIRS[kind];
+  if (!dir) throw new Error(`${kind} is not a shared type kind`);
+  return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${dir}/${seg(slug2)}/${contractVersion.parse(version2)}/${slug2}.superschema.yaml`;
+}
+function levelLogicalPath(root2, owner) {
+  const slug2 = owner.product ?? owner.domain ?? owner.tenant;
+  return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${slug2}.superschema.yaml`;
+}
+
+// src/lib/gitops/canonical.ts
+var import_node_crypto = require("node:crypto");
+var import_yaml = __toESM(require_dist());
 var ROW_FIELDS = {
   Tenant: ["id", "name", "slug", "description"],
   Domain: ["id", "tenantId", "name", "slug", "description", "policyTemplate"],
@@ -29123,22 +29535,36 @@ function compareVersion(a, b) {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 function documentSlug(d) {
-  const s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : String(d.spec.record.name ?? d.id).replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  let s;
+  try {
+    s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : kebabName(String(d.spec.record.name ?? d.id));
+  } catch {
+    throw new GitOpsError("The document needs a lowercase kebab-case slug");
+  }
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))
     throw new GitOpsError("The document needs a lowercase kebab-case slug");
   return s;
 }
-function canonicalPath(base, d) {
-  const root2 = [
-    base,
-    d.scope.domainSlug && `domains/${d.scope.domainSlug}`,
-    d.scope.productSlug && `products/${d.scope.productSlug}`
-  ].filter(Boolean).join("/");
-  if (d.kind === "Tenant")
-    return [base, "tenant.yaml"].filter(Boolean).join("/");
-  if (d.kind === "Domain") return `${root2}/domain.yaml`;
-  if (d.kind === "Product") return `${root2}/product.yaml`;
-  return `${root2 ? `${root2}/` : ""}${COLLECTIONS[d.kind]}/${documentSlug(d)}/${d.version}/${d.kind.toLowerCase()}.yaml`;
+function canonicalPath(base, d, slug2 = documentSlug(d)) {
+  const { tenantSlug: tenant, domainSlug: domain2, productSlug: product } = d.scope;
+  if (d.kind === "Tenant") return levelLogicalPath(base, { tenant });
+  if (d.kind === "Domain") return levelLogicalPath(base, { tenant, domain: domain2 });
+  if (d.kind === "Product") return levelLogicalPath(base, { tenant, domain: domain2, product });
+  if (!d.version) throw new GitOpsError(`A ${d.kind} document needs a version`);
+  if ((d.kind === "Entity" || d.kind === "Event") && domain2 && product)
+    return `${versionDir(base, { tenant, domain: domain2, product, schema: slug2 }, d.version)}/${logicalSourceName(slug2, "superschema")}`;
+  return sharedTypePath(base, { tenant, domain: domain2, product }, d.kind, slug2, d.version);
+}
+var isCanonicalPath = (path) => /(?:^|\/)\.superschema\/(?:[^/]+\/)*[a-z0-9]+(?:-[a-z0-9]+)*\.superschema\.yaml$/.test(path);
+function storedSlug(base, d, path) {
+  const file2 = path.split("/").pop() ?? "";
+  const slug2 = file2.endsWith(".superschema.yaml") ? file2.slice(0, -".superschema.yaml".length) : "";
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug2)) return void 0;
+  try {
+    return canonicalPath(base, d, slug2) === path ? slug2 : void 0;
+  } catch {
+    return void 0;
+  }
 }
 var stableVersionId = (d) => "git-" + (0, import_node_crypto.createHash)("sha256").update(`${d.kind}:${d.id}:${d.version?.replace(/_snapshot$/, "")}`).digest("hex").slice(0, 32);
 function validateDocument(input2) {
@@ -29214,10 +29640,10 @@ function validateDocument(input2) {
   }
   return d;
 }
-function parseCanonical(text) {
-  if (Buffer.byteLength(text) > 5 * 1024 * 1024)
+function parseCanonical(text2) {
+  if (Buffer.byteLength(text2) > 5 * 1024 * 1024)
     throw new GitOpsError("Canonical document exceeds 5 MiB");
-  const parsed = (0, import_yaml.parseDocument)(text, { uniqueKeys: true, strict: true });
+  const parsed = (0, import_yaml.parseDocument)(text2, { uniqueKeys: true, strict: true });
   if (parsed.errors.length)
     throw new GitOpsError(
       parsed.errors.map((e) => e.message).join("; ").slice(0, 2e3)
@@ -29231,13 +29657,10 @@ function validateRepository(files, base, previous2 = [], external = []) {
     try {
       const document = parseCanonical(file2.content);
       const expected = canonicalPath(base, document);
-      if (expected !== file2.path) {
-        const a = expected.split("/"), b = file2.path.split("/"), slugIndex = a.length - 3;
-        if (document.stage !== "RELEASED" || a.length !== b.length || a.some((v, i) => i !== slugIndex && v !== b[i]) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(b[slugIndex] ?? ""))
-          throw new GitOpsError(
-            "Canonical file path does not match its scope, kind, slug and version"
-          );
-      }
+      if (expected !== file2.path && (document.stage !== "RELEASED" || ["Tenant", "Domain", "Product"].includes(document.kind) || !storedSlug(base, document, file2.path)))
+        throw new GitOpsError(
+          "Canonical file path does not match its scope, kind, slug and version"
+        );
       if (keys.has(objectKey(document)))
         throw new GitOpsError("Duplicate canonical object version");
       keys.add(objectKey(document));
@@ -29373,9 +29796,7 @@ var git = (...argv) => (0, import_node_child_process.execFileSync)("git", argv, 
   encoding: "utf8",
   maxBuffer: 100 * 1024 * 1024
 });
-var select = (path) => path.startsWith(root ? `${root}/` : "") && /(?:tenant|domain|product|entity|event|trait|enum|scalar|union|service|interface|model|decorator)\.yaml$/.test(
-  path
-);
+var select2 = (path) => path.startsWith(root ? `${root}/` : "") && isCanonicalPath(path);
 function committed(ref) {
   const sha = git(
     "rev-parse",
@@ -29385,19 +29806,19 @@ function committed(ref) {
   ).trim();
   return git("ls-tree", "-r", "-z", "--full-tree", sha).split("\0").filter(Boolean).flatMap((line) => {
     const tab = line.indexOf("	"), [mode, type, blob] = line.slice(0, tab).split(" "), path = line.slice(tab + 1);
-    if (!select(path)) return [];
+    if (!select2(path)) return [];
     if (mode !== "100644" || type !== "blob")
       throw new Error(`Canonical path is not a regular file: ${path}`);
     return [{ path, content: git("show", `${sha}:${path}`), blob }];
   });
 }
-var current = args.values["current-ref"] ? committed(args.values["current-ref"]) : git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").filter(select).filter((path) => (0, import_node_fs.existsSync)((0, import_node_path.resolve)(repo, path))).map((path) => {
+var current = args.values["current-ref"] ? committed(args.values["current-ref"]) : git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").filter(select2).filter((path) => (0, import_node_fs.existsSync)((0, import_node_path.resolve)(repo, path))).map((path) => {
   const full = (0, import_node_path.resolve)(repo, path);
   if ((0, import_node_path.relative)(repo, full).startsWith(`..${import_node_path.sep}`))
     throw new Error("Path escapes repository");
   let part = repo;
-  for (const segment of path.split("/")) {
-    part = (0, import_node_path.resolve)(part, segment);
+  for (const segment2 of path.split("/")) {
+    part = (0, import_node_path.resolve)(part, segment2);
     if ((0, import_node_fs.lstatSync)(part).isSymbolicLink())
       throw new Error(`Canonical paths cannot follow symlinks: ${path}`);
   }

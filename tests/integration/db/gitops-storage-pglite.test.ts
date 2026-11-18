@@ -1324,7 +1324,7 @@ describe("GitOps on actual migrated PGlite tables", () => {
     const tree = repo.commits.get(cs.headSha!)!;
     expect(tree.has(frozen.path)).toBe(false);
     expect(
-      tree.get(frozen.path.replace("/account/", "/customer-account/")),
+      tree.get(frozen.path.replace("/account/", "/customer-account/").replace("/account.superschema.yaml", "/customer-account.superschema.yaml")),
     ).toBe(frozen.content);
     repo.merge(cs.prNumber!);
     await synchronizeBinding("binding", async () => repo);

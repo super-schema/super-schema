@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createHmac } from "node:crypto";
 import {
   canonicalPath,
+  isCanonicalPath,
   blobHash,
   parseCanonical,
   serializeDocument,
@@ -160,7 +161,7 @@ describe("canonical Git content and root ownership", () => {
     (root) => {
       const path = canonicalPath(root, doc());
       expect(path).toBe(
-        `${root ? `${root}/` : ""}domains/identity/products/accounts/entities/account/1.0.0_snapshot/entity.yaml`,
+        `${root ? `${root}/` : ""}tenant/identity/accounts/account/1.0.0_snapshot/.superschema/account.superschema.yaml`,
       );
       expect(
         validateRepository([{ path, content: serializeDocument(doc()) }], root)
@@ -168,6 +169,31 @@ describe("canonical Git content and root ownership", () => {
       ).toEqual([]);
     },
   );
+  it("places every kind on the positional layout with canonical documents under .superschema", () => {
+    const base = doc();
+    const level = (kind: "Tenant" | "Domain" | "Product", scope: Partial<CanonicalDocument["scope"]>, name: string): CanonicalDocument =>
+      ({ ...base, kind, version: undefined, stage: undefined, id: scope.productId ?? scope.domainId ?? "t", scope: { tenantId: "t", tenantSlug: "tenant", ...scope }, spec: { record: { name, slug: name.toLowerCase() }, children: {} } });
+    expect(canonicalPath("schemas", level("Tenant", {}, "Tenant"))).toBe("schemas/tenant/.superschema/tenant.superschema.yaml");
+    expect(canonicalPath("schemas", level("Domain", { domainId: "d", domainSlug: "identity" }, "Identity"))).toBe("schemas/tenant/identity/.superschema/identity.superschema.yaml");
+    expect(canonicalPath("schemas", level("Product", { domainId: "d", domainSlug: "identity", productId: "p", productSlug: "accounts" }, "Accounts"))).toBe("schemas/tenant/identity/accounts/.superschema/accounts.superschema.yaml");
+    expect(canonicalPath("schemas", { ...base, kind: "Event", spec: { ...base.spec, record: { name: "AccountOpened" } } })).toBe("schemas/tenant/identity/accounts/account-opened/1.0.0_snapshot/.superschema/account-opened.superschema.yaml");
+    expect(canonicalPath("schemas", { ...base, kind: "Enum", spec: { ...base.spec, record: { name: "Currency" } } })).toBe("schemas/tenant/identity/accounts/.superschema/enums/currency/1.0.0_snapshot/currency.superschema.yaml");
+    const tenantEntity = { ...base, scope: { tenantId: "t", tenantSlug: "tenant" } };
+    expect(canonicalPath("", tenantEntity)).toBe("tenant/.superschema/entities/account/1.0.0_snapshot/account.superschema.yaml");
+  });
+  it("recognizes canonical files and nothing else", () => {
+    expect(isCanonicalPath("schemas/tenant/.superschema/tenant.superschema.yaml")).toBe(true);
+    expect(isCanonicalPath("t/i/a/account/1.0.0/.superschema/account.superschema.yaml")).toBe(true);
+    expect(isCanonicalPath("t/i/a/.superschema/enums/currency/1.0.0/currency.superschema.yaml")).toBe(true);
+    for (const p of ["schemas/tenant/tenant.tenant.yaml", "t/i/a/account/account.yaml", "t/i/a/account/1.0.0/generated/account.event.yaml", "t/i/a/account/1.0.0/account.example.yaml", "domains/identity/domain.yaml", "x/superschema.yaml"])
+      expect(isCanonicalPath(p)).toBe(false);
+  });
+  it("accepts a released document still stored under its previous slug, consistently in directory and file name", () => {
+    const released: CanonicalDocument = { ...doc(), version: "1.0.0", stage: "RELEASED" };
+    const content = serializeDocument(released);
+    expect(validateRepository([{ path: "tenant/identity/accounts/old-name/1.0.0/.superschema/old-name.superschema.yaml", content }], "").errors).toEqual([]);
+    expect(validateRepository([{ path: "tenant/identity/accounts/old-name/1.0.0/.superschema/other.superschema.yaml", content }], "").errors).toHaveLength(1);
+  });
   it.each(["../escape", "/absolute", "x/../y", "x\\y", "x/", "a//b"])(
     "rejects unsafe roots %j",
     (basePath) =>

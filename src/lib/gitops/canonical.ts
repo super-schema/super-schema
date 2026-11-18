@@ -5,6 +5,7 @@ import {
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { readFieldReference } from "@/lib/references/entity-reference";
 import { minimumVersion } from "./versioning";
+import { kebabName, levelLogicalPath, logicalSourceName, sharedTypePath, versionDir } from "@/lib/repository-layout/paths";
 import { createHash } from "node:crypto";
 import { parseDocument, stringify } from "yaml";
 import {
@@ -317,32 +318,40 @@ export function compareVersion(a: string, b: string): number {
     y = versionParts(b);
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
+/** The object's directory/file slug: its stored slug, else the kebab-case of its name (same rule as deployments, `kebabName`). */
 export function documentSlug(d: CanonicalDocument): string {
-  const s =
-    typeof d.spec.record.slug === "string"
-      ? d.spec.record.slug
-      : String(d.spec.record.name ?? d.id)
-          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "");
+  let s: string;
+  try { s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : kebabName(String(d.spec.record.name ?? d.id)); }
+  catch { throw new GitOpsError("The document needs a lowercase kebab-case slug"); }
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))
     throw new GitOpsError("The document needs a lowercase kebab-case slug");
   return s;
 }
-export function canonicalPath(base: string, d: CanonicalDocument): string {
-  const root = [
-    base,
-    d.scope.domainSlug && `domains/${d.scope.domainSlug}`,
-    d.scope.productSlug && `products/${d.scope.productSlug}`,
-  ]
-    .filter(Boolean)
-    .join("/");
-  if (d.kind === "Tenant")
-    return [base, "tenant.yaml"].filter(Boolean).join("/");
-  if (d.kind === "Domain") return `${root}/domain.yaml`;
-  if (d.kind === "Product") return `${root}/product.yaml`;
-  return `${root ? `${root}/` : ""}${COLLECTIONS[d.kind]}/${documentSlug(d)}/${d.version}/${d.kind.toLowerCase()}.yaml`;
+/**
+ * Positional layout (docs/superpowers/specs/2026-11-18-repository-layout-alignment-design.md): canonical documents are logical
+ * artefacts, so they always live under a `.superschema/` directory.
+ *   Tenant/Domain/Product: `<level dir>/.superschema/<slug>.superschema.yaml`
+ *   product-scoped Entity/Event: `<product dir>/<slug>/<version>/.superschema/<slug>.superschema.yaml`
+ *   every other kind, and entities/events without a product: `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml`
+ */
+export function canonicalPath(base: string, d: CanonicalDocument, slug: string = documentSlug(d)): string {
+  const { tenantSlug: tenant, domainSlug: domain, productSlug: product } = d.scope;
+  if (d.kind === "Tenant") return levelLogicalPath(base, { tenant });
+  if (d.kind === "Domain") return levelLogicalPath(base, { tenant, domain });
+  if (d.kind === "Product") return levelLogicalPath(base, { tenant, domain, product });
+  if (!d.version) throw new GitOpsError(`A ${d.kind} document needs a version`);
+  if ((d.kind === "Entity" || d.kind === "Event") && domain && product)
+    return `${versionDir(base, { tenant, domain, product, schema: slug }, d.version)}/${logicalSourceName(slug, "superschema")}`;
+  return sharedTypePath(base, { tenant, domain, product }, d.kind, slug, d.version);
+}
+/** A canonical document file: `…/.superschema/…/<slug>.superschema.yaml`. Level files, payloads and generated files never match. */
+export const isCanonicalPath = (path: string): boolean => /(?:^|\/)\.superschema\/(?:[^/]+\/)*[a-z0-9]+(?:-[a-z0-9]+)*\.superschema\.yaml$/.test(path);
+/** The slug a stored path carries for `d`, when it is laid out like `d` under another slug (a renamed released object). */
+function storedSlug(base: string, d: CanonicalDocument, path: string): string | undefined {
+  const file = path.split("/").pop() ?? "";
+  const slug = file.endsWith(".superschema.yaml") ? file.slice(0, -".superschema.yaml".length) : "";
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return undefined;
+  try { return canonicalPath(base, d, slug) === path ? slug : undefined; } catch { return undefined; }
 }
 export const stableVersionId = (
   d: Pick<CanonicalDocument, "kind" | "id" | "version">,
@@ -510,20 +519,10 @@ export function validateRepository(
     try {
       const document = parseCanonical(file.content);
       const expected = canonicalPath(base, document);
-      if (expected !== file.path) {
-        const a = expected.split("/"),
-          b = file.path.split("/"),
-          slugIndex = a.length - 3;
-        if (
-          document.stage !== "RELEASED" ||
-          a.length !== b.length ||
-          a.some((v, i) => i !== slugIndex && v !== b[i]) ||
-          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(b[slugIndex] ?? "")
-        )
-          throw new GitOpsError(
-            "Canonical file path does not match its scope, kind, slug and version",
-          );
-      }
+      if (expected !== file.path && (document.stage !== "RELEASED" || ["Tenant", "Domain", "Product"].includes(document.kind) || !storedSlug(base, document, file.path)))
+        throw new GitOpsError(
+          "Canonical file path does not match its scope, kind, slug and version",
+        );
       if (keys.has(objectKey(document)))
         throw new GitOpsError("Duplicate canonical object version");
       keys.add(objectKey(document));

@@ -824,7 +824,7 @@ function BindingSettings({
     [repositoryUrl, setUrl] = useState(b?.repositoryUrl ?? ""),
     [installationId, setInstallation] = useState(b?.installationId ?? (data.developmentAuth ? "0" : "")),
     [branch, setBranch] = useState(b?.branch ?? "main"),
-    [basePath, setRoot] = useState(b?.basePath ?? "superschema");
+    [basePath, setRoot] = useState(b?.basePath ?? "schemas");
   return (
     <details open={!b} className="min-w-0">
       <summary className="cursor-pointer text-sm font-medium">

@@ -84,7 +84,7 @@ const target = z
     pathTemplate: z
       .string()
       .min(1)
-      .default("artifacts/{product}/{object}/{version}/{target}"),
+      .default("{tenant}/{domain}/{product}/{object}/{version}"),
     enabled: z.boolean().default(true),
   })
   .strict();
@@ -154,7 +154,7 @@ export const GitOpsConfigSchema = z
         url: emptyOrUrl.default(""),
         installationId: z.string().regex(/^\d*$/).default(""),
         sourceBranch: branch.default("gitops/development"),
-        root: root.default("superschema"),
+        root: root.default("schemas"),
         enabled: z.boolean().default(true),
       })
       .strict()

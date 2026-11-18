@@ -38,7 +38,7 @@ repository:
   url: "" # REQUIRED: https://github.com/<organization>/<repository>
   installationId: "" # REQUIRED for github-app; unused in development-token mode
   sourceBranch: gitops/development
-  root: superschema # empty string means repository root
+  root: schemas # empty string means repository root
   enabled: true
 
 scope:
@@ -71,14 +71,14 @@ products: []
 #   repositoryUrl: https://github.com/<organization>/<another-repository>
 #   installationId: "<installation-id>"
 #   branch: gitops/development
-#   basePath: superschema # supports "" for repository-root mode
+#   basePath: schemas # supports "" for repository-root mode
 #   stages: [...] # same shape as workflow.stages
 #   targets:       # optional artifact repository override
 #     - target: json-schema
 #       repositoryUrl: https://github.com/<organization>/<artifact-repository>
 #       installationId: "<installation-id>"
 #       branch: main
-#       pathTemplate: artifacts/{product}/{object}/{version}/{target}
+#       pathTemplate: "{tenant}/{domain}/{product}/{object}/{version}"
 #       enabled: true
 
 worker:
