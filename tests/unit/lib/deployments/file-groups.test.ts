@@ -15,19 +15,40 @@ const files = [
 ];
 
 describe("groupPlanFiles", () => {
-  it("puts schema files first, then one group per generator in manifest order", () => {
+  it("puts schema files first, then one group per generator in manifest order, then the logical source", () => {
     const groups = groupPlanFiles(files);
     expect(groups.map((g) => [g.key, g.label, g.files.map((f) => f.path.slice(root.length + 1))])).toEqual([
-      ["schema", "Schema files", ["asyncapi.yaml", ".superschema/asyncapi.manifest.json", ".superschema/codegen.manifest.json"]],
+      ["schema", "Schema files", ["asyncapi.yaml"]],
       ["code", "Java · Code generator (provider)", ["generated/code/src/A.java"]],
       ["modelina-typescript", "TypeScript models · Modelina", ["generated/modelina-typescript/AccountChanged.ts"]],
+      ["logical", "Super Schema source", [".superschema/asyncapi.manifest.json", ".superschema/codegen.manifest.json"]],
     ]);
   });
-  it("returns one schema group without a codegen manifest", () => {
+  it("groups level configuration and referenced contracts outside the version directory", () => {
+    const V = "schemas/acme/identity/accounts/account/1.0.0";
+    const groups = groupPlanFiles([
+      { path: `${V}/account.schema.avsc`, content: "" },
+      { path: `${V}/.superschema/avro.manifest.json`, content: '{"payloadFile":"account.schema.avsc"}' },
+      { path: `${V}/.superschema/account.tsp`, content: "" },
+      { path: "schemas/acme/acme.tenant.yaml", content: "" },
+      { path: "schemas/acme/identity/identity.domain.yaml", content: "" },
+      { path: "schemas/acme/identity/accounts/accounts.product.yaml", content: "" },
+      { path: "schemas/acme/identity/accounts/account/account.yaml", content: "" },
+      { path: "schemas/acme/identity/profile/address/1.0.0/address.schema.avsc", content: "" },
+      { path: "schemas/acme/identity/profile/address/address.yaml", content: "" },
+    ]);
+    expect(groups.map((g) => [g.key, g.files.map((f) => f.path)])).toEqual([
+      ["schema", [`${V}/account.schema.avsc`]],
+      ["logical", [`${V}/.superschema/avro.manifest.json`, `${V}/.superschema/account.tsp`]],
+      ["configuration", ["schemas/acme/acme.tenant.yaml", "schemas/acme/identity/identity.domain.yaml", "schemas/acme/identity/accounts/accounts.product.yaml", "schemas/acme/identity/accounts/account/account.yaml"]],
+      ["references", ["schemas/acme/identity/profile/address/1.0.0/address.schema.avsc", "schemas/acme/identity/profile/address/address.yaml"]],
+    ]);
+  });
+  it("returns one schema group without a manifest", () => {
     expect(groupPlanFiles(files.slice(0, 1))).toEqual([{ key: "schema", label: "Schema files", files: files.slice(0, 1) }]);
   });
   it("ignores an unreadable manifest", () => {
-    expect(groupPlanFiles([{ path: "a/.superschema/codegen.manifest.json", content: "{" }])).toHaveLength(1);
+    expect(groupPlanFiles([{ path: "a/.superschema/codegen.manifest.json", content: "{" }])).toHaveLength(2);
   });
 });
 

@@ -97,13 +97,10 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
     </FieldGroup>
     <fieldset className="min-w-0 rounded-md border border-border p-3"><legend className="px-1 text-sm font-medium">Supported targets</legend><FieldGroup className="grid gap-3 sm:grid-cols-2">{targets.map((target) => <label key={target.value} className="flex items-center gap-2 text-sm"><Checkbox checked={supportedTargets.includes(target.value)} onChange={(e) => setSupportedTargets((current) => e.target.checked ? [...current, target.value] : current.filter((key) => key !== target.value))} />{target.label}</label>)}</FieldGroup>{!supportedTargets.length && <p className="mt-2 text-xs text-muted-foreground">Select at least one target. Each deployment chooses one target and published version.</p>}</fieldset>
     {method === "git" && <FieldGroup>
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.eventContract} onChange={(e) => setSettings((s) => ({ ...s, eventContract: e.target.checked }))} />Prepare an Event Schema Central contract bundle</label>
-      {settings.eventContract && <FieldGroup className="grid sm:grid-cols-2">
-        <Field id="workflow-kind" label="Contract kind"><Choice id="workflow-kind" value={settings.contractKind} options={[{ value: "Topic", label: "Event topic" }, { value: "Entity", label: "Reusable entity" }]} onChange={(v) => setSettings((s) => ({ ...s, contractKind: v as "Topic" | "Entity" }))} /></Field>
-        <Field id="workflow-change" label="Contract change"><Choice id="workflow-change" value={settings.change} options={[{ value: "create", label: "Create contract" }, { value: "new-version", label: "Add snapshot version" }, { value: "update-snapshot", label: "Update snapshot" }]} onChange={(v) => setSettings((s) => ({ ...s, change: v as WorkflowSettings["change"] }))} /></Field>
-      </FieldGroup>}
+      <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.eventContract} onChange={(e) => setSettings((s) => ({ ...s, eventContract: e.target.checked }))} />Validate with the repository's Event Schema Central toolkit</label>
+      {settings.eventContract && <p className="text-xs text-muted-foreground">The PR files are written under schemas/ and checked by the destination's own validate and evolution gates before the PR is opened.</p>}
     </FieldGroup>}
-    {method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref="/admin/workflows/codegen" />}
+    {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref="/admin/workflows/codegen" />}
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
     <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>

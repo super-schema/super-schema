@@ -116,16 +116,19 @@ Keep the worker running alongside the web application. Signed webhooks enqueue j
 An empty root owns the repository root. `contracts/catalog` owns only that folder. Every source, artifact, owner fragment and environment write is confined to the configured root. Application operations close PRs when discarded; they do not delete repositories or existing branches.
 
 ```text
-<root>/tenant.yaml
-<root>/domains/<domain>/domain.yaml
-<root>/domains/<domain>/products/<product>/product.yaml
-<root>/domains/<domain>/products/<product>/entities/<entity>/1.0.0_snapshot/entity.yaml
-<root>/domains/<domain>/products/<product>/events/<event>/1.0.0_snapshot/event.yaml
-<root>/artifacts/<product>/<object>/<version>/<target>/...
+<root>/<tenant>/.superschema/<tenant>.superschema.yaml
+<root>/<tenant>/<domain>/.superschema/<domain>.superschema.yaml
+<root>/<tenant>/<domain>/<product>/.superschema/<product>.superschema.yaml
+<root>/<tenant>/<domain>/<product>/<entity>/1.0.0_snapshot/.superschema/<entity>.superschema.yaml
+<root>/<tenant>/<domain>/<product>/<event>/1.0.0_snapshot/.superschema/<event>.superschema.yaml
+<root>/<tenant>/<domain>/<product>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml
+<root>/<tenant>/<domain>/<product>/<object>/<version>/…   # artifact targets
 <root>/environments/<product>/<environment>.json
 ```
 
-Shared definitions use their tenant/domain scope and kind collection. Manifests carry stable identities; product manifests also carry owners and workflow settings. IDs survive renames. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
+The full layout, including level configuration files and deployment PRs, is described in [repository-layout.md](repository-layout.md).
+
+Shared definitions (traits, enums, scalars, …) live under their owning level's `.superschema/<kinds>/` directory. Manifests carry stable identities; product manifests also carry owners and workflow settings. IDs survive renames. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
 
 The canonical schema supports entities, events, traits, enums, scalars, unions, services, interfaces, models and decorators. Frozen version rows and reference pins travel with the source; generated schema caches do not. Hand-edited YAML is validated before the read projection changes. Invalid files appear as index errors while the last successful projection remains readable.
 

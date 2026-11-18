@@ -48,11 +48,6 @@ export function WorkflowVariablesFields({ method, settings, onChange, referenceJ
         <DeploymentField id="workflow-contract-version" label="Destination contract version"><Input id="workflow-contract-version" value={settings.contractVersion} onChange={(e) => set("contractVersion", e.target.value)} /></DeploymentField>
         <DeploymentField id="workflow-title" label={generatedTitle ? "PR title" : "PR title (optional)"}><Input id="workflow-title" maxLength={250} value={settings.title} onChange={(e) => set("title", e.target.value)} />{generatedTitle && onResetTitle && <Button variant="ghost" size="sm" className="self-start" onClick={onResetTitle}>Reset to generated</Button>}</DeploymentField>
       </FieldGroup>
-      {settings.eventContract && <>
-        <DeploymentField id="workflow-metadata" label="Version metadata (YAML)"><Textarea id="workflow-metadata" value={settings.metadata} onChange={(e) => set("metadata", e.target.value)} rows={4} /></DeploymentField>
-        <DeploymentField id="workflow-example" label="Valid example (CloudEvent for a topic, payload for an entity)"><Textarea id="workflow-example" value={settings.example} onChange={(e) => set("example", e.target.value)} rows={5} /></DeploymentField>
-        <DeploymentField id="workflow-topic" label="Topic configuration (YAML, optional)"><Textarea id="workflow-topic" value={settings.topicConfig} onChange={(e) => set("topicConfig", e.target.value)} rows={3} /></DeploymentField>
-      </>}
     </>}
     {method === "registry" && <>
       <DeploymentField id="workflow-subject" label="Registry subject"><Input id="workflow-subject" value={settings.subject} onChange={(e) => set("subject", e.target.value)} placeholder="account-activation-value" /></DeploymentField>

@@ -8,7 +8,7 @@ vi.mock("@/lib/deployments/event-contract", () => ({ prepareEventContract: h.eve
 import { deliverPrepared, prepareDelivery } from "@/lib/deployments/adapters";
 const entity = { id: "account", name: "Account", tenant: "tenant", domain: "identity", product: "accounts", schema: "account" };
 const bundle = () => freezeArtifact(entity, "avro", { version: 3, status: "published", output: '{"type":"record","name":"Account","fields":[]}', entityVersion: 2, generatedAt: "2026-11-10" });
-const files = [{ path: "schemas/tenant/identity/accounts/product-manifest.json", content: '{"version":2}\n' }, { path: "schemas/tenant/identity/accounts/account/1.0.0_snapshot/account.avsc", content: '{"name":"Account"}\n' }];
+const files = [{ path: "product-manifest.json", content: '{"version":2}\n' }];
 const baseline = [{ path: files[0].path, content: '{"version":1}\n' }];
 beforeEach(() => {
   vi.clearAllMocks(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-12T18:30:00Z")); h.branchExists.mockResolvedValue(false); h.verify.mockResolvedValue({}); h.base.mockResolvedValue("base-sha");
@@ -19,15 +19,21 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 const prepare = (title = "") => prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ eventContract: true, title }), revision: 1, environment: "staging" }, { authType: "none" });
-it("freezes the complete PR file set, before-content and generated title, and sends those exact files", async () => {
+it("validates the layout-rendered files with the repository toolkit and adds the files its gates regenerate", async () => {
   const plan = await prepare();
-  expect(plan.baseSha).toBe("base-sha");
-  expect(plan.files).toEqual(files);
-  expect(plan.fileChanges).toEqual([{ path: files[0].path, status: "modified", before: baseline[0].content }, { path: files[1].path, status: "added" }]);
+  const V = "schemas/tenant/identity/accounts/account/1.0.0_snapshot";
+  expect(plan.files!.map((f) => f.path)).toEqual([`${V}/.superschema/avro.manifest.json`, `${V}/account.schema.avsc`, "product-manifest.json"]);
+  expect(h.event).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ files: expect.arrayContaining([expect.objectContaining({ path: `${V}/account.schema.avsc` })]) }));
+  expect(plan.validation).toContain("Contract validated");
+  expect(plan.fileChanges).toEqual([{ path: `${V}/.superschema/avro.manifest.json`, status: "added" }, { path: `${V}/account.schema.avsc`, status: "added" }, { path: files[0].path, status: "modified", before: baseline[0].content }]);
   expect(plan.settings.title).toBe("Publish account: avro v3 → staging (1.0.0_snapshot)");
   expect(h.deliver).not.toHaveBeenCalled();
   await deliverPrepared("run", "git", plan, { authType: "none" }, "intent");
   expect(h.deliver).toHaveBeenCalledWith(expect.objectContaining({ baseSha: "base-sha", files: plan.files, title: plan.settings.title }));
+});
+it("requires the schemas/ root for Event Schema Central validation", async () => {
+  await expect(prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "contracts", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ eventContract: true }), revision: 1, environment: "staging" }, { authType: "none" })).rejects.toThrow(/schemas\//);
+  expect(h.event).not.toHaveBeenCalled();
 });
 it("uses an edited title in both the preview and submitted PR", async () => {
   const plan = await prepare("Review account contract");

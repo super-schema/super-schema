@@ -328,7 +328,8 @@ describe("event deployments share the durable delivery pipeline", () => {
   });
   it("rejects unknown versions, wrong targets, products and revoked roles", async () => {
     const id = await setup();
-    await expect(saveProductDeploymentWorkflow("product", { name: "Wrong packaging", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: { eventContract: true } }, ctx())).rejects.toThrow(/generic Git or API/);
+    // Event Schema Central validation now applies to events too: the workflow saves.
+    await expect(saveProductDeploymentWorkflow("product", { name: "ESC validated", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: { eventContract: true } }, ctx())).resolves.toBeTruthy();
     await expect(previewDeployment(subject, input(id, 99), ctx())).rejects.toThrow(/released or snapshot/);
     await expect(previewDeployment(subject, { ...input(id), format: "avro" }, ctx())).rejects.toThrow(/does not support/);
     await expect(getDeploymentWorkspace({ ...subject, productId: "foreign" }, ctx())).rejects.toThrow(/not found/);

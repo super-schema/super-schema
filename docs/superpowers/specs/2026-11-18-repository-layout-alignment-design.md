@@ -221,3 +221,25 @@ Path readers change with it: content-store discovery (`.yaml` filters,
 - Migrating repositories delivered with the old layout.
 - Product-level codegen overrides.
 - Examples for entities (until entities support example values).
+
+## Implementation notes (2026-11-18)
+
+Decisions taken while implementing, superseding the sections above where they differ:
+
+- **Avro was already self-contained** per entity file (closure emission inlines the first use of a referenced record),
+  so no merge was needed. **JSON Schema** closures (one file per entity with sibling `$ref`s) are bundled as a 2020-12
+  compound document. **Protobuf** cannot inline another package: imports are rewritten to the referenced contract's
+  positional path.
+- The frozen bundle keeps its raw closure files (registry and API delivery resolve references between them); the layout
+  is applied only when rendering Git files (`renderSchemaLayout`). Event bundles likewise keep `asyncapi.json` and
+  `asyncapi.yaml`; Git receives only `generated/<schema>.event.yaml`.
+- Referenced entity contracts are written from the root's own closure files (same emission as the inlined copy), with
+  their `<ref>.yaml` and TypeSpec source but not their tenant/domain/product level files.
+- Event PRs do not add the payload entities' contracts; `x-superschema-payload` names their path.
+- An event's logical form is its source document, `.superschema/<schema>.superschema.yaml` (events are not TypeSpec).
+- GitOps stores **every** canonical document under `.superschema/`, including Tenant/Domain/Product
+  (`<level dir>/.superschema/<slug>.superschema.yaml`); it does not write level files (deployment PRs do) or physical
+  payloads (artifact targets and PRs do). Entities/events without a product go under `<owner>/.superschema/entities|events/`.
+- The Event Schema Central adapter no longer scaffolds: it validates the layout-rendered files with the destination's
+  own gates and returns `product-manifest.json`. It requires the `schemas/` root and now applies to events too.
+- The legacy `git.service` export (pre-deployments Git sync) is unchanged.

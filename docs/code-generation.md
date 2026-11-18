@@ -12,7 +12,7 @@ published contract. Consumers then get schema and code together, reviewed togeth
    defaults are preselected and can be changed for this delivery. A default the tenant has since disabled shows as removed
    and is not sent.
 4. **Validate and preview** runs the selected generators in parallel against the frozen published `asyncapi.yaml` (never the
-   draft). Their files join the PR plan under `<domain>/<product>/<schema>/<version>/generated/<generator-id>/`, plus
+   draft). Their files join the PR plan under `<tenant>/<domain>/<product>/<schema>/<version>/generated/<language>/` (generators sharing a language add `/<role>` or `/<generator-id>`), plus
    `.superschema/codegen.manifest.json` (generator, version, options, file hashes).
 5. The review modal lists **every** file in the PR: schema files first, then one collapsible group per generator, with a
    path filter and a **Changed only** toggle. Nothing is written until you confirm.

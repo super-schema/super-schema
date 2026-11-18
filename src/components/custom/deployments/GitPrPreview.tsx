@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { fileDiff } from "@/lib/deployments/file-diff";
-import { groupPlanFiles, sourceFormatFor } from "@/lib/deployments/file-groups";
+import { groupPlanFiles, isGeneratorGroup, sourceFormatFor } from "@/lib/deployments/file-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import ChevronRight from "lucide-react/icons/chevron-right";
@@ -26,7 +26,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
   const diff = useMemo(() => selected && change ? fileDiff(change.before ?? "", selected.content) : null, [selected, change]);
   const count = plan.fileChanges?.filter((file) => file.status !== "unchanged").length;
   const groups = useMemo(() => groupPlanFiles(files), [files]);
-  const generated = groups.slice(1);
+  const generated = groups.filter(isGeneratorGroup);
   const generatedCount = generated.reduce((n, g) => n + g.files.length, 0);
   const common = commonDirectory(files.map((f) => f.path));
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(groups.map((g) => [g.key, g.files.length > 50])));
@@ -36,7 +36,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
   const visible = (file: { path: string }) => (!filter.trim() || file.path.toLowerCase().includes(filter.trim().toLowerCase())) && (!changedOnly || statusOf(file.path) !== "unchanged");
   return <div className="flex min-w-0 flex-col gap-4" data-testid="git-pr-preview">
     <div className="flex min-w-0 flex-col gap-2"><p className="break-words text-sm font-medium" data-testid="git-preview-title">{plan.settings.title}</p><p className="break-all text-sm text-muted-foreground">{plan.connectionConfig.url}</p>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="outline">{plan.connectionConfig.baseBranch}</Badge><span>←</span><span className="break-all font-mono">{plan.branch}</span><span>Base {plan.baseSha?.slice(0, 12)}</span>{generated.length ? <span>{`${files.length} files${count !== undefined ? ` · ${count} changed` : ""} · schema ${groups[0].files.length} · generated ${generatedCount} (${generated.length} ${generated.length === 1 ? "generator" : "generators"})`}</span> : <span>{files.length} files{count !== undefined ? ` · ${count} changed` : ""}</span>}</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="outline">{plan.connectionConfig.baseBranch}</Badge><span>←</span><span className="break-all font-mono">{plan.branch}</span><span>Base {plan.baseSha?.slice(0, 12)}</span>{generated.length ? <span>{`${files.length} files${count !== undefined ? ` · ${count} changed` : ""} · schema ${files.length - generatedCount} · generated ${generatedCount} (${generated.length} ${generated.length === 1 ? "generator" : "generators"})`}</span> : <span>{files.length} files{count !== undefined ? ` · ${count} changed` : ""}</span>}</div>
     </div>
     {!files.length ? <p role="alert" className="text-sm text-destructive">The Git preview has no prepared files. Validate the workflow again.</p> : <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[minmax(14rem,0.35fr)_minmax(0,1fr)]">
       <nav aria-label="Files in Git PR" className="flex min-w-0 flex-col gap-2 border-b border-border bg-muted/15 p-2 lg:border-r lg:border-b-0">

@@ -13,7 +13,10 @@ async function runPreparation(executable: string, args: string[], cwd: string, e
   if (result.code !== 0) throw new Error("Contract preparation failed");
 }
 
-/** Repository-owned code is only run for destinations an operator explicitly trusts. */
+/**
+ * Runs the destination repository's own Event Schema Central gates on the layout-rendered plan files and returns the
+ * repository-owned files they regenerate. Repository-owned code is only run for destinations an operator explicitly trusts.
+ */
 export async function prepareEventContract(client: GitHubClient, plan: PreparedPlan): Promise<{ files: ArtifactFile[]; validation: string[] }> {
   const repo = `${client.repository.host}/${client.repository.owner}/${client.repository.repo}`.toLowerCase();
   if (!(process.env.DEPLOYMENT_EVENT_REPOSITORIES ?? "").split(",").map((r) => r.trim().toLowerCase().replace(/\.git$/, "")).includes(repo)) throw new DeliveryError("An operator must approve this contract repository in DEPLOYMENT_EVENT_REPOSITORIES before its validators can run");
@@ -35,7 +38,7 @@ export async function prepareEventContract(client: GitHubClient, plan: PreparedP
     await mkdir(path.join(directory, "tools"), { recursive: true });
     await symlink(path.join(toolkit, "tools/node_modules"), path.join(directory, "tools/node_modules"), "dir");
     const input = path.join(directory, ".superschema-input.json");
-    await writeFile(input, JSON.stringify({ bundle: plan.bundle, settings: plan.settings, baseBranch: plan.connectionConfig.baseBranch }));
+    await writeFile(input, JSON.stringify({ files: plan.files ?? [], contractVersion: plan.settings.contractVersion }));
     const output = path.join(directory, ".superschema-output.json");
     const env: NodeJS.ProcessEnv = { NODE_ENV: "production", PATH: process.env.PATH, LANG: "C.UTF-8", PYTHONDONTWRITEBYTECODE: "1", HOME: directory, DEPLOYMENT_INPUT: input, DEPLOYMENT_OUTPUT: output };
     try {
@@ -46,7 +49,8 @@ export async function prepareEventContract(client: GitHubClient, plan: PreparedP
       throw new DeliveryError(detail);
     }
     const report = JSON.parse(await readFile(output, "utf8")) as { files: ArtifactFile[]; validation: string[] };
-    validateFiles(report.files);
+    // Only repository-owned files the gates regenerate (product-manifest.json); none is fine.
+    if (report.files.length) validateFiles(report.files);
     return report;
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

@@ -35,12 +35,10 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
     plan.baseSha = await client.base(plan.connectionConfig.baseBranch);
     plan.branch = await availableBranch(client, { schema: input.bundle.entity.schema, contractVersion: plan.settings.contractVersion, date: branchDate() });
     const existing = await client.tree(plan.baseSha);
-    if (input.settings.eventContract) {
-      if (input.config.gitRoot) throw new DeliveryError("The Event Schema Central adapter requires its own repository root; use a generic Git workflow for a scoped GitOps folder");
-      const prepared = await prepareEventContract(client, plan);
-      plan.files = prepared.files; plan.validation.push(...prepared.validation);
-    } else {
-      const layout = renderSchemaLayout(input.bundle, input.settings.contractVersion, input.config.gitRoot);
+    // Event Schema Central catalogs live under `schemas/`; its gates validate the same layout-rendered files.
+    if (input.settings.eventContract && (input.config.gitRoot ?? "schemas") !== "schemas") throw new DeliveryError("Event Schema Central validation requires the repository root schemas/");
+    {
+      const layout = renderSchemaLayout(input.bundle, input.settings.contractVersion, input.settings.eventContract ? "schemas" : input.config.gitRoot);
       validateFiles(layout.files);
       plan.files = layout.files;
       plan.validation.push(...layout.notes);
@@ -88,6 +86,11 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
         });
       }
       plan.validation.push("Tenant/domain/product/schema/version layout validated under the repository root");
+      if (input.settings.eventContract) {
+        const prepared = await prepareEventContract(client, plan);
+        plan.files = [...plan.files.filter((f) => !prepared.files.some((p) => p.path === f.path)), ...prepared.files];
+        plan.validation.push(...prepared.validation);
+      }
     }
     // Schema files (≤ DELIVERY_LIMITS) and generated files (≤ codegenTotals) were each validated; the union may use both budgets.
     validateFiles(plan.files, input.codegen?.selection.length && input.bundle.subjectKind === "event" ? { maxFiles: DELIVERY_LIMITS.maxFiles + codegenTotals().maxFiles, maxBytes: DELIVERY_LIMITS.maxBytes + codegenTotals().maxBytes } : DELIVERY_LIMITS);

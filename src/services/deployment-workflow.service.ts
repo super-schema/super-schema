@@ -367,7 +367,6 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
   const tenantId = product.domain.tenantId, input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(product.domain.tenant.deploymentEnvironments, input.environment);
   if (input.supportedTargets.some((key) => key !== "asyncapi" && !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
-  if (input.supportedTargets.includes("asyncapi") && input.settings.eventContract) return asError("AsyncAPI contracts use generic Git or API delivery; disable Event Schema Central payload packaging for this workflow");
   const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), product.domain.tenant.deploymentTargetMethods);
@@ -441,7 +440,6 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, environment);
   const settings = WorkflowSettingsSchema.parse({ ...WorkflowSettingsSchema.parse(workflow.settings), ...input.variables });
   if (entity.subjectKind === "event") {
-    if (settings.eventContract) return asError("Use a generic Git or API workflow for AsyncAPI contracts");
     if (!input.variables?.contractVersion) settings.contractVersion = bundle.versionLabel!;
   }
   const baseConfig = destination(connection.config, methodOf(connection));
@@ -462,7 +460,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     ? await eventCodegen(entity, input.version, settings.codegen, bundle)
     : undefined;
   // The positional Git layout also writes level files, logical sources and referenced contracts (repository-layout spec).
-  if (methodOf(connection) === "git" && !settings.eventContract) {
+  if (methodOf(connection) === "git") {
     try {
       bundle.layout = entity.subjectKind === "event"
         ? await eventLayoutContext(entity, input.version)

@@ -3,6 +3,9 @@ import { CODEGEN_MANIFEST, type CodegenManifest } from "@/lib/codegen/plan-manif
 import type { ArtifactFile } from "./contracts";
 
 export type PlanFileGroup = { key: string; label: string; files: ArtifactFile[] };
+/** Groups that are not a code generator's output. */
+export const LAYOUT_GROUP_KEYS: ReadonlySet<string> = new Set(["schema", "logical", "configuration", "references"]);
+export const isGeneratorGroup = (g: PlanFileGroup) => !LAYOUT_GROUP_KEYS.has(g.key);
 
 function readManifest(files: readonly ArtifactFile[]): { root: string; manifest: CodegenManifest } | null {
   const file = files.find((f) => f.path === CODEGEN_MANIFEST || f.path.endsWith(`/${CODEGEN_MANIFEST}`));
@@ -22,16 +25,38 @@ function generatorLabel(g: CodegenManifest["generators"][number]): string {
   return `${language}${label}${role}`;
 }
 
-/** PR review grouping: schema files first, then one group per generator, in codegen-manifest order. */
+/** The contract version directory of a plan (`…/<schema>/<version>/`), from its `.superschema/*.manifest.json`; undefined when unknown. */
+function versionRoot(files: readonly ArtifactFile[]): string | undefined {
+  const marker = files.find((f) => /(?:^|\/)\.superschema\/[a-z0-9-]+\.manifest\.json$/.test(f.path));
+  return marker ? marker.path.slice(0, marker.path.lastIndexOf(".superschema/")) : undefined;
+}
+
+/**
+ * PR review grouping on the repository layout: schema files of the version first, one group per generator in codegen-manifest
+ * order, then the version's Super Schema source (`.superschema/`), level configuration files, and referenced contracts.
+ */
 export function groupPlanFiles(files: readonly ArtifactFile[]): PlanFileGroup[] {
   const found = readManifest(files);
+  const root = versionRoot(files);
   const generators = (found?.manifest.generators ?? []).map((g) => ({ key: g.id, label: generatorLabel(g), prefix: `${found!.root}${g.dir}/`, files: [] as ArtifactFile[] }));
-  const schema: ArtifactFile[] = [];
+  const schema: ArtifactFile[] = [], logical: ArtifactFile[] = [], configuration: ArtifactFile[] = [], references: ArtifactFile[] = [];
+  // `<schema>/<schema>.yaml` of the deployed schema: the directory above the version directory.
+  const schemaDir = root?.replace(/[^/]+\/$/, "");
+  const schemaConfig = schemaDir ? `${schemaDir}${schemaDir.split("/").at(-2)}.yaml` : undefined;
   for (const file of files) {
     const owner = generators.find((g) => file.path.startsWith(g.prefix));
-    (owner ? owner.files : schema).push(file);
+    if (owner) owner.files.push(file);
+    else if (root === undefined || file.path.startsWith(root)) (root !== undefined && file.path.startsWith(`${root}.superschema/`) ? logical : schema).push(file);
+    else if (file.path === schemaConfig || /\.(?:tenant|domain|product)\.yaml$/.test(file.path)) configuration.push(file);
+    else references.push(file);
   }
-  return [{ key: "schema", label: "Schema files", files: schema }, ...generators.filter((g) => g.files.length).map(({ key, label, files: f }) => ({ key, label, files: f }))];
+  return [
+    { key: "schema", label: "Schema files", files: schema },
+    ...generators.filter((g) => g.files.length).map(({ key, label, files: f }) => ({ key, label, files: f })),
+    ...(logical.length ? [{ key: "logical", label: "Super Schema source", files: logical }] : []),
+    ...(configuration.length ? [{ key: "configuration", label: "Configuration", files: configuration }] : []),
+    ...(references.length ? [{ key: "references", label: "Referenced contracts", files: references }] : []),
+  ];
 }
 
 const SOURCE = /\.(java|kt|kts|scala|ts|tsx|js|mjs|cjs|py|go|cs|rs|php|rb|swift|dart|md|html|htm|gradle|xml|properties|toml|mod|csproj|sln)$/i;
