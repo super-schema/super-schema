@@ -2,10 +2,9 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { AttributeControl } from "@/components/custom/FieldAttributes/AttributeControl";
-import { Markdown } from "@/features/events/builder/template/markdown";
+import { MarkdownEditor } from "@/components/custom/MarkdownEditor";
 import { getTypeInfo } from "@/lib/data-types";
 import { valueConstraintErrors } from "@/lib/field-attributes";
 import {
@@ -35,7 +34,6 @@ export function DocumentationPanel({
   onDescriptionChange,
   legacyDocumentation,
 }: Props) {
-  const [preview, setPreview] = useState(false);
   const [typedExample, setTypedExample] = useState<{
     stored: unknown;
     text: string;
@@ -63,35 +61,17 @@ export function DocumentationPanel({
   return (
     <FieldGroup>
       {onDescriptionChange && (
-        <>
           <AttributeControl
             label="Description"
             help="One description shared by both editors and generated schemas. Markdown is supported."
           >
-            <Textarea
+            <MarkdownEditor
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
               rows={4}
+              previewLabel="Description preview"
             />
           </AttributeControl>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-pressed={preview}
-            onClick={() => setPreview(!preview)}
-          >
-            {preview ? "Hide preview" : "Preview description"}
-          </Button>
-          {preview && (
-            <div
-              className="min-w-0 break-words rounded-md border border-border p-3"
-              aria-label="Description preview"
-            >
-              <Markdown source={description || "No description"} />
-            </div>
-          )}
-        </>
       )}
       {history.length > 0 && (
         <details className="min-w-0 text-xs">
@@ -173,33 +153,19 @@ export function DescriptionEditor({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const [preview, setPreview] = useState(false);
   return (
     <FieldGroup>
       <AttributeControl
         label="Description"
         help="Shared with generated schemas. Markdown is supported."
       >
-        <Textarea
+        <MarkdownEditor
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={3}
+          previewLabel="Description preview"
         />
       </AttributeControl>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-pressed={preview}
-        onClick={() => setPreview(!preview)}
-      >
-        {preview ? "Hide description preview" : "Preview description"}
-      </Button>
-      {preview && (
-        <div aria-label="Description preview" className="min-w-0 break-words">
-          <Markdown source={value || "No description"} />
-        </div>
-      )}
     </FieldGroup>
   );
 }

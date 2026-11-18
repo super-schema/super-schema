@@ -370,7 +370,7 @@ describe("SchemasTab: Stage Emit shows one toast for the whole run", () => {
     asMock(getSchemaVersionsActionMock).mockResolvedValue({ success: true, schemaVersions: {} });
     asMock(generateSchemaActionMock).mockImplementation(async (_entityId: string, target: string) => answers[target]);
     render(<SchemasTab {...baseProps} />);
-    (await screen.findByText("Generate selected formats")).click();
+      (await screen.findByText("Generate all")).click();
     (await screen.findByText("Emit all three")).click();
     await waitFor(() => expect(generateSchemaActionMock).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(toastsShown()).toBeGreaterThan(0));

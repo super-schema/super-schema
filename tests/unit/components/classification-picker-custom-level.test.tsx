@@ -16,9 +16,10 @@ describe("ClassificationPicker", () => {
     expect(screen.getByText("PII")).toBeTruthy();
   });
 
-  it("shows no value as the Class 3 default", () => {
+  it("uses the same Sensitive label for the default and puts the class in the tooltip", () => {
     render(<ClassificationPicker value={null} onChange={() => {}} />);
-    expect(screen.getByText("Class 3")).toBeTruthy();
+    expect(screen.getByText("Sensitive")).toBeTruthy();
+    expect(screen.getByRole("button").getAttribute("title")).toBe("Class 3 — Sensitive (default)");
   });
 
   it("shows a level outside the scale verbatim, not as Sensitive", () => {

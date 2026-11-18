@@ -12,7 +12,8 @@ it("links every workflow section and marks the current one", () => {
   h.pathname = "/admin/workflows/gitops";
   render(<WorkflowsNav />);
   const nav = screen.getByRole("navigation", { name: "Workflow settings" });
-  expect(nav.querySelectorAll("a")).toHaveLength(4);
+  expect(nav.querySelectorAll("a")).toHaveLength(5);
+  expect(screen.getByRole("link", { name: /Code generation/ })).toHaveAttribute("href", "/admin/workflows/codegen");
   expect(screen.getByRole("link", { name: /Environments/ })).toHaveAttribute("href", "/admin/workflows/environments");
   expect(screen.getByRole("link", { name: /Connections/ })).not.toHaveAttribute("aria-current");
   expect(screen.getByRole("link", { name: /GitOps/ })).toHaveAttribute("aria-current", "page");

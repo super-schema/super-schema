@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { OPERATION_DETAILS_INCLUDE } from "@/lib/api-operations/records";
 import { notFound } from "next/navigation";
 import { can, canListDomain, canListProduct } from "@/lib/access";
@@ -61,6 +62,7 @@ export default async function DomainProductsPage({ params }: Props) {
   const rowsIf = <T,>(allowed: boolean, load: () => Promise<T[]>): Promise<T[]> => (allowed ? load() : Promise.resolve([] as T[]));
 
   const [
+    authoring,
     tiers,
     enums,
     scalars,
@@ -71,6 +73,7 @@ export default async function DomainProductsPage({ params }: Props) {
     tenantUnions,
     traits,
   ] = await Promise.all([
+    loadEventAuthoringConfiguration(tenantId),
     prisma.productTier.findMany({ orderBy: { sortOrder: "asc" } }),
     rowsIf(readDomain, () => prisma.sharedEnum.findMany({ where: { domainId: resolved.id, productId: null }, orderBy: { name: "asc" } })),
     rowsIf(readDomain, () => prisma.customScalar.findMany({ where: { domainId: resolved.id, productId: null }, orderBy: { name: "asc" } })),
@@ -114,6 +117,7 @@ export default async function DomainProductsPage({ params }: Props) {
 
   return (
     <DomainTabs
+      apisEnabled={authoring.apis === true}
       domain={{
         id: resolved.id,
         name: resolved.name,
@@ -130,7 +134,7 @@ export default async function DomainProductsPage({ params }: Props) {
           isSystem: p.isSystem,
           entityCount: p._count.entities,
           dataTypeCount: productDataTypeCount(p._count),
-          apiCount: p._count.services,
+          apiCount: authoring.apis === true ? p._count.services : 0,
           eventsAssets: {
             traits: p._count.traits,
             eventSpecs: p._count.eventSpecs,

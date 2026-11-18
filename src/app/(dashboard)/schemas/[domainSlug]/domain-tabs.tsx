@@ -47,6 +47,7 @@ function tabDomId(id: DomainPageTab) {
 const PANEL_CLASS = "text-[length:inherit]";
 
 export interface DomainTabsProps {
+  apisEnabled?: boolean;
   domain: { id: string; name: string; slug: string; description: string };
   /** Everything ProductGrid needs besides the domain identity. */
   productGridProps: { products: ProductGridItem[]; tiers: TierOption[] };
@@ -65,6 +66,7 @@ export interface DomainTabsProps {
 }
 
 export function DomainTabs({
+  apisEnabled = false,
   domain,
   productGridProps,
   dataTypes,
@@ -73,12 +75,16 @@ export function DomainTabs({
   traits,
 }: DomainTabsProps) {
   const tabParam = useSearchParams().get("tab");
-  const [activeTab, setActiveTab] = useState<DomainPageTab>(normalizeDomainTab(tabParam));
+  const requestedTab = normalizeDomainTab(tabParam);
+  const availableTab = requestedTab === "apis" && !apisEnabled ? "products" : requestedTab;
+  const [activeTab, setActiveTab] = useState<DomainPageTab>(availableTab);
 
   // Follow external URL changes (sidebar links, back/forward).
   useEffect(() => {
-    setActiveTab(normalizeDomainTab(tabParam));
-  }, [tabParam]);
+    // The History API is the external navigation source; local tab clicks also update this optimistic selection.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveTab(availableTab);
+  }, [availableTab]);
 
   function hrefFor(tab: DomainPageTab) {
     if (tab === "data-types") {
@@ -130,7 +136,7 @@ export function DomainTabs({
           aria-label={`${domain.name} sections`}
           className="mb-space-6 w-full justify-start border-b border-border"
         >
-          {TABS.map((tab) => (
+          {TABS.filter((tab) => tab.id !== "apis" || apisEnabled).map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">
               <tab.icon className="w-4 h-4" aria-hidden="true" />
               {tab.label}
@@ -158,14 +164,14 @@ export function DomainTabs({
           />
         </TabsContent>
 
-        <TabsContent value="apis" className={PANEL_CLASS}>
+        {apisEnabled && <TabsContent value="apis" className={PANEL_CLASS}>
           <DomainApisTab
             domainId={domain.id}
             target={target}
             services={services}
             entities={[]}
           />
-        </TabsContent>
+        </TabsContent>}
 
         <TabsContent value="traits" className={PANEL_CLASS}>
           <TraitsTab target={target} domainSlug={domain.slug} data={traits ?? EMPTY_TRAITS_TAB} />

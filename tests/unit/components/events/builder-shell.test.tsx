@@ -36,28 +36,29 @@ function deferred<T>() {
 }
 
 describe("EventBuilder: outline", () => {
-  it("renders the seven outline nodes in order with their item counts (Metadata has none)", () => {
+  it("renders the outline without a duplicate Message properties entry", () => {
     renderBuilder();
-    const nodes = ["metadata", "servers", "channels", "messages", "operations", "traits", "advanced"];
+    const nodes = ["metadata", "servers", "channels", "messages", "operations", "advanced"];
     const outline = within(screen.getByRole("navigation", { name: "Event outline" }));
     expect(outline.getAllByRole("button").map((b) => b.getAttribute("data-testid"))).toEqual(nodes.map((n) => `outline-${n}`));
     expect(nodes.map((n) => button(`outline-${n}`).textContent)).toEqual([
       expect.stringContaining("Metadata"), expect.stringContaining("Servers"), expect.stringContaining("Channels"),
-      expect.stringContaining("Messages"), expect.stringContaining("Operations"), expect.stringContaining("Message properties"), expect.stringContaining("Advanced"),
+      expect.stringContaining("Messages"), expect.stringContaining("Operations"), expect.stringContaining("Advanced"),
     ]);
     expect(screen.getByTestId("outline-count-servers").textContent).toBe("2");
     expect(screen.getByTestId("outline-count-channels").textContent).toBe("2");
     expect(screen.getByTestId("outline-count-messages").textContent).toBe("1");
     expect(screen.getByTestId("outline-count-operations").textContent).toBe("1");
     // the sample document has no traits and no security schemes
-    expect(screen.getByTestId("outline-count-traits").textContent).toBe("0");
+    expect(screen.queryByTestId("outline-traits")).toBeNull();
+    expect(button("jump-open").compareDocumentPosition(screen.getByTestId("builder-outline")) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     expect(screen.getByTestId("outline-count-advanced").textContent).toBe("0");
     expect(screen.queryByTestId("outline-count-metadata")).toBeNull();
   });
 
   it("uses real buttons, and only the active section carries aria-current", () => {
     renderBuilder({ section: "servers" });
-    for (const s of ["metadata", "servers", "channels", "messages", "operations", "traits", "advanced"]) {
+    for (const s of ["metadata", "servers", "channels", "messages", "operations", "advanced"]) {
       expect(button(`outline-${s}`).tagName).toBe("BUTTON");
       expect(button(`outline-${s}`).getAttribute("type")).toBe("button");
     }
@@ -173,7 +174,7 @@ describe("EventBuilder: layout", () => {
     renderBuilder();
     const labels: Record<string, string> = {
       metadata: "Metadata", servers: "Servers", channels: "Channels", messages: "Messages", operations: "Operations",
-      traits: "Message properties", advanced: "Advanced",
+      advanced: "Advanced",
     };
     for (const [section, label] of Object.entries(labels)) {
       expect(button(`outline-${section}`).getAttribute("title")).toBe(label);
@@ -596,30 +597,50 @@ describe("MetadataSection", () => {
     expect(screen.getByTestId("metadata-contact")).toBeDefined();
   });
 
-  it("every property of the AsyncAPI info object is reachable once 'More properties' is open", () => {
+  it("every property of the AsyncAPI info object but the enterprise-wide license is reachable once 'More properties' is open", () => {
     renderBuilder();
     fireEvent.click(screen.getByTestId("metadata-more-toggle"));
-    for (const f of TEMPLATES.info.fields) expect(screen.queryByTestId(`metadata-${f.key}`), `info.${f.key}`).not.toBeNull();
+    for (const f of TEMPLATES.info.fields.filter((t) => t.key !== "license")) expect(screen.queryByTestId(`metadata-${f.key}`), `info.${f.key}`).not.toBeNull();
+    expect(screen.queryByTestId("metadata-license")).toBeNull();
     expect(TEMPLATES.info.fields.map((f) => f.key)).toEqual(["title", "description", "termsOfService", "contact", "license", "tags", "externalDocs"]);
     expect(screen.queryByTestId("metadata-defaultContentType")).not.toBeNull();
   });
 
-  it("writes contact, license, terms of service and external docs into info, and removes them when emptied", () => {
+  it("writes contact, terms of service and external docs into info, and removes them when emptied", () => {
     const { probe } = renderBuilder();
     fireEvent.click(screen.getByTestId("metadata-more-toggle"));
     type(box("metadata-termsOfService"), "https://example.com/terms");
     type(box("metadata-contact-email"), "support@example.com");
-    type(box("metadata-license-name"), "Apache 2.0");
     type(box("metadata-externalDocs-url"), "https://example.com/docs");
     expect(probe.draft.doc.info).toEqual({
       title: "Orders", description: "Order events", termsOfService: "https://example.com/terms",
-      contact: { email: "support@example.com" }, license: { name: "Apache 2.0" }, externalDocs: { url: "https://example.com/docs" },
+      contact: { email: "support@example.com" }, externalDocs: { url: "https://example.com/docs" },
     });
     expect(probe.draft.problems).toEqual([]);
     type(box("metadata-contact-email"), "");
     type(box("metadata-externalDocs-url"), "");
     type(box("metadata-termsOfService"), "");
-    expect(probe.draft.doc.info).toEqual({ title: "Orders", description: "Order events", license: { name: "Apache 2.0" } });
+    expect(probe.draft.doc.info).toEqual({ title: "Orders", description: "Order events" });
+  });
+
+  it("keeps a license already in the document untouched while other metadata is edited", () => {
+    const doc = sampleDocument();
+    doc.info = { ...doc.info, license: { name: "Apache 2.0" } };
+    const { probe } = renderBuilder({ doc });
+    fireEvent.click(screen.getByTestId("metadata-more-toggle"));
+    expect(screen.queryByTestId("metadata-license")).toBeNull();
+    expect(screen.queryByTestId("metadata-other")).toBeNull();
+    type(box("metadata-contact-name"), "API Support");
+    expect(probe.draft.doc.info.license).toEqual({ name: "Apache 2.0" });
+    expect(probe.draft.doc.info.contact).toEqual({ name: "API Support" });
+  });
+
+  it("draws a contact's short fields with the label beside the input and no self-explanatory help", () => {
+    renderBuilder();
+    fireEvent.click(screen.getByTestId("metadata-more-toggle"));
+    expect(screen.getByTestId("metadata-contact-name-field").className).toContain("sm:grid");
+    expect(screen.queryByTestId("metadata-contact-hint")).toBeNull();
+    expect(screen.queryByTestId("metadata-contact-name-hint")).toBeNull();
   });
 
   it("adds a tag by typing its name", () => {

@@ -25,7 +25,6 @@ import {
   allMessageKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
-import { ExternalRefsCard } from "./ExternalRefsCard";
 import { MessagePropertiesCard } from "./MessagePropertiesCard";
 import { ItemTabs } from "./ItemTabs";
 import { duplicateMessage, removeMessageAt } from "./message-actions";
@@ -185,7 +184,6 @@ export function MessagesSection({ draft, options, selectedItem, onSelectItem, on
         </div>
       )}
 
-      <ExternalRefsCard kind="message" draft={draft} problems={problems} />
     </section>
   );
 }

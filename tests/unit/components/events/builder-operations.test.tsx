@@ -941,11 +941,13 @@ describe("OperationsSection: every AsyncAPI operation property", () => {
     expect(text("operation-prop-empty")).toContain("No operation properties on this operation yet");
   });
 
-  it("shows the optional-field help as an info tooltip", () => {
+  it("shows the optional-field help as an info tooltip, and none for fields whose label says it all", () => {
     renderSection(OperationsSection);
-    const button = screen.getByTestId("operation-summary-hint-button");
-    expect(button.getAttribute("aria-label")).toBe("About Summary");
-    expect(button.getAttribute("aria-describedby")).toBe("operation-summary-hint");
+    for (const key of ["title", "summary", "description"]) expect(screen.queryByTestId(`operation-${key}-hint-button`), key).toBeNull();
+    openCard("security");
+    const button = screen.getByTestId("operation-security-hint-button");
+    expect(button.getAttribute("aria-label")).toBe("About Security");
+    expect(button.getAttribute("aria-describedby")).toBe("operation-security-hint");
   });
 
   describe("the reply address", () => {

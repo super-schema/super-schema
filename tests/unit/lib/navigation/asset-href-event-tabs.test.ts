@@ -6,7 +6,7 @@ const ref = { kind: "event", id: "id", ...at } as const;
 
 describe("event page tabs: Versions and Used by", () => {
   it("has four tabs, in the order the page shows them", () => {
-    expect([...EVENT_TABS]).toEqual(["design", "docs", "versions", "used-by"]);
+    expect([...EVENT_TABS]).toEqual(["design", "docs", "versions", "deployments", "used-by"]);
   });
 
   it("reads ?tab=versions and ?tab=used-by", () => {

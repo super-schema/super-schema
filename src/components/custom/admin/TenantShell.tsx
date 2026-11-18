@@ -9,6 +9,7 @@ const SECTIONS = [
   { href: "/admin/tenant/storage", label: "Storage & onboarding" },
   { href: "/admin/tenant/dictionaries", label: "Dictionaries" },
   { href: "/admin/tenant/attributes", label: "Custom attributes" },
+  { href: "/admin/tenant/events", label: "Authoring" },
 ] as const;
 
 export function TenantShell({ children }: { children: React.ReactNode }) {
@@ -19,7 +20,7 @@ export function TenantShell({ children }: { children: React.ReactNode }) {
         <div className="flex flex-col gap-1">
           <h2 className="text-heading-3 text-foreground">Tenant</h2>
           <p className="text-body-small text-muted-foreground">
-            Manage domains, storage, dictionaries, and custom attributes for the active tenant.
+            Manage domains, storage, dictionaries, custom attributes, and event editing for the active tenant.
           </p>
         </div>
         <nav aria-label="Tenant configuration" className="flex flex-wrap gap-space-1 border-b border-border pb-space-2">

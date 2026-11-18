@@ -1,0 +1,32 @@
+asyncapi: 3.0.0
+info:
+  title: AccountChanged
+  version: 1.2.0
+channels:
+  accountChanged:
+    address: identity.accounts.account-changed
+    messages:
+      AccountChanged:
+        $ref: '#/components/messages/AccountChanged'
+operations:
+  onAccountChanged:
+    action: send
+    channel:
+      $ref: '#/channels/accountChanged'
+    messages:
+      - $ref: '#/channels/accountChanged/messages/AccountChanged'
+components:
+  messages:
+    AccountChanged:
+      name: AccountChanged
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/AccountChanged'
+  schemas:
+    AccountChanged:
+      type: object
+      required: [accountId, status]
+      properties:
+        accountId: { type: string }
+        status: { type: string, enum: [ACTIVE, SUSPENDED, CLOSED] }
+        changedAt: { type: string, format: date-time }

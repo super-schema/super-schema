@@ -6,7 +6,7 @@
 // follow the state.
 // Leaving with unsaved edits asks first (`useLeaveGuard` + `UnsavedChangesDialog`); tab and section switches never do.
 // The AsyncAPI code of the unsaved draft lives in the shell's right Detail Panel (see the "Code panel" block below).
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, FileCode2, Loader2, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -40,7 +40,8 @@ import type { EventPageData } from "./load-event-page";
 import { useEventPreview } from "./use-event-preview";
 import { VersionsTab } from "./VersionsTab";
 
-const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", "used-by": "Used by" };
+const EventDeploymentWorkflowsTab = lazy(() => import("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/components/DeploymentWorkflowsTab").then((m) => ({ default: m.EventDeploymentWorkflowsTab })));
+const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
 /** "asyncapi@3.0" → "AsyncAPI 3.0"; a spec type this slice has no label for is shown as stored. */
@@ -70,7 +71,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
     router.refresh();
   }, [router]);
   const draft = useEventDraft({ event, productId, saveDocument: updateEventDocumentAction, onSaved });
-  const builderOptions = useMemo(() => ({ entityOptions, libraryTraits, metadataAttributes, scope: { tenantSlug, domainId, domainSlug, productId, productSlug } }), [entityOptions, libraryTraits, metadataAttributes, tenantSlug, domainId, domainSlug, productId, productSlug]);
+  const builderOptions = useMemo(() => ({ entityOptions, libraryTraits, metadataAttributes, eventAuthoring: data.eventAuthoring, scope: { tenantSlug, domainId, domainSlug, productId, productSlug } }), [entityOptions, libraryTraits, metadataAttributes, data.eventAuthoring, tenantSlug, domainId, domainSlug, productId, productSlug]);
 
   // ----- leaving with unsaved edits -----
   // Stops guarding once the event is deleted: the page pushes `listHref` itself, and what is unsaved belongs to an event that is gone.
@@ -119,7 +120,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
   useEffect(() => {
     const href = assetHref(
       { kind: "event", id: event.id, domainSlug, productSlug },
-      { tab, section, item: item ?? undefined, version: tab === "versions" && version !== null ? version : undefined }
+      { tab, section, item: item ?? undefined, version: (tab === "versions" || tab === "deployments") && version !== null ? version : undefined }
     );
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(null, "", href);
   }, [tab, section, item, version, event.id, domainSlug, productSlug]);
@@ -311,13 +312,13 @@ function EventPageBody({ data }: { data: EventPageData }) {
       )}
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as EventTab)} className="gap-4">
-        <TabsList variant="line" activateOnFocus aria-label={`${name} sections`} className="w-full justify-start border-b border-border">
+        <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`} className="w-full justify-start border-b border-border">
           {EVENT_TABS.map((id) => (
             <TabsTrigger key={id} value={id} id={tabDomId(id)} data-testid={tabDomId(id)} className="flex-none px-4">
               {TAB_LABELS[id]}
             </TabsTrigger>
           ))}
-        </TabsList>
+        </TabsList></div>
 
         {/* Every panel exists so every tab's aria-controls resolves. Design is never unmounted (unsaved edits live in its draft); the other tabs' content is. */}
         <TabsContent value="design" keepMounted data-testid="event-panel-design" className="flex-none text-[length:inherit]">
@@ -337,8 +338,13 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="versions" keepMounted data-testid="event-panel-versions" className="flex-none text-[length:inherit]">
           {tab === "versions" && (
-            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} />
+            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} />
           )}
+        </TabsContent>
+        <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
+          {tab === "deployments" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading deployments…</p>}>
+            <EventDeploymentWorkflowsTab eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined} />
+          </Suspense>}
         </TabsContent>
         <TabsContent value="used-by" keepMounted data-testid="event-panel-used-by" className="flex-none text-[length:inherit]">
           {tab === "used-by" && <UsedByPanel subject={{ kind: "event", eventId: event.id }} title="Used by" emptyText="No other event references this one." />}

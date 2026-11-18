@@ -29,7 +29,7 @@ const SQL_START = /^(create|alter|drop)\s/i;
 
 /** The editor for `text`; `format` is the detected or chosen format when known (null while it is not, as when pasting). */
 export function editorKindFor(format: string | null | undefined, text: string): EditorKind {
-  if (format === "protobuf" || format === "typespec") return { kind: "overlay", highlight: "code" };
+  if (format === "protobuf" || format === "typespec" || format === "source-code") return { kind: "overlay", highlight: "code" };
   if (format === "bigquery-ddl") return { kind: "overlay", highlight: "sql" };
 
   const head = text.slice(0, SNIFF_CHARS);

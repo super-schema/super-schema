@@ -1,27 +1,16 @@
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { runBounded } from "@/lib/process/run-bounded";
 import { GitHubClient } from "./github";
 import { DeliveryError, type ArtifactFile, type PreparedPlan } from "./contracts";
 import { validateFiles } from "./artifact";
 
-function runPreparation(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { cwd, env, detached: process.platform !== "win32", stdio: "ignore" });
-    let finished = false;
-    const timer = setTimeout(() => finish(new Error("Contract preparation timed out")), 10 * 60 * 1000);
-    function finish(error?: Error) {
-      if (finished) return;
-      finished = true; clearTimeout(timer);
-      // Bound Make/Python grandchildren too, including on timeout or parent failure.
-      if (child.pid && process.platform !== "win32") { try { process.kill(-child.pid, "SIGKILL"); } catch { /* Already exited. */ } }
-      else child.kill("SIGKILL");
-      if (error) reject(error); else resolve();
-    }
-    child.once("error", finish);
-    child.once("close", (code) => finish(code === 0 ? undefined : new Error("Contract preparation failed")));
-  });
+async function runPreparation(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
+  // Bound Make/Python grandchildren too, including on timeout or parent failure.
+  const result = await runBounded(executable, args, { cwd, env, deadline: Date.now() + 10 * 60 * 1000 });
+  if (result.timedOut) throw new Error("Contract preparation timed out");
+  if (result.code !== 0) throw new Error("Contract preparation failed");
 }
 
 /** Repository-owned code is only run for destinations an operator explicitly trusts. */

@@ -181,17 +181,17 @@ describe("buildOutline: external references", () => {
     return doc;
   }
 
-  it("counts a reference with the channels or messages it sits among", () => {
-    expect(buildOutline(withRefs(), []).map((n) => n.count)).toEqual([null, 1, 3, 4, 1, 0, 0]);
+  it("counts only the editable local definitions", () => {
+    expect(buildOutline(withRefs(), []).map((n) => n.count)).toEqual([null, 1, 2, 2, 1, 0, 0]);
   });
 
-  it("lists the references after the local items of their section", () => {
+  it("omits external references from editor navigation", () => {
     const outline = buildOutline(withRefs(), []);
-    expect(outline.find((n) => n.section === "channels")?.items.map((i) => i.key)).toEqual(["orders", "tenant", "billing-topic"]);
-    expect(outline.find((n) => n.section === "messages")?.items.map((i) => i.key)).toEqual(["OrderCreated", "OrderCancelled", "Order-placed", "Order-shipped"]);
+    expect(outline.find((n) => n.section === "channels")?.items.map((i) => i.key)).toEqual(["orders", "tenant"]);
+    expect(outline.find((n) => n.section === "messages")?.items.map((i) => i.key)).toEqual(["OrderCreated", "OrderCancelled"]);
   });
 
-  it("puts a problem at /externalRefs/<i> in the section of that reference's kind, and on that reference's item", () => {
+  it("keeps legacy-reference problems visible without offering a removed editor", () => {
     const outline = buildOutline(withRefs(), [
       { pointer: "/externalRefs/0/itemKey", message: 'Item "billing" is not in that version' },
       { pointer: "/externalRefs/2/eventVersionId", message: "That version is not published" },
@@ -200,14 +200,14 @@ describe("buildOutline: external references", () => {
     const channels = outline.find((n) => n.section === "channels");
     const messages = outline.find((n) => n.section === "messages");
     expect(channels?.problems).toBe(1);
-    expect(channels?.items.map((i) => i.problems)).toEqual([0, 0, 1]);
+    expect(channels?.items.map((i) => i.problems)).toEqual([0, 0]);
     expect(messages?.problems).toBe(2);
-    expect(messages?.items.map((i) => i.problems)).toEqual([0, 0, 0, 2]);
+    expect(messages?.items.map((i) => i.problems)).toEqual([0, 0]);
   });
 
   it("does not take a reference problem for a local item's: the same index counts only where it belongs", () => {
     const outline = buildOutline(withRefs(), [{ pointer: "/externalRefs/1/itemKey", message: "x" }]);
-    expect(outline.find((n) => n.section === "messages")?.items.map((i) => i.problems)).toEqual([0, 0, 1, 0]);
+    expect(outline.find((n) => n.section === "messages")?.items.map((i) => i.problems)).toEqual([0, 0]);
     expect(outline.find((n) => n.section === "channels")?.problems).toBe(0);
   });
 

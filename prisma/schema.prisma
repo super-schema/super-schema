@@ -125,12 +125,17 @@ model Tenant {
   /// Environment name → { description?, branch? }. Order lives in deploymentEnvironments.
   deploymentEnvironmentDetails Json @default("{}")
   deploymentTargetMethods Json @default("{}")
+  /// { enabled: { [generatorId]: boolean } } — code generators deployers may add to AsyncAPI Git PRs. Absent = disabled.
+  deploymentCodeGenerators Json @default("{}")
+  /// Opt-in event builder editors: servers and channels are disabled unless explicitly enabled.
+  eventAuthoring Json @default("{}")
   deploymentConnections DeploymentConnection[]
   deploymentWorkflows DeploymentWorkflow[]
   deploymentRuns DeploymentRun[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  codegenPackageOverrides CodegenPackageOverride[]
   @@map("tenants")
 }
 
@@ -246,6 +251,7 @@ model Entity {
   latestVersion   EntityVersion?  @relation("EntityLatestVersion", fields: [latestVersionId], references: [id], onDelete: SetNull)
   traitHeaderPins Trait[]         @relation("TraitHeadersEntity")
 
+  codegenPackageOverrides CodegenPackageOverride[]
   @@unique([slug, productId])
   @@unique([name, productId])
   @@index([tenantId])
@@ -500,10 +506,13 @@ model EventSpec {
   domain                Domain?            @relation(fields: [domainId], references: [id], onDelete: Cascade)
   product               Product?           @relation(fields: [productId], references: [id], onDelete: Cascade)
   versions              EventSpecVersion[] @relation("EventSpecVersions")
+  deploymentRuns        DeploymentRun[]
+  deploymentRecords     EventDeploymentRecord[]
   latestVersion         EventSpecVersion?  @relation("EventSpecLatestVersion", fields: [latestVersionId], references: [id], onDelete: SetNull)
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
+  codegenPackageOverrides CodegenPackageOverride[]
   @@index([tenantId])
   @@index([domainId])
   @@index([productId])
@@ -543,6 +552,7 @@ model EventSpecVersion {
   /// DB default only fills rows written by raw SQL / the migration; Prisma sets it on every write.
   updatedAt           DateTime                @default(now()) @updatedAt
   eventSpec           EventSpec               @relation("EventSpecVersions", fields: [eventSpecId], references: [id], onDelete: Cascade)
+  deploymentRecords   EventDeploymentRecord[]
   latestOf            EventSpec?              @relation("EventSpecLatestVersion")
   publishedBy         User                    @relation("EventSpecVersionPublisher", fields: [publishedById], references: [id])
   /// Restrict like publishedBy: SET NULL would be an UPDATE of a released row, which the immutability trigger refuses.
@@ -1040,6 +1050,20 @@ model DeploymentRecord {
   @@map("deployment_records")
 }
 
+model EventDeploymentRecord {
+  id          String           @id @default(cuid())
+  eventSpecId String
+  versionId   String
+  environment String
+  recordedBy  String
+  recordedAt  DateTime         @default(now())
+  eventSpec   EventSpec        @relation(fields: [eventSpecId], references: [id], onDelete: Cascade)
+  version     EventSpecVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([eventSpecId, environment])
+  @@map("event_deployment_records")
+}
+
 // Delivery receipts are independent of manually asserted environment deployments.
 model DeploymentConnection {
   id          String   @id @default(cuid())
@@ -1074,6 +1098,8 @@ model DeploymentWorkflow {
   settings     Json
   revision     Int      @default(1)
   active       Boolean  @default(true)
+  /// Preselected on the Deployments tab of the product's schemas and events; at most one per product (enforced on save).
+  isDefault    Boolean  @default(false)
   createdBy    String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -1093,13 +1119,15 @@ model DeploymentWorkflow {
 model DeploymentRun {
   id                 String   @id @default(cuid())
   tenantId           String
-  entityId           String
+  entityId           String?
+  eventSpecId        String?
   workflowId         String
   connectionId       String
   connectionRevision Int
   method             String
   format             String
   artifactVersion    Int
+  artifactVersionLabel String?
   environment        String
   status             String   @default("PREVIEWED")
   snapshot           Json
@@ -1116,7 +1144,8 @@ model DeploymentRun {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  entity             Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity             Entity?  @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  eventSpec          EventSpec? @relation(fields: [eventSpecId], references: [id], onDelete: Cascade)
   workflow           DeploymentWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
   connection         DeploymentConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
   attempts           DeploymentAttempt[]
@@ -1124,6 +1153,7 @@ model DeploymentRun {
   @@unique([tenantId, idempotencyKey])
   @@index([status, nextAttemptAt])
   @@index([tenantId, entityId, createdAt])
+  @@index([tenantId, eventSpecId, createdAt])
   @@map("deployment_runs")
 }
 
@@ -1575,4 +1605,26 @@ model FieldDictionaryEntry {
 
   @@unique([tenantId, name])
   @@map("field_dictionary_entries")
+}
+
+/// A per-language package / namespace override for code generated from one schema (entity or event). Deployment data, not
+/// schema content: it is edited from Deployments in either content storage mode. Exactly one of entityId / eventSpecId is set.
+model CodegenPackageOverride {
+  id          String     @id @default(cuid())
+  tenantId    String
+  entityId    String?
+  eventSpecId String?
+  /// java | kotlin | csharp | go | php (src/lib/codegen/packages.ts)
+  language    String
+  packageName String
+  updatedBy   String
+  updatedAt   DateTime   @updatedAt
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entity      Entity?    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  eventSpec   EventSpec? @relation(fields: [eventSpecId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, language])
+  @@unique([eventSpecId, language])
+  @@index([tenantId])
+  @@map("codegen_package_overrides")
 }

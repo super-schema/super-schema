@@ -25,14 +25,20 @@ describe("markdown control", () => {
     expect(probe.value).toEqual({});
   });
 
-  it("starts on Write with a Write / Preview toggle that reports which view is on", () => {
+  it("starts editable with a single Preview toggle (no separate Write button) that reports whether the preview is on", () => {
     renderField(field("markdown"));
-    expect(screen.getByTestId("f-thing-write").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("f-thing-write")).toBeNull();
     expect(screen.getByTestId("f-thing-preview-toggle").getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByTestId("f-thing-preview")).toBeNull();
+    expect(box().hidden).toBe(false);
   });
 
-  it("Preview renders the markdown safely and hides the textarea; Write brings it back with the text intact", () => {
+  it("puts the Preview toggle inside the editor frame", () => {
+    renderField(field("markdown"));
+    expect(box().parentElement?.contains(screen.getByTestId("f-thing-preview-toggle"))).toBe(true);
+  });
+
+  it("Preview renders the markdown safely and hides the textarea; toggling again brings it back with the text intact", () => {
     renderField(field("markdown"), { value: { thing: "Hello **world**\n\n- one\n- two\n\n[docs](https://example.com) <script>x</script>" } });
     fireEvent.click(screen.getByTestId("f-thing-preview-toggle"));
     const preview = screen.getByTestId("f-thing-preview");
@@ -44,7 +50,8 @@ describe("markdown control", () => {
     expect(box().hidden).toBe(true);
     expect(screen.getByTestId("f-thing-preview-toggle").getAttribute("aria-pressed")).toBe("true");
 
-    fireEvent.click(screen.getByTestId("f-thing-write"));
+    fireEvent.click(screen.getByTestId("f-thing-preview-toggle"));
+    expect(screen.getByTestId("f-thing-preview-toggle").getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByTestId("f-thing-preview")).toBeNull();
     expect(box().hidden).toBe(false);
     expect(box().value).toContain("Hello **world**");

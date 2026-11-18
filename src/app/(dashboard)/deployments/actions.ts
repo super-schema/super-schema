@@ -96,7 +96,7 @@ export async function getDeploymentOverviewAction(request?: z.input<typeof GetDe
     }) : [];
     const deliveries: DeploymentSummary[] = deliveryRows.map((run) => {
       const entity = visible.find((e) => e.id === run.entityId)!;
-      const slugs = slugById.get(run.entityId)!;
+      const slugs = slugById.get(run.entityId!)!;
       const receipt = run.receipt as unknown as DeliveryReceipt | null;
       return { id: run.id, entityName: entity.name, href: `${assetHref({ kind: "entity", slug: entity.slug, domainSlug: slugs.domainSlug ?? null, productSlug: slugs.productSlug ?? null })}?tab=deployments`,
         method: run.method, format: run.format, artifactVersion: run.artifactVersion, environment: run.environment, status: run.status, createdAt: run.createdAt.toISOString(), outcome: receipt?.outcome, url: receipt?.url };

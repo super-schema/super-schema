@@ -6,7 +6,6 @@
 // and the messages it allows. The payload format is no longer asked: a channel follows its messages (round-2 R4) unless the user
 // overrides it under Advanced. The key is generated: a placeholder until the user leaves the form, then named from the title or
 // address; the "Identifier" below the form is the only place it shows. Every edit goes through `draft.update(fn)`.
-// Under the list sits the card of EXTERNAL channels (channels another published event defines and this one uses): `ExternalRefsCard`.
 //
 // The pieces the Messages and Operations sections share live in ./graph-parts; the ones Operations imports from here are re-exported.
 import { useMemo, useState } from "react";
@@ -29,7 +28,6 @@ import { problemMessage, problemsByField, uniqueProblems } from "../problems";
 import { buildReferenceContext } from "../references";
 import { BindingsForm, TemplateForm, type TemplateFormContext } from "../template";
 import type { DraftState } from "../use-event-draft";
-import { ExternalRefsCard } from "./ExternalRefsCard";
 import { useFocusOnAdd } from "./focus-on-add";
 import { ItemTabs } from "./ItemTabs";
 import { SectionHeading } from "./SectionHeading";
@@ -195,7 +193,6 @@ export function ChannelsSection({ draft, options, selectedItem, onSelectItem }: 
         </div>
       )}
 
-      <ExternalRefsCard kind="channel" draft={draft} problems={problems} />
     </section>
   );
 }

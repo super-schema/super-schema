@@ -140,3 +140,20 @@ it("lists existing workflows and opens their saved values for editing", async ()
   fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
   await waitFor(() => expect(h.saveWorkflow).toHaveBeenCalledWith("accounts", expect.objectContaining({ id: "saved", name: "Updated registry", supportedTargets: ["avro", "json-schema"] })));
 });
+
+it("saves default code generators on an AsyncAPI Git workflow", async () => {
+  const zen = { id: "code", label: "Code generator", language: "Java", category: "code", engine: "zenwave", version: "2.8.1", available: true, enabled: true, defaults: { role: "provider" }, tenantDefaults: {}, locked: [], fields: [{ key: "role", label: "Role", kind: "select", choices: ["provider", "client"], default: "provider" }] };
+  const git = { id: "git", method: "git", name: "Contracts repo", active: true, revision: 1, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false } };
+  h.product.mockResolvedValue({ success: true, data: { ...config, connections: [git], workflows: [], canManage: true, codeGenerators: [zen] } });
+  render(<ProductDeploymentWorkflows productId="accounts" />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "New workflow" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
+  fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Event PR" } });
+  await choose("Git repository", "Contracts repo");
+  expect(screen.queryByTestId("codegen-picker")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: targetLabel("asyncapi") }));
+  fireEvent.click(within(screen.getByTestId("codegen-picker")).getByRole("checkbox", { name: /Code generator/ }));
+  fireEvent.change(screen.getByLabelText("Role"), { target: { value: "client" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
+  await waitFor(() => expect(h.saveWorkflow).toHaveBeenCalledWith("accounts", expect.objectContaining({ supportedTargets: ["asyncapi"], settings: expect.objectContaining({ codegen: [{ generatorId: "code", options: { role: "client" } }] }) })));
+});

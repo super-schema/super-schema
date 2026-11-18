@@ -5,11 +5,13 @@ import { PrismaPGlite } from "@/lib/pglite-adapter";
 import { applyPgliteMigrations } from "@/lib/pglite-migrate";
 import type { ServiceContext } from "@/types/service-context";
 import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
+import { parseTenantCodegen } from "@/lib/codegen/settings";
 
 const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_target, property) { const value = Reflect.get(h.db, property); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
 import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
+import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
 
 let pg: PGlite;
 const originalSecretKey = process.env.SECRETS_ENCRYPTION_KEY;
@@ -27,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (originalSecretKey === undefined) delete process.env.SECRETS_ENCRYPTION_KEY; else process.env.SECRETS_ENCRYPTION_KEY = originalSecretKey; });
 beforeEach(async () => {
   h.prepare.mockReset(); h.deliver.mockReset();
-  const clear = [() => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()];
+  const clear = [() => h.db.schemaReference.deleteMany(), () => h.db.deploymentRecord.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()];
   for (const remove of clear) await remove();
   // Audit entries are immutable and retain their actor, so preserve the actor across cases.
   await h.db.user.upsert({ where: { id: "actor" }, update: { disabledAt: null }, create: { id: "actor", email: "actor@example.test" } });
@@ -281,5 +283,304 @@ describe("multi-target workflows and inherited Git destinations", () => {
     await h.db.deploymentWorkflow.update({ where: { id: saved.id }, data: { supportedTargets: ["json-schema"] } });
     await processDeploymentRun(result.run.id);
     expect(h.deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("event deployments share the durable delivery pipeline", () => {
+  const subject = { kind: "event" as const, id: "event", productId: "product" };
+  async function setup() {
+    await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {} }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-snapshot", eventSpecId: "event", major: 1, minor: 2, patch: 1, sequence: 2, stage: "SNAPSHOT", document: { unsaved: true }, sourceDocument: {}, frozenTraits: [], changeKind: "PATCH", publishedById: "actor" } });
+    return (await saveProductDeploymentWorkflow("product", { name: "Event delivery", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: {} }, ctx())).id;
+  }
+  const input = (id: string, version = 1) => ({ workflowId: id, format: "asyncapi", version, idempotencyKey: crypto.randomUUID() });
+  it("offers releases and the snapshot candidate with product workflows, with semantic labels", async () => {
+    const id = await setup();
+    const data = await getDeploymentWorkspace(subject, ctx());
+    expect(data).toMatchObject({ subjectKind: "event", formats: [{ key: "asyncapi", versions: [2, 1], versionLabels: { "2": "1.2.1_snapshot", "1": "1.2.0" } }] });
+    expect(data.workflows.map((w) => w.id)).toEqual([id]);
+    expect(data.runs).toEqual([]);
+  });
+  it("pins the released JSON/YAML through later draft edits and executes one durable intent", async () => {
+    const id = await setup(), request = input(id);
+    const result = await previewDeployment(subject, request, ctx());
+    expect(result.run).toMatchObject({ artifactVersion: 1, artifactVersionLabel: "1.2.0" });
+    expect(result.plan.bundle).toMatchObject({ subjectKind: "event", versionLabel: "1.2.0", primaryFile: "asyncapi.yaml" });
+    expect(result.plan.bundle.files.map((f) => f.path)).toEqual(["asyncapi.json", "asyncapi.yaml"]);
+    expect(JSON.parse(result.plan.bundle.files[0].content).info.version).toBe("1.2.0");
+    await h.db.eventSpec.update({ where: { id: "event" }, data: { document: { changed: true } } });
+    expect((await previewDeployment(subject, request, ctx())).run.id).toBe(result.run.id);
+    await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
+    await Promise.all([processDeploymentRun(result.run.id), processDeploymentRun(result.run.id)]);
+    expect(h.deliver).toHaveBeenCalledOnce();
+    expect(h.deliver.mock.calls[0][2].bundle).toEqual(result.plan.bundle);
+    expect(await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } })).toMatchObject({ entityId: null, eventSpecId: "event", status: "SUCCEEDED" });
+    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+    await expect(queueDeployment("root", { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow(/not found/);
+  });
+  it("previews the snapshot candidate under its _snapshot label", async () => {
+    const id = await setup();
+    const result = await previewDeployment(subject, input(id, 2), ctx());
+    expect(result.run).toMatchObject({ artifactVersion: 2, artifactVersionLabel: "1.2.1_snapshot" });
+    expect(result.plan.bundle).toMatchObject({ subjectKind: "event", versionLabel: "1.2.1_snapshot" });
+  });
+  it("rejects unknown versions, wrong targets, products and revoked roles", async () => {
+    const id = await setup();
+    await expect(saveProductDeploymentWorkflow("product", { name: "Wrong packaging", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: { eventContract: true } }, ctx())).rejects.toThrow(/generic Git or API/);
+    await expect(previewDeployment(subject, input(id, 99), ctx())).rejects.toThrow(/released or snapshot/);
+    await expect(previewDeployment(subject, { ...input(id), format: "avro" }, ctx())).rejects.toThrow(/does not support/);
+    await expect(getDeploymentWorkspace({ ...subject, productId: "foreign" }, ctx())).rejects.toThrow(/not found/);
+    await expect(getDeploymentWorkspace(subject, { ...ctx(), assignments: [] })).rejects.toThrow(/access denied/);
+    const result = await previewDeployment(subject, input(id), ctx());
+    await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
+    await h.db.userRole.deleteMany();
+    await processDeploymentRun(result.run.id);
+    expect(h.deliver).not.toHaveBeenCalled();
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } })).status).toBe("FAILED");
+  });
+  it("refuses queued delivery after an event changes products", async () => {
+    const id = await setup(), result = await previewDeployment(subject, input(id), ctx());
+    await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
+    await h.db.product.create({ data: { id: "other-product", domainId: "domain", name: "Other", slug: "other" } });
+    await h.db.eventSpec.update({ where: { id: "event" }, data: { productId: "other-product" } });
+    await processDeploymentRun(result.run.id);
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+  it("records published versions (release or snapshot) in configured environments, independently of receipts", async () => {
+    await setup();
+    await expect(recordEventDeployment("event", "product", { version: 99, environment: "staging" }, ctx())).rejects.toThrow(/released or snapshot/);
+    await expect(recordEventDeployment("event", "product", { version: 1, environment: "invented" }, ctx())).rejects.toThrow(/configured/);
+    await expect(recordEventDeployment("event", "foreign", { version: 1, environment: "staging" }, ctx())).rejects.toThrow(/not found/);
+    await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
+    expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([{ target: "asyncapi", environment: "staging", version: 1, sourceVersion: null }]);
+    expect(await h.db.deploymentRecord.count()).toBe(0);
+    await removeEventDeploymentRecord("event", "product", "staging", ctx());
+    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+  });
+  it("cascades event delivery runs and environment records when the event is deleted", async () => {
+    const id = await setup();
+    const result = await previewDeployment(subject, input(id), ctx());
+    await expect(h.db.deploymentRun.update({ where: { id: result.run.id }, data: { entityId: "root" } })).rejects.toThrow();
+    await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
+    await h.db.eventSpec.delete({ where: { id: "event" } });
+    expect(await h.db.deploymentRun.count()).toBe(0);
+    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+  });
+});
+
+describe("tenant code generator settings", () => {
+  it("saves enabled generators and reports them with availability", async () => {
+    const { saveCodeGeneratorSettings, getCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
+    expect((await saveCodeGeneratorSettings("tenant", { enabled: { "code": true } }, ctx())).settings.enabled).toEqual({ "code": true });
+    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentCodeGenerators).toEqual({ enabled: { "code": true }, defaults: {}, locked: {} });
+    const view = await getCodeGeneratorSettings("tenant", ctx());
+    expect(view.generators.find((g) => g.id === "code")).toMatchObject({ enabled: true, label: "Code generator", category: "code" });
+    // Generators that have not passed the smoke test are not offered at all.
+    expect(view.generators.find((g) => g.id === "asyncapi-nodejs")).toBeUndefined();
+    expect(view.generators.every((g) => typeof g.available === "boolean")).toBe(true);
+  });
+  it("saves tenant defaults, enforced options and package patterns, and refuses invalid ones", async () => {
+    const { saveCodeGeneratorSettings, getCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
+    const pojo = "code";
+    const saved = await saveCodeGeneratorSettings("tenant", { enabled: { [pojo]: true }, defaults: { [pojo]: { "jsonschema2pojo.includeToString": false } }, locked: { [pojo]: ["jsonschema2pojo.includeToString"] }, packagePattern: "com.{tenant}.{product}.{schema}" }, ctx());
+    expect(saved.settings).toEqual({ enabled: { [pojo]: true }, defaults: { [pojo]: { "jsonschema2pojo.includeToString": false } }, locked: { [pojo]: ["jsonschema2pojo.includeToString"] }, packagePattern: "com.{tenant}.{product}.{schema}" });
+    const view = await getCodeGeneratorSettings("tenant", ctx());
+    expect(view.generators.find((g) => g.id === pojo)).toMatchObject({ defaults: expect.objectContaining({ "jsonschema2pojo.includeToString": false, "jsonschema2pojo.useLongIntegers": false }), locked: ["jsonschema2pojo.includeToString"] });
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, defaults: { [pojo]: { "jsonschema2pojo.dateTimeType": "java.util.Date" } } }, ctx())).rejects.toThrow(/Code generator/);
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, locked: { [pojo]: ["nope"] } }, ctx())).rejects.toThrow("Code generator has no option nope");
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, packagePattern: "com.{team}" }, ctx())).rejects.toThrow("Package pattern: Unknown placeholder {team}; use {tenant}, {domain}, {product} or {schema}");
+  });
+  it("stays writable when the tenant stores content in Git (operational setting)", async () => {
+    const { saveCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { contentStorage: "git" } });
+    try {
+      await expect(saveCodeGeneratorSettings("tenant", { enabled: { "code": true } }, ctx())).resolves.toMatchObject({ settings: { enabled: { "code": true } } });
+    } finally {
+      // Content cleanup in beforeEach is itself refused while the tenant stores contracts in Git.
+      await h.db.tenant.update({ where: { id: "tenant" }, data: { contentStorage: "database" } });
+    }
+  });
+  it("requires deploy.configure and refuses unknown generators", async () => {
+    const { saveCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: {} }, { ...ctx(), assignments: [] })).rejects.toThrow(/access denied/);
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: { gone: true } }, ctx())).rejects.toThrow(/Unknown code generator gone/);
+    await expect(saveCodeGeneratorSettings("tenant", { enabled: { "asyncapi-nodejs": true } }, ctx())).rejects.toThrow("Node.js is not available: it has not passed the AsyncAPI 3 smoke test on this server");
+  });
+});
+
+describe("default product workflow", () => {
+  it("keeps at most one enabled default per product and never makes a disabled workflow the default", async () => {
+    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
+    const save = (name: string, extra: object) => saveProductDeploymentWorkflow("product", { name, connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, ...extra }, ctx());
+    const first = await save("First", { isDefault: true });
+    const second = await save("Second", { isDefault: true });
+    const defaults = async () => (await h.db.deploymentWorkflow.findMany({ where: { productId: "product", isDefault: true }, select: { id: true } })).map((w) => w.id);
+    expect(await defaults()).toEqual([second.id]);
+    await save("Third", { isDefault: true, active: false });
+    expect(await defaults()).toEqual([second.id]);
+    await saveProductDeploymentWorkflow("product", { id: first.id, name: "First", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, isDefault: true }, ctx());
+    expect(await defaults()).toEqual([first.id]);
+  });
+});
+
+describe("event previews resolve code generators for Git workflows", () => {
+  const subject = { kind: "event" as const, id: "event", productId: "product" };
+  const zen = { generatorId: "code", options: { role: "client" } };
+  async function setup(enabled: Record<string, boolean>, codegen: { generatorId: string; options: Record<string, string | boolean> }[] = [zen]) {
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { enabled } } });
+    await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {} }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date("2026-11-10T00:00:00Z") } });
+    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
+    return (await saveProductDeploymentWorkflow("product", { name: "Event PR", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: { codegen } }, ctx())).id;
+  }
+  const input = (workflowId: string, variables?: object) => ({ workflowId, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID(), ...(variables ? { variables } : {}) });
+
+  it("passes the workflow's enabled generators, resolved with defaults, to the Git plan", async () => {
+    const id = await setup({ "code": true });
+    await previewDeployment(subject, input(id), ctx());
+    const codegen = h.prepare.mock.calls[0][0].codegen;
+    expect(codegen.selection.map((s: { entry: { id: string } }) => s.entry.id)).toEqual(["code"]);
+    expect(codegen.selection[0].options).toMatchObject({ role: "client", style: "imperative" });
+    expect(codegen.sourceDateEpoch).toBeGreaterThan(0);
+    expect(typeof codegen.runner.run).toBe("function");
+  });
+
+  it("fills derived packages and gives ZenWave a prepared document", async () => {
+    const id = await setup({ "code": true });
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { enabled: { "code": true }, packagePattern: "org.{product}.{schema}" } } });
+    await previewDeployment(subject, input(id), ctx());
+    const [selected] = h.prepare.mock.calls[0][0].codegen.selection;
+    expect(selected.options).toMatchObject({ apiPackage: "org.accounts.accountchanged", modelPackage: "org.accounts.accountchanged" });
+    expect(selected.asyncapiYaml).toContain("asyncapi: 3.0.0");
+  });
+
+  it("uses the per-delivery selection over the workflow default", async () => {
+    const id = await setup({ code: true });
+    await previewDeployment(subject, input(id, { codegen: [{ generatorId: "code", options: { role: "provider" } }] }), ctx());
+    const [selected] = h.prepare.mock.calls[0][0].codegen.selection;
+    expect(selected.entry.id).toBe("code");
+    expect(selected.options.role).toBe("provider");
+  });
+
+  it("previews without generated code when the delivery selects none", async () => {
+    const id = await setup({ code: true });
+    await previewDeployment(subject, input(id, { codegen: [] }), ctx());
+    expect(h.prepare.mock.calls[0][0].codegen).toBeUndefined();
+  });
+
+  it("reads tenants and workflows saved with the two former ZenWave generators as the one code generator", async () => {
+    const id = await setup({ "zenwave-spring-cloud-streams": true, "zenwave-jsonschema-pojo": true }, [{ generatorId: "zenwave-spring-cloud-streams", options: { role: "client" } }, { generatorId: "zenwave-jsonschema-pojo", options: {} }]);
+    await previewDeployment(subject, input(id), ctx());
+    const [selected, ...rest] = h.prepare.mock.calls[0][0].codegen.selection;
+    expect(rest).toEqual([]);
+    expect(selected.entry.id).toBe("code");
+    expect(selected.options.role).toBe("client");
+  });
+
+  it("refuses a generator the tenant has not enabled", async () => {
+    const id = await setup({});
+    await expect(previewDeployment(subject, input(id), ctx())).rejects.toThrow(/not enabled in tenant settings/);
+    expect(h.prepare).not.toHaveBeenCalled();
+  });
+
+  it("queue refuses after the generator is disabled", async () => {
+    const id = await setup({ "code": true });
+    const result = await previewDeployment(subject, input(id), ctx());
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: {} } });
+    await expect(queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow("Code generator was disabled in tenant settings; create a new preview");
+  });
+
+  it("execute refuses after queue if disabled", async () => {
+    const id = await setup({ "code": true });
+    const result = await previewDeployment(subject, input(id), ctx());
+    await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: {} } });
+    await processDeploymentRun(result.run.id);
+    expect(h.deliver).not.toHaveBeenCalled();
+    const run = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } });
+    expect(run.status).toBe("FAILED");
+    expect(run.error).toMatch(/was disabled in tenant settings/);
+  });
+
+  it("queue and execute proceed while generators stay enabled", async () => {
+    const id = await setup({ "code": true });
+    const result = await previewDeployment(subject, input(id), ctx());
+    await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
+    await processDeploymentRun(result.run.id);
+    expect(h.deliver).toHaveBeenCalledOnce();
+  });
+
+  it("refuses unknown generators or invalid options when a workflow is saved", async () => {
+    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
+    const save = (codegen: unknown) => saveProductDeploymentWorkflow("product", { name: "Event PR", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: { codegen } }, ctx());
+    await expect(save([{ generatorId: "gone", options: {} }])).rejects.toThrow(/Unknown code generator gone/);
+    await expect(save([{ generatorId: "code", options: { apiPackage: "--x" } }])).rejects.toThrow(/Code generator/);
+    await expect(save([{ generatorId: "code", options: { role: "client" } }])).resolves.toMatchObject({ id: expect.any(String) });
+  });
+
+  it("entity subjects ignore codegen", async () => {
+    await previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    expect(h.prepare.mock.calls[0][0].codegen).toBeUndefined();
+  });
+});
+
+describe("generated code packages: owners, patterns and per-schema overrides", () => {
+  async function world() {
+    await h.db.domain.create({ data: { id: "finance", tenantId: "tenant", name: "Finance", slug: "finance" } });
+    await h.db.product.create({ data: { id: "billing", domainId: "finance", name: "Billing", slug: "billing" } });
+    const entity = async (id: string, name: string, slug: string, productId: string, domainId: string) => {
+      await h.db.entity.create({ data: { id, name, slug, tenantId: "tenant", domainId, productId, ownerId: "actor" } });
+      await h.db.entityVersion.create({ data: { id: `${id}-v1`, entityId: id, major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", changeKind: "INITIAL", publishedById: "actor", releasedAt: new Date(), resolvedSource: "", fieldSnapshot: [] } });
+    };
+    await entity("order", "OrderPlaced", "order-placed", "product", "domain");
+    await entity("money", "Money", "money", "billing", "finance");
+    const message = { key: "OrderPlaced", payload: { entityId: "order", entityVersionId: "order-v1" }, traitKeys: [] };
+    await h.db.eventSpec.create({ data: { id: "event", name: "OrderPlaced", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-v1", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0" }, sourceDocument: { messages: [message] }, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await h.db.schemaReference.create({ data: { fromKind: "EVENT_SPEC_VERSION", fromId: "event-v1", role: "PAYLOAD", toKind: "ENTITY_VERSION", toId: "order-v1" } });
+    await h.db.schemaReference.create({ data: { fromKind: "ENTITY_VERSION", fromId: "order-v1", role: "FIELD", toKind: "ENTITY_VERSION", toId: "money-v1" } });
+  }
+
+  it("lists the event and every entity it reaches, each in its own product's package", async () => {
+    await world();
+    const { getEventCodegenPackages } = await import("@/services/codegen-packages.service");
+    const view = await getEventCodegenPackages("event", "product", 1, ctx());
+    expect(view.owners.map((o) => [o.kind, o.name, o.location, o.packages.java.value])).toEqual([
+      ["event", "OrderPlaced", "Identity / Accounts", "com.acme.identity.accounts.orderplaced"],
+      ["entity", "Money", "Finance / Billing", "com.acme.finance.billing.money"],
+      ["entity", "OrderPlaced", "Identity / Accounts", "com.acme.identity.accounts.orderplaced"],
+    ]);
+    expect(view.owners.find((o) => o.name === "Money")!.packages.csharp.value).toBe("Com.Acme.Finance.Billing.Money");
+    expect(view.payloadOwnerId).toBe("order");
+  });
+
+  it("follows the tenant pattern and a per-schema override", async () => {
+    await world();
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { packagePattern: "org.acme.{product}.{schema}" } } });
+    const { getEventCodegenPackages, saveCodegenPackageOverride } = await import("@/services/codegen-packages.service");
+    await saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "entity", id: "money" }, language: "java", packageName: "com.legacy.money" }, ctx());
+    const view = await getEventCodegenPackages("event", "product", 1, ctx());
+    expect(view.owners.find((o) => o.kind === "event")!.packages.java).toEqual({ value: "org.acme.accounts.orderplaced", overridden: false });
+    expect(view.owners.find((o) => o.name === "Money")!.packages.java).toEqual({ value: "com.legacy.money", overridden: true });
+    await saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "entity", id: "money" }, language: "java", packageName: null }, ctx());
+    expect((await getEventCodegenPackages("event", "product", 1, ctx())).owners.find((o) => o.name === "Money")!.packages.java.overridden).toBe(false);
+  });
+
+  it("refuses an invalid package and schemas the event does not use", async () => {
+    await world();
+    const { saveCodegenPackageOverride } = await import("@/services/codegen-packages.service");
+    await expect(saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "event", id: "event" }, language: "java", packageName: "com..bad" }, ctx())).rejects.toThrow("Use a dotted package name like com.acme.events");
+    await expect(saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "event", id: "event" }, language: "go", packageName: "a.b" }, ctx())).rejects.toThrow("A Go package is a single identifier");
+    await expect(saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "entity", id: "root" }, language: "java", packageName: "com.x" }, ctx())).rejects.toThrow("This schema is not used by the event");
+  });
+
+  it("derives generator packages and Java owner types for the plan", async () => {
+    await world();
+    const { eventCodegenPlanInputs } = await import("@/services/codegen-packages.service");
+    const inputs = await eventCodegenPlanInputs({ id: "event", productId: "product" }, 1, parseTenantCodegen({}));
+    expect(inputs.derived).toEqual({ event: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }), payload: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }) });
+    expect(inputs.javaPackages).toEqual({ OrderPlaced: "com.acme.identity.accounts.orderplaced", Money: "com.acme.finance.billing.money" });
+    expect(inputs.payloadNames).toEqual({ OrderPlaced: "OrderPlaced" });
   });
 });

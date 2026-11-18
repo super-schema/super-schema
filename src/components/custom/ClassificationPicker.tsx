@@ -56,6 +56,7 @@ function ClassificationOptions({
         <button
           key={cls.value}
           type="button"
+          title={cls.label}
           onClick={() => onSelect(cls.value)}
           className={`flex items-center gap-2 px-2 py-1.5 rounded text-caption hover:bg-accent/50 transition-colors text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
             current === cls.value ? "bg-accent/30" : ""
@@ -63,9 +64,6 @@ function ClassificationOptions({
         >
           <span className={`${cls.badgeClass} px-1.5 py-0.5 rounded text-[11px]`}>
             {cls.shortLabel}
-          </span>
-          <span className="text-muted-foreground/70 text-[10px]">
-            {cls.label.split(" — ")[0]}
           </span>
         </button>
       ))}
@@ -81,9 +79,9 @@ export function ClassificationPicker({ value, onChange }: ClassificationPickerPr
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="flex items-center gap-1 outline-none cursor-pointer">
+      <PopoverTrigger className="flex items-center gap-1 outline-none cursor-pointer" title={`${classLabel(current.value)}${isDefault ? " (default)" : ""}`}>
         <span className={`${current.badgeClass} text-caption px-1.5 py-0.5 rounded`}>
-          {isDefault ? "Class 3" : current.shortLabel}
+          {current.shortLabel}
         </span>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-52 p-1">

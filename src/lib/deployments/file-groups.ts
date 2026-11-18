@@ -1,0 +1,45 @@
+import { codegenEntry } from "@/lib/codegen/catalog";
+import { CODEGEN_MANIFEST, type CodegenManifest } from "@/lib/codegen/plan-manifest";
+import type { ArtifactFile } from "./contracts";
+
+export type PlanFileGroup = { key: string; label: string; files: ArtifactFile[] };
+
+function readManifest(files: readonly ArtifactFile[]): { root: string; manifest: CodegenManifest } | null {
+  const file = files.find((f) => f.path === CODEGEN_MANIFEST || f.path.endsWith(`/${CODEGEN_MANIFEST}`));
+  if (!file) return null;
+  try {
+    const manifest = JSON.parse(file.content) as CodegenManifest;
+    if (!Array.isArray(manifest?.generators)) return null;
+    return { root: file.path.slice(0, file.path.length - CODEGEN_MANIFEST.length), manifest };
+  } catch { return null; }
+}
+
+function generatorLabel(g: CodegenManifest["generators"][number]): string {
+  const entry = codegenEntry(g.id);
+  const label = entry?.label ?? g.label ?? g.id;
+  const language = entry && !label.startsWith(entry.language) ? `${entry.language} · ` : "";
+  const role = typeof g.options?.role === "string" ? ` (${g.options.role})` : "";
+  return `${language}${label}${role}`;
+}
+
+/** PR review grouping: schema files first, then one group per generator, in codegen-manifest order. */
+export function groupPlanFiles(files: readonly ArtifactFile[]): PlanFileGroup[] {
+  const found = readManifest(files);
+  const generators = (found?.manifest.generators ?? []).map((g) => ({ key: g.id, label: generatorLabel(g), prefix: `${found!.root}${g.dir}/`, files: [] as ArtifactFile[] }));
+  const schema: ArtifactFile[] = [];
+  for (const file of files) {
+    const owner = generators.find((g) => file.path.startsWith(g.prefix));
+    (owner ? owner.files : schema).push(file);
+  }
+  return [{ key: "schema", label: "Schema files", files: schema }, ...generators.filter((g) => g.files.length).map(({ key, label, files: f }) => ({ key, label, files: f }))];
+}
+
+const SOURCE = /\.(java|kt|kts|scala|ts|tsx|js|mjs|cjs|py|go|cs|rs|php|rb|swift|dart|md|html|htm|gradle|xml|properties|toml|mod|csproj|sln)$/i;
+/** Editor format for a PR file: schema formats keep their highlighter, generated sources use the generic code highlighter. */
+export function sourceFormatFor(path: string): string | undefined {
+  if (/\.sql$/i.test(path)) return "bigquery-ddl";
+  if (/\.proto$/i.test(path)) return "protobuf";
+  if (/\.tsp$/i.test(path)) return "typespec";
+  if (SOURCE.test(path)) return "source-code";
+  return undefined;
+}

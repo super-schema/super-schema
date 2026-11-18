@@ -70,6 +70,7 @@ export function assertContentWrite(
         "storageRevision",
         "deploymentEnvironmentDetails",
         "deploymentTargetMethods",
+        "deploymentCodeGenerators",
         "updatedAt",
       ].includes(key),
     );
@@ -229,13 +230,17 @@ const RELATIONS: Record<string, Record<string, string>> = {
     product: "Product",
     versions: "EventSpecVersion",
     latestVersion: "EventSpecVersion",
+    deploymentRuns: "DeploymentRun",
+    deploymentRecords: "EventDeploymentRecord",
   },
   EventSpecVersion: {
     eventSpec: "EventSpec",
     latestOf: "EventSpec",
     publishedBy: "User",
     releasedBy: "User",
+    deploymentRecords: "EventDeploymentRecord",
   },
+  EventDeploymentRecord: { eventSpec: "EventSpec", version: "EventSpecVersion" },
   BusinessConcept: { fieldLinks: "FieldConceptLink" },
   FieldConceptLink: { field: "Field", concept: "BusinessConcept" },
   AuditLog: { user: "User" },
@@ -275,6 +280,7 @@ const RELATIONS: Record<string, Record<string, string>> = {
   DeploymentRun: {
     tenant: "Tenant",
     entity: "Entity",
+    eventSpec: "EventSpec",
     workflow: "DeploymentWorkflow",
     connection: "DeploymentConnection",
     attempts: "DeploymentAttempt",

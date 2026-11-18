@@ -23,9 +23,10 @@ export interface VersionsTabProps {
   /** The version being viewed (`?version=`); null = none. */
   version: string | null;
   onVersionChange: (label: string) => void;
+  onDeploy?: (label: string) => void;
 }
 
-export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange }: VersionsTabProps) {
+export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy }: VersionsTabProps) {
   const { versions, error, reload } = useEventVersions({ eventId, productId, latestLabel });
   return (
     <div data-testid="event-versions" className="space-y-space-6">
@@ -43,7 +44,10 @@ export function VersionsTab({ eventId, productId, latestLabel, version, onVersio
           <EventVersionList versions={versions} emptyText="Not published yet." onView={onVersionChange} selectedLabel={version} />
         )}
       </section>
-      {version !== null && <VersionCode eventId={eventId} productId={productId} label={version} />}
+      {version !== null && <>
+        {onDeploy && versions?.some((v) => v.label === version && v.stage === "RELEASED") && <div className="flex justify-end"><Button variant="outline" onClick={() => onDeploy(version)}>Deploy this version…</Button></div>}
+        <VersionCode eventId={eventId} productId={productId} label={version} />
+      </>}
     </div>
   );
 }

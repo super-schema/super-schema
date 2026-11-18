@@ -33,7 +33,17 @@ FROM build AS migrate
 ENV NODE_ENV=production
 CMD ["npm", "run", "db:deploy"]
 
-# Stage 4: Production runtime
+# Stage 4: Pinned code generators for AsyncAPI deployment PRs (docs/code-generation.md). Node generators from
+# tools/codegen/package.json (install scripts disabled) and the ZenWave SDK classpath from tools/codegen/zenwave/pom.xml.
+# Generation at runtime never touches the network.
+FROM maven:3.9-eclipse-temurin-21-alpine AS codegen
+RUN apk add --no-cache nodejs npm bash
+WORKDIR /src
+COPY tools/codegen ./tools/codegen
+COPY scripts/install-codegen-toolkit.sh ./scripts/install-codegen-toolkit.sh
+RUN ./scripts/install-codegen-toolkit.sh /opt/codegen --node-if-locked
+
+# Stage 5: Production runtime
 # KNOWN GAP (KD-040, docs/auth-ops.md): the standalone output below carries @typespec/compiler and NO emitter package and no
 # node_modules/.bin/tsp, so this image cannot GENERATE a schema target (/api/v1/health reads "degraded", HTTP 200). Five emitters are
 # file:../typespec/packages/* links that this build context does not have.
@@ -42,6 +52,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 # PostgreSQL only: this image carries no migrations for the embedded database, so it must not open one (it would start empty).
 ENV DB_PROVIDER=postgresql
+# Code generators run from this toolkit; ZenWave needs a JRE (17+). Without CODEGEN_TOOLKIT every generator reads "not installed".
+RUN apk add --no-cache openjdk21-jre-headless
+COPY --from=codegen /opt/codegen /opt/codegen
+ENV CODEGEN_TOOLKIT=/opt/codegen
 
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static

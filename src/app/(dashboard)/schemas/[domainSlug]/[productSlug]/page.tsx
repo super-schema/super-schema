@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { OPERATION_DETAILS_INCLUDE } from "@/lib/api-operations/records";
 import { notFound, redirect } from "next/navigation";
 import { can, canListDomain, canListProduct } from "@/lib/access";
@@ -101,6 +102,7 @@ export default async function ProductWorkspacePage({
 
   // Everything else is independent of each other: one parallel stage.
   const [
+    authoring,
     entityRows,
     classificationGroups,
     sharedEnumsRaw,
@@ -116,6 +118,7 @@ export default async function ProductWorkspacePage({
     tenantUnionsRaw,
     eventItems,
   ] = await Promise.all([
+    loadEventAuthoringConfiguration(tenantId),
     prisma.entity.findMany({
       where: { productId: product.id },
       orderBy: { updatedAt: "desc" },
@@ -210,6 +213,7 @@ export default async function ProductWorkspacePage({
 
   return (
     <DomainWorkspace
+      apisEnabled={authoring.apis === true}
       domainId={domain.id}
       domainName={domain.name}
       domainSlug={domainSlug}

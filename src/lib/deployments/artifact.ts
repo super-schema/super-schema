@@ -20,8 +20,12 @@ export function safePath(raw: string): string {
   return raw;
 }
 
-export function validateFiles(files: readonly ArtifactFile[]): void {
-  if (!files.length || files.length > 500) throw new Error("A delivery requires 1–500 complete artifact files");
+export type FileLimits = { maxFiles: number; maxBytes: number };
+export const DELIVERY_LIMITS: FileLimits = { maxFiles: 500, maxBytes: 10 * 1024 * 1024 };
+const sizeLabel = (bytes: number) => bytes % (1024 * 1024) === 0 ? `${bytes / (1024 * 1024)} MB` : `${bytes} B`;
+
+export function validateFiles(files: readonly ArtifactFile[], limits: FileLimits = DELIVERY_LIMITS): void {
+  if (!files.length || files.length > limits.maxFiles) throw new Error(`A delivery requires 1–${limits.maxFiles} complete artifact files`);
   const seen = new Set<string>();
   let bytes = 0;
   for (const file of files) {
@@ -31,7 +35,7 @@ export function validateFiles(files: readonly ArtifactFile[]): void {
     if (typeof file.content !== "string" || file.content.includes("\0")) throw new Error("Artifact content must be text");
     bytes += Buffer.byteLength(file.content);
   }
-  if (bytes > 10 * 1024 * 1024) throw new Error("The artifact exceeds the 10 MB delivery limit");
+  if (bytes > limits.maxBytes) throw new Error(`The artifact exceeds the ${sizeLabel(limits.maxBytes)} delivery limit`);
 }
 
 export function freezeArtifact(entity: ArtifactBundle["entity"], format: string, version: SchemaVersion): ArtifactBundle {
@@ -66,7 +70,7 @@ export function hierarchyFiles(bundle: ArtifactBundle, version: string, gitRoot?
   const e = bundle.entity;
   const root = gitArtifactRoot(e, version, gitRoot);
   const files = bundle.files.map((file) => ({ ...file, path: `${root}/${file.path}` }));
-  files.push({ path: gitManifestPath(root, bundle.format), content: JSON.stringify({ entityId: e.id, format: bundle.format, artifactVersion: bundle.version, sourceEntityVersion: bundle.sourceEntityVersion, contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, files: bundle.files.map((f) => ({ path: f.path, hash: payloadHash(f.content) })) }, null, 2) + "\n" });
+  files.push({ path: gitManifestPath(root, bundle.format), content: JSON.stringify({ ...(bundle.subjectKind === "event" ? { eventId: e.id, eventVersion: bundle.versionLabel } : { entityId: e.id }), format: bundle.format, artifactVersion: bundle.version, ...(bundle.subjectKind === "event" ? {} : { sourceEntityVersion: bundle.sourceEntityVersion }), contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, files: bundle.files.map((f) => ({ path: f.path, hash: payloadHash(f.content) })) }, null, 2) + "\n" });
   validateFiles(files);
   return files;
 }

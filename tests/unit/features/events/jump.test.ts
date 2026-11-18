@@ -25,11 +25,11 @@ describe("jumpEntries", () => {
     expect(entries.every((e) => e.item === null && e.group === "Sections")).toBe(true);
   });
 
-  it("lists the external references with the channels or messages they stand beside", () => {
+  it("does not offer removed external-reference editors as jump targets", () => {
     const doc = sampleDocument();
     doc.externalRefs = [{ key: "Shared", kind: "message", eventVersionId: "ev-1", itemKey: "Shared" }];
     const entries = jumpEntries(buildOutline(doc, []));
-    expect(entries.filter((e) => e.section === "messages" && e.item !== null).map((e) => e.item)).toEqual(["OrderCreated", "Shared"]);
+    expect(entries.filter((e) => e.section === "messages" && e.item !== null).map((e) => e.item)).toEqual(["OrderCreated"]);
   });
 
   it("carries the problem counts of sections and items", () => {

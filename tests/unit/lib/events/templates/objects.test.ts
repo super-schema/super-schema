@@ -100,12 +100,15 @@ describe("TEMPLATES catalog", () => {
       expect([...actual].sort()).toEqual([...expected].sort());
     });
 
-    it("has unique keys, a label and a plain-language help on every field at every depth", () => {
+    // Help is optional: a field whose label says it all carries none (no "A friendly name for the server." noise).
+    it("has unique keys, a label on every field and, where help is given, a non-empty one", () => {
       expect(new Set(keys).size).toBe(keys.length);
       walk(template.fields, (field, trail) => {
         expect(field.label.trim(), `${id}.${trail} label`).not.toBe("");
-        expect(field.help?.trim().length ?? 0, `${id}.${trail} help`).toBeGreaterThan(0);
-        expect(field.help!.length, `${id}.${trail} help length`).toBeLessThanOrEqual(320);
+        if (field.help !== undefined) {
+          expect(field.help.trim().length, `${id}.${trail} help`).toBeGreaterThan(0);
+          expect(field.help.length, `${id}.${trail} help length`).toBeLessThanOrEqual(320);
+        }
         expect(["basics", "more"], `${id}.${trail} group`).toContain(field.group);
       });
     });

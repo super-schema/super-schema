@@ -396,10 +396,10 @@ describe("EventPage: delete confirmation", () => {
   });
 });
 
-describe("EventPage: the four tabs", () => {
-  it("has Design, Docs, Versions and Used by, in that order", () => {
+describe("EventPage: the five tabs", () => {
+  it("has Design, Docs, Versions, Deployments and Used by, in that order", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Used by"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Deployments", "Used by"]);
   });
 
   it("links every tab to its panel", () => {
@@ -413,7 +413,7 @@ describe("EventPage: the four tabs", () => {
     }
   });
 
-  it("cycles through all four with the arrow keys, wraps, and jumps with Home and End", async () => {
+  it("cycles through all five with the arrow keys, wraps, and jumps with Home and End", async () => {
     renderPage();
     const tab = (name: string) => screen.getByRole("tab", { name });
     const selected = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
@@ -426,7 +426,8 @@ describe("EventPage: the four tabs", () => {
     await press("Design", "ArrowRight", "Docs");
     await press("Docs", "ArrowRight", "Versions");
     expect(document.activeElement).toBe(tab("Versions"));
-    await press("Versions", "ArrowRight", "Used by");
+    await press("Versions", "ArrowRight", "Deployments");
+    await press("Deployments", "ArrowRight", "Used by");
     await press("Used by", "ArrowRight", "Design");
     await press("Design", "ArrowLeft", "Used by");
     await press("Used by", "Home", "Design");

@@ -9,6 +9,7 @@ const { mockEntityFindFirst, mockEntityFindUnique, mockEntityFindMany, mockListA
 }));
 
 vi.mock("@/lib/access/principal", async () => (await import("../../helpers/access-mocks")).principalModule);
+vi.mock("@/services/events/event-authoring.service", () => ({ loadEventAuthoringConfiguration: async () => ({ apis: true, servers: false, channels: false }) }));
 vi.mock("@/services/metadata-attribute.service", () => ({ listMetadataAttributes: mockListAttributes }));
 vi.mock("@/lib/db", () => ({
   prisma: { entity: { findFirst: mockEntityFindFirst, findUnique: mockEntityFindUnique, findMany: mockEntityFindMany } },

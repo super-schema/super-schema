@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { NextResponse } from "next/server";
 import { APP_ERRORS, withApiAuth } from "@/lib/access/api";
 import { canListDomain, canListProduct, readableWhere } from "@/lib/access";
@@ -34,7 +35,7 @@ export const GET = withApiAuth(
         where: { tenantId, ...where },
         _count: { _all: true },
       }) as const;
-    const [domains, products, entities, enums, scalars, unions, services, traits, events] = await Promise.all([
+    const [domains, products, entities, enums, scalars, unions, services, traits, events, authoring] = await Promise.all([
       prisma.domain.findMany({
         where: { tenantId },
         orderBy: [{ isSystem: "desc" }, { name: "asc" }],
@@ -55,6 +56,7 @@ export const GET = withApiAuth(
       prisma.serviceDefinition.findMany({ where: { tenantId, ...assetScope }, select: levelSelect }),
       prisma.trait.groupBy(levelGroup(traitScope)),
       prisma.eventSpec.groupBy(levelGroup(eventScope)),
+      loadEventAuthoringConfiguration(tenantId),
     ]);
     // The structure itself: a domain is listed when a role covers it or one of its products, a product when a role covers it.
     const listedDomains = domains.filter((d) => canListDomain(assignments, { tenantId, domainId: d.id }));
@@ -65,7 +67,7 @@ export const GET = withApiAuth(
         products: listedProducts,
         entities,
         dataTypes: [...enums, ...scalars, ...unions],
-        services,
+        services: authoring.apis === true ? services : [],
         traits: asLevelCounts(traits),
         events: asLevelCounts(events),
       })

@@ -65,6 +65,7 @@ const INHERITED = [
 function renderTabs(overrides: Partial<React.ComponentProps<typeof DomainTabs>> = {}) {
   return render(
     <DomainTabs
+      apisEnabled
       domain={DOMAIN}
       productGridProps={{} as never}
       dataTypes={{ sharedEnums: [], customScalars: [], unionTypes: [] }}
@@ -108,6 +109,12 @@ describe("normalizeDomainTab", () => {
 });
 
 describe("DomainTabs", () => {
+  it("hides APIs and falls back to Products when the tenant disables API authoring", () => {
+    nav.search = "tab=apis";
+    renderTabs({ apisEnabled: false });
+    expect(screen.queryByRole("tab", { name: "APIs" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Products" }).getAttribute("aria-selected")).toBe("true");
+  });
   it("shows Data Types tab with inherited enterprise section", () => {
     renderTabs();
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeDefined();

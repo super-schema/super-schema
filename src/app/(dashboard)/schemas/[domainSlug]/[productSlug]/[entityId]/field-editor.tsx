@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Loader2, ExternalLink, X, Search } from "lucide-react";
+import { Plus, Loader2, ExternalLink, X } from "lucide-react";
 import {
   DndContext,
   closestCenter,
@@ -18,7 +18,6 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AutocompleteInput } from "@/components/custom/AutocompleteInput";
 import { TypePicker } from "@/components/custom/TypePicker";
 import { applyReferencePick, describeQualifiedName, type PickableEntity, type ReferencePick } from "@/lib/references/entity-reference";
@@ -40,10 +39,10 @@ import { suggestType } from "@/lib/autocomplete/type-suggestion";
 import { writeFieldAttribute } from "@/lib/metadata-attributes/values";
 import type { DictionaryEntry } from "@/types/schemas/field-dictionary";
 import { FieldCard } from "./components/FieldCard";
+import { FieldFilters, type FieldFilterValues } from "./components/FieldFilters";
 import type { ReferenceFieldControls } from "./components/ReferencePinControl";
 import { pluralize } from "@/lib/pluralize";
 
-import { NativeSelect } from "@/components/ui/native-select";
 interface FieldData {
   id: string;
   slug?: string;
@@ -157,19 +156,15 @@ export function FieldEditor({
   const [classificationFilter, setClassificationFilter] = useState("");
   const classificationOptions = useMemo(() => classificationFilterOptions(fields.map((f) => f.classification)), [fields]);
   const [completenessFilter, setCompletenessFilter] = useState("");
+  const [nullabilityFilter, setNullabilityFilter] = useState<FieldFilterValues["nullability"]>("");
+  const [keysOnly, setKeysOnly] = useState(false);
 
-  const hasActiveFilters = searchQuery || typeFilter || classificationFilter || completenessFilter;
+  const hasActiveFilters = Boolean(searchQuery || typeFilter || classificationFilter || completenessFilter || nullabilityFilter || keysOnly);
 
-  // Unique type categories for the type filter dropdown
+  // Actual types present on the entity, including tenant-defined types.
   const typeCategories = useMemo(() => {
-    const cats = new Map<string, string>();
-    DATA_TYPE_HIERARCHY.forEach((t) => {
-      if (!t.parent) {
-        cats.set(t.id, t.label);
-      }
-    });
-    return Array.from(cats.entries());
-  }, []);
+    return [...new Set(fields.map((field) => field.type))].sort().map((type): [string, string] => [type, DATA_TYPE_HIERARCHY.find((entry) => entry.id === type)?.label ?? type]);
+  }, [fields]);
 
   // A drop shows its order at once and is saved as one list (`onReorderFields`). The shown order belongs to the `fields` it was made from: once
   // the page hands over its fields again (the save's re-render) they are the truth. A save that does not go through puts the saved order back.
@@ -185,16 +180,12 @@ export function FieldEditor({
     let result = displayedFields;
 
     if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((f) => f.name.toLowerCase().includes(q));
+      const q = searchQuery.trim().toLowerCase();
+      result = result.filter((f) => [f.name, f.type, f.description ?? ""].some((text) => text.toLowerCase().includes(q)));
     }
 
     if (typeFilter) {
-      // Match exact type or types whose parent chain includes the filter
-      const childTypes = DATA_TYPE_HIERARCHY
-        .filter((t) => t.id === typeFilter || t.parent === typeFilter)
-        .map((t) => t.id);
-      result = result.filter((f) => childTypes.includes(f.type));
+      result = result.filter((f) => f.type === typeFilter);
     }
 
     if (classificationFilter) {
@@ -208,9 +199,11 @@ export function FieldEditor({
         return fc.status !== "complete";
       });
     }
+    if (nullabilityFilter) result = result.filter((field) => field.nullable === (nullabilityFilter === "nullable"));
+    if (keysOnly) result = result.filter((field) => field.isKey);
 
     return result;
-  }, [displayedFields, searchQuery, typeFilter, classificationFilter, completenessFilter, completenessPolicy]);
+  }, [displayedFields, searchQuery, typeFilter, classificationFilter, completenessFilter, nullabilityFilter, keysOnly, completenessPolicy]);
 
   const navigateToFieldStudio = useCallback(
     (fieldId: string) => {
@@ -426,65 +419,15 @@ export function FieldEditor({
       </div>
 
       {/* Filter bar */}
-      {fields.length > 3 && (
-        <div className="mb-space-3 flex flex-wrap items-center gap-space-2">
-          <div className="relative flex-1 min-w-[160px] max-w-[240px]">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search fields..."
-              className="h-7 pl-7 text-body-small"
-            />
-          </div>
-          <NativeSelect
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            aria-label="Filter by type"
-            className="h-7"
-          >
-            <option value="">All types</option>
-            {typeCategories.map(([id, label]) => (
-              <option key={id} value={id}>{label}</option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            value={classificationFilter}
-            onChange={(e) => setClassificationFilter(e.target.value)}
-            aria-label="Filter by classification"
-            className="h-7"
-          >
-            <option value="">All classifications</option>
-            {classificationOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            value={completenessFilter}
-            onChange={(e) => setCompletenessFilter(e.target.value)}
-            aria-label="Filter by completeness"
-            className="h-7"
-          >
-            <option value="">All completeness</option>
-            <option value="complete">Complete</option>
-            <option value="incomplete">Incomplete</option>
-          </NativeSelect>
-          {hasActiveFilters && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => {
-                setSearchQuery("");
-                setTypeFilter("");
-                setClassificationFilter("");
-                setCompletenessFilter("");
-              }}
-              className="text-muted-foreground"
-            >
-              Clear filters
-            </Button>
-          )}
-        </div>
+      {(fields.length > 3 || hasActiveFilters) && (
+        <FieldFilters
+          value={{ search: searchQuery, type: typeFilter, classification: classificationFilter, completeness: completenessFilter, nullability: nullabilityFilter, keysOnly }}
+          types={typeCategories} classifications={classificationOptions}
+          onChange={(next) => {
+            setSearchQuery(next.search); setTypeFilter(next.type); setClassificationFilter(next.classification);
+            setCompletenessFilter(next.completeness); setNullabilityFilter(next.nullability); setKeysOnly(next.keysOnly);
+          }}
+        />
       )}
 
       {/* Filtered result count */}

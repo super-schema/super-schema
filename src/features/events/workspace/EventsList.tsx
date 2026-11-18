@@ -107,18 +107,21 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                     <Topic item={item} />
                     <Payloads item={item} />
                   </div>
+                  <Link href={assetHref({ kind: "event", id: item.id, domainSlug, productSlug }, { tab: "deployments" })} className="mt-auto self-end text-body-small text-primary hover:underline">Deployments</Link>
                 </li>
               ))}
             </ul>
           ) : (
             <ul aria-label="Events" className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60">
               {items.map((item) => (
-                <li key={item.id} data-testid={`event-row-${item.id}`} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_auto] items-center gap-x-space-4 px-space-4 py-space-3 transition-colors hover:bg-accent/30">
-                  <Link href={item.href} className="min-w-0 break-words font-medium text-foreground hover:text-primary hover:underline">{item.name}</Link>
-                  <span data-testid={`event-row-${item.id}-description`} className="truncate text-body-small text-muted-foreground">{item.description}</span>
+                <li key={item.id} data-testid={`event-row-${item.id}`} className="grid min-w-0 items-start gap-space-3 px-space-4 py-space-3 transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:gap-x-space-4">
+                  <div className="min-w-0 space-y-space-1">
+                    <Link href={item.href} className="block min-w-0 [overflow-wrap:anywhere] font-medium text-foreground hover:text-primary hover:underline">{item.name}</Link>
+                    <p data-testid={`event-row-${item.id}-description`} className="break-words text-body-small text-muted-foreground">{item.description}</p>
+                  </div>
                   <Topic item={item} />
                   <Payloads item={item} />
-                  <Badges item={item} />
+                  <div className="flex flex-col items-start gap-space-2 lg:items-end"><Badges item={item} /><Link href={assetHref({ kind: "event", id: item.id, domainSlug, productSlug }, { tab: "deployments" })} className="text-body-small text-primary hover:underline">Deployments</Link></div>
                 </li>
               ))}
             </ul>

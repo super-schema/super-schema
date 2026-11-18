@@ -814,11 +814,13 @@ describe("MessagesSection: pane rail", () => {
 
   it("shows the optional-field help as an info tooltip (a button with an aria-label and aria-describedby) and keeps required-field help inline", async () => {
     await renderMessages();
-    const button = screen.getByTestId("message-description-hint-button");
-    expect(button.getAttribute("aria-label")).toBe("About Description");
-    expect(button.getAttribute("aria-describedby")).toBe("message-description-hint");
-    expect(document.getElementById("message-description-hint")?.getAttribute("role")).toBe("tooltip");
-    expect(text("message-description-hint")).toContain("What the message means");
+    const button = screen.getByTestId("message-contentType-hint-button");
+    expect(button.getAttribute("aria-label")).toBe("About Content type");
+    expect(button.getAttribute("aria-describedby")).toBe("message-contentType-hint");
+    expect(document.getElementById("message-contentType-hint")?.getAttribute("role")).toBe("tooltip");
+    expect(text("message-contentType-hint")).toContain("How the payload is encoded");
+    // a field whose label says it all has no help at all
+    expect(screen.queryByTestId("message-description-hint-button")).toBeNull();
     // the required Payload help is a plain line under the picker
     expect(screen.getByText("Required. The entity this message carries.")).toBeDefined();
   });
@@ -1280,23 +1282,24 @@ describe("MessagesSection: nothing is lost, nothing empty is added", () => {
 });
 
 describe("MessagesSection: external references", () => {
-  it("shows the card of external messages under the list, and also while there are no local messages", async () => {
+  it("does not offer copying messages from another event, including for an empty event", async () => {
     await renderMessages();
-    expect(text("external-refs-message")).toContain("Messages from other events");
+    expect(missing("external-refs-message")).toBe(true);
     expect(missing("external-refs-channel")).toBe(true);
     cleanup();
     renderSection(MessagesSection, { doc: emptyEventDocument("Empty") });
     expect(screen.getByTestId("message-empty")).toBeDefined();
-    expect(text("external-refs-empty")).toContain("Messages from other events");
+    expect(missing("external-refs-empty")).toBe(true);
   });
 
-  it("lists the references of the document in the card and counts them with the messages in the outline", async () => {
+  it("preserves existing references without offering their editor or counting them as local messages", async () => {
     const doc = sampleDocument();
     doc.externalRefs = [{ key: "Order-placed", eventVersionId: "vv1", kind: "message", itemKey: "OrderPlaced" }];
-    renderBuilder({ doc, section: "messages" });
+    const { probe } = renderBuilder({ doc, section: "messages" });
     await settle();
-    expect(screen.getByTestId("external-ref-row-Order-placed")).toBeDefined();
-    expect(text("outline-count-messages")).toBe("2");
+    expect(missing("external-ref-row-Order-placed")).toBe(true);
+    expect(text("outline-count-messages")).toBe("1");
+    expect(probe.draft.doc.externalRefs).toEqual(doc.externalRefs);
   });
 });
 

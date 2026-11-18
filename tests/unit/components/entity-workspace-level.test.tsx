@@ -54,6 +54,7 @@ const BASE_ENTITY = {
 
 function props(over: Partial<EntityWorkspaceProps>): EntityWorkspaceProps {
   return {
+    apisEnabled: true,
     level: "PRODUCT",
     entity: {
       ...BASE_ENTITY,
@@ -84,6 +85,10 @@ const TENANT_PROPS = props({
 });
 
 describe("EntityWorkspace level", () => {
+  it("hides API functionality for a product when the tenant disables it", () => {
+    render(<EntityWorkspace {...props({ apisEnabled: false })} />);
+    expect(screen.queryByTestId("tab-api")).toBeNull();
+  });
   it("tracks a tenant entity as a recent entry without domain or product slugs", () => {
     render(<EntityWorkspace {...TENANT_PROPS} />);
     expect(mocks.trackRecentEntity).toHaveBeenCalledWith(

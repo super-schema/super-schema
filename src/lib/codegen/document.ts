@@ -1,0 +1,74 @@
+import { isDeepStrictEqual } from "node:util";
+import { parse, stringify } from "yaml";
+
+type Json = unknown;
+type Obj = Record<string, Json>;
+const isObj = (v: Json): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+const JSON_SCHEMA_FORMAT = /schema\+json|vnd\.aai\.asyncapi/i;
+
+/** A Java class name for a schema name (jsonschema2pojo's own naming for the same key). */
+export function javaClassName(name: string): string {
+  const s = name.replace(/[^A-Za-z0-9_]/g, "");
+  const safe = /^[A-Za-z_]/.test(s) ? s : `_${s}`;
+  return safe[0].toUpperCase() + safe.slice(1);
+}
+
+function rewriteRefs(node: Json, target: (name: string) => string): Json {
+  if (Array.isArray(node)) return node.map((n) => rewriteRefs(n, target));
+  if (!isObj(node)) return node;
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(node)) {
+    const m = k === "$ref" && typeof v === "string" ? /^#\/(?:\$defs|definitions)\/([^/]+)$/.exec(v) : null;
+    out[k] = m ? target(decodeURIComponent(m[1])) : rewriteRefs(v, target);
+  }
+  return out;
+}
+
+/**
+ * The AsyncAPI document code generators receive (ZenWave). Equivalent to the published contract, reshaped the way generators
+ * expect: each JSON Schema message payload and its `$defs` become named `components.schemas` (generators cannot name inline
+ * multi-format payloads), and an owned schema gets `javaType` = its owner's package + class, so shared entities are generated
+ * in their owner's package. Non-JSON-Schema payloads (Avro, Protobuf) are left as published.
+ */
+export function prepareCodegenDocument(yaml: string, opts: { payloadNames?: Record<string, string>; javaPackages?: Record<string, string> }): { yaml: string; payloadSchemas: Record<string, string> } {
+  const doc = parse(yaml) as Obj;
+  const components = (isObj(doc.components) ? doc.components : (doc.components = {})) as Obj;
+  const schemas = (isObj(components.schemas) ? components.schemas : {}) as Obj;
+  const messages = isObj(components.messages) ? components.messages : {};
+  const payloadSchemas: Record<string, string> = {};
+
+  for (const [key, message] of Object.entries(messages)) {
+    if (!isObj(message) || !isObj(message.payload) || "$ref" in message.payload) continue;
+    const payload = message.payload;
+    const schema = "schemaFormat" in payload ? (typeof payload.schemaFormat === "string" && JSON_SCHEMA_FORMAT.test(payload.schemaFormat) && isObj(payload.schema) ? payload.schema : null) : payload;
+    if (!schema) continue;
+
+    const base = javaClassName(opts.payloadNames?.[key] ?? (typeof schema.title === "string" ? schema.title : key));
+    let name = base;
+    for (let i = 2; name in schemas && !isDeepStrictEqual(schemas[name], schema); i++) name = `${base}${i}`;
+
+    const root: Obj = { ...schema };
+    const defs = { ...(isObj(root.$defs) ? root.$defs : {}), ...(isObj(root.definitions) ? root.definitions : {}) };
+    delete root.$defs; delete root.definitions;
+    const hoisted = new Set<string>(), kept: Obj = {};
+    for (const [def, value] of Object.entries(defs)) {
+      // Compared in hoisted form, so the same entity referenced by two messages is hoisted once.
+      if (!(def in schemas) || isDeepStrictEqual(schemas[def], rewriteRefs(value, (d) => `#/components/schemas/${d}`))) hoisted.add(def);
+      else kept[def] = value;
+    }
+    const target = (def: string) => (hoisted.has(def) ? `#/components/schemas/${def}` : `#/components/schemas/${name}/$defs/${def}`);
+    for (const def of hoisted) schemas[def] = rewriteRefs(defs[def], target);
+    const rewritten = rewriteRefs(root, target) as Obj;
+    if (Object.keys(kept).length) rewritten.$defs = rewriteRefs(kept, target);
+    schemas[name] = rewritten;
+    message.payload = { $ref: `#/components/schemas/${name}` };
+    payloadSchemas[key] = name;
+  }
+
+  for (const [name, pkg] of Object.entries(opts.javaPackages ?? {})) {
+    const schema = schemas[name];
+    if (isObj(schema) && pkg) schema.javaType = `${pkg}.${javaClassName(name)}`;
+  }
+  if (Object.keys(schemas).length) components.schemas = schemas;
+  return { yaml: stringify(doc), payloadSchemas };
+}

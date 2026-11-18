@@ -49,8 +49,8 @@ export class GitHubClient {
   }
   async base(branch: string): Promise<string> {
     if (!branch || /[\x00-\x20~^:?*\[\\]/.test(branch) || branch.includes("..") || branch.startsWith("-") || branch.endsWith("/")) throw new DeliveryError("Invalid Git base branch");
-    const result = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(branch)}`);
-    if (!result?.object?.sha) throw new DeliveryError("Base branch was not found");
+    const result = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(branch)}`, undefined, true);
+    if (!result?.object?.sha) throw new DeliveryError(`Base branch ${branch} was not found in ${this.repository.owner}/${this.repository.repo}. Choose another base branch, or set the environment's branch in deployment settings.`);
     return result.object.sha;
   }
   async tree(commit: string): Promise<{ path: string; sha: string; type: string; mode: string }[]> {

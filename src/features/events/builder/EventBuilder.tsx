@@ -19,6 +19,7 @@ import { locateProblem, uniqueProblems } from "./problems";
 import { AdvancedSection } from "./sections/AdvancedSection";
 import { ChannelsSection } from "./sections/ChannelsSection";
 import { MessagesSection } from "./sections/MessagesSection";
+import { DEFAULT_EVENT_AUTHORING, eventSectionTooltip, isEventSectionEnabled, type EventAuthoringConfiguration } from "@/lib/events/authoring";
 import { MetadataSection } from "./sections/MetadataSection";
 import { OperationsSection } from "./sections/OperationsSection";
 import { PropertiesSection } from "./sections/PropertiesSection";
@@ -85,6 +86,7 @@ function readOutlineMode(): OutlineMode {
 /** Where the event lives: the entity picker starts on its product, and CloudEvents values are derived from it. */
 export interface BuilderScope { tenantSlug: string; domainId: string; domainSlug: string; productId: string; productSlug: string }
 export interface BuilderOptions {
+  eventAuthoring?: EventAuthoringConfiguration;
   entityOptions: EntityOption[]; libraryTraits: LibraryTraitOption[]; scope?: BuilderScope;
   /** The tenant's metadata attribute dictionary: what the "Metadata" section of a channel, message or operation offers. Absent = none. */
   metadataAttributes?: MetadataAttributeDefinition[];
@@ -124,6 +126,8 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
   const { doc, problems, serverProblems } = draft;
   const outline = useMemo(() => buildOutline(doc, uniqueProblems(problems.concat(serverProblems))), [doc, problems, serverProblems]);
   const failed = useMemo(() => uniqueProblems(serverProblems), [serverProblems]);
+  const eventAuthoring = options.eventAuthoring ?? DEFAULT_EVENT_AUTHORING;
+  const sectionEnabled = isEventSectionEnabled(section, eventAuthoring);
   const ActiveSection = SECTION_COMPONENTS[section];
   const busy = !draft.dirty || draft.saving;
   const allProblems = useMemo(() => uniqueProblems(problems.concat(serverProblems)), [problems, serverProblems]);
@@ -151,7 +155,7 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
 
   // Mod+J opens the jump palette (Mod+K is the app's own palette and is left alone). Like Mod+S it is answered only while the tab shows.
   const [jumpOpen, setJumpOpen] = useState(false);
-  const jumpList = useMemo(() => jumpEntries(outline), [outline]);
+  const jumpList = useMemo(() => jumpEntries(outline).filter((entry) => isEventSectionEnabled(entry.section, eventAuthoring)), [outline, eventAuthoring]);
   useEffect(() => {
     if (!active) return undefined;
     function onKeyDown(e: KeyboardEvent) {
@@ -191,18 +195,30 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
     <div ref={rootRef} data-testid="event-builder" data-outline={mode === "auto" ? undefined : mode} className="@container">
       <div className={cn("grid gap-space-4", OUTLINE_GRID[mode])}>
         <div className="@lg:sticky @lg:top-space-4 @lg:self-start">
+          <Button
+            type="button" variant="ghost" size="sm" onClick={() => setJumpOpen(true)} data-testid="jump-open" title="Jump to a section or item (⌘J, or Ctrl+J)"
+            className="mb-space-3 w-full justify-center gap-space-2 text-muted-foreground @lg:justify-between"
+          >
+            <span className="flex items-center gap-space-2">
+              <Search aria-hidden="true" className="size-4 shrink-0" />
+              <span className={OUTLINE_LABEL[mode]}>Jump to…</span>
+            </span>
+            <kbd className={cn("rounded border border-border px-1 text-caption", OUTLINE_LABEL[mode])}>⌘J</kbd>
+          </Button>
           <nav aria-label="Event outline" data-testid="builder-outline">
             <ul className="flex gap-space-1 overflow-x-auto @lg:flex-col">
-              {outline.map((node) => {
+              {outline.filter((node) => node.section !== "traits").map((node) => {
                 const isActive = node.section === section;
+                const disabled = !isEventSectionEnabled(node.section, eventAuthoring);
                 const Icon = SECTION_ICONS[node.section];
                 return (
                   <li key={node.section} className="shrink-0 @lg:shrink">
                     <button
-                      type="button" data-testid={`outline-${node.section}`} aria-current={isActive ? "true" : undefined} title={node.label}
+                      type="button" data-testid={`outline-${node.section}`} aria-current={isActive ? "true" : undefined} disabled={disabled}
+                      title={eventSectionTooltip(node.section, node.label, eventAuthoring)}
                       onClick={() => { onSectionChange(node.section); onItemChange(null); }}
                       className={cn(
-                        "relative flex w-full items-center justify-between gap-space-2 rounded-lg px-space-3 py-space-2 text-left text-body-small outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                        "relative flex w-full items-center justify-between gap-space-2 rounded-lg px-space-3 py-space-2 text-left text-body-small outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                         OUTLINE_BUTTON[mode],
                         isActive ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                       )}
@@ -228,16 +244,6 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
               })}
             </ul>
           </nav>
-          <Button
-            type="button" variant="ghost" size="sm" onClick={() => setJumpOpen(true)} data-testid="jump-open" title="Jump to a section or item (⌘J, or Ctrl+J)"
-            className="mt-space-2 w-full justify-center gap-space-2 text-muted-foreground @lg:justify-between"
-          >
-            <span className="flex items-center gap-space-2">
-              <Search aria-hidden="true" className="size-4 shrink-0" />
-              <span className={OUTLINE_LABEL[mode]}>Jump to…</span>
-            </span>
-            <kbd className={cn("rounded border border-border px-1 text-caption", OUTLINE_LABEL[mode])}>⌘J</kbd>
-          </Button>
           <Button
             type="button" variant="ghost" size="icon-sm" onClick={toggleOutline} data-testid="outline-toggle"
             aria-pressed={mode === "compact"} aria-label="Compact outline" title="Compact outline" className="mt-space-2 hidden text-muted-foreground @lg:inline-flex"
@@ -270,7 +276,12 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
             </div>
           )}
 
-          {ActiveSection ? (
+          {!sectionEnabled ? (
+            <section data-testid="section-disabled" className="flex flex-col gap-2 rounded-lg border border-border p-space-6" aria-labelledby="disabled-section-heading">
+              <h2 id="disabled-section-heading" className="text-heading-3 text-foreground">{SECTION_LABELS[section]}</h2>
+              <p className="text-body-small text-muted-foreground">Editing is disabled for this tenant. Manage these values through your deployment workflow, or ask a tenant administrator to enable this editor in Tenant → Authoring.</p>
+            </section>
+          ) : ActiveSection ? (
             <ActiveSection draft={draft} options={options} selectedItem={item} onSelectItem={onItemChange} onSectionChange={onSectionChange} />
           ) : (
             <section data-testid="section-placeholder" className="space-y-space-1 rounded-lg border border-dashed border-border p-space-6 text-center">

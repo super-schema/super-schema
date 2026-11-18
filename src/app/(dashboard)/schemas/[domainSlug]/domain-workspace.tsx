@@ -83,6 +83,7 @@ interface EntityData {
 }
 
 interface DomainWorkspaceProps {
+  apisEnabled?: boolean;
   domainId: string;
   domainName: string;
   domainSlug: string;
@@ -138,6 +139,7 @@ function subscribeToViewMode(callback: () => void) {
 }
 
 export function DomainWorkspace({
+  apisEnabled = false,
   domainId,
   domainName,
   domainSlug,
@@ -159,14 +161,16 @@ export function DomainWorkspace({
   const invalidateDomainsTree = useInvalidateDomainsTree();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<DomainTab>(normalizeWorkspaceTab(tabParam));
+  const requestedTab = normalizeWorkspaceTab(tabParam);
+  const availableTab = requestedTab === "apis" && !apisEnabled ? "entities" : requestedTab;
+  const [activeTab, setActiveTab] = useState<DomainTab>(availableTab);
 
   // Follow external URL changes (sidebar leaf links, back/forward).
   useEffect(() => {
     // Browser history changes synchronize the local roving tab selection.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setActiveTab(normalizeWorkspaceTab(tabParam));
-  }, [tabParam]);
+    setActiveTab(availableTab);
+  }, [availableTab]);
 
   // One New Event dialog, opened by the header menu and by the Events tab alike.
   const [newEventOpen, setNewEventOpen] = useState(false);
@@ -369,7 +373,7 @@ export function DomainWorkspace({
           <CreateDropdown
             onNewEntity={() => router.push(newEntityHref)}
             onNewCustomDataType={() => { selectTab("data-types"); setTypeCreateIntent("choose"); }}
-            onNewApi={() => { selectTab("apis"); setApiCreateIntent("new"); }}
+            onNewApi={apisEnabled ? () => { selectTab("apis"); setApiCreateIntent("new"); } : undefined}
             onNewEvent={() => setNewEventOpen(true)}
           />
         </div>
@@ -397,7 +401,7 @@ export function DomainWorkspace({
           aria-label={`${productName} sections`}
           className="mb-space-6 w-full justify-start border-b border-border"
         >
-          {domainTabs.map((tab) => (
+          {domainTabs.filter((tab) => tab.id !== "apis" || apisEnabled).map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">
               <tab.icon className="w-4 h-4" aria-hidden="true" />
               {tab.label}
@@ -423,7 +427,7 @@ export function DomainWorkspace({
       </TabsContent>
 
       {/* APIs tab */}
-      <TabsContent value="apis" className={PANEL_CLASS}>
+      {apisEnabled && <TabsContent value="apis" className={PANEL_CLASS}>
         <DomainApisTab
           domainId={domainId}
           target={productTarget}
@@ -433,7 +437,7 @@ export function DomainWorkspace({
           createIntent={apiCreateIntent}
           onCreateIntentConsumed={() => setApiCreateIntent(null)}
         />
-      </TabsContent>
+      </TabsContent>}
 
       {/* Events tab */}
       <TabsContent value="events" className={PANEL_CLASS}>

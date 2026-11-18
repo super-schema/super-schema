@@ -19,8 +19,8 @@ const segment = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"
 
 export function cloudEventsValues(input: {
   doc: EventDocument; message: DocMessage; entityOptions: readonly EntityOption[]; scope?: BuilderScope;
-  /** The app's origin (`https://schemas.example.com`), for an absolute `dataschema`; absent on the server. */
-  origin?: string;
+  /** Tenant-configured schema origin or path prefix; empty produces /schema/… links. */
+  schemaBasePath?: string;
   /** A fixed time and id keep examples stable (tests); defaults to now and a fixed sample. */
   now?: Date;
 }): Record<string, PropertyValue> {
@@ -43,11 +43,12 @@ export function cloudEventsValues(input: {
 
   const formats = new Map(entityOptions.map((e) => [e.id, e.sourceFormat]));
   const effective = resolveRepresentations(doc, formats).get(message.key);
-  const contentType = message.contentType?.trim() || doc.defaultContentType?.trim() || (effective ? contentTypeFor({ format: effective.format, dialect: effective.dialect }) : undefined);
+  const selectedContentType = message.representation && effective ? contentTypeFor({ format: effective.format, dialect: effective.dialect }) : undefined;
+  const contentType = selectedContentType || message.contentType?.trim() || doc.defaultContentType?.trim() || (effective ? contentTypeFor({ format: effective.format, dialect: effective.dialect }) : undefined);
   if (contentType) {
     out.datacontenttype = {
       value: contentType, kind: "derived",
-      note: message.contentType?.trim() ? "The message's content type." : doc.defaultContentType?.trim() ? "The event's default content type." : `From the ${effective?.format === "json-schema" ? "JSON Schema" : effective?.format === "avro" ? "Avro" : "Protobuf"} representation.`,
+      note: !selectedContentType && message.contentType?.trim() ? "The message's content type." : !selectedContentType && doc.defaultContentType?.trim() ? "The event's default content type." : `From the ${effective?.format === "json-schema" ? "JSON Schema" : effective?.format === "avro" ? "Avro" : "Protobuf"} representation.`,
     };
   }
 
@@ -55,9 +56,9 @@ export function cloudEventsValues(input: {
   if (payload?.href) {
     const pinned = message.payload.entityVersionId;
     const label = pinned && pinned === payload.latestVersionId ? payload.latestVersionLabel : null;
-    const path = `${payload.href}${label ? `?version=${encodeURIComponent(label)}` : ""}`;
+    const path = `${payload.href.replace(/^\/schemas(?=\/)/, "/schema")}${label ? `?version=${encodeURIComponent(label)}` : ""}`;
     out.dataschema = {
-      value: input.origin ? `${input.origin}${path}` : path, kind: "derived",
+      value: `${(input.schemaBasePath ?? "").trim().replace(/\/+$/, "")}${path}`, kind: "derived",
       note: !pinned ? `${payload.name} is not pinned; pin a published version for a stable link.` : label ? `${payload.name} v${label}.` : `${payload.name}, pinned version.`,
     };
   } else {

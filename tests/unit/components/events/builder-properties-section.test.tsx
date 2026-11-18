@@ -421,7 +421,8 @@ describe("PropertiesSection: a local message set is a Properties table and More 
   it("keeps the optional-field help as an info tooltip and reads it through aria-describedby", () => {
     renderSection(PropertiesSection, { doc: traitsDoc(), options: OPTIONS, item: "idempotent" });
     openMore();
-    expect(screen.getByTestId("trait-summary-hint-button").getAttribute("aria-describedby")).toBe("trait-summary-hint");
+    expect(screen.getByTestId("trait-contentType-hint-button").getAttribute("aria-describedby")).toBe("trait-contentType-hint");
+    expect(screen.queryByTestId("trait-summary-hint-button")).toBeNull();
   });
 });
 
@@ -886,26 +887,24 @@ describe("PropertiesSection: a library or built-in set is read-only", () => {
 });
 
 describe("EventBuilder: the Message properties section in the shell", () => {
-  it("is the content of the 'Message properties' outline node (the section id stays traits)", () => {
-    const { probe } = renderBuilder({ doc: traitsDoc(), options: OPTIONS });
-    click("outline-traits");
+  it("keeps definition deep links working without a duplicate outline node", () => {
+    const { probe } = renderBuilder({ doc: traitsDoc(), options: OPTIONS, section: "traits" });
     expect(probe.section).toBe("traits");
     expect(screen.getByTestId("section-traits")).toBeDefined();
-    expect(screen.getByTestId("outline-traits").getAttribute("aria-current")).toBe("true");
-    expect(screen.getByTestId("outline-traits").textContent).toContain("Message properties");
-    expect(screen.getByTestId("outline-traits").textContent).not.toMatch(/Trait/);
+    expect(screen.queryByTestId("outline-traits")).toBeNull();
   });
 
-  it("counts local and library sets on the outline node", () => {
+  it("omits the duplicate property count from the outline", () => {
     renderBuilder({ doc: traitsDoc(), options: OPTIONS });
-    expect(text("outline-count-traits")).toBe("3");
+    expect(screen.queryByTestId("outline-count-traits")).toBeNull();
   });
 
-  it("shows a problem badge on Message properties for a problem under /traits, and the count follows the fix", () => {
+  it("keeps property validation and editing working without an outline badge", () => {
     const doc = traitsDoc();
     doc.traits[0] = { key: "idempotent", kind: "MESSAGE", spec: { name: "Idempotent", externalDocs: { url: "nope" } } };
     renderBuilder({ doc, options: OPTIONS, section: "traits" });
-    expect(screen.getByTestId("outline-problems-traits").textContent).toContain("1");
+    expect(screen.queryByTestId("outline-problems-traits")).toBeNull();
+    expect(screen.getByTestId("trait-externalDocs-url-error")).toBeDefined();
     type(box("trait-externalDocs-url"), "https://example.com");
     expect(screen.queryByTestId("outline-problems-traits")).toBeNull();
   });

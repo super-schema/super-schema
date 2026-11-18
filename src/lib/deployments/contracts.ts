@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { TargetMethodMappings } from "./target-methods";
 import { branch as gitBranch } from "@/lib/gitops/contracts";
+import { CodegenSelectionSchema } from "@/lib/codegen/settings";
+import type { CodegenGeneratorView } from "@/lib/codegen/view";
 
 export const METHODS = ["git", "http", "registry"] as const;
 export type DeploymentMethod = typeof METHODS[number];
@@ -54,6 +56,8 @@ export const WorkflowSettingsSchema = z.object({
   subject: z.string().max(250).default(""),
   referenceSubjects: z.record(z.string(), z.string().min(1).max(250)).default({}),
   title: z.string().max(250).default(""),
+  /** Code generators whose output joins an AsyncAPI Git PR (events only). */
+  codegen: CodegenSelectionSchema.default([]),
 }).strict();
 export type WorkflowSettings = z.infer<typeof WorkflowSettingsSchema>;
 export const SaveWorkflowSchema = z.object({
@@ -62,6 +66,8 @@ export const SaveWorkflowSchema = z.object({
   supportedTargets: z.array(z.string().min(1).max(100)).min(1).max(100).refine((targets) => new Set(targets).size === targets.length, "Supported targets must be unique").optional(),
   environment: z.string().trim().min(1).max(100),
   settings: WorkflowSettingsSchema, active: z.boolean().default(true),
+  /** The product's default workflow, preselected when delivering its schemas and events. */
+  isDefault: z.boolean().default(false),
 }).strict().superRefine((input, ctx) => {
   if (!input.supportedTargets?.length && !input.format) ctx.addIssue({ code: "custom", message: "Select at least one supported target" });
   if (input.format && input.supportedTargets && !input.supportedTargets.includes(input.format)) ctx.addIssue({ code: "custom", message: "The primary target must be included in supported targets" });
@@ -96,12 +102,14 @@ export const SaveEnvironmentsSchema = z.object({
 export type SaveEnvironments = z.input<typeof SaveEnvironmentsSchema>;
 export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ description: z.string().optional(), branch: z.string().optional() }).passthrough()).catch({});
 // Only deployment variables may override a centrally defined workflow.
-export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true }).partial();
+export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
 export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional() }).strict();
 export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
 
 export interface ArtifactFile { path: string; content: string; entityId?: string; }
 export interface ArtifactBundle {
+  subjectKind?: "entity" | "event";
+  versionLabel?: string;
   entity: { id: string; name: string; tenant: string; domain: string; product: string; schema: string };
   format: string; version: number; sourceEntityVersion: number; generatedAt: string;
   files: ArtifactFile[]; primaryFile: string; contentHash: string;
@@ -128,6 +136,8 @@ export interface ConnectionView {
 export interface WorkflowView {
   id: string; name: string; format: string; supportedTargets?: string[]; environment: string; connectionId: string;
   settings: WorkflowSettings; revision: number; active: boolean;
+  /** The product's default workflow: preselected on the Deployments tab. */
+  isDefault?: boolean;
   scope?: "product" | "schema";
 }
 /** Empty arrays on legacy callers are normalized to the original single target. */
@@ -135,6 +145,7 @@ export function workflowTargets(workflow: { format: string; supportedTargets?: r
   return workflow.supportedTargets?.length ? workflow.supportedTargets : [workflow.format];
 }
 export interface RunView {
+  artifactVersionLabel?: string | null;
   id: string; workflowId: string; method: DeploymentMethod; format: string; artifactVersion: number;
   environment: string; status: string; createdAt: string; attemptCount: number; error: string | null;
   receipt: DeliveryReceipt | null; planHash: string; expiresAt: string;
@@ -148,19 +159,25 @@ export interface DeploymentConfiguration {
   connections: ConnectionView[];
 }
 export interface ProductDeploymentConfiguration extends DeploymentConfiguration {
+  /** Tenant-enabled code generators, for AsyncAPI Git workflow defaults. */
+  codeGenerators?: CodegenGeneratorView[];
   workflows: WorkflowView[];
   canManage: boolean;
 }
 export interface DeploymentWorkspace {
+  subjectKind?: "entity" | "event";
+  subjectName?: string;
   entitySlug?: string;
   legacyGit?: { id: string; name: string }[];
   legacyMarkers?: { format: string; version: number; deployedAt?: string }[];
   connections: ConnectionView[]; workflows: WorkflowView[]; runs: RunView[];
-  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number> }[]; canConfigure: boolean; canRun: boolean;
+  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string> }[]; canConfigure: boolean; canRun: boolean;
   environments: string[];
   environmentDetails?: EnvironmentDetails;
   targetMethods: TargetMethodMappings;
   productWorkflowsHref: string | null;
+  /** Events only: tenant-enabled code generators the deployer may add to a Git PR. */
+  codeGenerators?: CodegenGeneratorView[];
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */
   gitDestinations?: Record<string, Record<string, GitDestinationView>>;
   recorded: { target: string; environment: string; version: number; sourceVersion: number | null }[];
@@ -174,8 +191,4 @@ export interface DeploymentSummary {
   environment: string; status: string; createdAt: string; outcome?: string; url?: string;
 }
 
-export class DeliveryError extends Error {
-  constructor(message: string, public readonly retryable = false, public readonly uncertain = false, public readonly retryAfterMs?: number) {
-    super(message); this.name = "DeliveryError";
-  }
-}
+export { DeliveryError } from "./errors";

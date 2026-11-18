@@ -43,6 +43,8 @@ export interface FormEnv {
   defaultOpenMore?: boolean;
   /** Show the help text of an optional field as a small info tooltip instead of a line under it (required fields keep theirs inline). */
   compactHelp?: boolean;
+  /** Draw short single-line fields (text, url, email, integer, enum) with the label beside the control (set for an object's children). */
+  inlineLabels?: boolean;
 }
 
 /** What a control that contains fields (an object, a list item, a tag's details) asks its form to render. */
@@ -55,6 +57,8 @@ export interface NestedFormArgs {
   hideKeys?: string[];
   /** Open the "More properties" groups from the start (a tag's details are already opened on demand). */
   defaultOpenMore?: boolean;
+  /** Put the label of each short single-line field beside its control (an object's children: contact name, email, ...). */
+  inlineLabels?: boolean;
 }
 export type RenderFields = (args: NestedFormArgs) => ReactNode;
 

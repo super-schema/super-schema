@@ -38,6 +38,9 @@ function frameOf(field: FieldTemplate): Frame {
   }
 }
 
+/** Kinds whose control is one short line: inside an object their label goes beside the control instead of above it. */
+const INLINE_KINDS: ReadonlySet<FieldTemplate["kind"]> = new Set(["text", "url", "email", "integer", "enum"]);
+
 const TAG_DEEP = /^\/\d+(\/name)?$/;
 
 /** The messages shown on the field itself: leaf controls show everything below their pointer, containers only their own. */
@@ -103,7 +106,7 @@ export function FieldControl({ field, value, onChange, idPrefix, errorPrefix, en
     // schema of its entity; a binding's raw-JSON field against the AsyncAPI binding schema.
     schema: exampleSchema(path, env.context) ?? (field.kind === "json" ? bindingFieldSchema(path) : undefined),
     renderFields: (args: NestedFormArgs) => (
-      <FieldGroups {...args} env={args.defaultOpenMore ? { ...env, defaultOpenMore: true } : env} />
+      <FieldGroups {...args} env={{ ...env, ...(args.defaultOpenMore ? { defaultOpenMore: true } : {}), inlineLabels: Boolean(args.inlineLabels) }} />
     ),
   };
 
@@ -141,13 +144,28 @@ export function FieldControl({ field, value, onChange, idPrefix, errorPrefix, en
     );
   }
 
+  const label = (
+    <div className="flex items-center gap-space-1">
+      <label htmlFor={id} className="block text-caption text-muted-foreground">{field.label}</label>
+      {required && <span aria-hidden="true" data-testid={`${id}-required`} className="text-caption text-destructive">*</span>}
+      {tip}
+    </div>
+  );
+
+  // Inside an object a short field puts its label beside the control (from the small breakpoint up); help and errors line up under the control.
+  if (env.inlineLabels && INLINE_KINDS.has(field.kind)) {
+    return (
+      <div data-testid={`${id}-field`} className="space-y-space-1 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-center sm:gap-x-space-3 sm:gap-y-space-1 sm:space-y-0">
+        {label}
+        <div className="min-w-0">{control(field, props)}</div>
+        {(help || error) && <div className="space-y-space-1 sm:col-start-2">{help}{error}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-space-1" data-testid={`${id}-field`}>
-      <div className="flex items-baseline gap-space-1">
-        <label htmlFor={id} className="block text-caption text-muted-foreground">{field.label}</label>
-        {required && <span aria-hidden="true" data-testid={`${id}-required`} className="text-caption text-destructive">*</span>}
-        {tip}
-      </div>
+      {label}
       {control(field, props)}
       {help}
       {error}

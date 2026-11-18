@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { resolveDefinitionsForDomain } from "@/lib/metadata-attributes/policy";
 import type { PolicyTemplate } from "@/types/schemas/domain-policy";
 import { can, readableWhere } from "@/lib/access";
@@ -159,13 +160,14 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
   const referenceStaleness = await loadStaleReferences(entity.id);
   // Definitions as this entity's domain resolves them (its `requiredWhen` overrides), so the alerts follow the domain policy.
   const metadataAttributes = resolveDefinitionsForDomain(await loadMetadataAttributes(where.tenantId), domainPolicy as PolicyTemplate | null);
-  const fieldDictionary = await loadFieldDictionary(where.tenantId);
+  const [fieldDictionary, authoring] = await Promise.all([loadFieldDictionary(where.tenantId), loadEventAuthoringConfiguration(where.tenantId)]);
   // The entities of THIS tenant (the scope's tenant, never the client's) a reference field can be pointed at, for the type picker.
   // ... and only those the caller may read.
   const referenceTargets = await loadPickableEntities(prisma, where.tenantId, readable);
 
   return {
     props: {
+      apisEnabled: authoring.apis === true,
       referenceStaleness,
       metadataAttributes,
       fieldDictionary,

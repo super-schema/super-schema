@@ -156,7 +156,7 @@ function TargetMethodSettings({ mappings, reload }: { mappings: TargetMethodMapp
   const [draft, setDraft] = useState(mappings);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const rows = [{ key: "*", displayName: "Default for other targets" }, ...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab)];
+  const rows = [{ key: "*", displayName: "Default for other targets" }, ...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }];
   return <section className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4" aria-labelledby="target-method-heading">
     <div><h2 id="target-method-heading" className="text-base font-semibold">Target deployment methods</h2><p className="text-sm text-muted-foreground">The selected datastore or format determines the methods available on schema deployments. Avro, JSON Schema and Protobuf default to Git and schema registry; other targets default to Git and API.</p></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

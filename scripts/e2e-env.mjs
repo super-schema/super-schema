@@ -110,6 +110,17 @@ export const PROVIDER_SETTING_NAMES = Object.freeze(
 
 /** Defined as "" for the app, migrate, seed and build: every optional feature toggle, secret or connection setting a `.env` could supply. */
 export const HERMETIC_BLANKED_NAMES = Object.freeze([
+  // src/lib/codegen (docs/code-generation.md): the AsyncAPI code generator toolkit and its limits. Blank = no toolkit (every generator reads
+  // "not installed") and the default limits; a developer's installed toolkit or tuning must not change what the browser suite sees
+  "CODEGEN_TOOLKIT",
+  "CODEGEN_ALLOW_UNVERIFIED",
+  "CODEGEN_TIMEOUT_MS",
+  "CODEGEN_PREVIEW_BUDGET_MS",
+  "CODEGEN_CONCURRENCY",
+  "CODEGEN_MAX_FILES",
+  "CODEGEN_MAX_BYTES",
+  // src/lib/codegen/install.ts: lets Install run Maven from the app in production. Blank = the default (allowed outside production only)
+  "CODEGEN_ALLOW_INSTALL",
   // src/env.ts, src/lib/auth.ts and src/lib/auth/providers.ts: the identity providers offered next to local accounts (a comma list of provider keys). Blank = none:
   // the run is checked with the seeded administrator only, and a provider listed by a developer's `.env` would add a button and a callback (`judgeProviders` stops
   // a run whose app offers any)
@@ -217,6 +228,10 @@ export const HERMETIC_ALLOWED_NAMES = Object.freeze({
   NEXT_PUBLIC_APP_URL: "legacy build URL retained for existing runner callers; current Git delivery uses its recorded run identity",
   PATH: "operator-installed Git, Make and Node tools for approved contract validation; inherited tool search path, never a workflow setting",
   NODE_OPTIONS: "the developer's Node flags (memory limits, proxies' CA); not an app setting",
+  HOME: "src/lib/codegen/install.ts hands it to Maven (its ~/.m2 cache and settings) when an admin installs the code generator; not an app setting",
+  JAVA_HOME: "src/lib/codegen/install.ts hands it to Maven so it finds the developer's JDK; not an app setting",
+  MAVEN_OPTS: "src/lib/codegen/install.ts hands it to Maven (proxy or memory flags); not an app setting",
+  M2_HOME: "src/lib/codegen/install.ts hands it to Maven to find its installation; not an app setting",
 });
 
 /** Read by the browser run only (never the app, the migration, the seed or the build), and set from the runner's own decision, not passed through. */

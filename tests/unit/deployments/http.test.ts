@@ -51,6 +51,16 @@ describe("HTTP deployment transport", () => {
     try { await deliverPrepared("run", "http", plan(failure), { authType: "none" }, "intent"); throw new Error("Expected failure"); }
     catch (e) { expect(e).toBeInstanceOf(DeliveryError); expect(e).toMatchObject({ retryable: true, uncertain: true }); }
   });
+  it("identifies event contracts and semantic versions in the AsyncAPI delivery envelope", async () => {
+    let received: Record<string, unknown> | undefined;
+    const url = await endpoint((req, res) => { let body = ""; req.on("data", (c) => { body += c; }); req.on("end", () => { received = JSON.parse(body); res.writeHead(202); res.end(); }); });
+    const frozen = plan(url);
+    frozen.bundle = { ...frozen.bundle, subjectKind: "event", versionLabel: "1.2.0", format: "asyncapi", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0" }], primaryFile: "asyncapi.yaml" };
+    await deliverPrepared("event-run", "http", frozen, { authType: "none" }, "event-intent");
+    expect(received).toMatchObject({ subjectKind: "event", eventContract: { id: "root" }, artifact: { format: "asyncapi", version: 2, versionLabel: "1.2.0", primaryFile: "asyncapi.yaml", files: [{ content: "asyncapi: 3.0.0" }] } });
+    expect(received).not.toHaveProperty("entity");
+    expect(received?.artifact).not.toHaveProperty("sourceEntityVersion");
+  });
   it("bounds response bodies and blocks private addresses outside development opt-in", async () => {
     const url = await endpoint((_req, res) => { res.end("x".repeat(200)); });
     await expect(requestExternal(url, { method: "GET", maxBytes: 20 })).rejects.toThrow(/size limit/);

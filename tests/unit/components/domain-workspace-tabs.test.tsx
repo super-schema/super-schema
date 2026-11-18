@@ -118,7 +118,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 function workspaceTree(overrides: Partial<React.ComponentProps<typeof DomainWorkspace>> = {}) {
   return (
     <QueryClientProvider client={queryClient}>
-      <DomainWorkspace {...BASE_PROPS} {...overrides} />
+      <DomainWorkspace apisEnabled {...BASE_PROPS} {...overrides} />
     </QueryClientProvider>
   );
 }
@@ -270,6 +270,13 @@ describe("DomainWorkspace — inherited data types", () => {
 });
 
 describe("DomainWorkspace — New menu", () => {
+  it("hides API navigation and creation and falls back from an API URL when tenant APIs are disabled", () => {
+    nav.search = "tab=apis";
+    renderWorkspace({ apisEnabled: false });
+    expect(screen.queryByRole("tab", { name: "APIs" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Entities" })).toHaveAttribute("aria-selected", "true");
+    expect(within(openNewMenu()).queryByText("New API")).toBeNull();
+  });
   it("lists exactly New Entity, New Custom Data Type, New API and New Event", () => {
     nav.search = "";
     renderWorkspace();

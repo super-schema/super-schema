@@ -1,3 +1,11 @@
+import { getCodegenCatalog } from "@/lib/codegen/catalog";
+import { applyDerivedPackages, parseTenantCodegen, resolveCodegenSelection, validateCodegenOptions, validateTenantCodegen, type CodeGeneratorSettings, type CodegenSelection } from "@/lib/codegen/settings";
+import { getGeneratorRunner } from "@/lib/codegen/runner";
+import { installZenwave } from "@/lib/codegen/install";
+import { prepareCodegenDocument } from "@/lib/codegen/document";
+import { eventCodegenPlanInputs } from "./codegen-packages.service";
+import { assertCodegenStillEnabled } from "@/lib/codegen/plan";
+import { generatorViews, type CodegenGeneratorView } from "@/lib/codegen/view";
 import { gitOpsWorkflowPolicy, assertGitOpsWorkflowRevision, gitOpsStageDestinations } from "@/lib/gitops/workflow-policy";
 import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { userProvider } from "@/services/gitops/settings";
@@ -19,19 +27,21 @@ import { deploymentMethodsFor, TargetMethodMappingsSchema, registryTarget } from
 import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
 import { privateTargetsAllowed, requestExternal } from "@/lib/webhook-transport";
 import {
-  ConnectionConfigSchema, CredentialsSchema, DeliveryError, EnvironmentDefinitionsSchema, EnvironmentDetailsSchema, EnvironmentListSchema, SaveEnvironmentsSchema, ExecuteSchema, PreviewSchema, SaveConnectionSchema, SaveWorkflowSchema, WorkflowSettingsSchema, workflowTargets,
+  ConnectionConfigSchema, CredentialsSchema, DeliveryError, EnvironmentDetailsSchema, EnvironmentListSchema, SaveEnvironmentsSchema, ExecuteSchema, PreviewSchema, SaveConnectionSchema, SaveWorkflowSchema, WorkflowSettingsSchema, workflowTargets,
   type ArtifactBundle, type ConnectionConfig, type ConnectionView, type EnvironmentDetails, type EnvironmentWorkflowUsage, type Credentials, type GitDestinationView, type DeploymentMethod, type DeploymentWorkspace, type DeliveryReceipt, type PreparedPlan, type RunView,
 } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
 import { assetHref } from "@/lib/navigation/asset-href";
 import type { SchemaVersionsMap } from "@/types/schema-version";
+import { freezeEventArtifact, deployableEventVersions } from "./events/event-deployment-artifact";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 
 const secretField = "DeploymentConnection.credentials" as const;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const asError = (message: string): never => { throw new DeliveryError(message); };
 const methodOf = (row: { method: string }) => row.method as DeploymentMethod;
 const CONNECTION_VIEW_SELECT = { id: true, name: true, method: true, config: true, revision: true, active: true } as const;
-const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true, artifactVersion: true, environment: true, status: true, createdAt: true, attemptCount: true, error: true, receipt: true, planHash: true, expiresAt: true } as const;
+const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true, artifactVersion: true, artifactVersionLabel: true, environment: true, status: true, createdAt: true, attemptCount: true, error: true, receipt: true, planHash: true, expiresAt: true } as const;
 type RunSummary = Prisma.DeploymentRunGetPayload<{ select: typeof RUN_VIEW_SELECT }>;
 export const connectionView = (row: Pick<DeploymentConnection, keyof typeof CONNECTION_VIEW_SELECT>): ConnectionView => ({ id: row.id, name: row.name, method: methodOf(row), config: ConnectionConfigSchema.parse(row.config), revision: row.revision, active: row.active });
 const storedCredentials = (row: DeploymentConnection) => JSON.parse(openSecret(row.credentials, secretField));
@@ -46,13 +56,25 @@ const credentialsOf = async (row: DeploymentConnection, userId: string, destinat
   await userProvider({ tenantId: row.tenantId, repositoryUrl, installationId: "0" }, userId);
   return { authType: "bearer", token: development.token };
 };
-export const runView = (row: RunSummary): RunView => ({ id: row.id, workflowId: row.workflowId, method: methodOf(row), format: row.format, artifactVersion: row.artifactVersion, environment: row.environment, status: row.status, createdAt: row.createdAt.toISOString(), attemptCount: row.attemptCount, error: row.error, receipt: row.receipt as unknown as DeliveryReceipt | null, planHash: row.planHash, expiresAt: row.expiresAt.toISOString() });
+export const runView = (row: RunSummary): RunView => ({ id: row.id, workflowId: row.workflowId, method: methodOf(row), format: row.format, artifactVersion: row.artifactVersion, artifactVersionLabel: row.artifactVersionLabel, environment: row.environment, status: row.status, createdAt: row.createdAt.toISOString(), attemptCount: row.attemptCount, error: row.error, receipt: row.receipt as unknown as DeliveryReceipt | null, planHash: row.planHash, expiresAt: row.expiresAt.toISOString() });
 
 async function entityFor(entityId: string, ctx: ServiceContext, action: "deploy.read" | "deploy.run" | "deploy.configure") {
   const entity = await prisma.entity.findUnique({ where: { id: entityId }, include: { tenant: true, domain: true, product: true } });
   if (!entity || !ctxCan(ctx, action, { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId })) return asError("Entity not found or deployment access denied");
   return entity;
 }
+
+export type DeploymentSubject = string | { kind: "event"; id: string; productId: string };
+async function subjectFor(subject: DeploymentSubject, ctx: ServiceContext, action: "deploy.read" | "deploy.run") {
+  if (typeof subject === "string") return { ...await entityFor(subject, ctx, action), subjectKind: "entity" as const };
+  const event = await prisma.eventSpec.findUnique({ where: { id: subject.id }, include: { tenant: true, domain: true, product: true } });
+  if (!event || event.productId !== subject.productId || !ctxCan(ctx, action, event)) return asError("Event not found or deployment access denied");
+  return { ...event, subjectKind: "event" as const, slug: `event-${event.id.toLowerCase()}`, metadata: null };
+}
+const subjectWhere = (subject: { id: string; subjectKind: "entity" | "event" }) =>
+  subject.subjectKind === "event" ? { eventSpecId: subject.id, entityId: null } : { entityId: subject.id, eventSpecId: null };
+const workflowWhere = (subject: { id: string; productId: string | null; subjectKind: "entity" | "event" }) =>
+  subject.subjectKind === "event" ? { entityId: null, productId: subject.productId ?? "" } : { OR: [{ entityId: subject.id }, ...(subject.productId ? [{ entityId: null, productId: subject.productId }] : [])] };
 
 async function readableBundle(bundle: ArtifactBundle, ctx: Pick<ServiceContext, "assignments">, tenantId: string): Promise<void> {
   const refs = bundle.referenceEntityIds;
@@ -84,13 +106,17 @@ function gitDestinationFor(config: ConnectionConfig, environment: string, detail
 }
 const environmentDetails = (raw: unknown): EnvironmentDetails => EnvironmentDetailsSchema.parse(raw ?? {});
 
-export async function getDeploymentWorkspace(entityId: string, ctx: ServiceContext): Promise<DeploymentWorkspace> {
-  const entity = await entityFor(entityId, ctx, "deploy.read");
-  const [connections, workflows, runs, records] = await Promise.all([
+export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: ServiceContext): Promise<DeploymentWorkspace> {
+  const entity = await subjectFor(subject, ctx, "deploy.read");
+  const entityId = entity.id;
+  const isEvent = entity.subjectKind === "event";
+  const [connections, workflows, runs, records, eventVersions, eventRecords] = await Promise.all([
     prisma.deploymentConnection.findMany({ where: { tenantId: entity.tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
-    prisma.deploymentWorkflow.findMany({ where: { tenantId: entity.tenantId, OR: [{ entityId }, ...(entity.productId ? [{ entityId: null, productId: entity.productId }] : [])] }, orderBy: { name: "asc" } }),
-    prisma.deploymentRun.findMany({ where: { tenantId: entity.tenantId, entityId }, select: RUN_VIEW_SELECT, orderBy: { createdAt: "desc" }, take: 50 }),
-    prisma.deploymentRecord.findMany({ where: { target: { startsWith: `${entityId}:` } } }),
+    prisma.deploymentWorkflow.findMany({ where: { tenantId: entity.tenantId, ...workflowWhere(entity) }, orderBy: { name: "asc" } }),
+    prisma.deploymentRun.findMany({ where: { tenantId: entity.tenantId, ...subjectWhere(entity) }, select: RUN_VIEW_SELECT, orderBy: { createdAt: "desc" }, take: 50 }),
+    isEvent ? [] : prisma.deploymentRecord.findMany({ where: { target: { startsWith: `${entityId}:` } } }),
+    isEvent ? deployableEventVersions(entityId, ctx) : [],
+    isEvent ? prisma.eventDeploymentRecord.findMany({ where: { eventSpecId: entityId }, include: { version: { select: { sequence: true } } } }) : [],
   ]);
   const versions = ((entity.metadata as Record<string, unknown> | null)?.schemaVersions ?? {}) as SchemaVersionsMap;
   const legacyGit = ctxCan(ctx, "git.manage") ? (await prisma.gitConfig.findMany({ select: { id: true } })).map((c, i) => ({ id: c.id, name: `Legacy Git configuration ${i + 1}` })) : [];
@@ -99,11 +125,12 @@ export async function getDeploymentWorkspace(entityId: string, ctx: ServiceConte
   const stages = await gitOpsStageDestinations(gitWorkflows.map((w) => w.id));
   const gitDestinations = Object.fromEntries(gitWorkflows.map((w) => [w.id, Object.fromEntries(entity.tenant.deploymentEnvironments.map((env) => [env, gitDestinationFor(gitConnections.get(w.connectionId)!, env, environmentDetails(entity.tenant.deploymentEnvironmentDetails), stages.get(w.id))]))]));
   const legacyMarkers = Object.entries(versions).flatMap(([format, entries]) => entries.filter((v) => v.status === "deployed").map((v) => ({ format, version: v.version, deployedAt: v.deployedAt })));
-  return { entitySlug: entity.slug, targetMethods: TargetMethodMappingsSchema.parse(entity.tenant.deploymentTargetMethods), environments: entity.tenant.deploymentEnvironments, environmentDetails: environmentDetails(entity.tenant.deploymentEnvironmentDetails),
+  return { subjectKind: entity.subjectKind, subjectName: entity.name, entitySlug: entity.slug, targetMethods: TargetMethodMappingsSchema.parse(entity.tenant.deploymentTargetMethods), environments: entity.tenant.deploymentEnvironments, environmentDetails: environmentDetails(entity.tenant.deploymentEnvironmentDetails),
     productWorkflowsHref: entity.domain && entity.product ? `/schemas/${encodeURIComponent(entity.domain.slug)}/${encodeURIComponent(entity.product.slug)}?tab=workflows` : null,
-    recorded: records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
-    gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
-    formats: Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
+    recorded: isEvent ? eventRecords.map((r) => ({ target: "asyncapi", environment: r.environment, version: r.version.sequence, sourceVersion: null })) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
+    gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
+    formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])) }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
+    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators) } : {}),
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }
 
@@ -180,6 +207,7 @@ export async function saveDeploymentWorkflow(entityId: string, raw: unknown, ctx
   const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId: entity.tenantId, active: true } });
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), entity.tenant.deploymentTargetMethods);
+  validateCodegenOptions(input.settings.codegen);
   if (input.id && !await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId: entity.tenantId, entityId } })) asError("Workflow not found");
   const data = { name: input.name, connectionId: input.connectionId, format: input.format, supportedTargets: input.supportedTargets, environment: input.environment, settings: json(input.settings), active: input.active };
   return withAudit({ action: input.id ? "UPDATE" : "CREATE", entityType: "DeploymentWorkflow", entityId: input.id ?? "pending", tenantId: entity.tenantId, userId: ctx.userId, fn: async () => {
@@ -200,7 +228,7 @@ function validateTargetMethod(target: string, method: DeploymentMethod, configur
 export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown, ctx: ServiceContext) {
   if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
   const mappings = TargetMethodMappingsSchema.parse(raw);
-  const targets = new Set(["*", ...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab).map((t) => t.key)]);
+  const targets = new Set(["*", "asyncapi", ...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab).map((t) => t.key)]);
   for (const [target, methods] of Object.entries(mappings)) {
     if (!targets.has(target)) asError("Choose a supported target datastore or format");
     if (methods.includes("registry") && !registryTarget(target)) asError("Schema registry delivery requires an Avro, JSON Schema or Protobuf target");
@@ -213,8 +241,41 @@ export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown
   } });
 }
 
-function workflowApplies(workflow: { entityId: string | null; productId: string | null }, entity: { id: string; productId: string | null }) {
-  return workflow.entityId === entity.id || (workflow.entityId === null && workflow.productId !== null && workflow.productId === entity.productId);
+/** Tenant-enabled generators with this server's availability, for the delivery and workflow pickers. */
+async function enabledCodeGenerators(raw: unknown): Promise<CodegenGeneratorView[]> {
+  const settings = parseTenantCodegen(raw);
+  const ids = Object.keys(settings.enabled).filter((id) => settings.enabled[id]);
+  if (!ids.length) return [];
+  return generatorViews(settings, await getGeneratorRunner().availability(ids)).filter((g) => g.enabled);
+}
+
+export async function getCodeGeneratorSettings(tenantId: string, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings; generators: CodegenGeneratorView[] }> {
+  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentCodeGenerators: true } });
+  if (!tenant) return asError("Tenant not found");
+  const settings = parseTenantCodegen(tenant.deploymentCodeGenerators);
+  const availability = await getGeneratorRunner().availability(getCodegenCatalog().map((e) => e.id));
+  return { settings, generators: generatorViews(settings, availability) };
+}
+
+/** Install the ZenWave generators on this server (source checkouts; the Docker image ships them). Returns refreshed rows. */
+export async function installCodeGenerators(tenantId: string, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings; generators: CodegenGeneratorView[] }> {
+  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
+  await withAudit({ action: "UPDATE", entityType: "CodegenToolkit", entityId: "zenwave", tenantId, userId: ctx.userId, fn: () => installZenwave() });
+  return getCodeGeneratorSettings(tenantId, ctx);
+}
+
+export async function saveCodeGeneratorSettings(tenantId: string, raw: unknown, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings }> {
+  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
+  const settings = validateTenantCodegen(raw);
+  return withAudit({ action: "UPDATE", entityType: "Tenant", entityId: tenantId, tenantId, userId: ctx.userId, fn: async () => {
+    await prisma.tenant.update({ where: { id: tenantId }, data: { deploymentCodeGenerators: json(settings) } });
+    return { settings };
+  } });
+}
+
+function workflowApplies(workflow: { entityId: string | null; productId: string | null }, entity: { id: string; productId: string | null; subjectKind?: "entity" | "event" }) {
+  return (entity.subjectKind !== "event" && workflow.entityId === entity.id) || (workflow.entityId === null && workflow.productId !== null && workflow.productId === entity.productId);
 }
 
 export async function getTenantDeploymentConfiguration(tenantId: string, ctx: ServiceContext) {
@@ -296,6 +357,7 @@ export async function getProductDeploymentConfiguration(productId: string, ctx: 
   ]);
   return { targetMethods: TargetMethodMappingsSchema.parse(product.domain.tenant.deploymentTargetMethods), environments: product.domain.tenant.deploymentEnvironments, environmentDetails: environmentDetails(product.domain.tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
     workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: w.entityId ? "schema" as const : "product" as const })),
+    codeGenerators: await enabledCodeGenerators(product.domain.tenant.deploymentCodeGenerators),
     canManage: ctxCan(ctx, "deploy.run", { tenantId, domainId: product.domainId, productId }) };
 }
 
@@ -303,43 +365,68 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
   const product = await productFor(productId, ctx, "deploy.run");
   const tenantId = product.domain.tenantId, input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(product.domain.tenant.deploymentEnvironments, input.environment);
-  if (input.supportedTargets.some((key) => !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
+  if (input.supportedTargets.some((key) => key !== "asyncapi" && !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
+  if (input.supportedTargets.includes("asyncapi") && input.settings.eventContract) return asError("AsyncAPI contracts use generic Git or API delivery; disable Event Schema Central payload packaging for this workflow");
   const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), product.domain.tenant.deploymentTargetMethods);
-  if (input.id && !await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] } })) asError("Workflow not found");
-  const data = { name: input.name, connectionId: input.connectionId, format: input.format, supportedTargets: input.supportedTargets, environment: input.environment, settings: json(input.settings), active: input.active };
-  return withAudit({ action: input.id ? "UPDATE" : "CREATE", entityType: "DeploymentWorkflow", entityId: input.id ?? "pending", tenantId, userId: ctx.userId, fn: async () => {
-    const row = input.id ? await prisma.deploymentWorkflow.update({ where: { id: input.id }, data: { ...data, revision: { increment: 1 } } })
-      : await prisma.deploymentWorkflow.create({ data: { ...data, tenantId, productId, createdBy: ctx.userId } });
+  validateCodegenOptions(input.settings.codegen);
+  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, select: { entityId: true } }) : null;
+  if (input.id && !existing) asError("Workflow not found");
+  // Only an enabled product workflow can be the default; making one the default clears the product's previous default.
+  const isDefault = input.isDefault && input.active && !existing?.entityId;
+  const data = { name: input.name, connectionId: input.connectionId, format: input.format, supportedTargets: input.supportedTargets, environment: input.environment, settings: json(input.settings), active: input.active, isDefault };
+  return withAudit({ action: input.id ? "UPDATE" : "CREATE", entityType: "DeploymentWorkflow", entityId: input.id ?? "pending", tenantId, userId: ctx.userId, fn: () => prisma.$transaction(async (tx) => {
+    if (isDefault) await tx.deploymentWorkflow.updateMany({ where: { tenantId, productId, entityId: null, isDefault: true, ...(input.id ? { id: { not: input.id } } : {}) }, data: { isDefault: false } });
+    const row = input.id ? await tx.deploymentWorkflow.update({ where: { id: input.id }, data: { ...data, revision: { increment: 1 } } })
+      : await tx.deploymentWorkflow.create({ data: { ...data, tenantId, productId, createdBy: ctx.userId } });
     return { id: row.id };
-  } });
+  }) });
 }
 
-export async function previewDeployment(entityId: string, raw: unknown, ctx: ServiceContext): Promise<{ run: RunView; plan: PreparedPlan }> {
-  const entity = await entityFor(entityId, ctx, "deploy.run");
+/**
+ * An event's code generation for one preview: tenant-resolved options with packages derived from the hierarchy (the event's
+ * and the payload owner's), and for ZenWave a prepared document that puts every shared entity in its owner's package.
+ */
+async function eventCodegen(event: { id: string; productId: string | null; tenant: { deploymentCodeGenerators: unknown } }, sequence: number, selection: CodegenSelection, bundle: ArtifactBundle) {
+  const tenant = parseTenantCodegen(event.tenant.deploymentCodeGenerators);
+  const resolved = resolveCodegenSelection(selection, tenant);
+  const inputs = await eventCodegenPlanInputs(event, sequence, tenant);
+  const published = bundle.files.find((f) => f.path === "asyncapi.yaml")?.content ?? "";
+  const zenwave = resolved.some((r) => r.entry.engine === "zenwave") ? prepareCodegenDocument(published, { payloadNames: inputs.payloadNames, javaPackages: inputs.javaPackages }).yaml : undefined;
+  return {
+    selection: resolved.map((r) => ({ ...applyDerivedPackages(r, inputs.derived), ...(r.entry.engine === "zenwave" ? { asyncapiYaml: zenwave } : {}) })),
+    runner: getGeneratorRunner(), sourceDateEpoch: Math.floor(Date.parse(bundle.generatedAt) / 1000) || 0,
+  };
+}
+
+export async function previewDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<{ run: RunView; plan: PreparedPlan }> {
+  const entity = await subjectFor(subject, ctx, "deploy.run");
+  const entityId = entity.id;
   const input = PreviewSchema.parse(raw);
   const requestHash = digest({ ...input, idempotencyKey: undefined });
   const old = await prisma.deploymentRun.findUnique({ where: { tenantId_idempotencyKey: { tenantId: entity.tenantId, idempotencyKey: input.idempotencyKey } } });
   if (old) {
-    if (old.entityId !== entityId || old.workflowId !== input.workflowId || old.artifactVersion !== input.version || old.createdBy !== ctx.userId) asError("This delivery intent belongs to another request");
+    if ((entity.subjectKind === "event" ? old.eventSpecId !== entityId : old.entityId !== entityId) || old.workflowId !== input.workflowId || old.artifactVersion !== input.version || old.createdBy !== ctx.userId) asError("This delivery intent belongs to another request");
     const plan = old.snapshot as unknown as PreparedPlan;
     if (plan.requestHash !== requestHash) asError("This delivery intent belongs to another request");
     await readableBundle(plan.bundle, ctx, entity.tenantId);
     return { run: runView(old), plan };
   }
-  const workflow = await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, active: true, OR: [{ entityId }, ...(entity.productId ? [{ entityId: null, productId: entity.productId }] : [])] }, include: { connection: true } });
+  const workflow = await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, active: true, ...workflowWhere(entity) }, include: { connection: true } });
   if (!workflow || !workflow.connection.active || workflow.connection.tenantId !== entity.tenantId) return asError("Workflow or connection not found");
   if (!entity.domain || !entity.product) return asError("Git deployment uses a tenant/domain/product/schema hierarchy; assign this entity to a product first");
   const targets = workflowTargets(workflow);
   const format = input.format ?? (targets.length === 1 ? targets[0] : asError("Select the exact target for this workflow"));
   if (!targets.includes(format)) return asError("This workflow does not support the selected target");
+  if (entity.subjectKind === "event" && format !== "asyncapi") return asError("Events deploy their published AsyncAPI contract");
+  if (entity.subjectKind === "entity" && format === "asyncapi") return asError("AsyncAPI delivery requires an event");
   if (workflow.connection.method === "git" && input.connectionId && input.connectionId !== workflow.connectionId) return asError("The Git repository is defined by the saved workflow");
   const versions = (entity.metadata as Record<string, unknown> | null)?.schemaVersions as SchemaVersionsMap | undefined;
   const version = versions?.[format]?.find((v) => v.version === input.version);
-  if (!version) return asError("The selected schema version was not found");
+  if (entity.subjectKind !== "event" && !version) return asError("The selected schema version was not found");
   let bundle: ArtifactBundle;
-  try { bundle = freezeArtifact({ id: entity.id, name: entity.name, tenant: entity.tenant.slug, domain: entity.domain.slug, product: entity.product.slug, schema: entity.slug }, format, version); }
+  try { bundle = entity.subjectKind === "event" ? await freezeEventArtifact(entity, input.version, ctx) : freezeArtifact({ id: entity.id, name: entity.name, tenant: entity.tenant.slug, domain: entity.domain.slug, product: entity.product.slug, schema: entity.slug }, format, version!); }
   catch (error) { return asError(error instanceof Error ? error.message : "Invalid artifact"); }
   await readableBundle(bundle, ctx, entity.tenantId);
   const id = randomUUID();
@@ -352,8 +439,13 @@ export async function previewDeployment(entityId: string, raw: unknown, ctx: Ser
   const gitOps=await gitOpsWorkflowPolicy(workflow.id,environment);
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, environment);
   const settings = WorkflowSettingsSchema.parse({ ...WorkflowSettingsSchema.parse(workflow.settings), ...input.variables });
+  if (entity.subjectKind === "event") {
+    if (settings.eventContract) return asError("Use a generic Git or API workflow for AsyncAPI contracts");
+    if (!input.variables?.contractVersion) settings.contractVersion = bundle.versionLabel!;
+  }
   const baseConfig = destination(connection.config, methodOf(connection));
   let config: ConnectionConfig = baseConfig;
+  let fallbackBaseBranch: string | undefined;
   if (gitOps) {
     if (input.baseBranch && input.baseBranch !== gitOps.baseBranch) return asError(`GitOps delivers ${environment} to its stage branch ${gitOps.baseBranch}`);
     config = { ...baseConfig, url: gitOps.url, baseBranch: gitOps.baseBranch, gitRoot: gitOps.gitRoot };
@@ -361,23 +453,30 @@ export async function previewDeployment(entityId: string, raw: unknown, ctx: Ser
     const target = gitDestinationFor(baseConfig, environment, environmentDetails(entity.tenant.deploymentEnvironmentDetails), (await gitOpsStageDestinations([workflow.id])).get(workflow.id));
     // The deployer may target another base branch for this PR; the PR itself is still reviewed in the repository.
     config = { ...baseConfig, url: target.url, baseBranch: input.baseBranch ?? target.branch, gitRoot: target.gitRoot };
+    // A branch merely named after the environment is a guess: without it, the PR targets the connection's base branch.
+    if (!input.baseBranch && target.source === "environment-name" && target.url === baseConfig.url) fallbackBaseBranch = baseConfig.baseBranch;
   } else if (input.baseBranch) return asError("A base branch applies only to Git deployments");
-  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment }, await credentialsOf(connection, ctx.userId, config.url));
+  // Code generation applies to an event's Git PR only; the tenant must still enable every selected generator.
+  const codegen = entity.subjectKind === "event" && methodOf(connection) === "git" && settings.codegen.length
+    ? await eventCodegen(entity, input.version, settings.codegen, bundle)
+    : undefined;
+  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.requestHash = requestHash;
-  const row = await prisma.deploymentRun.create({ data: { id, tenantId: entity.tenantId, entityId, workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: version.version, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+  const row = await prisma.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
   return { run: runView(row), plan };
 }
 
-export async function queueDeployment(entityId: string, raw: unknown, ctx: ServiceContext): Promise<RunView> {
-  const entity = await entityFor(entityId, ctx, "deploy.run");
+export async function queueDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<RunView> {
+  const entity = await subjectFor(subject, ctx, "deploy.run");
   const input = ExecuteSchema.parse(raw);
-  const run = await prisma.deploymentRun.findFirst({ where: { id: input.runId, entityId, tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
+  const run = await prisma.deploymentRun.findFirst({ where: { id: input.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
   if (!run || run.planHash !== input.planHash || digest(run.snapshot) !== run.planHash) return asError("Validated preview not found");
   if (!workflowApplies(run.workflow, entity) || !workflowTargets(run.workflow).includes(run.format)) return asError("Workflow is no longer available for this schema or target");
   if (run.method === "git" && run.connectionId !== run.workflow.connectionId) return asError("The Git repository is defined by the saved workflow");
   if (run.method === "git" && (run.snapshot as unknown as PreparedPlan).fileChanges?.every((f) => f.status === "unchanged")) return asError("The preview contains no file changes");
   validateTargetMethod(run.format, methodOf(run), entity.tenant.deploymentTargetMethods);
+  assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), entity.tenant.deploymentCodeGenerators);
   const gitOps=await gitOpsWorkflowPolicy(run.workflowId,run.environment);
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, run.environment);
   await assertGitOpsWorkflowRevision(run.workflowId,run.environment,(run.snapshot as unknown as PreparedPlan).gitOpsRevision);
@@ -390,9 +489,9 @@ export async function queueDeployment(entityId: string, raw: unknown, ctx: Servi
   return runView((await prisma.deploymentRun.findUnique({ where: { id: run.id } }))!);
 }
 
-export async function refreshDeploymentReceipt(entityId: string, id: string, ctx: ServiceContext): Promise<RunView> {
-  const entity = await entityFor(entityId, ctx, "deploy.read");
-  const run = await prisma.deploymentRun.findFirst({ where: { id, entityId, tenantId: entity.tenantId }, include: { connection: true } });
+export async function refreshDeploymentReceipt(subject: DeploymentSubject, id: string, ctx: ServiceContext): Promise<RunView> {
+  const entity = await subjectFor(subject, ctx, "deploy.read");
+  const run = await prisma.deploymentRun.findFirst({ where: { id, ...subjectWhere(entity), tenantId: entity.tenantId }, include: { connection: true } });
   if (!run) return asError("Run not found");
   const receipt = run.receipt as unknown as DeliveryReceipt | null;
   if (run.method === "git" && receipt?.prNumber) {
@@ -418,10 +517,15 @@ export async function processDeploymentRun(id: string): Promise<void> {
   try {
     const user = await prisma.user.findUnique({ where: { id: run.createdBy }, select: { id: true, disabledAt: true, roles: { select: ROLE_ROW_SELECT } } });
     const principal = user && !user.disabledAt ? { assignments: assignmentsFromRows(user.roles) } : null;
-    const entity = await prisma.entity.findUnique({ where: { id: run.entityId }, select: { id: true, tenantId: true, domainId: true, productId: true, tenant: { select: { deploymentEnvironments: true, deploymentTargetMethods: true } } } });
-    if (!principal || !entity || !can(principal.assignments, "deploy.run", entity)) asError("Deployment permission was revoked");
+    const scopeSelect = { id: true, tenantId: true, domainId: true, productId: true, tenant: { select: { deploymentEnvironments: true, deploymentTargetMethods: true, deploymentCodeGenerators: true } } } as const;
+    const subjectRow = run.eventSpecId
+      ? await prisma.eventSpec.findUnique({ where: { id: run.eventSpecId }, select: scopeSelect })
+      : run.entityId ? await prisma.entity.findUnique({ where: { id: run.entityId }, select: scopeSelect }) : null;
+    const entity = subjectRow && { ...subjectRow, subjectKind: run.eventSpecId ? "event" as const : "entity" as const };
+    if (!principal || !entity || entity.tenantId !== run.tenantId || !can(principal.assignments, "deploy.run", entity)) asError("Deployment permission was revoked");
     if (!run.connection.active || !run.workflow.active || run.connection.tenantId !== run.tenantId || run.workflow.tenantId !== run.tenantId || (!workflowApplies(run.workflow, entity!) || !workflowTargets(run.workflow).includes(run.format)) || (run.method === "git" && run.connectionId !== run.workflow.connectionId)) asError("The workflow or connection is no longer available");
     validateTargetMethod(run.format, methodOf(run), entity!.tenant.deploymentTargetMethods);
+    assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), entity!.tenant.deploymentCodeGenerators);
     const gitOps=await gitOpsWorkflowPolicy(run.workflowId,run.environment);
     validateEnvironment(gitOps?.environments ?? entity!.tenant.deploymentEnvironments, run.environment);
     await assertGitOpsWorkflowRevision(run.workflowId,run.environment,(run.snapshot as unknown as PreparedPlan).gitOpsRevision);

@@ -68,7 +68,7 @@ function useHarnessState(opts: HarnessOptions, saveDocument: Mock<SaveDocument>)
   const draft = useEventDraft({ event, productId: "p1", saveDocument, onSaved: opts.onSaved });
   const [section, setSection] = useState<BuilderSection>(opts.section ?? "metadata");
   const [item, setItem] = useState<string | null>(opts.item ?? null);
-  return { draft, section, setSection, item, setItem, options: opts.options ?? { entityOptions: ENTITY_OPTIONS, libraryTraits: [] } };
+  return { draft, section, setSection, item, setItem, options: { eventAuthoring: { servers: true, channels: true }, ...(opts.options ?? { entityOptions: ENTITY_OPTIONS, libraryTraits: [] }) } };
 }
 
 function newProbe(opts: HarnessOptions): Probe {

@@ -186,8 +186,8 @@ export function PropertiesCard({ kind, draft, options, target, traitKeys, proble
   // The CloudEvents attributes as they apply to this message (fixed, derived from the event, or an example).
   const message = p === "message" ? doc.messages.find((m) => m.key === target.key) : undefined;
   const cloudEvents = useMemo(
-    () => (message ? cloudEventsValues({ doc, message, entityOptions: options.entityOptions, scope: options.scope, origin: typeof window === "undefined" ? undefined : window.location.origin }) : undefined),
-    [doc, message, options.entityOptions, options.scope],
+    () => (message ? cloudEventsValues({ doc, message, entityOptions: options.entityOptions, scope: options.scope, schemaBasePath: options.eventAuthoring?.schemaBasePath }) : undefined),
+    [doc, message, options.entityOptions, options.scope, options.eventAuthoring?.schemaBasePath],
   );
   // Only `source` is editable; it is one value for the whole event, and empty restores the derived default.
   function setCloudEventsValue(name: string, value: string) {

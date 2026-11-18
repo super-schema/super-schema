@@ -211,7 +211,7 @@ describe("FieldEditor field list", () => {
     );
   }
 
-  it("uses domain checks consistently for indicators, counts and completeness filtering", () => {
+  it("uses domain checks consistently for indicators, counts and completeness filtering", async () => {
     const fields = [
       { ...FIELDS[0], decorators: { typespec: { validation: { minLength: 0, maxLength: 20 } } } },
       FIELDS[1],
@@ -220,7 +220,9 @@ describe("FieldEditor field list", () => {
     ];
     const { rerender } = render(editor({ fields }));
     expect(screen.getByLabelText("3 of 4 fields complete")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Filter by completeness"), { target: { value: "complete" } });
+    // Filters live in the toolbar's Filters popover.
+    fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    fireEvent.change(await screen.findByLabelText("Filter by completeness"), { target: { value: "complete" } });
     expect(screen.getAllByTestId("field-card")).toHaveLength(3);
     rerender(editor({ fields, domainPolicy: { fieldCompleteness: { string: { minLength: "off", maxLength: "off" } } } }));
     expect(screen.getByLabelText("4 of 4 fields complete")).toBeDefined();

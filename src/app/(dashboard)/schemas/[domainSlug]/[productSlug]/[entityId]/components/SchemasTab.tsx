@@ -578,6 +578,17 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
 
   return (
     <div data-testid="schemas-tab">
+      {selected && (
+        <Tabs value={contentTab} onValueChange={(value) => setContentTab(value as ContentTab)} className="mb-space-3 min-w-0 max-w-full gap-0 border-b border-border/50">
+          <TabsList variant="line" activateOnFocus data-testid="schema-content-tabs" aria-label="Schema views" className="h-auto max-w-full flex-wrap">
+            <TabsTrigger value="schema" data-testid="schema-content-tab-schema" className="flex-none">Generated Schema</TabsTrigger>
+            {selected.supportsFieldOverrides && (
+              <TabsTrigger value="overrides" data-testid="schema-content-tab-overrides" className="flex-none">Manual Override</TabsTrigger>
+            )}
+            <TabsTrigger value="matrix" data-testid="schema-content-tab-matrix" className="flex-none">Mapping Matrix</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
       <div className="flex min-w-0 flex-col gap-space-4 sm:flex-row">
         {/* Technology selection and latest published artifact */}
         <div className="flex shrink-0 gap-1 overflow-x-auto sm:w-[160px] sm:flex-col">
@@ -630,24 +641,8 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
         <div className="flex-1 min-w-0">
           {selected ? (
             <>
-              {/* Horizontal tabs + actions */}
-              <div className="mb-space-3 flex flex-wrap items-center gap-2 border-b border-border/50">
-                <Tabs value={contentTab} onValueChange={(value) => setContentTab(value as ContentTab)} className="min-w-0 max-w-full gap-0">
-                  <TabsList variant="line" activateOnFocus data-testid="schema-content-tabs" aria-label="Schema views" className="h-auto max-w-full flex-wrap">
-                    <TabsTrigger value="schema" data-testid="schema-content-tab-schema" className="flex-none">
-                      Generated Schema
-                    </TabsTrigger>
-                    {selected.supportsFieldOverrides && (
-                      <TabsTrigger value="overrides" data-testid="schema-content-tab-overrides" className="flex-none">
-                        Manual Override
-                      </TabsTrigger>
-                    )}
-                    <TabsTrigger value="matrix" data-testid="schema-content-tab-matrix" className="flex-none">
-                      Mapping Matrix
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <div className="ml-auto flex shrink-0 items-center gap-2">
+              {/* Actions align with technology choices below the view navigation. */}
+              <div className="mb-space-3 flex flex-wrap justify-end gap-2">
                   {/* Generate button */}
                   <Button
                     size="sm"
@@ -669,9 +664,8 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                     data-testid="schema-stage-emit"
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    Generate selected formats
+                    Generate all
                   </Button>
-                </div>
               </div>
 
               {/* Artifact publication status is independent of delivery and environment tracking. */}

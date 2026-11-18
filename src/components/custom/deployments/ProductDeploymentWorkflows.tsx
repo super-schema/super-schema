@@ -1,5 +1,6 @@
 "use client";
 
+import { CodegenPicker } from "./CodegenPicker";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -48,7 +49,7 @@ export function ProductDeploymentWorkflows({ productId }: { productId: string })
           <TableBody>{data.workflows.length ? data.workflows.map((workflow) => {
             const connection = data.connections.find((c) => c.id === workflow.connectionId);
             return <TableRow key={workflow.id} data-testid="product-workflow-row" data-state={editing === workflow.id ? "selected" : undefined}>
-              <TableCell className="align-top"><span className="font-medium">{workflow.name}</span>{workflow.scope === "schema" && <p className="text-xs text-muted-foreground">Schema workflow</p>}</TableCell>
+              <TableCell className="align-top"><span className="flex flex-wrap items-center gap-1.5"><span className="font-medium">{workflow.name}</span>{workflow.isDefault && <Badge variant="info">Default</Badge>}</span>{workflow.scope === "schema" && <p className="text-xs text-muted-foreground">Schema workflow</p>}</TableCell>
               <TableCell className="align-top"><p>{DEPLOYMENT_METHODS.find((m) => m.value === connection?.method)?.label ?? "Unavailable"}</p><p className="text-xs text-muted-foreground">{connection?.name ?? "Connection unavailable"}</p></TableCell>
               <TableCell className="max-w-64 align-top"><div className="flex flex-wrap gap-1">{workflowTargets(workflow).map((target) => <Badge key={target} variant="outline">{targetLabel(target)}</Badge>)}</div></TableCell>
               <TableCell className="align-top">{workflow.environment}</TableCell><TableCell className="align-top"><Badge variant={workflow.active ? "success" : "secondary"}>{workflow.active ? "Enabled" : "Disabled"}</Badge></TableCell>
@@ -73,13 +74,14 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
   const [settings, setSettings] = useState<WorkflowSettings>(() => workflow?.settings ?? WorkflowSettingsSchema.parse({}));
   const [referenceJson, setReferenceJson] = useState(JSON.stringify(workflow?.settings.referenceSubjects ?? {}, null, 2));
   const [active, setActive] = useState(workflow?.active ?? true);
+  const [isDefault, setIsDefault] = useState(workflow?.isDefault ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const targets = targetOptions(method, data.targetMethods);
   async function save() {
     setBusy(true); setError(null);
     try {
-      const result = await saveProductDeploymentWorkflowAction(productId, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson) } });
+      const result = await saveProductDeploymentWorkflowAction(productId, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, isDefault: isDefault && active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson), codegen: method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract ? settings.codegen.filter((c) => data.codeGenerators?.some((g) => g.id === c.generatorId)) : [] } });
       if ("error" in result) throw new Error(result.error);
       await saved(result.data.id); toast.success("Product workflow saved");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not save workflow"); } finally { setBusy(false); }
@@ -101,9 +103,11 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
         <Field id="workflow-change" label="Contract change"><Choice id="workflow-change" value={settings.change} options={[{ value: "create", label: "Create contract" }, { value: "new-version", label: "Add snapshot version" }, { value: "update-snapshot", label: "Update snapshot" }]} onChange={(v) => setSettings((s) => ({ ...s, change: v as WorkflowSettings["change"] }))} /></Field>
       </FieldGroup>}
     </FieldGroup>}
+    {method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref="/admin/workflows/codegen" />}
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
     <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>
+    {workflow?.scope !== "schema" && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={isDefault && active} disabled={!active} onChange={(e) => setIsDefault(e.target.checked)} /><span className="flex flex-col">Default workflow<span className="text-xs text-muted-foreground">Preselected when delivering this product&apos;s schemas and events. Replaces the current default.</span></span></label>}
     <Button className="self-end" disabled={!name.trim() || !connectionId || !supportedTargets.length || !environment} onClick={() => void save()}>Save workflow</Button>
   </fieldset>;
 }

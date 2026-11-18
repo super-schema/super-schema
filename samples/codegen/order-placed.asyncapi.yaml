@@ -1,0 +1,66 @@
+asyncapi: 3.0.0
+info:
+  title: OrderPlaced
+  version: 1.0.0
+  description: Emitted by Checkout when a customer places an order. Consumed by fulfilment and billing.
+servers:
+  production:
+    host: kafka.example.com:9092
+    protocol: kafka
+    description: Production Kafka cluster
+channels:
+  orderPlaced:
+    address: commerce.checkout.order-placed
+    servers:
+      - $ref: '#/servers/production'
+    messages:
+      OrderPlaced:
+        $ref: '#/components/messages/OrderPlaced'
+operations:
+  publishOrderPlaced:
+    action: send
+    channel:
+      $ref: '#/channels/orderPlaced'
+    messages:
+      - $ref: '#/channels/orderPlaced/messages/OrderPlaced'
+components:
+  messages:
+    OrderPlaced:
+      name: OrderPlaced
+      title: Order placed
+      contentType: application/json
+      headers:
+        type: object
+        properties:
+          correlationId: { type: string, description: Request correlation id }
+      payload:
+        $ref: '#/components/schemas/OrderPlaced'
+  schemas:
+    OrderPlaced:
+      type: object
+      required: [orderId, customerId, items, total, placedAt]
+      properties:
+        orderId: { type: string, format: uuid }
+        customerId: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        total:
+          $ref: '#/components/schemas/Money'
+        placedAt: { type: string, format: date-time }
+    OrderItem:
+      type: object
+      required: [sku, quantity, unitPrice]
+      properties:
+        sku: { type: string }
+        quantity: { type: integer, minimum: 1 }
+        unitPrice:
+          $ref: '#/components/schemas/Money'
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: string, pattern: '^-?\d+(\.\d{1,2})?$', description: Decimal amount as a string }
+        currency: { type: string, minLength: 3, maxLength: 3, description: ISO 4217 code }

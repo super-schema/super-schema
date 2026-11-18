@@ -33,3 +33,6 @@ export async function saveProductDeploymentWorkflowAction(productId: string, inp
 export async function importTenantLegacyGitConnectionAction(connectionId: string) { return call(null, (id, ctx) => service.importTenantLegacyGitConnection(id, connectionId, ctx)); }
 
 export async function saveDeploymentTargetMethodsAction(input: unknown) { return call(null, (id, ctx) => service.saveDeploymentTargetMethods(id, input, ctx)); }
+export async function getCodeGeneratorSettingsAction() { return call(null, (id, ctx) => service.getCodeGeneratorSettings(id, ctx)); }
+export async function installCodeGeneratorsAction() { return call(null, (id, ctx) => service.installCodeGenerators(id, ctx)); }
+export async function saveCodeGeneratorSettingsAction(input: unknown) { return call(null, (id, ctx) => service.saveCodeGeneratorSettings(id, input, ctx)); }

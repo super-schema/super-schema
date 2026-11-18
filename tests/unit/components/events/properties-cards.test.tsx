@@ -514,7 +514,7 @@ describe("CloudEvents on every message", () => {
     expect((screen.getByTestId("message-prop-CloudEvents-row-source-value-input") as HTMLInputElement).placeholder).toBe("/acme/payments/checkout");
     expect(value("datacontenttype")).toContain("application/json");
     expect(text("message-prop-CloudEvents-row-datacontenttype-value-kind")).toBe("From this event");
-    expect(value("dataschema")).toContain("/schemas/payments/checkout/ordercreated");
+    expect(value("dataschema")).toContain("/schema/payments/checkout/ordercreated");
     expect(text("message-prop-CloudEvents-row-id-value-kind")).toBe("Example");
   });
 });

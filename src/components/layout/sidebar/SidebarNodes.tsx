@@ -286,7 +286,7 @@ export const SidebarEntityRow = memo(function SidebarEntityRow({
       />
       <span
         className={cn(
-          "text-[11px] truncate flex-1",
+          "text-[13px] truncate flex-1",
           entity.status === "RETIRED" && "line-through"
         )}
       >

@@ -78,7 +78,7 @@ describe("dictionary admin actions: behavior", () => {
     const options = { levels: [{ name: "PII", classNumber: 2 }], customTypes: ["Currency", "Status"] };
     h.formOptions.mockResolvedValue(options);
     const answer = await actions.dictionariesOverviewAction();
-    expect(answer).toMatchObject({ data: { formOptions: options } });
+    expect(answer).toMatchObject({ data: { formOptions: options, packs: [] } });
     expect(h.formOptions).toHaveBeenCalledWith(T);
   });
 

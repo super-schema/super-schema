@@ -1,8 +1,8 @@
 "use client";
 
 // src/features/events/builder/sections/MetadataSection.tsx
-// Metadata: the AsyncAPI info object as a template form (every property the spec defines, the title required, the rest under
-// "More properties") plus the document's default content type. Nothing here asks the user for a key or a version: the version is
+// Metadata: the AsyncAPI info object as a template form (every property the spec defines except the enterprise-wide license, the
+// title required, the rest under "More properties") plus the document's default content type. Nothing here asks the user for a key or a version: the version is
 // set when the event is published.
 import type { EventSpecInfo } from "@/lib/event-specs/types";
 import { TEMPLATES, type ObjectTemplate } from "@/lib/events/templates";
@@ -10,6 +10,9 @@ import { setOptionalString } from "../controls";
 import type { SectionProps } from "../EventBuilder";
 import { uniqueProblems } from "../problems";
 import { TemplateForm } from "../template";
+
+/** The license is set enterprise-wide, not per API: the form hides it (a license already in the document is kept as it is). */
+const HIDDEN_INFO_KEYS = ["license"];
 
 /** Suggestions only: any media type is accepted. */
 const COMMON_CONTENT_TYPES = ["application/json", "application/avro", "application/vnd.apache.avro+json", "application/x-protobuf", "text/plain"];
@@ -45,7 +48,7 @@ export function MetadataSection({ draft }: SectionProps) {
 
       <div className="max-w-2xl space-y-space-6">
         <TemplateForm
-          template={TEMPLATES.info} value={{ ...doc.info }} idPrefix="metadata" errors={problems} errorPrefix="/info"
+          template={TEMPLATES.info} value={{ ...doc.info }} idPrefix="metadata" errors={problems} errorPrefix="/info" hideKeys={HIDDEN_INFO_KEYS}
           onChange={(next) => update((d) => ({ ...d, info: toInfo(next) }))}
         />
         <div className="space-y-space-3 border-t border-border pt-space-4">

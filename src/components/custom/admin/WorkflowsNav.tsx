@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import GitBranch from "lucide-react/icons/git-branch";
+import Code from "lucide-react/icons/code";
 import Layers from "lucide-react/icons/layers";
 import Plug from "lucide-react/icons/plug";
 import Route from "lucide-react/icons/route";
@@ -12,6 +13,7 @@ export const WORKFLOW_SECTIONS = [
   { href: "/admin/workflows/environments", label: "Environments", description: "Promotion order, descriptions and Git branches", icon: Layers },
   { href: "/admin/workflows/connections", label: "Connections", description: "Git repositories, APIs and schema registries", icon: Plug },
   { href: "/admin/workflows/targets", label: "Target routing", description: "Which delivery methods each target may use", icon: Route },
+  { href: "/admin/workflows/codegen", label: "Code generation", description: "Which code generators deployers may add to AsyncAPI PRs", icon: Code },
   { href: "/admin/workflows/gitops", label: "GitOps", description: "Git-backed storage and product promotion", icon: GitBranch },
 ] as const;
 
@@ -19,7 +21,7 @@ export const WORKFLOW_SECTIONS = [
 export function WorkflowsNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Workflow settings" className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+    <nav aria-label="Workflow settings" className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-5">
       {WORKFLOW_SECTIONS.map((s) => {
         const active = pathname.startsWith(s.href);
         const Icon = s.icon;

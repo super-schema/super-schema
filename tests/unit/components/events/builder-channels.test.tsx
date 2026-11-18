@@ -1008,22 +1008,23 @@ describe("ChannelsSection: nothing is lost, nothing empty is added", () => {
 });
 
 describe("ChannelsSection: external references", () => {
-  it("shows the card of external channels under the list, and also while there are no local channels", () => {
+  it("does not offer copying channels from another event, including for an empty event", () => {
     renderSection(ChannelsSection);
-    expect(text("external-refs-channel")).toContain("Channels from other events");
+    expect(missing("external-refs-channel")).toBe(true);
     expect(missing("external-refs-message")).toBe(true);
     cleanup();
     renderSection(ChannelsSection, { doc: emptyEventDocument("Empty") });
     expect(screen.getByTestId("channel-empty")).toBeDefined();
-    expect(text("external-refs-empty")).toContain("Channels from other events");
+    expect(missing("external-refs-empty")).toBe(true);
   });
 
-  it("lists the references of the document in the card and counts them with the channels in the outline", () => {
+  it("preserves existing references without offering their editor or counting them as local channels", () => {
     const doc = sampleDocument();
     doc.externalRefs = [{ key: "billing-topic", eventVersionId: "vv1", kind: "channel", itemKey: "billing" }];
-    renderBuilder({ doc, section: "channels" });
-    expect(screen.getByTestId("external-ref-row-billing-topic")).toBeDefined();
-    expect(text("outline-count-channels")).toBe("3");
+    const { probe } = renderBuilder({ doc, section: "channels" });
+    expect(missing("external-ref-row-billing-topic")).toBe(true);
+    expect(text("outline-count-channels")).toBe("2");
+    expect(probe.draft.doc.externalRefs).toEqual(doc.externalRefs);
   });
 
   it("offers the external messages among the messages a channel allows, marked, so an operation on the channel can use them", () => {

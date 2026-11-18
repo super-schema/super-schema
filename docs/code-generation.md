@@ -1,0 +1,131 @@
+# Code generation in AsyncAPI deployment PRs
+
+When an event's AsyncAPI contract is delivered as a **Git PR**, the PR can also carry code generated from that exact
+published contract. Consumers then get schema and code together, reviewed together and versioned together.
+
+## How it works
+
+1. A tenant admin enables generators in **Admin › Workflows › Code generation** (`/admin/workflows/codegen`). All are off
+   until enabled. Each row also shows whether this server has the generator installed.
+2. A product workflow that supports **AsyncAPI (Events)** over Git can save default generators and their options.
+3. On an event's **Deployments** tab, **Generated code** lists the enabled generators, grouped by language. The workflow
+   defaults are preselected and can be changed for this delivery. A default the tenant has since disabled shows as removed
+   and is not sent.
+4. **Validate and preview** runs the selected generators in parallel against the frozen published `asyncapi.yaml` (never the
+   draft). Their files join the PR plan under `<domain>/<product>/<schema>/<version>/generated/<generator-id>/`, plus
+   `.superschema/codegen.manifest.json` (generator, version, options, file hashes).
+5. The review modal lists **every** file in the PR: schema files first, then one collapsible group per generator, with a
+   path filter and a **Changed only** toggle. Nothing is written until you confirm.
+
+If any generator fails, times out or exceeds a limit, the whole preview fails and names it. A PR never ships partial
+generated code. The server re-checks that every generator is still enabled when the delivery is queued and when it executes.
+
+Generated files follow the same immutability rule as schema files: once a contract version exists in the repository, only an
+identical file set can be delivered there again. Choose a new contract version to change generators or options.
+
+## Options: where each setting lives
+
+| Setting | Lives at | Notes |
+|---------|----------|-------|
+| Which generators exist | Tenant (**Admin › Workflows › Code generation**) | Off until enabled; only verified generators are offered. |
+| Style defaults (e.g. POJO `toString()`, date-time type, Modelina collection type) | Tenant | Open **Configure** on an enabled generator. **Enforce** fixes a value for every workflow and deployment. |
+| Package naming pattern (one for every language) | Tenant | `{tenant}`, `{domain}`, `{product}`, `{schema}`; default `com.{tenant}.{domain}.{product}.{schema}`. Each language applies its casing: C#/PHP PascalCase, Go keeps the last segment. |
+| Package override for one schema | That entity or event | From an event's **Deployments** tab, **Packages** table (needs deploy rights on the schema's product). |
+| Role, framework style, anything not enforced | Product workflow | The workflow's **Generated code** picker; only changed options are stored, so tenant defaults keep applying. |
+| Small tweaks | Delivery | The same picker on the Deployments tab, for this PR only. |
+
+Each option in the picker shows where its value comes from: *Default*, *Tenant default*, *Enforced by tenant* (locked),
+*Derived* (packages) or *Custom* (with **Reset**). The resolved values, including derived packages, are recorded in
+`codegen.manifest.json`, so a changed default never alters an existing PR.
+
+### Packages and shared entities
+
+A package option left empty is derived:
+- **API/event packages** (e.g. the code generator's `apiPackage`, Modelina `packageName`): the event's package.
+- **Model packages** (the code generator's `modelPackage`): the message payload entity's package.
+
+Entities the event uses through its pins, including nested references, keep **their owner's** package. `Money` owned by
+*Finance / Billing* is generated as `com.acme.finance.billing.money.Money` in every PR that uses it, never re-declared per
+event. For the code generator the preview hands the generator a prepared copy of the contract: payload schemas and their `$defs`
+become named `components.schemas`, and each owned schema gets `javaType`.
+
+Limits today:
+- Owner packages for shared entities apply to the code generator's models. Modelina and the official templates put every model in the one
+  package they are given.
+- The code generator's messaging code imports models from a single `modelPackage`, the payload owner's. Models of other
+  owners are generated in their own packages in the same run.
+- Two different entities with the same name in one event cannot both be placed by name; they stay in the model package.
+- A contract with messages but no operations gets the models only: the messaging-code step is skipped and the preview says so.
+
+## Generators
+
+| Id | Engine | Language | Notes |
+|----|--------|----------|-------|
+| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, two steps into one folder: payload POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type), then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). Verified. ZenWave is an implementation detail and is not named in the UI. |
+| `asyncapi-nodejs`, `asyncapi-nodejs-ws` | AsyncAPI template | Node.js | Official templates. |
+| `asyncapi-java-spring`, `asyncapi-java-spring-cloud-stream` | AsyncAPI template | Java | Official templates. |
+| `asyncapi-python-paho` | AsyncAPI template | Python | MQTT (Paho). |
+| `asyncapi-go-watermill` | AsyncAPI template | Go | Watermill. |
+| `asyncapi-dotnet-rabbitmq` | AsyncAPI template | C# | RabbitMQ. |
+| `asyncapi-ts-nats` | AsyncAPI template | TypeScript | NATS. |
+| `asyncapi-html`, `asyncapi-markdown` | AsyncAPI template | Docs | Rendered documentation. |
+| `modelina-<language>` | Modelina | TypeScript, Java, Python, Go, C#, Kotlin, Rust, PHP | Payload models only. |
+
+Only **verified** generators are offered to tenants: they passed `tests/integration/codegen/smoke.test.ts` on an installed
+toolkit (the `VERIFIED` set in `src/lib/codegen/catalog.ts`). The others are catalogued but not offered (never shown as
+broken) until verified. An operator who installed the Node toolkit and ran the smoke test can offer every catalogued
+generator with `CODEGEN_ALLOW_UNVERIFIED=true`; better, add the ids that passed to `VERIFIED`.
+
+## Installing the toolkit (operators)
+
+The Docker image ships the code generator (ZenWave) preinstalled. In a source checkout without `CODEGEN_TOOLKIT`, the app uses `./data/codegen`
+and **Admin › Workflows › Code generation** shows **Install** on the code generator row: it runs the script below with `--skip-node`
+(needs Maven on the server's `PATH`; running needs a JRE 17+). Install from the app is allowed outside production, or with
+`CODEGEN_ALLOW_INSTALL=true`. A selected generator that is not installed is skipped by **Validate and preview**; with none
+left, the PR carries the schema files only.
+
+Generators run from a pinned, preinstalled toolkit. Nothing is fetched at generation time.
+
+```bash
+scripts/install-codegen-toolkit.sh /opt/codegen      # Node generators (npm, scripts disabled) + ZenWave classpath (Maven)
+export CODEGEN_TOOLKIT=/opt/codegen                  # the app reads this; without it every generator is "not installed"
+CODEGEN_TOOLKIT=/opt/codegen npx vitest run tests/integration/codegen   # smoke-test what is installed
+```
+
+- Node generators: `tools/codegen/package.json` (AsyncAPI CLI, official templates, Modelina) plus `tools/codegen/modelina.mjs`.
+- ZenWave: `tools/codegen/zenwave/pom.xml`, resolved into `<toolkit>/zenwave/lib`. Runtime needs a JRE 17+ on `PATH`.
+  The install calls `maven-dependency-plugin` fully qualified, because a bare `dependency:` prefix can resolve to an unrelated
+  legacy plugin through `settings.xml` plugin groups.
+- Node generators install only from the committed `tools/codegen/package-lock.json` (`npm ci`); without it the script stops.
+  Create it with `npm install --package-lock-only --ignore-scripts` in `tools/codegen` and commit it.
+- `--skip-node` / `--skip-zenwave` install a subset; `--node-if-locked` (used by the image) skips the Node part with a
+  warning when there is no lockfile. Maven resolves the ZenWave classpath with strict checksums (`-C`).
+- The Docker image builds the toolkit in a `codegen` stage, adds a headless JRE and sets `CODEGEN_TOOLKIT=/opt/codegen`.
+
+## Limits and settings
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `CODEGEN_TOOLKIT` | `./data/codegen` | Absolute toolkit path. Set but blank = no toolkit (every generator is "not installed"). |
+| `CODEGEN_ALLOW_INSTALL` | unset | `true` allows **Install** from the app in production. |
+| `CODEGEN_ALLOW_UNVERIFIED` | unset | `true` offers catalogued generators that are not in `VERIFIED` (after you smoke-test them). |
+| `CODEGEN_CONCURRENCY` | `2` | Generator processes running at once per app process; others wait. |
+| `CODEGEN_TIMEOUT_MS` | `300000` | Per-generator timeout (clipped to the preview budget). |
+| `CODEGEN_PREVIEW_BUDGET_MS` | `600000` | Whole code generation step of one preview. |
+| `CODEGEN_MAX_FILES` / `CODEGEN_MAX_BYTES` | `3000` / 40 MB | Generated files per PR (each generator: ≤ 2,000 files, ≤ 20 MB). |
+
+Schema files keep the existing 500 file / 10 MB delivery limit. **Validate and preview** waits for generation, so any proxy
+or load balancer in front of the app must allow requests of at least 10 minutes.
+
+Each generator runs in a fresh temporary directory, through argv (never a shell), with only `PATH`, `LANG`, `HOME`,
+`npm_config_offline=true`, `ASYNCAPI_METRICS=false` and `SOURCE_DATE_EPOCH` in its environment. Its process group is killed at the deadline. Output
+is read without following links: the output folder must be a real folder inside the temp dir, symlinks and hard links are
+refused, a generator that writes no files fails, binary files are skipped and listed in the validation details. Options
+are validated before spawn (text cannot start with `-`). Timestamps that generators stamp into `@Generated(date = …)` are
+replaced with the version's publish time, so re-previews of the same version and options show no changes.
+
+## Adding a generator
+
+1. Add an entry to `src/lib/codegen/catalog.ts` (id, engine, artifact, version, option fields).
+2. Pin it in `tools/codegen/package.json` (templates, Modelina) or `tools/codegen/zenwave/pom.xml` (ZenWave plugins).
+3. Reinstall the toolkit and run the smoke test. Only ship generators that pass.

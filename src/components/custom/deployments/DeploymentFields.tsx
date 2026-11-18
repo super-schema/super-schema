@@ -11,18 +11,26 @@ import { deploymentMethodsFor, type TargetMethodMappings } from "@/lib/deploymen
 import type { DeploymentMethod, WorkflowSettings } from "@/lib/deployments/contracts";
 
 export const DEPLOYMENT_METHODS = [{ value: "git", label: "Git PR" }, { value: "http", label: "API endpoint" }, { value: "registry", label: "Schema registry" }] as const;
-export const targetLabel = (key: string) => getSchemaTargetDefinition(key)?.displayName ?? key;
+export const NO_RELEASED_EVENT_VERSIONS = "No event versions are available. Publish a snapshot or release from the event header before deploying.";
+export const targetLabel = (key: string) => key === "asyncapi" ? "AsyncAPI (Events)" : getSchemaTargetDefinition(key)?.displayName ?? key;
 export function targetOptions(method?: DeploymentMethod, mappings?: TargetMethodMappings) {
-  return getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab && (!method || deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: t.displayName }));
+  return [...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }].filter((t) => (!method || (method !== "registry" || t.key !== "asyncapi") && deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: t.displayName }));
 }
 export function DeploymentField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return <Field><FieldLabel htmlFor={id}>{label}</FieldLabel>{children}</Field>;
 }
-export function DeploymentChoice({ id, value, options, onChange, placeholder = "Select…" }: { id: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; placeholder?: string }) {
-  return <Select value={value || null} onValueChange={(v) => { if (v !== null) onChange(v); }} items={options}>
-    <SelectTrigger id={id} className="min-w-0 w-full"><SelectValue placeholder={placeholder} /></SelectTrigger>
-    <SelectContent><SelectGroup>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectGroup></SelectContent>
-  </Select>;
+export function DeploymentChoice({ id, value, options, onChange, placeholder = "Select…", emptyText = "No options available.", showEmptyHint = false }: { id: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void; placeholder?: string; emptyText?: string; showEmptyHint?: boolean }) {
+  const empty = options.length === 0;
+  const hintId = empty && showEmptyHint ? `${id}-empty-hint` : undefined;
+  return <>
+    <Select value={empty ? null : value || null} onValueChange={(v) => { if (v !== null) onChange(v); }} items={options}>
+      <SelectTrigger id={id} className="min-w-0 w-full" title={empty ? emptyText : undefined} aria-describedby={hintId}><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectContent className={empty ? "max-w-[calc(100vw-2rem)]" : undefined}><SelectGroup>{empty
+        ? <p role="status" className="max-w-80 whitespace-normal break-words px-3 py-2 text-sm text-muted-foreground">{emptyText}</p>
+        : options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectGroup></SelectContent>
+    </Select>
+    {hintId && <p id={hintId} className="text-xs text-muted-foreground">{emptyText}</p>}
+  </>;
 }
 export function deploymentVariables(s: WorkflowSettings) {
   const { contractVersion, title, metadata, example, topicConfig, subject, referenceSubjects, expectedPayloadHash } = s;

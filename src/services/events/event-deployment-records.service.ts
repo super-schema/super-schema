@@ -1,0 +1,35 @@
+import { z } from "zod";
+import { ctxCan } from "@/lib/access/context";
+import { withAudit } from "@/lib/audit";
+import { DeliveryError } from "@/lib/deployments/contracts";
+import type { ServiceContext } from "@/types/service-context";
+
+async function ownedEvent(eventId: string, productId: string, ctx: ServiceContext) {
+  const event = await ctx.prisma.eventSpec.findFirst({ where: { id: eventId, productId }, include: { tenant: { select: { deploymentEnvironments: true } } } });
+  if (!event || !ctxCan(ctx, "deploy.run", event)) throw new DeliveryError("Event not found or deployment access denied");
+  return event;
+}
+
+export async function recordEventDeployment(eventId: string, productId: string, raw: unknown, ctx: ServiceContext) {
+  const input = z.object({ version: z.number().int().positive(), environment: z.string().trim().min(1).max(100) }).strict().parse(raw);
+  const event = await ownedEvent(eventId, productId, ctx);
+  if (!event.tenant.deploymentEnvironments.includes(input.environment)) throw new DeliveryError("Choose an environment configured in tenant settings");
+  const version = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId, sequence: input.version, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { id: true } });
+  if (!version) throw new DeliveryError("Choose a released or snapshot version of this event");
+  return withAudit({ action: "UPDATE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
+    await ctx.prisma.eventDeploymentRecord.upsert({
+      where: { eventSpecId_environment: { eventSpecId: eventId, environment: input.environment } },
+      create: { eventSpecId: eventId, versionId: version.id, environment: input.environment, recordedBy: ctx.userId },
+      update: { versionId: version.id, recordedBy: ctx.userId, recordedAt: new Date() },
+    });
+    return { recorded: true };
+  } });
+}
+
+export async function removeEventDeploymentRecord(eventId: string, productId: string, environment: string, ctx: ServiceContext) {
+  const event = await ownedEvent(eventId, productId, ctx);
+  return withAudit({ action: "DELETE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
+    await ctx.prisma.eventDeploymentRecord.deleteMany({ where: { eventSpecId: eventId, environment } });
+    return { removed: true };
+  } });
+}

@@ -96,8 +96,8 @@ const VIEW_GROUPS = [
   { label: "History", tabs: [["versions", "Versions"]] },
 ] satisfies Array<{ label: string; tabs: Array<[ViewTab, string]> }>;
 
-function normalizeView(value: string | null, level: "TENANT" | "PRODUCT"): ViewTab {
-  if (value === "api" && level !== "PRODUCT") return "editor";
+function normalizeView(value: string | null, level: "TENANT" | "PRODUCT", apisEnabled: boolean): ViewTab {
+  if (value === "api" && (level !== "PRODUCT" || !apisEnabled)) return "editor";
   // Source is a SuperSchema subview; keep existing source deep links working.
   if (value === "typespec") return "typespec";
   return VIEW_GROUPS.some((group) => group.tabs.some(([id]) => id === value)) ? value as ViewTab : "editor";
@@ -137,6 +137,7 @@ interface FieldData {
 }
 
 export interface EntityWorkspaceProps {
+  apisEnabled?: boolean;
   /**
    * Where the entity lives. TENANT (Enterprise) entities have no domain or
    * product, so features that need one (the APIs tab) are hidden.
@@ -195,7 +196,7 @@ export interface EntityWorkspaceProps {
   capabilities?: EntityCapabilities;
 }
 
-export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES }: EntityWorkspaceProps) {
+export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES, apisEnabled = false }: EntityWorkspaceProps) {
   const readOnly_ = isReadOnly(entity.status as EntityStatus);
 
   // Track recent entity access for command palette
@@ -237,7 +238,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
 
   // Native history updates keep the view shareable without remounting the workspace.
   const searchParams = useSearchParams();
-  const requestedView = normalizeView(searchParams.get("tab"), level);
+  const requestedView = normalizeView(searchParams.get("tab"), level, apisEnabled);
   const [activeTab, setActiveTab] = useState<ViewTab>(requestedView);
   const workspaceTab = activeTab === "typespec" ? "editor" : activeTab;
   const activeTabRef = useRef(requestedView);
@@ -640,6 +641,8 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
   }, [loadPublishedHistory, loadLegacyHistory]);
 
   useEffect(() => {
+    // Opening this view starts server reads whose loading states are cleared when those requests settle.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (activeTab === "versions") void handleOpenHistory();
   }, [activeTab, handleOpenHistory]);
 
@@ -812,10 +815,10 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
   }, [flashSaved, markDraftDirty]);
 
   const handleTabChange = useCallback((tab: ViewTab) => {
-    const next = normalizeView(tab, level);
+    const next = normalizeView(tab, level, apisEnabled);
     if (next === activeTabRef.current) return;
     requestAction(() => applyView(next));
-  }, [level, requestAction, applyView]);
+  }, [level, apisEnabled, requestAction, applyView]);
 
   // Escape belongs to the active overlay; it never resets field edits.
   useEffect(() => {
@@ -983,7 +986,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
 
       <Tabs value={workspaceTab} onValueChange={(value) => handleTabChange(value as ViewTab)} className="min-w-0">
         <TabsList ref={tabsListRef} variant="line" aria-label="Entity workspace views" className="mb-space-4 h-auto w-full min-w-0 flex-nowrap justify-start gap-space-1 overflow-x-auto border-b border-border pb-space-2 group-data-horizontal/tabs:h-auto">
-          {VIEW_GROUPS.flatMap<[ViewTab, string]>((group) => group.tabs).filter(([tab]) => level === "PRODUCT" || tab !== "api").map(([tab, label]) => (
+                {VIEW_GROUPS.flatMap<[ViewTab, string]>((group) => group.tabs).filter(([tab]) => tab !== "api" || (level === "PRODUCT" && apisEnabled)).map(([tab, label]) => (
             <TabsTrigger key={tab} value={tab} onClick={() => { if (tab === "editor" && activeTab === "typespec") handleTabChange("editor"); }} data-testid={`tab-${tab}`} data-alert-count={tab === "alerts" ? alertCount : undefined} className="min-h-9 flex-none px-space-3">
               {label}{tab === "alerts" && alertCount > 0 ? ` (${alertCount})` : ""}
             </TabsTrigger>
@@ -1241,12 +1244,12 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
             <AlertsTab
               alerts={entityAlerts}
               onNavigateToField={handleFieldSelect}
-              onNavigateToTab={(tab) => handleTabChange(normalizeView(tab, level))}
+              onNavigateToTab={(tab) => handleTabChange(normalizeView(tab, level, apisEnabled))}
             />
           </div>
         )}
 
-        {level === "PRODUCT" && activeTab === "api" && (
+            {level === "PRODUCT" && apisEnabled && activeTab === "api" && (
           <ApiTab
             entityId={entity.id}
             entityName={entity.name}

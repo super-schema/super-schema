@@ -52,6 +52,7 @@ const LIBRARY_TRAITS: EventPageData["libraryTraits"] = [
 
 function pageData(over: Partial<EventPageData> = {}): EventPageData {
   return {
+    eventAuthoring: { servers: true, channels: true },
     event: makeEvent(), productId: "p1", domainId: "d1", tenantSlug: "acme", domainSlug: "payments", productSlug: "checkout", entityOptions: ENTITY_OPTIONS, libraryTraits: LIBRARY_TRAITS,
     crumbs: [{ label: "Domains", href: "/schemas" }, { label: "Payments", href: "/schemas/payments" }, { label: "Events", href: LIST_HREF }, { label: "orders" }],
     listHref: LIST_HREF, initialTab: "design", initialSection: "metadata", initialItem: null, initialVersion: null, ...over,
@@ -138,9 +139,9 @@ describe("EventPage: header", () => {
     expect(screen.getByTestId("event-spec-badge").textContent).toBe("openapi@3.1");
   });
 
-  it("has the Design, Docs, Versions and Used by tabs", () => {
+  it("has the Design, Docs, Versions, Deployments and Used by tabs", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Used by"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Deployments", "Used by"]);
     expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("orders sections");
   });
 
@@ -331,8 +332,8 @@ describe("EventPage: URL sync", () => {
   });
 
   it("writes ?section=traits and ?section=advanced, and opens on them from a deep link", () => {
-    renderPage();
-    fireEvent.click(button("outline-traits"));
+    renderPage({ initialSection: "traits" });
+    expect(screen.queryByTestId("outline-traits")).toBeNull();
     expect(search()).toBe("?section=traits");
     fireEvent.click(button("outline-advanced"));
     expect(search()).toBe("?section=advanced");
@@ -1009,5 +1010,16 @@ describe("EventPage: delete", () => {
     expect(h.remove).toHaveBeenCalledTimes(1);
     await act(async () => { pending.resolve({ success: true, data: { id: "ev1" } }); });
     expect(h.push).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("EventPage: default tenant editor settings", () => {
+  it("disables both infrastructure editors when the page has no configuration", () => {
+    renderPage({ eventAuthoring: undefined, initialSection: "servers" });
+    expect(button("outline-servers").disabled).toBe(true);
+    expect(button("outline-channels").disabled).toBe(true);
+    expect(screen.queryByTestId("section-servers")).toBeNull();
+    expect(screen.getByTestId("section-disabled").textContent).toContain("Editing is disabled for this tenant");
   });
 });

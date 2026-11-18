@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { codegenEntry } from "@/lib/codegen/catalog";
 import { freezeArtifact } from "@/lib/deployments/artifact";
 import { WorkflowSettingsSchema } from "@/lib/deployments/contracts";
 const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), event: vi.fn() }));
@@ -52,9 +53,53 @@ it("writes generic Git files under the repository root without tenant or format 
   expect(h.base).toHaveBeenCalledWith("development");
   expect(plan.files!.map((f) => f.path)).toEqual(["event-schemas/identity/accounts/account/1.0.0_snapshot/account.schema.avsc", "event-schemas/identity/accounts/account/1.0.0_snapshot/.superschema/avro.manifest.json"]);
 });
+it("targets the connection's base branch when the branch named after the environment does not exist", async () => {
+  h.tree.mockResolvedValue([]);
+  h.branchExists.mockImplementation(async (name: string) => name === "main");
+  const plan = await prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "dev", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "dev", fallbackBaseBranch: "main" }, { authType: "none" });
+  expect(h.base).toHaveBeenCalledWith("main");
+  expect(plan.connectionConfig.baseBranch).toBe("main");
+  expect(plan.validation).toContain("The repository has no dev branch for dev; the PR targets main");
+  // An existing environment branch is used as is.
+  h.branchExists.mockImplementation(async (name: string) => name === "dev");
+  h.base.mockClear();
+  const kept = await prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "dev", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "dev", fallbackBaseBranch: "main" }, { authType: "none" });
+  expect(h.base).toHaveBeenCalledWith("dev");
+  expect(kept.connectionConfig.baseBranch).toBe("dev");
+});
 it("refuses to overwrite a different file another target wrote at the same path", async () => {
   const path = "identity/accounts/account/1.0.0_snapshot/account.schema.avsc";
   h.tree.mockResolvedValue([{ path, sha: "x", type: "blob", mode: "100644" }]);
   h.readFiles.mockResolvedValue([{ path, content: "other" }]);
   await expect(prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "development" }, { authType: "none" })).rejects.toThrow(/Another target already wrote/);
+});
+
+describe("generated code in Git PR plans", () => {
+  const eventBundle = () => ({ ...bundle(), subjectKind: "event" as const, versionLabel: "1.2.0", format: "asyncapi", primaryFile: "asyncapi.yaml", files: [{ path: "asyncapi.json", content: "{}\n" }, { path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }] });
+  const runner = { availability: vi.fn(), run: vi.fn(async () => ({ files: [{ path: "src/Main.java", content: "class Main {}\n" }], skippedBinary: [] })) };
+  const codegen = () => ({ selection: [{ entry: codegenEntry("code")!, options: { role: "provider", style: "imperative", apiPackage: "a.b", modelPackage: "a.b.m" } }], runner, sourceDateEpoch: 1 });
+  const prepareGeneric = (b: ReturnType<typeof bundle>, withCodegen = true) => prepareDelivery({ id: "run", method: "git", bundle: b, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ contractVersion: "1.2.0" }), revision: 1, environment: "staging", ...(withCodegen ? { codegen: codegen() } : {}) }, { authType: "none" });
+
+  it("adds generated files and their manifest to the plan, diffed like schema files", async () => {
+    h.tree.mockResolvedValue([]);
+    const plan = await prepareGeneric(eventBundle());
+    const root = "identity/accounts/account/1.2.0";
+    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/asyncapi.json`, `${root}/asyncapi.yaml`, `${root}/.superschema/asyncapi.manifest.json`, `${root}/generated/code/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
+    expect(plan.fileChanges!.every((c) => c.status === "added")).toBe(true);
+    expect(plan.validation).toContain("Generated 1 file with Code generator " + codegenEntry("code")!.version);
+    expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ asyncapiYaml: "asyncapi: 3.0.0\n", sourceDateEpoch: 1 }));
+  });
+
+  it("refuses a different generated set at an existing contract version", async () => {
+    const root = "identity/accounts/account/1.2.0";
+    h.tree.mockResolvedValue([{ path: `${root}/.superschema/asyncapi.manifest.json`, sha: "m", type: "blob", mode: "100644" }]);
+    h.readFiles.mockResolvedValue([]);
+    await expect(prepareGeneric(eventBundle())).rejects.toThrow(/already contains different artifacts/);
+  });
+
+  it("never runs generators for entity bundles", async () => {
+    runner.run.mockClear();
+    await prepareGeneric(bundle());
+    expect(runner.run).not.toHaveBeenCalled();
+  });
 });

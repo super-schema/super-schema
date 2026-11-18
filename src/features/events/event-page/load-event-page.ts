@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db";
+import type { EventAuthoringConfiguration } from "@/lib/events/authoring";
+import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { listMetadataAttributes } from "@/services/metadata-attribute.service";
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import { can, readableWhere } from "@/lib/access";
@@ -13,6 +15,7 @@ import type { Crumb } from "@/features/events/shared/EventBreadcrumb";
 import type { EntityOption } from "@/features/events/shared/EntityPinPicker";
 
 export interface EventPageData {
+  eventAuthoring?: EventAuthoringConfiguration;
   event: EventDetail;
   /** The route's product (tenant-scoped): what every draft call passes as the owner. */
   productId: string;
@@ -98,10 +101,11 @@ export async function loadEventPage(params: {
     enterprise: can(assignments, "trait.read", { tenantId: route.tenantId }),
     domain: can(assignments, "trait.read", { tenantId: route.tenantId, domainId: route.domain.id }),
   };
-  const [entityOptions, messageTraits, operationTraits] = await Promise.all([
+  const [entityOptions, messageTraits, operationTraits, eventAuthoring] = await Promise.all([
     loadEntityOptions(route.tenantId, readableWhere(assignments, "entity.read", route.tenantId)),
     loadTraitOptions(libraryScope, "MESSAGE", readTraits),
     loadTraitOptions(libraryScope, "OPERATION", readTraits),
+    loadEventAuthoringConfiguration(route.tenantId),
   ]);
   const metadataAttributes = await loadDictionary(route.tenantId);
   const libraryTraits = [
@@ -111,6 +115,7 @@ export async function loadEventPage(params: {
   const listHref = assetHref({ kind: "events", domainSlug: route.domain.slug, productSlug: route.product.slug });
   return {
     event: detail.data,
+    eventAuthoring,
     productId: route.product.id,
     domainId: route.domain.id,
     tenantSlug: route.tenantSlug,

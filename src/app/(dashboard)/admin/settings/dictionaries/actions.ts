@@ -134,7 +134,8 @@ export async function dictionariesOverviewAction(): Promise<DictionaryActionResu
       usage,
       formOptions,
       attributes: attributes.data,
-      packs: METADATA_PACKS.map((p) => ({
+      // Retain installed pack management without advertising predefined packs to new tenants.
+      packs: METADATA_PACKS.filter((p) => installed.includes(p.id)).map((p) => ({
         id: p.id,
         name: p.name,
         description: p.description,
