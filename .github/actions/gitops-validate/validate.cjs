@@ -29244,7 +29244,9 @@ var ExecuteSchema = external_exports.object({ runId: identifier, planHash: exter
 var LOGICAL_DIR = ".superschema";
 var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function kebabName(name) {
-  const s = String(name).replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  if (/[^\x20-\x7e]/.test(ascii)) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
+  const s = ascii.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (!s || !KEBAB.test(s) || s.length > 100) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
   return s;
 }
@@ -29266,7 +29268,7 @@ function versionDir(root2, id2, version2) {
   return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
 }
 function logicalSourceName(schema, kind) {
-  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
+  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;
 }
 var KIND_DIRS = {
   Entity: "entities",
