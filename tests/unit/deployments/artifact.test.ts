@@ -6,14 +6,13 @@ const entity = { id: "entity-1", name: "Account", tenant: "acme", domain: "ident
 const version = (extra: Partial<SchemaVersion> = {}): SchemaVersion => ({ version: 4, status: "published", output: '{"type":"record","name":"Account","fields":[]}', generatedAt: "2026-11-07", entityVersion: 2, ...extra });
 
 describe("immutable deployment artifacts", () => {
-  it("writes <root>/<domain>/<product>/<schema>/<version>/<file> without tenant or format directories", () => {
+  it("writes <root>/<tenant>/<domain>/<product>/<schema>/<version>/<schema>.schema.avsc with its manifest under .superschema", () => {
     const bundle = freezeArtifact(entity, "avro", version());
     const files = hierarchyFiles(bundle, "1.0.0_snapshot");
-    expect(files[0].path).toBe("identity/accounts/account/1.0.0_snapshot/account.schema.avsc");
-    expect(files[1].path).toBe("identity/accounts/account/1.0.0_snapshot/.superschema/avro.manifest.json");
-    expect(hierarchyFiles(bundle, "1.0.0_snapshot", "contracts/schemas")[0].path).toBe("contracts/schemas/identity/accounts/account/1.0.0_snapshot/account.schema.avsc");
-    expect(files[0].content).toBe(version().output);
-    expect(JSON.parse(files[1].content)).toMatchObject({ artifactVersion: 4, sourceEntityVersion: 2, contentHash: bundle.contentHash });
+    expect(files.map((f) => f.path)).toEqual(["acme/identity/accounts/account/1.0.0_snapshot/.superschema/avro.manifest.json", "acme/identity/accounts/account/1.0.0_snapshot/account.schema.avsc"]);
+    expect(hierarchyFiles(bundle, "1.0.0_snapshot", "schemas").map((f) => f.path)).toContain("schemas/acme/identity/accounts/account/1.0.0_snapshot/account.schema.avsc");
+    expect(files[1].content).toBe(version().output);
+    expect(JSON.parse(files[0].content)).toMatchObject({ artifactVersion: 4, sourceEntityVersion: 2, contentHash: bundle.contentHash, payloadFile: "account.schema.avsc" });
   });
   it("keeps independent artifact formats side by side at the same contract version", () => {
     const avro = hierarchyFiles(freezeArtifact(entity, "avro", version()), "1.0.0_snapshot");
@@ -23,7 +22,7 @@ describe("immutable deployment artifacts", () => {
   it("writes event identity and semantic version into the AsyncAPI manifest", () => {
     const bundle = { ...freezeArtifact(entity, "json-schema", version()), subjectKind: "event" as const, versionLabel: "1.2.0", format: "asyncapi" };
     const files = hierarchyFiles(bundle, "1.2.0");
-    const manifest = JSON.parse(files.at(-1)!.content);
+    const manifest = JSON.parse(files.find((f) => f.path.endsWith("asyncapi.manifest.json"))!.content);
     expect(manifest).toMatchObject({ eventId: entity.id, eventVersion: "1.2.0", format: "asyncapi", artifactVersion: 4 });
     expect(manifest).not.toHaveProperty("entityId");
     expect(manifest).not.toHaveProperty("sourceEntityVersion");

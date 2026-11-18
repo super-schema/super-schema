@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { SchemaVersion } from "@/types/schema-version";
 import type { ArtifactBundle, ArtifactFile } from "./contracts";
 import { segment } from "./contracts";
+import { LOGICAL_DIR, renderSchemaLayout, versionDir } from "@/lib/repository-layout";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -54,23 +55,16 @@ export function freezeArtifact(entity: ArtifactBundle["entity"], format: string,
   return { entity, format, version: version.version, sourceEntityVersion: version.entityVersion, generatedAt: version.generatedAt, files: ordered, primaryFile: primary.path, contentHash: digest(ordered.map(({ path, content }) => ({ path, content }))), referenceEntityIds: [...new Set([...(version.resolution?.entities.map((r) => r.ref.entityId) ?? []), ...files.flatMap((f) => f.entityId ? [f.entityId] : [])])].filter((id): id is string => typeof id === "string" && id !== entity.id) };
 }
 
-/**
- * Generic Git layout: `<gitRoot>/<domain>/<product>/<schema>/<contractVersion>/<file>`.
- * The tenant is implied by the tenant-level repository root and the target format by the file
- * extension, so neither is a directory. Each format keeps its own manifest so independent targets
- * at one contract version never overwrite each other's bookkeeping.
- */
+/** Git layout root of one contract version: `<gitRoot>/<tenant>/<domain>/<product>/<schema>/<version>` (repository-layout spec). */
 export function gitArtifactRoot(entity: ArtifactBundle["entity"], version: string, gitRoot?: string): string {
-  for (const name of ["domain", "product", "schema"] as const) segment.parse(entity[name]);
-  return [gitRoot, entity.domain, entity.product, entity.schema, version].filter(Boolean).join("/");
+  return versionDir(gitRoot, { tenant: entity.tenant, domain: entity.domain, product: entity.product, schema: entity.schema }, version);
 }
-export const gitManifestPath = (root: string, format: string) => `${root}/.superschema/${segment.parse(format)}.manifest.json`;
+/** Each format keeps its own manifest so independent targets at one contract version never overwrite each other's bookkeeping. */
+export const gitManifestPath = (root: string, format: string) => `${root}/${LOGICAL_DIR}/${segment.parse(format)}.manifest.json`;
 
+/** The complete Git file set of a frozen artifact on the positional layout (see `renderSchemaLayout`). */
 export function hierarchyFiles(bundle: ArtifactBundle, version: string, gitRoot?: string): ArtifactFile[] {
-  const e = bundle.entity;
-  const root = gitArtifactRoot(e, version, gitRoot);
-  const files = bundle.files.map((file) => ({ ...file, path: `${root}/${file.path}` }));
-  files.push({ path: gitManifestPath(root, bundle.format), content: JSON.stringify({ ...(bundle.subjectKind === "event" ? { eventId: e.id, eventVersion: bundle.versionLabel } : { entityId: e.id }), format: bundle.format, artifactVersion: bundle.version, ...(bundle.subjectKind === "event" ? {} : { sourceEntityVersion: bundle.sourceEntityVersion }), contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, files: bundle.files.map((f) => ({ path: f.path, hash: payloadHash(f.content) })) }, null, 2) + "\n" });
+  const { files } = renderSchemaLayout(bundle, version, gitRoot);
   validateFiles(files);
   return files;
 }

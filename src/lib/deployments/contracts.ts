@@ -114,6 +114,8 @@ export interface ArtifactBundle {
   format: string; version: number; sourceEntityVersion: number; generatedAt: string;
   files: ArtifactFile[]; primaryFile: string; contentHash: string;
   referenceEntityIds: string[];
+  /** Git layout inputs (level config, logical sources, reference identities), frozen at preview. Absent on plans made before it. */
+  layout?: import("@/lib/repository-layout/render").LayoutContext;
 }
 export interface DeliveryReceipt {
   outcome: "pr-opened" | "delivered" | "accepted" | "registered";
