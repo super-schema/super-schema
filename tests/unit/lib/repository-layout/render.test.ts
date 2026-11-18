@@ -28,6 +28,7 @@ describe("renderSchemaLayout", () => {
       "schemas/acme/identity/accounts/account/account.yaml",
       "schemas/acme/identity/accounts/accounts.product.yaml",
       "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/address.tsp",
+      "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/avro.reference.json",
       "schemas/acme/identity/customer-profile/address/1.2.0/address.schema.avsc",
       "schemas/acme/identity/customer-profile/address/address.yaml",
       "schemas/acme/identity/identity.domain.yaml",
@@ -71,7 +72,7 @@ describe("renderSchemaLayout", () => {
   });
   it("renames single-file targets and omits level files without configuration", () => {
     const out = renderSchemaLayout(bundle("bigquery", [{ path: "account.sql", content: "CREATE TABLE a ();", entityId: "acc" }], "account.sql"), "1.0.0_snapshot");
-    expect(paths(out.files)).toEqual(["acme/identity/accounts/account/1.0.0_snapshot/.superschema/bigquery.manifest.json", "acme/identity/accounts/account/1.0.0_snapshot/account.sql"]);
+    expect(paths(out.files)).toEqual(["acme/identity/accounts/account/1.0.0_snapshot/.superschema/bigquery.manifest.json", "acme/identity/accounts/account/1.0.0_snapshot/account.bigquery.sql"]);
   });
   it("delivers the event's final AsyncAPI as generated/<schema>.event.yaml with examples, logical source and payload pins", () => {
     const yaml = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    AccountOpened:\n      payload: {}\n";

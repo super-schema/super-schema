@@ -24,7 +24,8 @@ Code: `src/lib/repository-layout/`.
               java/…                           # generated code, one directory per language
             .superschema/                      # Super Schema logical artefacts only
               <schema>.tsp                     # entity TypeSpec source
-              <schema>.superschema.yaml        # event source document / GitOps canonical document
+              <schema>.event-source.yaml       # event source document
+              <schema>.superschema.yaml        # GitOps canonical document (GitOps storage only)
               <format>.manifest.json           # delivery bookkeeping and pinned references
               codegen.manifest.json
 ```
@@ -44,14 +45,20 @@ Code: `src/lib/repository-layout/`.
   runtime or by codegen.
 - **References are owned at their own path.** A referenced entity's contract is written at
   `<tenant>/<domain>/<product>/<entity>/<version>/` only when the destination does not have it yet; an existing one is
-  never rewritten. Event messages name their payload contract with `x-superschema-payload`.
+  never rewritten, and a reference file the destination already has is left as it is. A contract written this way carries
+  `.superschema/<format>.reference.json`; that entity's own deployment may replace it. Event messages name their payload
+  contract with `x-superschema-payload`.
+- **One object per schema directory.** A Git preview or GitOps save is refused when another entity or event of the
+  product already resolves to the same `<schema>/` directory.
+- **Destination version.** Defaults to the published version label of the entity or event (`1.0.0`, `1.1.0_snapshot`),
+  the same label references pin, unless the deployer overrides it.
 
 | Format | Payload file |
 |---|---|
 | avro | `<schema>.schema.avsc` |
 | json-schema | `<schema>.schema.json` |
 | protobuf | `<schema>.proto` |
-| bigquery / postgresql / spanner | `<schema>.sql` |
+| bigquery / postgresql / spanner | `<schema>.<target>.sql` (e.g. `account.bigquery.sql`) |
 | openapi3 | `<schema>.openapi.yaml` |
 | java-pojo | `generated/java/…` |
 

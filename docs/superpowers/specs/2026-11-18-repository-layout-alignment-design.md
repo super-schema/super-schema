@@ -236,7 +236,16 @@ Decisions taken while implementing, superseding the sections above where they di
 - Referenced entity contracts are written from the root's own closure files (same emission as the inlined copy), with
   their `<ref>.yaml` and TypeSpec source but not their tenant/domain/product level files.
 - Event PRs do not add the payload entities' contracts; `x-superschema-payload` names their path.
-- An event's logical form is its source document, `.superschema/<schema>.superschema.yaml` (events are not TypeSpec).
+- An event's logical form is its source document, `.superschema/<schema>.event-source.yaml` (events are not TypeSpec);
+  `<schema>.superschema.yaml` is reserved for GitOps canonical documents so the two writers never collide.
+- SQL payloads are `<schema>.<target>.sql` so datastores of one schema never share a file.
+- Reference contracts carry `.superschema/<format>.reference.json`; the entity's own deployment may supersede them.
+  Reference files are only created, never merged. Protobuf support files (metadata options, entities without a contract
+  identity) stay in the version directory with imports rewritten.
+- One object per schema directory, enforced at Git preview and GitOps save. An entity's destination version defaults to its
+  version label (as events already did), matching the paths references pin.
+- Names are transliterated (NFKD, accents stripped); other non-ASCII names cannot be deployed to Git. HTTP/registry
+  delivery of such events keeps the `event-<id>` schema identifier.
 - GitOps stores **every** canonical document under `.superschema/`, including Tenant/Domain/Product
   (`<level dir>/.superschema/<slug>.superschema.yaml`); it does not write level files (deployment PRs do) or physical
   payloads (artifact targets and PRs do). Entities/events without a product go under `<owner>/.superschema/entities|events/`.

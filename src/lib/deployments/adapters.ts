@@ -58,22 +58,23 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       if (blobs.has(gitManifestPath(root, input.bundle.format))) {
         const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
         if (current.length !== versionFiles.length || current.some((f) => !versionFiles.some((planned) => planned.path === f.path && planned.content === f.content))) throw new DeliveryError("This destination version already contains different artifacts; choose a new contract version");
-      } else if (versionFiles.some((f) => blobs.has(f.path))) {
+      } else if (versionFiles.some((f) => blobs.has(f.path)) && !blobs.has(`${root}/.superschema/${input.bundle.format}.reference.json`)) {
+        // A contract a referencing schema wrote on this schema's behalf (marker, no manifest) is superseded by its own deployment.
         // No manifest for this format, yet a planned file exists: e.g. bigquery and postgresql both write `<schema>.sql`.
         const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
         if (current.some((f) => versionFiles.find((planned) => planned.path === f.path)?.content !== f.content)) throw new DeliveryError(`Another target already wrote a different file at ${root}; choose a new contract version`);
       }
-      // A referenced contract already in the destination is owned there: never rewrite it.
+      // A referenced contract is created, never updated: each of its files the destination already has is left as it is
+      // (an existing contract is owned there; its schema file may carry settings this PR does not know).
       const dropped = new Set<string>();
       for (const ref of layout.references) {
-        if (!blobs.has(ref.payloadPath)) continue;
-        for (const p of ref.paths) dropped.add(p);
-        plan.validation.push(`Referenced contract ${ref.versionRoot} already present; not rewritten`);
+        const exists = blobs.has(ref.payloadPath);
+        ref.paths.filter((p) => exists || blobs.has(p)).forEach((p) => dropped.add(p));
+        if (exists) plan.validation.push(`Referenced contract ${ref.versionRoot} already present; not rewritten`);
       }
       plan.files = plan.files.filter((f) => !dropped.has(f.path));
       // Level files merge into the destination's copy (unmanaged keys kept); an unchanged one is left out of the PR.
       const levelKinds = new Map<string, LevelFileKind>(layout.levelFiles.map((l) => [l.path, l.kind]));
-      for (const ref of layout.references) for (const p of ref.paths) if (p.endsWith(".yaml") && !p.startsWith(`${ref.versionRoot}/`)) levelKinds.set(p, "Entity");
       const levelExisting = [...levelKinds.keys()].filter((p) => blobs.has(p) && !dropped.has(p));
       if (levelExisting.length) {
         const current = new Map((await client.readFiles(plan.baseSha, (p) => levelExisting.includes(p))).map((f) => [f.path, f.content]));

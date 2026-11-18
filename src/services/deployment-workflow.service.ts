@@ -34,7 +34,7 @@ import type { ServiceContext } from "@/types/service-context";
 import { assetHref } from "@/lib/navigation/asset-href";
 import type { SchemaVersionsMap } from "@/types/schema-version";
 import { freezeEventArtifact, deployableEventVersions, eventLayoutContext } from "./events/event-deployment-artifact";
-import { entityLayoutContext } from "./deployment-layout.service";
+import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 
 const secretField = "DeploymentConnection.credentials" as const;
@@ -439,8 +439,11 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const gitOps=await gitOpsWorkflowPolicy(workflow.id,environment);
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, environment);
   const settings = WorkflowSettingsSchema.parse({ ...WorkflowSettingsSchema.parse(workflow.settings), ...input.variables });
-  if (entity.subjectKind === "event") {
-    if (!input.variables?.contractVersion) settings.contractVersion = bundle.versionLabel!;
+  // The destination version follows the published version unless the deployer overrides it: an entity's own contract and a
+  // reference to it (pinned by that label) then share one directory.
+  if (!input.variables?.contractVersion) {
+    if (entity.subjectKind === "event") settings.contractVersion = bundle.versionLabel!;
+    else { const label = await entityVersionLabel(entity.id, version!.entityVersion); if (label) settings.contractVersion = label; }
   }
   const baseConfig = destination(connection.config, methodOf(connection));
   let config: ConnectionConfig = baseConfig;
@@ -462,6 +465,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   // The positional Git layout also writes level files, logical sources and referenced contracts (repository-layout spec).
   if (methodOf(connection) === "git") {
     try {
+      await assertSchemaDirectoryAvailable(entity.product.id, bundle.entity.schema, { kind: entity.subjectKind, id: entity.id });
       bundle.layout = entity.subjectKind === "event"
         ? await eventLayoutContext(entity, input.version)
         : await entityLayoutContext({ id: entity.id, slug: entity.slug, tenantId: entity.tenantId, domainId: entity.domain.id, productId: entity.product.id, tenant: entity.tenant }, version!.entityVersion, version!.resolution);

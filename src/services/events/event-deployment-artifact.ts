@@ -29,7 +29,9 @@ export async function freezeEventArtifact(
   const version = (await deployableEventVersions(event.id, ctx)).find((v) => v.sequence === sequence);
   if (!version) throw new DeliveryError("Choose a released or snapshot event version before deploying");
   const versionLabel = formatVersionLabel(version, version.stage);
-  const schema = eventSchemaName(event.name);
+  // Git needs the kebab-case name (enforced by eventLayoutContext); other deliveries keep a stable fallback for names without one.
+  let schema: string;
+  try { schema = kebabName(event.name); } catch { schema = `event-${event.id.toLowerCase()}`; }
   const authoring = event.tenant.eventAuthoring as { singleChannel?: unknown } | null | undefined;
   if (authoring?.singleChannel === true) {
     const stored = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { sourceDocument: true } });
@@ -58,7 +60,7 @@ type StoredMessage = { key?: unknown; payload?: { entityId?: unknown; entityVers
 
 /**
  * Git layout inputs of an event version: level configuration, the source document as its logical form
- * (`.superschema/<schema>.superschema.yaml`), message examples (`<schema>.example.yaml`) and each message's payload contract path.
+ * (`.superschema/<schema>.event-source.yaml`), message examples (`<schema>.example.yaml`) and each message's payload contract path.
  */
 export async function eventLayoutContext(event: { id: string; name: string; tenantId: string; domainId: string | null; productId: string | null; tenant: { slug: string } }, sequence: number): Promise<LayoutContext> {
   if (!event.domainId || !event.productId) throw new DeliveryError("Assign this event to a product before deployment");
@@ -86,7 +88,7 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
   const examples = eventExamplesFile(messages);
   return {
     levels: await loadLevelConfigs({ tenantId: event.tenantId, domainId: event.domainId, productId: event.productId, kind: "Event", eventSpecId: event.id }),
-    logical: [{ path: logicalSourceName(schema, "superschema"), content: stringify(version.sourceDocument, { lineWidth: 0 }) }],
+    logical: [{ path: logicalSourceName(schema, "event-source"), content: stringify(version.sourceDocument, { lineWidth: 0 }) }],
     ...(examples ? { files: [{ path: exampleFileName(schema), content: examples }] } : {}),
     eventPins,
   };

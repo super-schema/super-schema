@@ -23,9 +23,9 @@ describe("repository layout paths", () => {
     expect(payloadFileName("account", "avro")).toBe("account.schema.avsc");
     expect(payloadFileName("account", "json-schema")).toBe("account.schema.json");
     expect(payloadFileName("account", "protobuf")).toBe("account.proto");
-    expect(payloadFileName("account", "bigquery")).toBe("account.sql");
-    expect(payloadFileName("account", "postgresql")).toBe("account.sql");
-    expect(payloadFileName("account", "spanner")).toBe("account.sql");
+    expect(payloadFileName("account", "bigquery")).toBe("account.bigquery.sql");
+    expect(payloadFileName("account", "postgresql")).toBe("account.postgresql.sql");
+    expect(payloadFileName("account", "spanner")).toBe("account.spanner.sql");
     expect(payloadFileName("account", "openapi3")).toBe("account.openapi.yaml");
     expect(payloadFileName("account", "custom")).toBe("account.custom");
   });

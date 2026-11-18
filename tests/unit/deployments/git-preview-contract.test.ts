@@ -111,6 +111,29 @@ describe("layout files outside the version directory", () => {
     expect(plan.validation).toContain("Referenced contract schemas/tenant/identity/profile/address/1.0.0 already present; not rewritten");
   });
 
+  it("I4: writes only the reference files the destination lacks, never merging an existing schema file", async () => {
+    const refConfig = "schemas/tenant/identity/profile/address/address.yaml";
+    const existingFiles = [{ path: refConfig, content: "version: 1.0.0\nkind: Entity\ncodegen:\n  packages:\n    java: com.acme.address\n" }];
+    h.tree.mockResolvedValue(existingFiles.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => existingFiles.filter((f) => select(f.path)));
+    const plan = await run();
+    expect(plan.files!.some((f) => f.path === refConfig)).toBe(false);
+    expect(plan.files!.map((f) => f.path)).toContain("schemas/tenant/identity/profile/address/1.0.0/address.schema.avsc");
+  });
+
+  it("I6: a schema's own deployment supersedes a contract a referencing schema wrote for it", async () => {
+    const V = "schemas/tenant/identity/accounts/account/1.0.0_snapshot";
+    const existingFiles = [{ path: `${V}/account.schema.avsc`, content: '{"name":"Account","old":true}' }, { path: `${V}/.superschema/avro.reference.json`, content: "{}" }];
+    h.tree.mockResolvedValue(existingFiles.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => existingFiles.filter((f) => select(f.path)));
+    const plan = await prepareDelivery({ id: "run", method: "git", bundle: withLayout(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "development" }, { authType: "none" });
+    expect(plan.fileChanges!.find((c) => c.path === `${V}/account.schema.avsc`)!.status).toBe("modified");
+    // Without the marker, a different file at that path is still refused.
+    existingFiles.pop();
+    h.tree.mockResolvedValue(existingFiles.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
+    await expect(run()).rejects.toThrow(/Another target already wrote/);
+  });
+
   it("adds a missing referenced contract and accepts an identical re-delivery", async () => {
     h.tree.mockResolvedValue([]);
     const first = await run();

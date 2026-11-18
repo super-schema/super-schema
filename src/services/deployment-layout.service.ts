@@ -1,10 +1,11 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { parseTenantCodegen } from "@/lib/codegen/settings";
-import { logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext, type CodegenGeneratorLevel } from "@/lib/repository-layout";
+import { kebabName, logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext, type CodegenGeneratorLevel } from "@/lib/repository-layout";
 import type { ArtifactFile } from "@/lib/deployments/contracts";
 import type { SchemaVersionResolution } from "@/types/schema-version";
-import { parseVersionLabel } from "@/lib/entity-versioning/version-math";
+import { formatVersionLabel, parseVersionLabel } from "@/lib/entity-versioning/version-math";
+import { DeliveryError } from "@/lib/deployments/contracts";
 
 const object = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 
@@ -64,4 +65,22 @@ export async function entityLayoutContext(entity: { id: string; slug: string; te
     referenceContexts(entity.id, entity.tenant.slug, refs),
   ]);
   return { levels, logical, references };
+}
+
+/**
+ * One object per schema directory: `<product>/<schema>/` belongs to the entity with that slug or the event whose name has that
+ * kebab-case form. A second object resolving to it would interleave versions and flip `<schema>.yaml`.
+ */
+export async function assertSchemaDirectoryAvailable(productId: string, schema: string, self: { kind: "entity" | "event"; id: string }): Promise<void> {
+  const entity = await prisma.entity.findFirst({ where: { productId, slug: schema, ...(self.kind === "entity" ? { id: { not: self.id } } : {}) }, select: { name: true } });
+  if (entity) throw new DeliveryError(`${entity.name} already uses the schema directory ${schema}/; rename one of them`);
+  const events = await prisma.eventSpec.findMany({ where: { productId, ...(self.kind === "event" ? { id: { not: self.id } } : {}) }, select: { name: true } });
+  const event = events.find((e) => { try { return kebabName(e.name) === schema; } catch { return false; } });
+  if (event) throw new DeliveryError(`${event.name} already uses the schema directory ${schema}/; rename one of them`);
+}
+
+/** The label of the entity version an artifact was generated from ("1.0.0", "1.1.0_snapshot"); undefined for legacy artifacts. */
+export async function entityVersionLabel(entityId: string, sequence: number): Promise<string | undefined> {
+  const v = await prisma.entityVersion.findUnique({ where: { entityId_sequence: { entityId, sequence } }, select: { major: true, minor: true, patch: true, stage: true } });
+  return v ? formatVersionLabel(v, v.stage) : undefined;
 }

@@ -624,6 +624,31 @@ describe("Git previews carry the repository layout context", () => {
     ]));
   });
 
+  it("I6: an entity's destination version defaults to its own version label, like a reference to it", async () => {
+    const workflow = await gitWorkflow("avro");
+    await previewDeployment("root", { workflowId: workflow, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    expect(h.prepare.mock.calls[0][0].settings.contractVersion).toBe("1.0.0");
+    await previewDeployment("root", { workflowId: workflow, version: 1, idempotencyKey: crypto.randomUUID(), variables: { contractVersion: "3.0.0_snapshot" } }, ctx());
+    expect(h.prepare.mock.calls[1][0].settings.contractVersion).toBe("3.0.0_snapshot");
+  });
+
+  it("I2: refuses a Git preview whose schema directory belongs to another entity or event of the product", async () => {
+    const workflow = await gitWorkflow("asyncapi");
+    await h.db.entity.create({ data: { id: "clash", name: "Account Changed", slug: "account-changed", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
+    await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.0.0" } }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await expect(previewDeployment({ kind: "event", id: "event", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/Account Changed already uses .*account-changed/);
+  });
+
+  it("I9: an event whose name has no kebab-case form still deploys over HTTP", async () => {
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentTargetMethods: { avro: ["git", "http", "registry"], asyncapi: ["http"] } } });
+    const workflow = (await saveProductDeploymentWorkflow("product", { name: "Event API", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: {} }, ctx())).id;
+    await h.db.eventSpec.create({ data: { id: "jp", name: "注文作成", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "jp-release", eventSpecId: "jp", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "x", version: "1.0.0" } }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await previewDeployment({ kind: "event", id: "jp", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    expect(h.prepare.mock.calls[0][0].bundle.entity.schema).toBe("event-jp");
+  });
+
   it("loads payload pins, examples and the source document for an event, and enforces one channel when the tenant asks", async () => {
     const workflow = await gitWorkflow("asyncapi");
     const sourceDocument = { channels: [{ key: "accounts" }], messages: [{ key: "AccountChanged", payload: { entityId: "root", entityVersionId: "root-v1" }, examples: [{ name: "basic", payload: { id: "1" } }], traitKeys: [] }] };
@@ -635,7 +660,7 @@ describe("Git previews carry the repository layout context", () => {
     expect(bundle.entity.schema).toBe("account-changed");
     expect(bundle.layout.eventPins).toEqual({ AccountChanged: "acme/identity/accounts/account/1.0.0" });
     expect(bundle.layout.files).toEqual([{ path: "account-changed.example.yaml", content: expect.stringContaining("AccountChanged:") }]);
-    expect(bundle.layout.logical[0].path).toBe(".superschema/account-changed.superschema.yaml");
+    expect(bundle.layout.logical[0].path).toBe(".superschema/account-changed.event-source.yaml");
     expect(bundle.layout.levels.schema).toEqual({ kind: "Event", codegen: { packages: {} } });
     const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files;
     const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/account-changed.event.yaml")!;

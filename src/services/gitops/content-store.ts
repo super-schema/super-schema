@@ -199,6 +199,17 @@ export class GitContentStore implements ContentStore {
         })
       ).toSorted((a, b) => compareVersion(b.version, a.version))[0];
     const path = canonicalPath(binding.basePath, doc);
+    // One object per positional directory: a schema directory (<product>/<slug>/) or a shared-type directory is owned by
+    // the object first stored there; a different object resolving to it would overwrite or interleave its files.
+    // Entity/Event: <product>/<slug>/<version>/.superschema/<file> → <product>/<slug>/; shared kinds: …/<kinds>/<slug>/<version>/<file> → …/<slug>/.
+    const parts = path.split("/");
+    const owned = ["Tenant", "Domain", "Product"].includes(doc.kind) ? undefined
+      : `${parts.slice(0, parts.length - (parts.at(-2) === ".superschema" ? 3 : 2)).join("/")}/`;
+    const occupant = owned ? await prisma.gitCanonicalDocument.findFirst({
+      where: { bindingId: binding.id, path: { startsWith: owned }, NOT: { kind: doc.kind, objectId: doc.id } },
+      select: { kind: true, objectId: true },
+    }) : null;
+    if (occupant) throw new GitOpsError(`${occupant.kind} ${occupant.objectId} already uses ${owned}; rename this ${doc.kind.toLowerCase()} so its slug differs`);
     return prisma.$transaction(async (tx) => {
       if (
         (

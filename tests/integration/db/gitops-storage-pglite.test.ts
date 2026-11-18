@@ -1054,6 +1054,17 @@ describe("GitOps on actual migrated PGlite tables", () => {
         .description,
     ).toBe("second edit");
   });
+  it("refuses another object in a schema directory already in use", async () => {
+    await bootstrap();
+    const doc = validateDocument((await entityDoc()).document);
+    // A different object (an event, or an entity of another id) whose slug resolves to the same <product>/<slug>/ directory.
+    const other = { ...structuredClone(doc), id: "other-object" };
+    other.spec.record = { ...other.spec.record, id: "other-object" };
+    other.spec.children = {};
+    other.version = "9.0.0_snapshot"; // another version: the schema directory, not just the version, is owned
+    delete other.spec.versionRecord;
+    await expect(store.saveDraft({ productId: "product", document: other }, undefined, ctx())).rejects.toThrow(/already uses .*account\//);
+  });
   it("refuses stale tabs and unauthorized authoring", async () => {
     await bootstrap();
     const doc = validateDocument((await entityDoc()).document);

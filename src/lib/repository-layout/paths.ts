@@ -22,7 +22,10 @@ const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** `ScmCaseCreated` / `Order Placed` → `scm-case-created` / `order-placed`. Throws when nothing usable is left. */
 export function kebabName(name: string): string {
-  const s = String(name)
+  // Accents are transliterated (É → E); any other non-ASCII character makes the name unusable rather than silently dropped.
+  const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  if (/[^\x20-\x7e]/.test(ascii)) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
+  const s = ascii
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
     .toLowerCase()
@@ -65,7 +68,8 @@ export function levelFilePath(root: string | undefined, level: LevelKind, id: Pa
 
 const PAYLOAD_SUFFIX: Record<string, string> = {
   avro: ".schema.avsc", "json-schema": ".schema.json", protobuf: ".proto",
-  bigquery: ".sql", postgresql: ".sql", spanner: ".sql", openapi3: ".openapi.yaml",
+  // Each SQL dialect keeps its own file: two datastores of one schema never write the same path.
+  bigquery: ".bigquery.sql", postgresql: ".postgresql.sql", spanner: ".spanner.sql", openapi3: ".openapi.yaml",
 };
 /** The physical payload file of a schema version, relative to its version directory. */
 export function payloadFileName(schema: string, format: string): string {
@@ -74,8 +78,8 @@ export function payloadFileName(schema: string, format: string): string {
 export const eventFileName = (schema: string) => `${GENERATED_DIR}/${schema}.event.yaml`;
 export const exampleFileName = (schema: string) => `${schema}.example.yaml`;
 /** Logical sources: `.superschema/<schema>.tsp` (TypeSpec) or `.superschema/<schema>.superschema.yaml` (canonical / source document). */
-export function logicalSourceName(schema: string, kind: "tsp" | "superschema"): string {
-  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
+export function logicalSourceName(schema: string, kind: "tsp" | "superschema" | "event-source"): string {
+  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;
 }
 /** `generated/<language>[/<role>]`, lower-cased. */
 export function generatedLanguageDir(language: string, role?: string): string {

@@ -93,6 +93,15 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   });
   const protoImports: Record<string, string> = {};
   for (const ref of references) protoImports[refFiles.get(ref.entityId)!.path] = `${versionDir(gitRoot, ref.identity, ref.version)}/${payloadFileName(ref.identity.schema, format)}`;
+  // Protobuf cannot inline: every other closure file the payload may import (metadata options, entities without a contract
+  // identity) stays in the version directory under its emitted path, and imports point there.
+  const protoSupport = format === "protobuf" && !isEvent
+    ? bundle.files.filter((f) => f.path !== bundle.primaryFile && ![...refFiles.values()].includes(f))
+    : [];
+  for (const f of protoSupport) {
+    protoImports[f.path] = `${versionRoot}/${f.path}`;
+    if (f.entityId && f.entityId !== e.id) notes.push(`${f.path} has no contract of its own here; it is kept in ${versionRoot}`);
+  }
 
   if (isEvent) {
     // The final AsyncAPI only: `asyncapi.json` is the same document and is not delivered to Git.
@@ -109,6 +118,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     if (!primary) throw new Error("The artifact does not identify its root schema file");
     payloadFile = payloadFileName(e.schema, format);
     own.push({ path: payloadFile, content: payloadOf(format, bundle.files, primary, protoImports) });
+    for (const f of protoSupport) own.push({ path: f.path, content: rewriteProtoImports(f.content, protoImports) });
   }
   for (const f of [...(layout.files ?? []), ...(layout.logical ?? [])]) own.push({ path: f.path, content: f.content });
   out.push(...own.map((f) => ({ path: `${versionRoot}/${f.path}`, content: f.content })));
@@ -123,6 +133,8 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
       { path: payloadPath, content: payload },
       ...(ref.logical ?? []).map((f) => ({ path: `${refRoot}/${f.path}`, content: f.content })),
       { path: schemaConfigPath(gitRoot, ref.identity), content: renderLevelFile("Entity", { kind: "Entity" }) },
+      // Marks a contract written on behalf of a referencing schema: that entity's own deployment may supersede it.
+      { path: `${refRoot}/${LOGICAL_DIR}/${format}.reference.json`, content: JSON.stringify({ referencedBy: versionRoot, entityId: ref.entityId, format, version: ref.version }, null, 2) + "\n" },
     ];
     out.push(...files);
     rendered.push({ entityId: ref.entityId, versionRoot: refRoot, payloadPath, paths: files.map((f) => f.path) });

@@ -322,9 +322,10 @@ try {
   const outputs = await remote.readFiles(
     artifact.headSha!,
     (p) =>
-      p.startsWith(root + "/artifacts/") &&
-      p.endsWith(".json") &&
-      !p.endsWith("superschema-provenance.json"),
+      // Artifact targets use the repository layout: <root>/<tenant>/<domain>/<product>/<object>/<version>/<object>.schema.json.
+      p.startsWith(root + "/") &&
+      p.endsWith(".schema.json") &&
+      !p.includes("/.superschema/"),
   );
   assert.ok(outputs.length);
   const schema = outputs
