@@ -47,11 +47,11 @@ it("names the branch <schema>-<contract version>-<YYYY-MM-DD> and appends a coun
   h.branchExists.mockImplementation(async (name: string) => name === "account-1.0.0_snapshot-2026-11-12");
   expect((await prepare()).branch).toBe("account-1.0.0_snapshot-2026-11-12-2");
 });
-it("writes generic Git files under the repository root without tenant or format directories", async () => {
+it("writes generic Git files under <root>/<tenant>/<domain>/<product>/<schema>/<version>", async () => {
   h.tree.mockResolvedValue([]);
   const plan = await prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "development", gitRoot: "event-schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "development" }, { authType: "none" });
   expect(h.base).toHaveBeenCalledWith("development");
-  expect(plan.files!.map((f) => f.path)).toEqual(["event-schemas/identity/accounts/account/1.0.0_snapshot/account.schema.avsc", "event-schemas/identity/accounts/account/1.0.0_snapshot/.superschema/avro.manifest.json"]);
+  expect(plan.files!.map((f) => f.path)).toEqual(["event-schemas/tenant/identity/accounts/account/1.0.0_snapshot/.superschema/avro.manifest.json", "event-schemas/tenant/identity/accounts/account/1.0.0_snapshot/account.schema.avsc"]);
 });
 it("targets the connection's base branch when the branch named after the environment does not exist", async () => {
   h.tree.mockResolvedValue([]);
@@ -68,10 +68,53 @@ it("targets the connection's base branch when the branch named after the environ
   expect(kept.connectionConfig.baseBranch).toBe("dev");
 });
 it("refuses to overwrite a different file another target wrote at the same path", async () => {
-  const path = "identity/accounts/account/1.0.0_snapshot/account.schema.avsc";
+  const path = "tenant/identity/accounts/account/1.0.0_snapshot/account.schema.avsc";
   h.tree.mockResolvedValue([{ path, sha: "x", type: "blob", mode: "100644" }]);
   h.readFiles.mockResolvedValue([{ path, content: "other" }]);
   await expect(prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "development" }, { authType: "none" })).rejects.toThrow(/Another target already wrote/);
+});
+
+describe("layout files outside the version directory", () => {
+  const levels = { tenant: { name: "Tenant" }, domain: { name: "Identity" }, product: { name: "Accounts", owners: { team: "accounts" } }, schema: { kind: "Entity" as const } };
+  const address = { entityId: "addr", identity: { tenant: "tenant", domain: "identity", product: "profile", schema: "address" }, version: "1.0.0" };
+  const withLayout = () => ({ ...freezeArtifact(entity, "avro", { version: 3, status: "published", output: "", entityVersion: 2, generatedAt: "2026-11-10", primaryFile: "Account.avsc",
+    files: [{ path: "Account.avsc", content: '{"name":"Account"}', entityId: "account", target: "avro" }, { path: "Address.avsc", content: '{"name":"Address"}', entityId: "addr", target: "avro" }] }), layout: { levels, references: [address] } });
+  const run = () => prepareDelivery({ id: "run", method: "git", bundle: withLayout(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "development" }, { authType: "none" });
+  const product = "schemas/tenant/identity/accounts/accounts.product.yaml";
+  const tenantFile = "schemas/tenant/tenant.tenant.yaml";
+
+  it("merges an existing level file, keeping keys Super Schema does not manage, and leaves unchanged ones out", async () => {
+    const tenantText = "version: 1.0.0\nkind: Tenant\nname: Tenant\n";
+    const existingFiles = [{ path: product, content: "version: 1.0.0\nkind: Product\nname: Old\ncriticalityTier: 1\n" }, { path: tenantFile, content: tenantText }];
+    h.tree.mockResolvedValue(existingFiles.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => existingFiles.filter((f) => select(f.path)));
+    const plan = await run();
+    const merged = plan.files!.find((f) => f.path === product)!.content;
+    expect(merged).toContain("criticalityTier: 1");
+    expect(merged).toContain("name: Accounts");
+    expect(merged).toContain("team: accounts");
+    expect(plan.files!.some((f) => f.path === tenantFile)).toBe(false);
+    expect(plan.files!.some((f) => f.path === "schemas/tenant/identity/identity.domain.yaml")).toBe(true);
+  });
+
+  it("does not rewrite a referenced contract that already exists", async () => {
+    const refPayload = "schemas/tenant/identity/profile/address/1.0.0/address.schema.avsc";
+    h.tree.mockResolvedValue([{ path: refPayload, sha: "r", type: "blob", mode: "100644" }]);
+    const plan = await run();
+    expect(plan.files!.some((f) => f.path.includes("/profile/address/"))).toBe(false);
+    expect(plan.validation).toContain("Referenced contract schemas/tenant/identity/profile/address/1.0.0 already present; not rewritten");
+  });
+
+  it("adds a missing referenced contract and accepts an identical re-delivery", async () => {
+    h.tree.mockResolvedValue([]);
+    const first = await run();
+    expect(first.files!.map((f) => f.path)).toContain("schemas/tenant/identity/profile/address/1.0.0/address.schema.avsc");
+    const delivered = first.files!;
+    h.tree.mockResolvedValue(delivered.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => delivered.filter((f) => select(f.path)));
+    const again = await run();
+    expect(again.fileChanges!.every((c) => c.status === "unchanged")).toBe(true);
+  });
 });
 
 describe("generated code in Git PR plans", () => {
@@ -83,15 +126,15 @@ describe("generated code in Git PR plans", () => {
   it("adds generated files and their manifest to the plan, diffed like schema files", async () => {
     h.tree.mockResolvedValue([]);
     const plan = await prepareGeneric(eventBundle());
-    const root = "identity/accounts/account/1.2.0";
-    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/asyncapi.json`, `${root}/asyncapi.yaml`, `${root}/.superschema/asyncapi.manifest.json`, `${root}/generated/code/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
+    const root = "tenant/identity/accounts/account/1.2.0";
+    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/.superschema/asyncapi.manifest.json`, `${root}/asyncapi.json`, `${root}/asyncapi.yaml`, `${root}/generated/code/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
     expect(plan.fileChanges!.every((c) => c.status === "added")).toBe(true);
     expect(plan.validation).toContain("Generated 1 file with Code generator " + codegenEntry("code")!.version);
     expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ asyncapiYaml: "asyncapi: 3.0.0\n", sourceDateEpoch: 1 }));
   });
 
   it("refuses a different generated set at an existing contract version", async () => {
-    const root = "identity/accounts/account/1.2.0";
+    const root = "tenant/identity/accounts/account/1.2.0";
     h.tree.mockResolvedValue([{ path: `${root}/.superschema/asyncapi.manifest.json`, sha: "m", type: "blob", mode: "100644" }]);
     h.readFiles.mockResolvedValue([]);
     await expect(prepareGeneric(eventBundle())).rejects.toThrow(/already contains different artifacts/);

@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { requestExternal, WebhookTargetError } from "@/lib/webhook-transport";
-import { DELIVERY_LIMITS, gitArtifactRoot, gitManifestPath, hierarchyFiles, validateFiles } from "./artifact";
+import { DELIVERY_LIMITS, gitManifestPath, validateFiles } from "./artifact";
+import { mergeLevelFile, renderSchemaLayout, type LevelFileKind } from "@/lib/repository-layout";
 import { codegenTotals, generateCodeFiles } from "@/lib/codegen/plan";
 import type { GeneratorRunner } from "@/lib/codegen/runner";
 import type { ResolvedCodegen } from "@/lib/codegen/settings";
@@ -39,8 +40,11 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       const prepared = await prepareEventContract(client, plan);
       plan.files = prepared.files; plan.validation.push(...prepared.validation);
     } else {
-      plan.files = hierarchyFiles(input.bundle, input.settings.contractVersion, input.config.gitRoot);
-      const root = gitArtifactRoot(input.bundle.entity, input.settings.contractVersion, input.config.gitRoot);
+      const layout = renderSchemaLayout(input.bundle, input.settings.contractVersion, input.config.gitRoot);
+      validateFiles(layout.files);
+      plan.files = layout.files;
+      plan.validation.push(...layout.notes);
+      const root = layout.versionRoot;
       // Generated code joins the same file set before the immutability, collision and diff checks below.
       if (input.codegen?.selection.length && input.bundle.subjectKind === "event") {
         const generated = await generateCodeFiles({ bundle: input.bundle, root, selection: input.codegen.selection, runner: input.codegen.runner, sourceDateEpoch: input.codegen.sourceDateEpoch });
@@ -48,19 +52,42 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
         plan.files = [...plan.files, ...generated.files];
         plan.validation.push(...generated.validation);
       }
-      // A destination version is immutable per target format: once this format's manifest exists there,
-      // only an identical file set may be re-delivered. Other formats may share the version directory.
-      const ownPaths = new Set(plan.files.map((f) => f.path));
-      const manifest = gitManifestPath(root, input.bundle.format);
-      if (existing.some((f) => f.path === manifest)) {
-        const current = await client.readFiles(plan.baseSha, (p) => ownPaths.has(p));
-        if (current.length !== plan.files.length || current.some((f) => !plan.files!.some((planned) => planned.path === f.path && planned.content === f.content))) throw new DeliveryError("This destination version already contains different artifacts; choose a new contract version");
-      } else if (existing.some((f) => f.type === "blob" && ownPaths.has(f.path))) {
+      const blobs = new Set(existing.filter((f) => f.type === "blob").map((f) => f.path));
+      // A destination version is immutable per target format: once this format's manifest exists there, only an identical
+      // version-directory file set may be re-delivered. Level files and referenced contracts live outside it and are handled below.
+      const versionFiles = plan.files.filter((f) => f.path.startsWith(`${root}/`));
+      const versionPaths = new Set(versionFiles.map((f) => f.path));
+      if (blobs.has(gitManifestPath(root, input.bundle.format))) {
+        const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
+        if (current.length !== versionFiles.length || current.some((f) => !versionFiles.some((planned) => planned.path === f.path && planned.content === f.content))) throw new DeliveryError("This destination version already contains different artifacts; choose a new contract version");
+      } else if (versionFiles.some((f) => blobs.has(f.path))) {
         // No manifest for this format, yet a planned file exists: e.g. bigquery and postgresql both write `<schema>.sql`.
-        const current = await client.readFiles(plan.baseSha, (p) => ownPaths.has(p));
-        if (current.some((f) => plan.files!.find((planned) => planned.path === f.path)?.content !== f.content)) throw new DeliveryError(`Another target already wrote a different file at ${root}; choose a new contract version`);
+        const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
+        if (current.some((f) => versionFiles.find((planned) => planned.path === f.path)?.content !== f.content)) throw new DeliveryError(`Another target already wrote a different file at ${root}; choose a new contract version`);
       }
-      plan.validation.push("Domain/product/schema/version layout validated under the repository root");
+      // A referenced contract already in the destination is owned there: never rewrite it.
+      const dropped = new Set<string>();
+      for (const ref of layout.references) {
+        if (!blobs.has(ref.payloadPath)) continue;
+        for (const p of ref.paths) dropped.add(p);
+        plan.validation.push(`Referenced contract ${ref.versionRoot} already present; not rewritten`);
+      }
+      plan.files = plan.files.filter((f) => !dropped.has(f.path));
+      // Level files merge into the destination's copy (unmanaged keys kept); an unchanged one is left out of the PR.
+      const levelKinds = new Map<string, LevelFileKind>(layout.levelFiles.map((l) => [l.path, l.kind]));
+      for (const ref of layout.references) for (const p of ref.paths) if (p.endsWith(".yaml") && !p.startsWith(`${ref.versionRoot}/`)) levelKinds.set(p, "Entity");
+      const levelExisting = [...levelKinds.keys()].filter((p) => blobs.has(p) && !dropped.has(p));
+      if (levelExisting.length) {
+        const current = new Map((await client.readFiles(plan.baseSha, (p) => levelExisting.includes(p))).map((f) => [f.path, f.content]));
+        plan.files = plan.files.flatMap((f) => {
+          const kind = levelKinds.get(f.path);
+          const before = current.get(f.path);
+          if (!kind || before === undefined) return [f];
+          const merged = mergeLevelFile(before, f.content, kind, f.path);
+          return merged === before ? [] : [{ ...f, content: merged }];
+        });
+      }
+      plan.validation.push("Tenant/domain/product/schema/version layout validated under the repository root");
     }
     // Schema files (≤ DELIVERY_LIMITS) and generated files (≤ codegenTotals) were each validated; the union may use both budgets.
     validateFiles(plan.files, input.codegen?.selection.length && input.bundle.subjectKind === "event" ? { maxFiles: DELIVERY_LIMITS.maxFiles + codegenTotals().maxFiles, maxBytes: DELIVERY_LIMITS.maxBytes + codegenTotals().maxBytes } : DELIVERY_LIMITS);
