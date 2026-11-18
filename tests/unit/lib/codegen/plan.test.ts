@@ -20,18 +20,29 @@ const generate = (runner: GeneratorRunner, selection: { entry: CodegenEntry; opt
   generateCodeFiles({ bundle, root: "identity/accounts/account-changed/1.2.0", selection, runner, sourceDateEpoch: 1731196800, budgetMs });
 
 describe("generateCodeFiles", () => {
-  it("prefixes generated/<id>/ and writes a manifest with hashes", async () => {
+  it("separates generators of one language by role, else by id", async () => {
+    const other = { entry: { ...zen.entry, id: "code-b", label: "Other Java" }, options: {} };
+    const consumer = { entry: zen.entry, options: { ...zen.options, role: "consumer" } };
+    const result = await generate(fakeRunner(), [zen, other, ts]);
+    expect(result.files.map((f) => f.path).filter((p) => p.includes("/generated/"))).toEqual([
+      "identity/accounts/account-changed/1.2.0/generated/java/provider/src/A.txt",
+      "identity/accounts/account-changed/1.2.0/generated/java/code-b/src/A.txt",
+      "identity/accounts/account-changed/1.2.0/generated/typescript/src/A.txt",
+    ]);
+    await expect(generate(fakeRunner(), [zen, { ...consumer, entry: { ...zen.entry, id: "x" }, options: { role: "provider" } }])).rejects.toThrow(/once/);
+  });
+  it("prefixes generated/<language>/ and writes a manifest with hashes", async () => {
     const runner = fakeRunner();
     const result = await generate(runner);
     expect(result.files.map((f) => f.path)).toEqual([
-      "identity/accounts/account-changed/1.2.0/generated/code/src/A.txt",
-      "identity/accounts/account-changed/1.2.0/generated/modelina-typescript/src/A.txt",
+      "identity/accounts/account-changed/1.2.0/generated/java/src/A.txt",
+      "identity/accounts/account-changed/1.2.0/generated/typescript/src/A.txt",
       `identity/accounts/account-changed/1.2.0/${CODEGEN_MANIFEST}`,
     ]);
     expect(result.files[0].content).toBe("code:asyncapi: 3.0.0\n");
     expect(runner.run.mock.calls[0][0]).toMatchObject({ sourceDateEpoch: 1731196800, options: zen.options });
     const manifest = JSON.parse(result.files[2].content);
-    expect(manifest.generators[0]).toEqual({ id: "code", label: "Code generator", version: zen.entry.version, options: zen.options, dir: "generated/code", files: [{ path: "src/A.txt", hash: payloadHash(result.files[0].content) }] });
+    expect(manifest.generators[0]).toEqual({ id: "code", label: "Code generator", version: zen.entry.version, options: zen.options, dir: "generated/java", files: [{ path: "src/A.txt", hash: payloadHash(result.files[0].content) }] });
     expect(result.files[2].content.endsWith("\n")).toBe(true);
     expect(result.validation).toEqual([
       `Generated 1 file with Code generator ${zen.entry.version}`,
@@ -76,7 +87,7 @@ describe("generateCodeFiles", () => {
       return { files: [{ path: "x.txt", content: input.entry.id }], skippedBinary: [] };
     });
     expect(await generate(runner)).toEqual(await generate(runner));
-    expect((await generate(runner)).files[0].path).toContain("generated/code/");
+    expect((await generate(runner)).files[0].path).toContain("generated/java/");
   });
 });
 

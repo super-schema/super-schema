@@ -127,7 +127,7 @@ describe("generated code in Git PR plans", () => {
     h.tree.mockResolvedValue([]);
     const plan = await prepareGeneric(eventBundle());
     const root = "tenant/identity/accounts/account/1.2.0";
-    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/.superschema/asyncapi.manifest.json`, `${root}/asyncapi.json`, `${root}/asyncapi.yaml`, `${root}/generated/code/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
+    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/.superschema/asyncapi.manifest.json`, `${root}/generated/account.event.yaml`, `${root}/generated/java/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
     expect(plan.fileChanges!.every((c) => c.status === "added")).toBe(true);
     expect(plan.validation).toContain("Generated 1 file with Code generator " + codegenEntry("code")!.version);
     expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ asyncapiYaml: "asyncapi: 3.0.0\n", sourceDateEpoch: 1 }));

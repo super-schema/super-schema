@@ -6,6 +6,7 @@ import type { CodegenEntry } from "./catalog";
 import { isCodegenEnabled, parseTenantCodegen } from "./settings";
 import type { GeneratorRunner, GeneratorRunOutput } from "./runner";
 import { createSemaphore } from "./semaphore";
+import { generatedLanguageDir } from "@/lib/repository-layout/paths";
 
 import { CODEGEN_DIR, CODEGEN_MANIFEST, type CodegenManifest } from "./plan-manifest";
 export { CODEGEN_DIR, CODEGEN_MANIFEST, type CodegenManifest };
@@ -26,7 +27,7 @@ function limit() {
 }
 
 /**
- * Run the selected generators on the frozen published AsyncAPI and return their files under `<root>/generated/<id>/`,
+ * Run the selected generators on the frozen published AsyncAPI and return their files under `<root>/generated/<language>/`,
  * plus a codegen manifest. All or nothing: any failure, cap or the shared budget fails the whole step.
  */
 export async function generateCodeFiles(input: { bundle: ArtifactBundle; root: string; selection: Selection; runner: GeneratorRunner; sourceDateEpoch: number; budgetMs?: number }): Promise<{ files: ArtifactFile[]; validation: string[] }> {
@@ -34,7 +35,12 @@ export async function generateCodeFiles(input: { bundle: ArtifactBundle; root: s
   if (!selection.length) return { files: [], validation: [] };
   const asyncapiYaml = bundle.files.find((f) => f.path === "asyncapi.yaml")?.content;
   if (asyncapiYaml === undefined) throw new DeliveryError("The published AsyncAPI YAML is missing; code cannot be generated");
-  const dirs = selection.map((s) => `${CODEGEN_DIR}/${s.entry.id}`);
+  // generated/<language>/; generators sharing a language are told apart by their role, else their id.
+  const languageCount = new Map<string, number>();
+  for (const s of selection) languageCount.set(s.entry.language.toLowerCase(), (languageCount.get(s.entry.language.toLowerCase()) ?? 0) + 1);
+  const dirs = selection.map((s) => (languageCount.get(s.entry.language.toLowerCase())! > 1
+    ? generatedLanguageDir(s.entry.language, typeof s.options.role === "string" && s.options.role ? s.options.role : s.entry.id)
+    : generatedLanguageDir(s.entry.language)));
   if (new Set(dirs).size !== dirs.length) throw new DeliveryError("Each code generator can be selected once");
   const deadline = Date.now() + (input.budgetMs ?? (Number(process.env.CODEGEN_PREVIEW_BUDGET_MS) || DEFAULT_BUDGET_MS));
   const finished = new Set<string>();

@@ -12,6 +12,7 @@ vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_target, property) { co
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
 import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
 import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
+import { renderSchemaLayout } from "@/lib/repository-layout";
 
 let pg: PGlite;
 const originalSecretKey = process.env.SECRETS_ENCRYPTION_KEY;
@@ -582,5 +583,69 @@ describe("generated code packages: owners, patterns and per-schema overrides", (
     expect(inputs.derived).toEqual({ event: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }), payload: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }) });
     expect(inputs.javaPackages).toEqual({ OrderPlaced: "com.acme.identity.accounts.orderplaced", Money: "com.acme.finance.billing.money" });
     expect(inputs.payloadNames).toEqual({ OrderPlaced: "OrderPlaced" });
+  });
+});
+
+describe("Git previews carry the repository layout context", () => {
+  const entityVersion = (id: string, entityId: string, source: string) => h.db.entityVersion.create({ data: { id, entityId, major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", resolvedSource: source, fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+  async function gitWorkflow(target: string) {
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { description: "Payments", deploymentTargetMethods: { avro: ["git"], asyncapi: ["git"] } } });
+    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "schemas" }, credentials: { authType: "bearer", token: "t" } }, ctx());
+    return target === "asyncapi"
+      ? (await saveProductDeploymentWorkflow("product", { name: "Event Git", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {} }, ctx())).id
+      : (await saveDeploymentWorkflow("root", { name: "Git", connectionId: git.id, format: "avro", environment: "staging", settings: {} }, ctx())).id;
+  }
+  beforeEach(async () => {
+    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, update: {}, create: { name: "TIER_1" } });
+    await h.db.product.update({ where: { id: "product" }, data: { ownerTeam: "accounts-team", tierId: tier.id } });
+    await h.db.product.create({ data: { id: "profile", domainId: "domain", name: "Profile", slug: "profile" } });
+    await h.db.entity.create({ data: { id: "addr", name: "Address", slug: "address", tenantId: "tenant", domainId: "domain", productId: "profile", ownerId: "actor" } });
+    await entityVersion("root-v1", "root", "model Account { home: Address; }");
+    await entityVersion("addr-v1", "addr", "model Address { city: string; }");
+  });
+
+  it("loads level config, the TypeSpec source and referenced contracts for an entity", async () => {
+    const workflow = await gitWorkflow("avro");
+    const ref = (entityId: string, entity: string, product: string) => ({ ref: { entityId, domain: "identity", product, entity }, version: "1.0.0", source: "published" });
+    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [{ ...artifact(), primaryFile: "Account.avsc",
+      files: [{ path: "Account.avsc", content: '{"type":"record","name":"Account"}', target: "avro", entityId: "root" }, { path: "Address.avsc", content: '{"type":"record","name":"Address"}', target: "avro", entityId: "addr" }],
+      resolution: { mode: "published", preview: false, entities: [ref("root", "Account", "accounts"), ref("addr", "Address", "profile")] } }] } } } });
+    await previewDeployment("root", { workflowId: workflow, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    const bundle = h.prepare.mock.calls[0][0].bundle;
+    expect(bundle.layout.levels).toMatchObject({ tenant: { name: "Acme", description: "Payments" }, domain: { name: "Identity" }, product: { name: "Accounts", owners: { team: "accounts-team" }, tier: "TIER_1" }, schema: { kind: "Entity" } });
+    expect(bundle.layout.logical).toEqual([{ path: ".superschema/account.tsp", content: "model Account { home: Address; }\n" }]);
+    expect(bundle.layout.references).toEqual([{ entityId: "addr", identity: { tenant: "acme", domain: "identity", product: "profile", schema: "address" }, version: "1.0.0", logical: [{ path: ".superschema/address.tsp", content: "model Address { city: string; }\n" }] }]);
+    const paths = renderSchemaLayout(bundle, "1.0.0", "schemas").files.map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining([
+      "schemas/acme/acme.tenant.yaml", "schemas/acme/identity/identity.domain.yaml", "schemas/acme/identity/accounts/accounts.product.yaml",
+      "schemas/acme/identity/accounts/account/account.yaml", "schemas/acme/identity/accounts/account/1.0.0/account.schema.avsc",
+      "schemas/acme/identity/accounts/account/1.0.0/.superschema/account.tsp", "schemas/acme/identity/profile/address/1.0.0/address.schema.avsc",
+    ]));
+  });
+
+  it("loads payload pins, examples and the source document for an event, and enforces one channel when the tenant asks", async () => {
+    const workflow = await gitWorkflow("asyncapi");
+    const sourceDocument = { channels: [{ key: "accounts" }], messages: [{ key: "AccountChanged", payload: { entityId: "root", entityVersionId: "root-v1" }, examples: [{ name: "basic", payload: { id: "1" } }], traitKeys: [] }] };
+    await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.0.0" }, components: { messages: { AccountChanged: { payload: { type: "object" } } } } }, sourceDocument, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    const subject = { kind: "event" as const, id: "event", productId: "product" };
+    await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    const bundle = h.prepare.mock.calls[0][0].bundle;
+    expect(bundle.entity.schema).toBe("account-changed");
+    expect(bundle.layout.eventPins).toEqual({ AccountChanged: "acme/identity/accounts/account/1.0.0" });
+    expect(bundle.layout.files).toEqual([{ path: "account-changed.example.yaml", content: expect.stringContaining("AccountChanged:") }]);
+    expect(bundle.layout.logical[0].path).toBe(".superschema/account-changed.superschema.yaml");
+    expect(bundle.layout.levels.schema).toEqual({ kind: "Event", codegen: { packages: {} } });
+    const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files;
+    const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/account-changed.event.yaml")!;
+    expect(event.content).toContain("x-superschema-payload: acme/identity/accounts/account/1.0.0");
+    expect(files.some((f) => f.path.endsWith("asyncapi.json"))).toBe(false);
+
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { eventAuthoring: { singleChannel: true } } });
+    await h.db.eventSpec.create({ data: { id: "event-2", name: "AccountMoved", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-2-release", eventSpecId: "event-2", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountMoved", version: "1.0.0" } }, sourceDocument: { ...sourceDocument, channels: [{ key: "a" }, { key: "b" }] }, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await expect(previewDeployment({ kind: "event", id: "event-2", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/one channel per event; AccountMoved declares 2/);
+    // The single-channel event is still accepted under the policy.
+    await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
   });
 });

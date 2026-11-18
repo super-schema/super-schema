@@ -10,13 +10,23 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
-import { LOGICAL_DIR, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
+import { annotateEventPayloads } from "./event";
+import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
 import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
 
 export type ReferenceContext = { entityId: string; identity: SchemaIdentity; version: string; logical?: ArtifactFile[] };
 /** Everything the Git layout needs besides the frozen files; loaded by the service at preview time and frozen with the bundle. */
-export type LayoutContext = { levels?: LevelConfigs; logical?: ArtifactFile[]; references?: ReferenceContext[] };
+export type LayoutContext = {
+  levels?: LevelConfigs;
+  /** Logical sources, relative to the version directory (`.superschema/…`). */
+  logical?: ArtifactFile[];
+  /** Additional physical files, relative to the version directory (e.g. `<schema>.example.yaml`). */
+  files?: ArtifactFile[];
+  references?: ReferenceContext[];
+  /** Events: source message key → positional path of its payload contract (`x-superschema-payload`). */
+  eventPins?: Record<string, string>;
+};
 export type RenderedReference = { entityId: string; versionRoot: string; payloadPath: string; paths: string[] };
 export type RenderedLayout = {
   files: ArtifactFile[];
@@ -85,8 +95,11 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   for (const ref of references) protoImports[refFiles.get(ref.entityId)!.path] = `${versionDir(gitRoot, ref.identity, ref.version)}/${payloadFileName(ref.identity.schema, format)}`;
 
   if (isEvent) {
-    own.push(...bundle.files.map((f) => ({ path: f.path, content: f.content })));
-    payloadFile = bundle.primaryFile;
+    // The final AsyncAPI only: `asyncapi.json` is the same document and is not delivered to Git.
+    const yaml = bundle.files.find((f) => f.path === bundle.primaryFile);
+    if (!yaml) throw new Error("The event artifact has no AsyncAPI document");
+    payloadFile = eventFileName(e.schema);
+    own.push({ path: payloadFile, content: annotateEventPayloads(yaml.content, layout.eventPins ?? {}) });
   } else if (format === "java-pojo") {
     const dir = generatedLanguageDir("java");
     own.push(...bundle.files.map((f) => ({ path: `${dir}/${f.path}`, content: f.content })));
@@ -97,7 +110,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     payloadFile = payloadFileName(e.schema, format);
     own.push({ path: payloadFile, content: payloadOf(format, bundle.files, primary, protoImports) });
   }
-  for (const f of layout.logical ?? []) own.push({ path: f.path, content: f.content });
+  for (const f of [...(layout.files ?? []), ...(layout.logical ?? [])]) own.push({ path: f.path, content: f.content });
   out.push(...own.map((f) => ({ path: `${versionRoot}/${f.path}`, content: f.content })));
 
   const rendered: RenderedReference[] = [];

@@ -73,12 +73,18 @@ describe("renderSchemaLayout", () => {
     const out = renderSchemaLayout(bundle("bigquery", [{ path: "account.sql", content: "CREATE TABLE a ();", entityId: "acc" }], "account.sql"), "1.0.0_snapshot");
     expect(paths(out.files)).toEqual(["acme/identity/accounts/account/1.0.0_snapshot/.superschema/bigquery.manifest.json", "acme/identity/accounts/account/1.0.0_snapshot/account.sql"]);
   });
-  it("passes event files through and records event identity in the manifest", () => {
-    const out = renderSchemaLayout({ ...bundle("asyncapi", [{ path: "generated/account.event.yaml", content: "asyncapi: 3.0.0\n" }], "generated/account.event.yaml"), subjectKind: "event", versionLabel: "1.0.0" }, "1.0.0", "schemas");
-    expect(paths(out.files)).toEqual([`${V}/.superschema/asyncapi.manifest.json`, `${V}/generated/account.event.yaml`]);
-    const manifest = JSON.parse(out.files[1].path.endsWith(".json") ? out.files[1].content : out.files[0].content);
-    expect(manifest).toMatchObject({ eventId: "acc", eventVersion: "1.0.0", payloadFile: "generated/account.event.yaml" });
+  it("delivers the event's final AsyncAPI as generated/<schema>.event.yaml with examples, logical source and payload pins", () => {
+    const yaml = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    AccountOpened:\n      payload: {}\n";
+    const out = renderSchemaLayout({ ...bundle("asyncapi", [{ path: "asyncapi.json", content: "{}" }, { path: "asyncapi.yaml", content: yaml }], "asyncapi.yaml", {
+      files: [{ path: "account.example.yaml", content: "AccountOpened: []\n" }], logical: [{ path: ".superschema/account.superschema.yaml", content: "messages: []\n" }],
+      eventPins: { AccountOpened: "acme/identity/accounts/account/2.0.0" }, references: [address],
+    }), subjectKind: "event", versionLabel: "1.0.0" }, "1.0.0", "schemas");
+    expect(paths(out.files)).toEqual([`${V}/.superschema/account.superschema.yaml`, `${V}/.superschema/asyncapi.manifest.json`, `${V}/account.example.yaml`, `${V}/generated/account.event.yaml`]);
+    expect(parse(out.files.find((f) => f.path.endsWith("account.event.yaml"))!.content).components.messages.AccountOpened["x-superschema-payload"]).toBe("acme/identity/accounts/account/2.0.0");
+    const manifest = JSON.parse(out.files.find((f) => f.path.endsWith("asyncapi.manifest.json"))!.content);
+    expect(manifest).toMatchObject({ eventId: "acc", eventVersion: "1.0.0", payloadFile: "generated/account.event.yaml", primaryFile: "asyncapi.yaml" });
     expect(manifest).not.toHaveProperty("entityId");
+    expect(out.references).toEqual([]);
   });
   it("skips a reference whose entity has no file in the closure", () => {
     const out = renderSchemaLayout(bundle("avro", [{ path: "Account.avsc", content: "{}", entityId: "acc" }], "Account.avsc", { references: [address] }), "1.0.0", "schemas");

@@ -33,7 +33,8 @@ import {
 import type { ServiceContext } from "@/types/service-context";
 import { assetHref } from "@/lib/navigation/asset-href";
 import type { SchemaVersionsMap } from "@/types/schema-version";
-import { freezeEventArtifact, deployableEventVersions } from "./events/event-deployment-artifact";
+import { freezeEventArtifact, deployableEventVersions, eventLayoutContext } from "./events/event-deployment-artifact";
+import { entityLayoutContext } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 
 const secretField = "DeploymentConnection.credentials" as const;
@@ -460,6 +461,14 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const codegen = entity.subjectKind === "event" && methodOf(connection) === "git" && settings.codegen.length
     ? await eventCodegen(entity, input.version, settings.codegen, bundle)
     : undefined;
+  // The positional Git layout also writes level files, logical sources and referenced contracts (repository-layout spec).
+  if (methodOf(connection) === "git" && !settings.eventContract) {
+    try {
+      bundle.layout = entity.subjectKind === "event"
+        ? await eventLayoutContext(entity, input.version)
+        : await entityLayoutContext({ id: entity.id, slug: entity.slug, tenantId: entity.tenantId, domainId: entity.domain.id, productId: entity.product.id, tenant: entity.tenant }, version!.entityVersion, version!.resolution);
+    } catch (error) { return asError(error instanceof Error ? error.message : "The repository layout could not be prepared"); }
+  }
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.requestHash = requestHash;

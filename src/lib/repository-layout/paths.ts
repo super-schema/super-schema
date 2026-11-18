@@ -79,7 +79,8 @@ export function logicalSourceName(schema: string, kind: "tsp" | "superschema"): 
 }
 /** `generated/<language>[/<role>]`, lower-cased. */
 export function generatedLanguageDir(language: string, role?: string): string {
-  return [GENERATED_DIR, kebabName(language), ...(role ? [kebabName(role)] : [])].join("/");
+  const slug = (v: string) => seg(v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""));
+  return [GENERATED_DIR, slug(language), ...(role ? [slug(role)] : [])].join("/");
 }
 
 const KIND_DIRS: Record<string, string> = {
