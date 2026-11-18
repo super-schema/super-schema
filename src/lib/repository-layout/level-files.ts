@@ -1,0 +1,88 @@
+/**
+ * Level configuration files: the settings a user sets in Super Schema at each level of the hierarchy, overridden by lower levels.
+ * Only contract-relevant settings; operational connection data (environments, target methods, credentials) never goes here.
+ * Deployment PRs merge into an existing file: managed keys are replaced, every other key (hand edits, other tools) is kept.
+ */
+import { isDeepStrictEqual } from "node:util";
+import { parseDocument, stringify } from "yaml";
+import { DeliveryError, type ArtifactFile } from "@/lib/deployments/contracts";
+import { levelFilePath, schemaConfigPath, type SchemaIdentity } from "./paths";
+
+export type LevelFileKind = "Tenant" | "Domain" | "Product" | "Entity" | "Event";
+export const LEVEL_FILE_VERSION = "1.0.0";
+
+export type CodegenGeneratorLevel = { enabled?: boolean; defaults?: Record<string, unknown>; locked?: string[] };
+export type TenantLevel = {
+  name: string; description?: string | null;
+  eventAuthoring?: Record<string, unknown>;
+  codegen?: { packagePattern?: string; generators?: Record<string, CodegenGeneratorLevel> };
+};
+export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
+export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
+export type SchemaLevel = { kind: "Entity" | "Event"; codegen?: { packages?: Record<string, unknown> } };
+export type LevelConfigs = { tenant: TenantLevel; domain: DomainLevel; product: ProductLevel; schema: SchemaLevel };
+
+/** Top-level keys Super Schema owns in each file, in the order it writes them. */
+export const MANAGED_KEYS: Record<LevelFileKind, readonly string[]> = {
+  Tenant: ["name", "description", "eventAuthoring", "codegen"],
+  Domain: ["name", "description", "policyTemplate"],
+  Product: ["name", "description", "owners", "tier"],
+  Entity: ["codegen"],
+  Event: ["codegen"],
+};
+
+/** Drops undefined, null, empty strings, empty arrays and empty objects, recursively. `false` and `0` are values. */
+function prune(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map(prune).filter((v) => v !== undefined);
+    return items.length ? items : undefined;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).map(([k, v]) => [k, prune(v)] as const).filter(([, v]) => v !== undefined);
+    return entries.length ? Object.fromEntries(entries) : undefined;
+  }
+  if (value === null || value === undefined || value === "") return undefined;
+  return value;
+}
+
+function managedBody(kind: LevelFileKind, body: object): Record<string, unknown> {
+  const source = body as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of MANAGED_KEYS[kind]) {
+    const v = prune(source[key]);
+    if (v !== undefined) out[key] = v;
+  }
+  return out;
+}
+
+export function renderLevelFile(kind: LevelFileKind, body: object): string {
+  return stringify({ version: LEVEL_FILE_VERSION, kind, ...managedBody(kind, body) }, { lineWidth: 0 });
+}
+
+/**
+ * Merge a rendered level file into the destination's copy. Managed keys take the rendered value (or are removed when no longer
+ * set); unmanaged keys, comments and order are kept. Returns `existing` byte-for-byte when nothing changes.
+ */
+export function mergeLevelFile(existing: string | undefined, rendered: string, kind: LevelFileKind, path: string): string {
+  if (existing === undefined) return rendered;
+  const doc = parseDocument(existing);
+  const current = doc.errors.length ? undefined : doc.toJS();
+  if (!current || typeof current !== "object" || Array.isArray(current)) throw new DeliveryError(`${path} is not valid YAML (expected a mapping)`);
+  const next = parseDocument(rendered).toJS() as Record<string, unknown>;
+  for (const key of ["version", "kind", ...MANAGED_KEYS[kind]]) {
+    if (key in next) { if (!isDeepStrictEqual(current[key], next[key])) doc.set(key, doc.createNode(next[key])); }
+    else if (key in current && key !== "version" && key !== "kind") doc.delete(key);
+  }
+  if (isDeepStrictEqual(doc.toJS(), current)) return existing;
+  return doc.toString({ lineWidth: 0 });
+}
+
+/** The four level files of a schema: tenant, domain, product and the schema-level `<schema>/<schema>.yaml`. */
+export function levelFiles(root: string | undefined, id: SchemaIdentity, configs: LevelConfigs): (ArtifactFile & { levelKind: LevelFileKind })[] {
+  return [
+    { path: levelFilePath(root, "tenant", id), content: renderLevelFile("Tenant", configs.tenant), levelKind: "Tenant" as const },
+    { path: levelFilePath(root, "domain", id), content: renderLevelFile("Domain", configs.domain), levelKind: "Domain" as const },
+    { path: levelFilePath(root, "product", id), content: renderLevelFile("Product", configs.product), levelKind: "Product" as const },
+    { path: schemaConfigPath(root, id), content: renderLevelFile(configs.schema.kind, configs.schema), levelKind: configs.schema.kind },
+  ];
+}
