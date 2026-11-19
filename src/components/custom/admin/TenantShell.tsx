@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const SECTIONS = [
+  { href: "/admin/tenant/details", label: "Details" },
   { href: "/admin/tenant", label: "Domains" },
   { href: "/admin/tenant/storage", label: "Storage & onboarding" },
   { href: "/admin/tenant/dictionaries", label: "Dictionaries" },
@@ -20,7 +21,7 @@ export function TenantShell({ children }: { children: React.ReactNode }) {
         <div className="flex flex-col gap-1">
           <h2 className="text-heading-3 text-foreground">Tenant</h2>
           <p className="text-body-small text-muted-foreground">
-            Manage domains, storage, dictionaries, custom attributes, and event editing for the active tenant.
+            Manage the name, domains, storage, dictionaries, custom attributes, and event editing for the active tenant.
           </p>
         </div>
         <nav aria-label="Tenant configuration" className="flex flex-wrap gap-space-1 border-b border-border pb-space-2">

@@ -491,7 +491,13 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.requestHash = requestHash;
-  const row = await prisma.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+  const row = await prisma.$transaction(async (tx) => {
+    // The plan froze paths, packages and namespaces from the tenant slug. A slug change (tenant-details.service) locks the tenant row
+    // and refuses while previews are pending; sharing that lock here means a preview either lands before it (and blocks it) or sees the new slug.
+    const [tenant] = await tx.$queryRaw<{ slug: string }[]>`SELECT slug FROM "tenants" WHERE id=${entity.tenantId} FOR SHARE`;
+    if (tenant?.slug !== entity.tenant.slug) asError("The tenant slug changed while this deployment was prepared; preview it again");
+    return tx.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+  });
   return { run: runView(row), plan };
 }
 

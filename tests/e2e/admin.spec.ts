@@ -588,13 +588,29 @@ test.describe("tenant configuration", () => {
     await page.goto("/admin/tenant");
     await expect(centerPanel(page).getByTestId("admin-tab-tenant")).toHaveAttribute("aria-current", "page");
     const navigation = page.getByRole("navigation", { name: "Tenant configuration" });
-    for (const name of ["Domains", "Storage & onboarding", "Dictionaries", "Custom attributes"]) {
+    for (const name of ["Details", "Domains", "Storage & onboarding", "Dictionaries", "Custom attributes"]) {
       await expect(navigation.getByRole("link", { name, exact: true })).toBeVisible();
     }
     await navigation.getByRole("link", { name: "Custom attributes", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/tenant\/attributes$/);
     await expect(centerPanel(page).getByRole("heading", { name: "Custom attributes" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Metadata attribute dictionary" })).toBeVisible();
+  });
+  test("tenant details show the name and slug and reject an invalid slug before saving", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+    await page.goto("/admin/tenant");
+    await page.getByRole("navigation", { name: "Tenant configuration" }).getByRole("link", { name: "Details", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/tenant\/details$/);
+    const details = page.getByTestId("tenant-details-settings");
+    await expect(details.getByLabel("Name")).not.toHaveValue("");
+    const slug = details.getByLabel("Slug");
+    await expect(slug).not.toHaveValue("");
+    const save = details.getByRole("button", { name: "Save details" });
+    await expect(save).toBeDisabled();
+    if (await slug.isEditable()) {
+      await slug.fill("Not A Slug");
+      await expect(details.getByText(/lowercase letters, digits and hyphens/)).toBeVisible();
+      await expect(save).toBeDisabled();
+    }
   });
   test("the classifications bookmark opens tenant attributes and settings holds personal preferences", { tag: ["@regression"] }, async ({ authedPage: page }) => {
     await page.goto("/admin/classifications");
