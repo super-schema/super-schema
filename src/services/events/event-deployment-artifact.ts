@@ -12,6 +12,14 @@ export function eventSchemaName(name: string): string {
   try { return kebabName(name); } catch (e) { throw new DeliveryError(`Rename this event before deploying: ${(e as Error).message}`); }
 }
 
+/**
+ * The positional schema slug of an event for non-Git uses (artifacts, code generation packages): its kebab-case name, else a
+ * stable id-based fallback for names that have none. Git delivery enforces the real name through {@link eventSchemaName}.
+ */
+export function eventSchemaSlug(event: { id: string; name: string }): string {
+  try { return kebabName(event.name); } catch { return `event-${event.id.toLowerCase()}`; }
+}
+
 /** Versions that can be deployed or recorded: releases and the open snapshot (the release candidate). */
 export async function deployableEventVersions(eventId: string, ctx: ServiceContext) {
   return ctx.prisma.eventSpecVersion.findMany({
@@ -30,8 +38,7 @@ export async function freezeEventArtifact(
   if (!version) throw new DeliveryError("Choose a released or snapshot event version before deploying");
   const versionLabel = formatVersionLabel(version, version.stage);
   // Git needs the kebab-case name (enforced by eventLayoutContext); other deliveries keep a stable fallback for names without one.
-  let schema: string;
-  try { schema = kebabName(event.name); } catch { schema = `event-${event.id.toLowerCase()}`; }
+  const schema = eventSchemaSlug(event);
   const authoring = event.tenant.eventAuthoring as { singleChannel?: unknown } | null | undefined;
   if (authoring?.singleChannel === true) {
     const stored = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { sourceDocument: true } });

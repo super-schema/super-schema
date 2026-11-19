@@ -34,31 +34,32 @@ export function useConfirm(): {
   confirm: (options: ConfirmOptions) => Promise<boolean>
   confirmDialog: React.ReactElement
 } {
-  const [pending, setPending] = React.useState<Pending | null>(null)
+  const [open, setOpen] = React.useState(false)
   // Keep the last options while the dialog animates closed so its text does not blank out mid-exit.
   const [shown, setShown] = React.useState<ConfirmOptions | null>(null)
+  // The unresolved caller. Kept in a ref, not in state, so resolving never runs inside a state updater.
+  const resolver = React.useRef<((ok: boolean) => void) | null>(null)
 
   const confirm = React.useCallback(
     (options: ConfirmOptions) =>
       new Promise<boolean>((resolve) => {
+        resolver.current?.(false)
+        resolver.current = resolve
         setShown(options)
-        setPending((previous) => {
-          previous?.resolve(false)
-          return { ...options, resolve }
-        })
+        setOpen(true)
       }),
     []
   )
 
   const settle = React.useCallback((ok: boolean) => {
-    setPending((current) => {
-      current?.resolve(ok)
-      return null
-    })
+    const resolve = resolver.current
+    resolver.current = null
+    setOpen(false)
+    resolve?.(ok)
   }, [])
 
   const confirmDialog = (
-    <AlertDialog open={pending !== null} onOpenChange={(open) => { if (!open) settle(false) }}>
+    <AlertDialog open={open} onOpenChange={(next) => { if (!next) settle(false) }}>
       <AlertDialogContent data-testid="confirm-dialog">
         <AlertDialogHeader>
           <AlertDialogTitle>{shown?.title}</AlertDialogTitle>

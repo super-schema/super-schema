@@ -52,8 +52,10 @@ const credentialsOf = async (row: DeploymentConnection, userId: string, destinat
   const development = getGitOpsDevelopmentAuth();
   if (!development || row.method !== "git") return asError("Start the configured local GitOps development process to use this connection");
   const repositoryUrl = ConnectionConfigSchema.parse(row.config).url;
-  if (destinationUrl && parseRepository(destinationUrl).web.toLowerCase() !== development.repositoryUrl.toLowerCase())
-    return asError("The development credential cannot deliver to a different repository");
+  // The development credential only ever talks to the development repository: the connection's own and any delivery destination.
+  for (const url of [repositoryUrl, destinationUrl])
+    if (url && parseRepository(url).web.toLowerCase() !== development.repositoryUrl.toLowerCase())
+      return asError("The development credential cannot deliver to a different repository");
   await userProvider({ tenantId: row.tenantId, repositoryUrl, installationId: "0" }, userId);
   return { authType: "bearer", token: development.token };
 };
@@ -127,7 +129,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
   const gitDestinations = Object.fromEntries(gitWorkflows.map((w) => [w.id, Object.fromEntries(entity.tenant.deploymentEnvironments.map((env) => [env, gitDestinationFor(gitConnections.get(w.connectionId)!, env, environmentDetails(entity.tenant.deploymentEnvironmentDetails), stages.get(w.id))]))]));
   const legacyMarkers = Object.entries(versions).flatMap(([format, entries]) => entries.filter((v) => v.status === "deployed").map((v) => ({ format, version: v.version, deployedAt: v.deployedAt })));
   return { subjectKind: entity.subjectKind, subjectName: entity.name, entitySlug: entity.slug, targetMethods: TargetMethodMappingsSchema.parse(entity.tenant.deploymentTargetMethods), environments: entity.tenant.deploymentEnvironments, environmentDetails: environmentDetails(entity.tenant.deploymentEnvironmentDetails),
-    productWorkflowsHref: entity.domain && entity.product ? `/schemas/${encodeURIComponent(entity.domain.slug)}/${encodeURIComponent(entity.product.slug)}?tab=workflows` : null,
+    productWorkflowsHref: entity.domain && entity.product ? assetHref({ kind: "product", domainSlug: entity.domain.slug, productSlug: entity.product.slug }, { query: { tab: "workflows" } }) : null,
     recorded: isEvent ? eventRecords.map((r) => ({ target: "asyncapi", environment: r.environment, version: r.version.sequence, sourceVersion: null })) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
     gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
     formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])) }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
@@ -381,7 +383,22 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
     const row = input.id ? await tx.deploymentWorkflow.update({ where: { id: input.id }, data: { ...data, revision: { increment: 1 } } })
       : await tx.deploymentWorkflow.create({ data: { ...data, tenantId, productId, createdBy: ctx.userId } });
     return { id: row.id };
+  }).catch((e: unknown) => {
+    // deployment_workflows_one_default_per_product: a concurrent save made another workflow the default first.
+    if (!isUniqueViolation(e)) throw e;
+    // The message embeds source excerpts, so classify by the reported constraint only.
+    const constraint = JSON.stringify((e as { meta?: unknown }).meta ?? {}) + (/Unique constraint failed on the fields: \([^)]*\)/.exec((e as Error).message ?? "")?.[0] ?? "");
+    return asError(/_name_key|`name`|"name"/.test(constraint)
+      ? "A workflow with this name already exists for this product"
+      : "Another workflow became this product's default at the same time; reload and save again");
   }) });
+}
+
+/** A unique-constraint refusal: Prisma's P2002, or (a driver that does not set the code) its text. */
+function isUniqueViolation(e: unknown): boolean {
+  if (typeof e !== "object" || e === null) return false;
+  if ((e as { code?: unknown }).code === "P2002") return true;
+  return e instanceof Error && e.message.includes("Unique constraint");
 }
 
 /**

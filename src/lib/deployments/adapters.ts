@@ -109,8 +109,9 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
     const plannedPaths = new Set(plan.files.map((file) => file.path));
     const existingPaths = new Set(existing.filter((file) => file.type === "blob" && plannedPaths.has(file.path)).map((file) => file.path));
     const baseline = existingPaths.size ? await client.readFiles(plan.baseSha, (path) => existingPaths.has(path)) : [];
+    const baselineByPath = new Map(baseline.map((old) => [old.path, old.content]));
     plan.fileChanges = plan.files.map((file) => {
-      const before = baseline.find((old) => old.path === file.path)?.content;
+      const before = baselineByPath.get(file.path);
       return { path: file.path, status: before === undefined ? "added" : before === file.content ? "unchanged" : "modified", ...(before === undefined ? {} : { before }) };
     });
     plan.validation.push("Remote base commit pinned; no repository writes performed during preview");

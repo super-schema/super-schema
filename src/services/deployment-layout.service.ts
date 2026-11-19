@@ -47,13 +47,12 @@ export async function referenceContexts(rootId: string, tenantSlug: string, entr
   if (!wanted.length) return [];
   const rows = await prisma.entity.findMany({ where: { id: { in: wanted.map((e) => e.entityId) } }, select: { id: true, slug: true, domain: { select: { slug: true } }, product: { select: { slug: true } } } });
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const out: ReferenceContext[] = [];
-  for (const entry of wanted) {
+  const found = await Promise.all(wanted.map(async (entry): Promise<ReferenceContext | null> => {
     const row = byId.get(entry.entityId);
-    if (!row?.domain || !row.product) continue;
-    out.push({ entityId: row.id, identity: { tenant: tenantSlug, domain: row.domain.slug, product: row.product.slug, schema: row.slug }, version: entry.version!, logical: await entitySource(row.id, { label: entry.version! }, row.slug) });
-  }
-  return out.toSorted((a, b) => a.entityId.localeCompare(b.entityId));
+    if (!row?.domain || !row.product) return null;
+    return { entityId: row.id, identity: { tenant: tenantSlug, domain: row.domain.slug, product: row.product.slug, schema: row.slug }, version: entry.version!, logical: await entitySource(row.id, { label: entry.version! }, row.slug) };
+  }));
+  return found.filter((c): c is ReferenceContext => c !== null).toSorted((a, b) => a.entityId.localeCompare(b.entityId));
 }
 
 /** Everything the Git layout of an entity artifact needs besides its frozen files. */

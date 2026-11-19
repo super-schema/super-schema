@@ -24,7 +24,10 @@ export async function prepareEventContract(client: GitHubClient, plan: PreparedP
   if (!toolkit || !path.isAbsolute(toolkit)) throw new DeliveryError("Configure DEPLOYMENT_EVENT_TOOLKIT with an installed Event Schema Central toolchain");
   const directory = await mkdtemp(path.join(tmpdir(), "superschema-contract-"));
   try {
-    const files = await client.readFiles(plan.baseSha!, (p) => !p.startsWith(".github/") && !/\.(png|jpe?g|gif|woff2?|pdf|zip)$/i.test(p));
+    // Paths the operator toolkit mounts below (.venv, node_modules, tools/node_modules) are never contract inputs; a committed
+    // copy in the destination repository is skipped so the toolkit's pinned dependencies are the only ones the gates see.
+    const mounted = /^(?:\.venv|node_modules|tools\/node_modules)(?:\/|$)/;
+    const files = await client.readFiles(plan.baseSha!, (p) => !p.startsWith(".github/") && !mounted.test(p) && !/\.(png|jpe?g|gif|woff2?|pdf|zip)$/i.test(p));
     let bytes = 0;
     for (const f of files) {
       bytes += Buffer.byteLength(f.content);

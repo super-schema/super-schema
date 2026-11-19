@@ -5,6 +5,7 @@ import { DeliveryError } from "@/lib/deployments/errors";
 import { PACKAGE_LANGUAGES, packageFor, type PackageContext, type PackageLanguage } from "@/lib/codegen/packages";
 import { parseTenantCodegen, type CodeGeneratorSettings, type DerivedPackages } from "@/lib/codegen/settings";
 import type { ServiceContext } from "@/types/service-context";
+import { eventSchemaSlug } from "./events/event-deployment-artifact";
 
 /**
  * Packages of generated code. Every schema an event version uses (the event itself and each entity it reaches through its
@@ -16,8 +17,6 @@ export type CodegenOwnerView = { kind: "event" | "entity"; id: string; name: str
 export type EventCodegenPackages = { owners: CodegenOwnerView[]; payloadOwnerId: string | null };
 
 const asError = (message: string): never => { throw new DeliveryError(message); };
-/** "OrderPlaced" → "order-placed", the slug form package segments are built from. */
-const kebab = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "event";
 
 async function ownedEvent(eventId: string, productId: string, ctx: ServiceContext, action: "deploy.read" | "deploy.run") {
   const event = await prisma.eventSpec.findUnique({ where: { id: eventId }, include: { tenant: true, domain: true, product: true } });
@@ -46,7 +45,7 @@ async function ownersOf(event: Awaited<ReturnType<typeof ownedEvent>>, sequence:
   const tenant = event.tenant.slug;
   const eventOwner: Owner = {
     kind: "event", id: event.id, name: event.name, location: [event.domain?.name, event.product?.name].filter(Boolean).join(" / "),
-    ctx: { tenant, domain: event.domain?.slug ?? "shared", product: event.product?.slug ?? "shared", schema: kebab(event.name) },
+    ctx: { tenant, domain: event.domain?.slug ?? "shared", product: event.product?.slug ?? "shared", schema: eventSchemaSlug(event) },
     tenantId: event.tenantId, domainId: event.domainId, productId: event.productId, overrides: overridesFor("event", event.id),
   };
   const entityOwners: Owner[] = entities.map((e) => ({

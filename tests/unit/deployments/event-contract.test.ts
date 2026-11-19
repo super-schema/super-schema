@@ -18,4 +18,13 @@ describe("trusted contract preparation boundary", () => {
     await expect(prepareEventContract(client, {} as PreparedPlan)).rejects.toThrow(/installed Event Schema Central toolchain/);
     expect(readFiles).not.toHaveBeenCalled();
   });
+  it("never copies repository paths the operator toolkit mounts", async () => {
+    vi.stubEnv("DEPLOYMENT_EVENT_REPOSITORIES", "github.com/acme/contracts");
+    vi.stubEnv("DEPLOYMENT_EVENT_TOOLKIT", "/nonexistent/toolkit");
+    readFiles.mockResolvedValueOnce([]);
+    await prepareEventContract(client, { baseSha: "abc", files: [], settings: {} } as unknown as PreparedPlan).catch(() => undefined);
+    const keep = readFiles.mock.calls[0][1] as (p: string) => boolean;
+    for (const p of [".venv/bin/python", "node_modules/x/index.js", "tools/node_modules/y.js", "node_modules"]) expect(keep(p)).toBe(false);
+    for (const p of ["schemas/node_modules.md", "tools/build.py", "Makefile"]) expect(keep(p)).toBe(true);
+  });
 });

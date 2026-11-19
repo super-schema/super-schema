@@ -56,5 +56,5 @@ export async function getEventCodegenPackagesAction(eventId: string, productId: 
 }
 const OverrideInput = z.object({ subject: z.object({ kind: z.enum(["event", "entity"]), id: z.string().min(1).max(100) }).strict(), language: z.string().min(1).max(20), packageName: z.string().max(250).nullable() }).strict();
 export async function saveCodegenPackageOverrideAction(eventId: string, productId: string, input: unknown) {
-  return call(productId, "deploy.read", (ctx) => saveCodegenPackageOverride({ eventId, productId, ...OverrideInput.parse(input) }, ctx));
+  return call(productId, "deploy.run", (ctx) => saveCodegenPackageOverride({ eventId, productId, ...OverrideInput.parse(input) }, ctx));
 }

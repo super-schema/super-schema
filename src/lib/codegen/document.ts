@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "yaml";
+import { DeliveryError } from "@/lib/deployments/errors";
 
 type Json = unknown;
 type Obj = Record<string, Json>;
@@ -13,13 +14,19 @@ export function javaClassName(name: string): string {
   return safe[0].toUpperCase() + safe.slice(1);
 }
 
+/** A malformed percent-escape in a contract's `$ref` is the contract's error: a delivery error, not a crash. */
+function decodeRefName(raw: string): string {
+  try { return decodeURIComponent(raw); }
+  catch { throw new DeliveryError(`The contract has a $ref that cannot be read: ${raw}`); }
+}
+
 function rewriteRefs(node: Json, target: (name: string) => string): Json {
   if (Array.isArray(node)) return node.map((n) => rewriteRefs(n, target));
   if (!isObj(node)) return node;
   const out: Obj = {};
   for (const [k, v] of Object.entries(node)) {
     const m = k === "$ref" && typeof v === "string" ? /^#\/(?:\$defs|definitions)\/([^/]+)$/.exec(v) : null;
-    out[k] = m ? target(decodeURIComponent(m[1])) : rewriteRefs(v, target);
+    out[k] = m ? target(decodeRefName(m[1])) : rewriteRefs(v, target);
   }
   return out;
 }

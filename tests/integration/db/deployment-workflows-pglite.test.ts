@@ -424,6 +424,14 @@ describe("default product workflow", () => {
     await saveProductDeploymentWorkflow("product", { id: first.id, name: "First", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, isDefault: true }, ctx());
     expect(await defaults()).toEqual([first.id]);
   });
+  it("lets the database refuse a second default that bypasses the service", async () => {
+    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
+    const save = (name: string, extra: object) => saveProductDeploymentWorkflow("product", { name, connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, ...extra }, ctx());
+    await save("First", { isDefault: true });
+    const second = await save("Second", {});
+    await expect(h.db.deploymentWorkflow.update({ where: { id: second.id }, data: { isDefault: true } })).rejects.toThrow(/Unique constraint/);
+    await expect(save("First", {})).rejects.toThrow("A workflow with this name already exists for this product");
+  });
 });
 
 describe("event previews resolve code generators for Git workflows", () => {

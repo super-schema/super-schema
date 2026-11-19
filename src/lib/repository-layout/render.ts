@@ -156,7 +156,8 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
   for (const l of levels) out.push({ path: l.path, content: l.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
-  const unique = [...new Map(out.toReversed().map((f) => [f.path, f])).values()].toReversed();
+  // Last write wins (level files are pushed last), so the root's level file replaces a colliding entry.
+  const unique = [...new Map(out.map((f) => [f.path, f])).values()];
   return {
     files: unique.toSorted((a, b) => a.path.localeCompare(b.path)),
     versionRoot,

@@ -7,7 +7,8 @@ import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 
 const schemaBasePath = z.string().trim().max(2048).refine((value) => {
-  if (value === "" || /^\/(?!\/)[^\s?#]*$/.test(value)) return true;
+  // A leading backslash is read as a slash by browsers, so "/\host" would be a protocol-relative URL: refuse both.
+  if (value === "" || /^\/(?![/\\])[^\s?#\\]*$/.test(value)) return true;
   try {
     const url = new URL(value);
     return ["https:", "http:"].includes(url.protocol) && !url.search && !url.hash && !url.username && !url.password;
