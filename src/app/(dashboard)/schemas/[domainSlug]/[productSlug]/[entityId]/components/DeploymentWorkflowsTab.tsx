@@ -113,7 +113,7 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
     invalidate(); setWorkflowId(id); setBaseBranchOverride("");
     const w = workflows.find((w) => w.id === id);
     setTitleEdited(!!w?.settings.title.trim());
-    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), ...(eventProductId ? { contractVersion: data.formats.find((f) => f.key === format)?.versionLabels?.[version] ?? "1.0.0" } : {}) }); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
+    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings(withDefaultCodegen({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), ...(eventProductId ? { contractVersion: data.formats.find((f) => f.key === format)?.versionLabels?.[version] ?? "1.0.0" } : {}) }, eventProductId ? data.codeGenerators : undefined)); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
   }
   // The product's default workflow is preselected when it supports this target and method.
   const defaultWorkflowId = workflows.find((w) => w.isDefault)?.id;
@@ -217,4 +217,13 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
         </div>)}</div>
       </section>
   </div>;
+}
+
+/**
+ * Code generation is on by default for an event's Git PR: a workflow that names no generators starts with every tenant-enabled,
+ * installed generator selected (tenant defaults apply); the deployer can untick any of them for this PR.
+ */
+function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean }[] | undefined): WorkflowSettings {
+  if (!generators || settings.codegen.length) return settings;
+  return { ...settings, codegen: generators.filter((g) => g.enabled && g.available).map((g) => ({ generatorId: g.id, options: {} })) };
 }

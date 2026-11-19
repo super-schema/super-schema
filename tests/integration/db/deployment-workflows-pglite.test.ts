@@ -49,6 +49,10 @@ beforeEach(async () => {
 const preview = () => previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
 const queue = (run: { id: string; planHash: string }) => queueDeployment("root", { runId: run.id, planHash: run.planHash }, ctx());
 
+const AVRO_PAYLOAD = { type: "record", name: "AccountChanged", fields: [{ name: "id", type: "string" }] };
+/** The published `resolvedSpec` of a one-message Avro event (event Git PRs build their input files from it). */
+const avroResolvedSpec = (key: string) => ({ productSlug: "accounts", info: { title: key, version: "1.2.0" }, servers: [], operations: [], channels: [], traits: [], components: {}, messages: [{ id: key, name: key, productSlug: "accounts", traitRefs: [], payloads: [{ format: "avro", schema: AVRO_PAYLOAD }] }] });
+
 describe("durable deployment workflow on migrated PostgreSQL/PGlite tables", () => {
   it("cascades entity-owned runs and attempts when the entity is deleted", async () => {
     const result = await preview(); await queue(result.run); await processDeploymentRun(result.run.id);
@@ -291,7 +295,7 @@ describe("event deployments share the durable delivery pipeline", () => {
   const subject = { kind: "event" as const, id: "event", productId: "product" };
   async function setup() {
     await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
-    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {} }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {}, components: { messages: { AccountChanged: { name: "AccountChanged", payload: { schemaFormat: "application/vnd.apache.avro+json;version=1.9.0", schema: AVRO_PAYLOAD } } } } }, sourceDocument: {}, resolvedSpec: avroResolvedSpec("AccountChanged"), frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
     await h.db.eventSpecVersion.create({ data: { id: "event-snapshot", eventSpecId: "event", major: 1, minor: 2, patch: 1, sequence: 2, stage: "SNAPSHOT", document: { unsaved: true }, sourceDocument: {}, frozenTraits: [], changeKind: "PATCH", publishedById: "actor" } });
     return (await saveProductDeploymentWorkflow("product", { name: "Event delivery", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: {} }, ctx())).id;
   }
@@ -440,7 +444,7 @@ describe("event previews resolve code generators for Git workflows", () => {
   async function setup(enabled: Record<string, boolean>, codegen: { generatorId: string; options: Record<string, string | boolean> }[] = [zen]) {
     await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { enabled } } });
     await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
-    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {} }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date("2026-11-10T00:00:00Z") } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {}, components: { messages: { AccountChanged: { name: "AccountChanged", payload: { schemaFormat: "application/vnd.apache.avro+json;version=1.9.0", schema: AVRO_PAYLOAD } } } } }, sourceDocument: {}, resolvedSpec: avroResolvedSpec("AccountChanged"), frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date("2026-11-10T00:00:00Z") } });
     const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
     return (await saveProductDeploymentWorkflow("product", { name: "Event PR", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: { codegen } }, ctx())).id;
   }
@@ -657,29 +661,42 @@ describe("Git previews carry the repository layout context", () => {
     expect(h.prepare.mock.calls[0][0].bundle.entity.schema).toBe("event-jp");
   });
 
-  it("loads payload pins, examples and the source document for an event, and enforces one channel when the tenant asks", async () => {
+  it("builds the event's input files from the published resolvedSpec and refuses what one topic cannot carry", async () => {
     const workflow = await gitWorkflow("asyncapi");
-    const sourceDocument = { channels: [{ key: "accounts" }], messages: [{ key: "AccountChanged", payload: { entityId: "root", entityVersionId: "root-v1" }, examples: [{ name: "basic", payload: { id: "1" } }], traitKeys: [] }] };
+    const schema2020 = { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { $ref: "#/$defs/Id" } }, $defs: { Id: { type: "string" } } };
+    const pointer = "#/components/messages/AccountChanged/payload/schema";
+    const embedded = { ...schema2020, properties: { id: { $ref: `${pointer}/$defs/Id` } } };
+    const sourceDocument = { channels: [], messages: [{ key: "AccountChanged", payload: { entityId: "root", entityVersionId: "root-v1" }, traitKeys: [] }] };
+    const resolvedSpec = { productSlug: "accounts", info: { title: "AccountChanged", version: "1.0.0" }, servers: [], operations: [], channels: [], traits: [], components: {}, emitAll: true,
+      messages: [{ id: "AccountChanged", name: "AccountChanged", productSlug: "accounts", traitRefs: [], payloads: [{ format: "json-schema", dialect: "2020-12", schema: schema2020 }], examples: [{ name: "basic", payload: { id: "1" } }] }] };
+    const document = { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.0.0" }, components: { messages: { AccountChanged: { name: "AccountChanged", payload: { schemaFormat: "application/schema+json;version=2020-12", schema: embedded }, examples: [{ name: "basic", payload: { id: "1" } }] } } } };
     await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
-    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.0.0" }, components: { messages: { AccountChanged: { payload: { type: "object" } } } } }, sourceDocument, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document, sourceDocument, resolvedSpec, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
     const subject = { kind: "event" as const, id: "event", productId: "product" };
     await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
     const bundle = h.prepare.mock.calls[0][0].bundle;
     expect(bundle.entity.schema).toBe("account-changed");
-    expect(bundle.layout.eventPins).toEqual({ AccountChanged: "acme/identity/accounts/account/1.0.0" });
-    expect(bundle.layout.files).toEqual([{ path: "account-changed.example.yaml", content: expect.stringContaining("AccountChanged:") }]);
+    expect(bundle.layout.files.map((f: { path: string }) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/account-changed.event.yaml"]);
+    expect(JSON.parse(bundle.layout.files[0].content)).toEqual(schema2020);
+    expect(bundle.layout.eventMessages).toEqual([{ key: "AccountChanged", message: "AccountChanged", segment: "account-changed", files: { payload: "account-changed.schema.json", example: "account-changed.example.yaml" }, entity: { id: "root", name: "Account", version: "1.0.0" } }]);
     expect(bundle.layout.logical[0].path).toBe(".superschema/account-changed.event-source.yaml");
     expect(bundle.layout.levels.schema).toEqual({ kind: "Event", codegen: { packages: {} } });
     const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files;
     const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/account-changed.event.yaml")!;
-    expect(event.content).toContain("x-superschema-payload: acme/identity/accounts/account/1.0.0");
+    expect(event.content).toContain("x-superschema-input:");
+    expect(event.content).toContain("x-superschema-entity:");
+    expect(event.content).not.toContain("x-superschema-payload");
+    expect(files.find((f) => f.path.endsWith("account-changed/account-changed.yaml"))!.content).toContain("source: authored");
     expect(files.some((f) => f.path.endsWith("asyncapi.json"))).toBe(false);
 
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { eventAuthoring: { singleChannel: true } } });
+    // One event = one topic: two channels are refused, whatever the tenant settings.
     await h.db.eventSpec.create({ data: { id: "event-2", name: "AccountMoved", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
-    await h.db.eventSpecVersion.create({ data: { id: "event-2-release", eventSpecId: "event-2", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountMoved", version: "1.0.0" } }, sourceDocument: { ...sourceDocument, channels: [{ key: "a" }, { key: "b" }] }, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
-    await expect(previewDeployment({ kind: "event", id: "event-2", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/one channel per event; AccountMoved declares 2/);
-    // The single-channel event is still accepted under the policy.
-    await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+    const twoChannels = { ...document, channels: { a: { address: "a" }, b: { address: "b" } } };
+    await h.db.eventSpecVersion.create({ data: { id: "event-2-release", eventSpecId: "event-2", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: twoChannels, sourceDocument, resolvedSpec, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await expect(previewDeployment({ kind: "event", id: "event-2", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/declares 2 channels; an event delivered to Git is one topic/);
+    // A version published before document v2 has no resolvedSpec.
+    await h.db.eventSpec.create({ data: { id: "event-3", name: "AccountClosed", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
+    await h.db.eventSpecVersion.create({ data: { id: "event-3-release", eventSpecId: "event-3", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document, sourceDocument, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
+    await expect(previewDeployment({ kind: "event", id: "event-3", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/Republish this event version to deploy it to Git/);
   });
 });

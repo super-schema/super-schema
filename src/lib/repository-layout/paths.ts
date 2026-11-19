@@ -77,6 +77,23 @@ export function payloadFileName(schema: string, format: string): string {
 }
 export const eventFileName = (schema: string) => `${GENERATED_DIR}/${schema}.event.yaml`;
 export const exampleFileName = (schema: string) => `${schema}.example.yaml`;
+
+// ── Event version inputs (spec 2026-11-18-event-version-inputs-design.md): one event = one topic, N messages ──
+const EVENT_PAYLOAD_SUFFIX: Record<string, string> = { avro: ".schema.avsc", "json-schema": ".schema.json" };
+/** The file-name segment of a message key (`AccountOpened` → `account-opened`). */
+export const messageSegment = (key: string) => kebabName(key);
+const eventBase = (event: string, message?: string) => (message ? `${event}.${message}` : event);
+function eventSuffix(format: string): string {
+  const suffix = EVENT_PAYLOAD_SUFFIX[format];
+  if (!suffix) throw new Error(`Events delivered to Git use Avro or JSON Schema 2020-12, not ${format}`);
+  return suffix;
+}
+/** `<event>.schema.<ext>` for a single-message event, `<event>.<message>.schema.<ext>` for one of several. */
+export const eventPayloadFileName = (event: string, format: string, message?: string) => `${eventBase(event, message)}${eventSuffix(format)}`;
+export const eventHeadersFileName = (event: string, message?: string) => `${eventBase(event, message)}.headers.schema.json`;
+export const eventKeyFileName = (event: string, format: string, message?: string) => `${eventBase(event, message)}.key${eventSuffix(format)}`;
+export const eventMetadataFileName = (event: string) => `${event}.metadata.yaml`;
+export const eventExampleFileName = (event: string, message?: string) => `${eventBase(event, message)}.example.yaml`;
 /** Logical sources: `.superschema/<schema>.tsp` (TypeSpec) or `.superschema/<schema>.superschema.yaml` (canonical / source document). */
 export function logicalSourceName(schema: string, kind: "tsp" | "superschema" | "event-source"): string {
   return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;

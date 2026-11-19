@@ -484,7 +484,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     try {
       await assertSchemaDirectoryAvailable(entity.product.id, bundle.entity.schema, { kind: entity.subjectKind, id: entity.id });
       bundle.layout = entity.subjectKind === "event"
-        ? await eventLayoutContext(entity, input.version)
+        ? await eventLayoutContext(entity, input.version, bundle.files.find((f) => f.path === bundle.primaryFile)?.content ?? "")
         : await entityLayoutContext({ id: entity.id, slug: entity.slug, tenantId: entity.tenantId, domainId: entity.domain.id, productId: entity.product.id, tenant: entity.tenant }, version!.entityVersion, version!.resolution);
     } catch (error) { return asError(error instanceof Error ? error.message : "The repository layout could not be prepared"); }
   }

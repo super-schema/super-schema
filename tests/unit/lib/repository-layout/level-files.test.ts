@@ -3,7 +3,7 @@ import { parse } from "yaml";
 import { renderLevelFile, mergeLevelFile, levelFiles, type LevelConfigs } from "@/lib/repository-layout";
 
 const configs: LevelConfigs = {
-  tenant: { name: "Acme", codegen: { packagePattern: "com.acme.{domain}", generators: {} }, eventAuthoring: {} },
+  tenant: { name: "Acme" },
   domain: { name: "Compliance", description: "Compliance portfolio", policyTemplate: { classification: "restricted" } },
   product: { name: "OneSCM", owners: { team: "onescm", manager: "" }, tier: "TIER_1" },
   schema: { kind: "Event", codegen: { packages: { java: "com.acme.scm" } } },
@@ -14,7 +14,9 @@ describe("level files", () => {
   it("renders version and kind first, then declared keys, without empty values", () => {
     const text = renderLevelFile("Tenant", configs.tenant);
     expect(text.split("\n").slice(0, 3)).toEqual(["version: 1.0.0", "kind: Tenant", "name: Acme"]);
-    expect(parse(text)).toEqual({ version: "1.0.0", kind: "Tenant", name: "Acme", codegen: { packagePattern: "com.acme.{domain}" } });
+    expect(parse(text)).toEqual({ version: "1.0.0", kind: "Tenant", name: "Acme" });
+    // Code generation is chosen per PR, never written to the tenant file; settings Super Schema no longer manages are not written.
+    expect(parse(renderLevelFile("Tenant", { ...configs.tenant, codegen: { packagePattern: "x" }, eventAuthoring: { a: 1 } } as never))).toEqual({ version: "1.0.0", kind: "Tenant", name: "Acme" });
     expect(parse(renderLevelFile("Product", configs.product))).toEqual({ version: "1.0.0", kind: "Product", name: "OneSCM", owners: { team: "onescm" }, tier: "TIER_1" });
   });
   it("writes one file per level at its positional path", () => {
@@ -25,7 +27,7 @@ describe("level files", () => {
       "schemas/acme/compliance/onescm/onescm.product.yaml",
       "schemas/acme/compliance/onescm/scm-case-created/scm-case-created.yaml",
     ]);
-    expect(parse(files[3].content)).toEqual({ version: "1.0.0", kind: "Event", codegen: { packages: { java: "com.acme.scm" } } });
+    expect(parse(files[3].content)).toEqual({ version: "1.0.0", kind: "Event", asyncapi: { source: "authored" }, codegen: { packages: { java: "com.acme.scm" } } });
   });
   it("keeps keys it does not manage and replaces the ones it does", () => {
     const existing = "version: 1.0.0\nkind: Product\nname: Old\nownership:\n  team: onescm\ncriticalityTier: 1\nowners:\n  team: old\ntier: TIER_3\n";

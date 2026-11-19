@@ -1,27 +1,21 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { parseTenantCodegen } from "@/lib/codegen/settings";
-import { kebabName, logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext, type CodegenGeneratorLevel } from "@/lib/repository-layout";
+import { kebabName, logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext } from "@/lib/repository-layout";
 import type { ArtifactFile } from "@/lib/deployments/contracts";
 import type { SchemaVersionResolution } from "@/types/schema-version";
 import { formatVersionLabel, parseVersionLabel } from "@/lib/entity-versioning/version-math";
 import { DeliveryError } from "@/lib/deployments/contracts";
 
-const object = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-
 /** Level configuration of a deployed schema: what a user set at each level of the hierarchy in Super Schema (layout spec). */
 export async function loadLevelConfigs(subject: { tenantId: string; domainId: string; productId: string; kind: "Entity" | "Event"; entityId?: string; eventSpecId?: string }): Promise<LevelConfigs> {
   const [tenant, domain, product, overrides] = await Promise.all([
-    prisma.tenant.findUniqueOrThrow({ where: { id: subject.tenantId }, select: { name: true, description: true, eventAuthoring: true, deploymentCodeGenerators: true } }),
+    prisma.tenant.findUniqueOrThrow({ where: { id: subject.tenantId }, select: { name: true, description: true } }),
     prisma.domain.findUniqueOrThrow({ where: { id: subject.domainId }, select: { name: true, description: true, policyTemplate: true } }),
     prisma.product.findUniqueOrThrow({ where: { id: subject.productId }, select: { name: true, description: true, ownerTeam: true, engineeringLead: true, manager: true, tier: { select: { name: true } } } }),
     prisma.codegenPackageOverride.findMany({ where: subject.eventSpecId ? { eventSpecId: subject.eventSpecId } : { entityId: subject.entityId ?? "" }, select: { language: true, packageName: true }, orderBy: { language: "asc" } }),
   ]);
-  const codegen = parseTenantCodegen(tenant.deploymentCodeGenerators);
-  const ids = [...new Set([...Object.keys(codegen.enabled), ...Object.keys(codegen.defaults), ...Object.keys(codegen.locked)])].sort();
-  const generators: Record<string, CodegenGeneratorLevel> = Object.fromEntries(ids.map((id) => [id, { enabled: codegen.enabled[id], defaults: codegen.defaults[id], locked: codegen.locked[id] }]));
   return {
-    tenant: { name: tenant.name, description: tenant.description, eventAuthoring: object(tenant.eventAuthoring), codegen: { packagePattern: codegen.packagePattern, generators } },
+    tenant: { name: tenant.name, description: tenant.description },
     domain: { name: domain.name, description: domain.description, policyTemplate: domain.policyTemplate ?? undefined },
     product: { name: product.name, description: product.description, owners: { team: product.ownerTeam, engineeringLead: product.engineeringLead, manager: product.manager }, tier: product.tier?.name },
     schema: { kind: subject.kind, codegen: { packages: Object.fromEntries(overrides.map((o) => [o.language, o.packageName])) } },

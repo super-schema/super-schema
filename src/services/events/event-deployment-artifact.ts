@@ -3,7 +3,10 @@ import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { DeliveryError, type ArtifactBundle } from "@/lib/deployments/contracts";
 import { prisma } from "@/lib/db";
-import { eventExamplesFile, exampleFileName, kebabName, logicalSourceName, versionDir, type LayoutContext } from "@/lib/repository-layout";
+import { buildEventInputs, kebabName, logicalSourceName, type EventEntityRef, type LayoutContext } from "@/lib/repository-layout";
+import type { ResolvedEventSpec } from "@/lib/event-specs/types";
+import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
+import { loadInternalKeys } from "../metadata-emission.service";
 import { loadLevelConfigs } from "../deployment-layout.service";
 import { stringify } from "yaml";
 
@@ -30,7 +33,7 @@ export async function deployableEventVersions(eventId: string, ctx: ServiceConte
 
 /** Deploy the frozen published (release or snapshot) AsyncAPI, with current internal-attribute filtering, never the working draft. */
 export async function freezeEventArtifact(
-  event: { id: string; productId: string | null; name: string; tenant: { slug: string; eventAuthoring?: unknown }; domain: { slug: string } | null; product: { slug: string } | null },
+  event: { id: string; productId: string | null; name: string; tenant: { slug: string }; domain: { slug: string } | null; product: { slug: string } | null },
   sequence: number, ctx: ServiceContext,
 ): Promise<ArtifactBundle> {
   if (!event.productId || !event.domain || !event.product) throw new DeliveryError("Assign this event to a product before deployment");
@@ -39,12 +42,6 @@ export async function freezeEventArtifact(
   const versionLabel = formatVersionLabel(version, version.stage);
   // Git needs the kebab-case name (enforced by eventLayoutContext); other deliveries keep a stable fallback for names without one.
   const schema = eventSchemaSlug(event);
-  const authoring = event.tenant.eventAuthoring as { singleChannel?: unknown } | null | undefined;
-  if (authoring?.singleChannel === true) {
-    const stored = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { sourceDocument: true } });
-    const channels = (stored?.sourceDocument as { channels?: unknown[] } | null)?.channels;
-    if (Array.isArray(channels) && channels.length > 1) throw new DeliveryError(`This tenant allows one channel per event; ${event.name} declares ${channels.length}`);
-  }
   const { emitEventStoredVersion } = await import("./event-emit.service");
   const emitted = await emitEventStoredVersion(event.id, event.productId, versionLabel, ctx);
   if (!emitted.success) throw new DeliveryError("The published event artifact could not be read");
@@ -63,17 +60,20 @@ export async function freezeEventArtifact(
   };
 }
 
-type StoredMessage = { key?: unknown; payload?: { entityId?: unknown; entityVersionId?: unknown }; examples?: { name?: string; summary?: string; headers?: unknown; payload?: unknown }[] };
+type StoredMessage = { key?: unknown; payload?: { entityId?: unknown; entityVersionId?: unknown } };
 
 /**
- * Git layout inputs of an event version: level configuration, the source document as its logical form
- * (`.superschema/<schema>.event-source.yaml`), message examples (`<schema>.example.yaml`) and each message's payload contract path.
+ * Git layout inputs of an event version (spec 2026-11-18-event-version-inputs-design.md): level configuration, the source document
+ * (`.superschema/<event>.event-source.yaml`), and the event's input files — payload, headers and key schema per message, the
+ * CloudEvents envelope `<event>.metadata.yaml`, one example per message — plus the annotated `generated/<event>.event.yaml`.
+ * Built from the published `resolvedSpec`, never re-rendered. `yaml` is the published AsyncAPI of the frozen bundle.
  */
-export async function eventLayoutContext(event: { id: string; name: string; tenantId: string; domainId: string | null; productId: string | null; tenant: { slug: string } }, sequence: number): Promise<LayoutContext> {
+export async function eventLayoutContext(event: { id: string; name: string; tenantId: string; domainId: string | null; productId: string | null; tenant: { slug: string } }, sequence: number, yaml: string): Promise<LayoutContext> {
   if (!event.domainId || !event.productId) throw new DeliveryError("Assign this event to a product before deployment");
   const schema = eventSchemaName(event.name);
-  const version = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { id: true, sourceDocument: true } });
+  const version = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { id: true, sourceDocument: true, resolvedSpec: true } });
   if (!version) throw new DeliveryError("The selected event version was not found");
+  if (!version.resolvedSpec) throw new DeliveryError("Republish this event version to deploy it to Git");
   const document = (version.sourceDocument ?? {}) as { messages?: StoredMessage[] };
   const messages = (Array.isArray(document.messages) ? document.messages : []).filter((m): m is StoredMessage & { key: string } => typeof m?.key === "string");
   // Pinned entity versions: the message's own pin, else the version the published event references for that entity.
@@ -81,22 +81,32 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
   const pinIds = messages.map((m) => (typeof m.payload?.entityVersionId === "string" ? m.payload.entityVersionId : undefined)).filter((id): id is string => !!id);
   const versions = await prisma.entityVersion.findMany({
     where: { id: { in: [...new Set([...pinIds, ...refs.map((r) => r.toId)])] } },
-    select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true, entity: { select: { slug: true, domain: { select: { slug: true } }, product: { select: { slug: true } } } } },
+    select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true, entity: { select: { name: true } } },
   });
   const byId = new Map(versions.map((v) => [v.id, v]));
   const byEntity = new Map(versions.map((v) => [v.entityId, v]));
-  const eventPins: Record<string, string> = {};
+  const entities: Record<string, EventEntityRef> = {};
   for (const m of messages) {
     const pinned = typeof m.payload?.entityVersionId === "string" ? byId.get(m.payload.entityVersionId) : undefined;
     const v = pinned ?? (typeof m.payload?.entityId === "string" ? byEntity.get(m.payload.entityId) : undefined);
-    if (!v?.entity.domain || !v.entity.product) continue;
-    eventPins[m.key] = versionDir(undefined, { tenant: event.tenant.slug, domain: v.entity.domain.slug, product: v.entity.product.slug, schema: v.entity.slug }, formatVersionLabel(v, v.stage));
+    if (!v) {
+      if (typeof m.payload?.entityId === "string") throw new DeliveryError(`The payload entity of message ${m.key} is not pinned to a published version; republish this event version`);
+      continue;
+    }
+    entities[m.key] = { id: v.entityId, name: v.entity.name, version: formatVersionLabel(v, v.stage) };
   }
-  const examples = eventExamplesFile(messages);
+  const internalKeys = await loadInternalKeys(event.tenantId);
+  const inputs = buildEventInputs({
+    event: schema, yaml, resolved: version.resolvedSpec as unknown as ResolvedEventSpec, entities,
+    stripInternal: (value) => deepStripInternal(value, internalKeys),
+  });
+  const notes = [...inputs.notes];
+  if (event.tenant.slug === "default") notes.push("The tenant slug is \"default\"; rename the tenant (Admin › Tenant › Details) before delivering to a shared catalog");
   return {
     levels: await loadLevelConfigs({ tenantId: event.tenantId, domainId: event.domainId, productId: event.productId, kind: "Event", eventSpecId: event.id }),
     logical: [{ path: logicalSourceName(schema, "event-source"), content: stringify(version.sourceDocument, { lineWidth: 0 }) }],
-    ...(examples ? { files: [{ path: exampleFileName(schema), content: examples }] } : {}),
-    eventPins,
+    files: inputs.files,
+    eventMessages: inputs.messages,
+    notes,
   };
 }

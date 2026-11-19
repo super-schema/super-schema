@@ -18,7 +18,7 @@ Code: `src/lib/repository-layout/`.
           <schema>.yaml                        # kind (Entity | Event) + schema-level overrides
           <version>[_snapshot]/
             <schema>.schema.avsc               # entity payload (extension by format, see below)
-            <schema>.example.yaml              # event message examples, when present
+                                               # events: payload, metadata and example inputs (see Events)
             generated/
               <schema>.event.yaml              # event: the final AsyncAPI document
               java/…                           # generated code, one directory per language
@@ -64,26 +64,41 @@ Code: `src/lib/repository-layout/`.
 
 ## Level configuration files
 
-Each level file holds the contract settings set in Super Schema at that level; lower levels override higher ones, and
-keys locked by a tenant code generator cannot be overridden below it. A PR merges into an existing file: keys Super
-Schema manages are replaced, every other key (hand edits, other tools) is kept, and an unchanged file is left out of
-the PR.
+Each level file holds the contract settings set in Super Schema at that level; lower levels override higher ones. A PR
+writes a level file only when the repository lacks it or a managed value changes: it merges into an existing file (keys
+Super Schema manages are replaced, every other key — hand edits, other tools — is kept), and an unchanged file is left
+out of the PR.
 
 | File | Keys Super Schema manages |
 |---|---|
-| `<tenant>.tenant.yaml` | `name`, `description`, `eventAuthoring`, `codegen` (`packagePattern`, `generators.<id>.{enabled, defaults, locked}`) |
+| `<tenant>.tenant.yaml` | `name`, `description` |
 | `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` |
 | `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` |
-| `<schema>/<schema>.yaml` | `codegen.packages` |
+| `<schema>/<schema>.yaml` | `codegen.packages`; events also `asyncapi.source: authored` |
 
-Operational settings (environments, target methods, connections) never appear in these files.
+Code generation is not a level setting: an event's Git PR selects every tenant-enabled generator by default (the deployer can
+untick any for that PR), and the choice is recorded in the version's `.superschema/codegen.manifest.json`. Operational settings (environments, target methods, connections) never appear in these files.
 
 ## Events
 
-A message payload is always an entity, so an event directory holds no payload file. `generated/<schema>.event.yaml`
-embeds every payload and adds `x-superschema-payload: <tenant>/<domain>/<product>/<entity>/<version>` to each message.
-Tenants that want one channel per event set `eventAuthoring.singleChannel: true`; previews of events with more channels
-are then refused.
+One event is one topic: an event delivered to Git has at most one channel and one protocol, and may carry several
+messages. All messages share one payload format, Avro or JSON Schema 2020-12 (draft-07 and Protobuf are refused). The
+version directory holds the **inputs** a reviewer reads, built from the published event's resolved inputs (never
+re-rendered), and the generated document:
+
+```text
+<event>/<version>/
+  <event>.schema.avsc|json                 # one message: its payload (the pinned entity, inlined)
+  <event>.<message>.schema.avsc|json       # several messages: one payload each (<message> = kebab-case message key)
+  <event>[.<message>].headers.schema.json  # application headers, when a message pins them
+  <event>[.<message>].key.schema.avsc|json # Kafka key, when a message pins one
+  <event>.metadata.yaml                    # CloudEvents extensions from the message traits (+ message map for several)
+  <event>[.<message>].example.yaml         # the first example of each message, as a logical CloudEvent
+  generated/<event>.event.yaml             # the published AsyncAPI; each message names x-superschema-input and x-superschema-entity
+```
+
+The repository policy owns the CloudEvents identity attributes (`specversion`, `source`, `type`, `dataschema`); they are
+never written to metadata. Design: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.
 
 ## GitOps storage
 

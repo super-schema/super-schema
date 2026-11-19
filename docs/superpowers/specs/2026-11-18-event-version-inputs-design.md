@@ -1,6 +1,6 @@
 # Event version inputs: payload, envelope and examples beside the generated AsyncAPI
 
-Status: proposed · 2026-11-18 (revised after review)
+Status: implemented in Super Schema 2026-11-18 (steps 1–5, 10; ESC level-key mapping, validator and ESC adapter pending) · revised after review
 Amends: [2026-11-18-repository-layout-alignment-design.md](2026-11-18-repository-layout-alignment-design.md). This
 spec replaces that spec's **Events** section, its event rows of *Version directory contents*, its reference rule 2 and
 its implementation note "Event PRs do not add the payload entities' contracts".
@@ -202,7 +202,7 @@ key comes from `x-superschema-input` in the generated document. File names are n
 
 ```text
 schemas/acme/
-  acme.tenant.yaml                                   # merged: displayName (ESC) + name, codegen (Super Schema)
+  acme.tenant.yaml                                   # merged: displayName (ESC) + name (Super Schema); codegen is chosen per PR
   identity/
     identity.domain.yaml
     accounts/

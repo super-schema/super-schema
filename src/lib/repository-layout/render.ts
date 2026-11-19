@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
-import { annotateEventPayloads } from "./event";
+import type { EventManifestMessage } from "./event-inputs";
 import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
 import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
@@ -24,8 +24,10 @@ export type LayoutContext = {
   /** Additional physical files, relative to the version directory (e.g. `<schema>.example.yaml`). */
   files?: ArtifactFile[];
   references?: ReferenceContext[];
-  /** Events: source message key → positional path of its payload contract (`x-superschema-payload`). */
-  eventPins?: Record<string, string>;
+  /** Events: the messages behind the input files of `files` (payload, metadata, examples, `generated/<event>.event.yaml`). */
+  eventMessages?: EventManifestMessage[];
+  /** Preview warnings found while the context was built. */
+  notes?: string[];
 };
 export type RenderedReference = { entityId: string; versionRoot: string; payloadPath: string; paths: string[] };
 export type RenderedLayout = {
@@ -77,7 +79,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   const layout = bundle.layout ?? {};
   const format = bundle.format;
   const isEvent = bundle.subjectKind === "event";
-  const notes: string[] = [];
+  const notes: string[] = [...(layout.notes ?? [])];
   const out: ArtifactFile[] = [];
   const own: ArtifactFile[] = [];
   let payloadFile: string;
@@ -104,11 +106,14 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   }
 
   if (isEvent) {
-    // The final AsyncAPI only: `asyncapi.json` is the same document and is not delivered to Git.
-    const yaml = bundle.files.find((f) => f.path === bundle.primaryFile);
-    if (!yaml) throw new Error("The event artifact has no AsyncAPI document");
+    // The final AsyncAPI only: `asyncapi.json` is the same document and is not delivered to Git. Git previews pass the annotated
+    // document with the event's input files (event-inputs.ts); without them the published document is written as it is.
     payloadFile = eventFileName(e.schema);
-    own.push({ path: payloadFile, content: annotateEventPayloads(yaml.content, layout.eventPins ?? {}) });
+    if (!layout.files?.some((f) => f.path === payloadFile)) {
+      const yaml = bundle.files.find((f) => f.path === bundle.primaryFile);
+      if (!yaml) throw new Error("The event artifact has no AsyncAPI document");
+      own.push({ path: payloadFile, content: yaml.content });
+    }
   } else if (format === "java-pojo") {
     const dir = generatedLanguageDir("java");
     own.push(...bundle.files.map((f) => ({ path: `${dir}/${f.path}`, content: f.content })));
@@ -149,6 +154,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
       ...(isEvent ? {} : { sourceEntityVersion: bundle.sourceEntityVersion }),
       contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, payloadFile,
       files: own.map((f) => ({ path: f.path, hash: sha(f.content) })),
+      ...(isEvent && layout.eventMessages?.length ? { messages: layout.eventMessages } : {}),
       ...(manifestRefs.length ? { references: manifestRefs } : {}),
     }, null, 2) + "\n",
   });

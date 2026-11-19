@@ -11,24 +11,24 @@ import { levelFilePath, schemaConfigPath, type SchemaIdentity } from "./paths";
 export type LevelFileKind = "Tenant" | "Domain" | "Product" | "Entity" | "Event";
 export const LEVEL_FILE_VERSION = "1.0.0";
 
-export type CodegenGeneratorLevel = { enabled?: boolean; defaults?: Record<string, unknown>; locked?: string[] };
-export type TenantLevel = {
-  name: string; description?: string | null;
-  eventAuthoring?: Record<string, unknown>;
-  codegen?: { packagePattern?: string; generators?: Record<string, CodegenGeneratorLevel> };
-};
+/**
+ * Tenant settings in Git: name and description only. Code generation is chosen per PR (on by default, every tenant-enabled
+ * generator) and recorded in each version's `.superschema/codegen.manifest.json`; event-authoring options are UI settings.
+ */
+export type TenantLevel = { name: string; description?: string | null };
 export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
 export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
-export type SchemaLevel = { kind: "Entity" | "Event"; codegen?: { packages?: Record<string, unknown> } };
+/** `asyncapi.source: authored` (events): Super Schema renders `generated/<event>.event.yaml`; ESC verifies it against the inputs. */
+export type SchemaLevel = { kind: "Entity" | "Event"; asyncapi?: { source: "authored" }; codegen?: { packages?: Record<string, unknown> } };
 export type LevelConfigs = { tenant: TenantLevel; domain: DomainLevel; product: ProductLevel; schema: SchemaLevel };
 
 /** Top-level keys Super Schema owns in each file, in the order it writes them. */
 export const MANAGED_KEYS: Record<LevelFileKind, readonly string[]> = {
-  Tenant: ["name", "description", "eventAuthoring", "codegen"],
+  Tenant: ["name", "description"],
   Domain: ["name", "description", "policyTemplate"],
   Product: ["name", "description", "owners", "tier"],
   Entity: ["codegen"],
-  Event: ["codegen"],
+  Event: ["asyncapi", "codegen"],
 };
 
 /** Drops undefined, null, empty strings, empty arrays and empty objects, recursively. `false` and `0` are values. */
@@ -83,6 +83,6 @@ export function levelFiles(root: string | undefined, id: SchemaIdentity, configs
     { path: levelFilePath(root, "tenant", id), content: renderLevelFile("Tenant", configs.tenant), levelKind: "Tenant" as const },
     { path: levelFilePath(root, "domain", id), content: renderLevelFile("Domain", configs.domain), levelKind: "Domain" as const },
     { path: levelFilePath(root, "product", id), content: renderLevelFile("Product", configs.product), levelKind: "Product" as const },
-    { path: schemaConfigPath(root, id), content: renderLevelFile(configs.schema.kind, configs.schema), levelKind: configs.schema.kind },
+    { path: schemaConfigPath(root, id), content: renderLevelFile(configs.schema.kind, configs.schema.kind === "Event" ? { ...configs.schema, asyncapi: { source: "authored" } } : configs.schema), levelKind: configs.schema.kind },
   ];
 }
