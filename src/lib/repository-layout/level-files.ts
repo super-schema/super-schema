@@ -16,7 +16,8 @@ export const LEVEL_FILE_VERSION = "1.0.0";
  * generator) and recorded in each version's `.superschema/codegen.manifest.json`; event-authoring options are UI settings.
  */
 export type TenantLevel = { name: string; description?: string | null };
-export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
+/** `ownerTeam` is not written as a Super Schema key: it feeds ESC's required `ownership.team` (see {@link escLevelKeys}). */
+export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown; ownerTeam?: string | null };
 export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
 /** `asyncapi.source: authored` (events): Super Schema renders `generated/<event>.event.yaml`; ESC verifies it against the inputs. */
 export type SchemaLevel = { kind: "Entity" | "Event"; asyncapi?: { source: "authored" }; codegen?: { packages?: Record<string, unknown> } };
@@ -55,8 +56,50 @@ function managedBody(kind: LevelFileKind, body: object): Record<string, unknown>
   return out;
 }
 
-export function renderLevelFile(kind: LevelFileKind, body: object): string {
-  return stringify({ version: LEVEL_FILE_VERSION, kind, ...managedBody(kind, body) }, { lineWidth: 0 });
+/** `esc`: Event Schema Central's required keys, written after `kind` (only ever for a file the PR creates; see {@link escLevelKeys}). */
+export function renderLevelFile(kind: LevelFileKind, body: object, esc: Record<string, unknown> = {}): string {
+  return stringify({ version: LEVEL_FILE_VERSION, kind, ...esc, ...managedBody(kind, body) }, { lineWidth: 0 });
+}
+
+export type HierarchyLevelKind = "Tenant" | "Domain" | "Product";
+/** ESC's `schemaPolicy` for a product Super Schema creates: JSON Schema allows only BACKWARD_TRANSITIVE, and Avro accepts it too. */
+export const ESC_SCHEMA_POLICY = { validity: "FULL", compatibility: "BACKWARD_TRANSITIVE" } as const;
+const ESC_SCHEMA_FORMATS = { avro: "application/vnd.apache.avro+json;version=1.9.0", "json-schema": "application/schema+json;version=2020-12" } as const;
+
+/** `TIER_2` / `Tier 2` / `2` → 2; undefined unless the name ends in a tier from 1 to 4. */
+export function criticalityTier(tier: string | null | undefined): number | undefined {
+  const match = /(?:^|[^0-9])([1-4])$/.exec((tier ?? "").trim());
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
+ * Event Schema Central's required keys for a hierarchy file (spec 2026-11-18-event-version-inputs-design.md, *Level files for
+ * ESC*), mapped from Super Schema settings: `displayName` from the name; `ownership.team` from the product's owner team (for a
+ * domain, the deployed product's team, else another product's); and for a product `criticalityTier`, `payload.schemaFormat`
+ * (the event's payload format) and {@link ESC_SCHEMA_POLICY}. `problems` names each value that is missing; the caller refuses
+ * them only for a file the PR creates, because an existing file keeps its own ESC keys.
+ */
+export function escLevelKeys(kind: HierarchyLevelKind, configs: LevelConfigs, payloadFormat?: keyof typeof ESC_SCHEMA_FORMATS): { keys: Record<string, unknown>; problems: string[] } {
+  const problems: string[] = [];
+  if (kind === "Tenant") return { keys: { displayName: configs.tenant.name }, problems };
+  const team = (kind === "Domain" ? configs.domain.ownerTeam : configs.product.owners?.team)?.trim();
+  if (!team) problems.push(kind === "Domain"
+    ? `Event Schema Central requires an owner team for domain ${configs.domain.name}: set the owner team of one of its products`
+    : `Event Schema Central requires an owner team for product ${configs.product.name}: set it in the product settings`);
+  const ownership = team ? { ownership: { team } } : {};
+  if (kind === "Domain") return { keys: { displayName: configs.domain.name, ...ownership }, problems };
+  const tier = criticalityTier(configs.product.tier);
+  if (tier === undefined) problems.push(`Event Schema Central requires a criticality tier from 1 to 4 for product ${configs.product.name}: ${configs.product.tier ? `the tier "${configs.product.tier}" does not end in 1–4` : "set its tier"}`);
+  if (!payloadFormat) problems.push(`Event Schema Central requires the payload format of product ${configs.product.name}; only an event delivery sets it`);
+  return {
+    keys: {
+      displayName: configs.product.name, ...ownership,
+      ...(tier !== undefined ? { criticalityTier: tier } : {}),
+      ...(payloadFormat ? { payload: { schemaFormat: ESC_SCHEMA_FORMATS[payloadFormat] } } : {}),
+      schemaPolicy: { ...ESC_SCHEMA_POLICY },
+    },
+    problems,
+  };
 }
 
 /**
@@ -77,12 +120,22 @@ export function mergeLevelFile(existing: string | undefined, rendered: string, k
   return doc.toString({ lineWidth: 0 });
 }
 
+export type LevelFileOptions = {
+  /** Validating with an Event Schema Central toolkit: hierarchy files carry ESC's required keys (see {@link escLevelKeys}). */
+  esc?: { payloadFormat?: keyof typeof ESC_SCHEMA_FORMATS };
+};
+export type RenderedLevelFile = ArtifactFile & { levelKind: LevelFileKind; escProblems?: string[] };
+
 /** The four level files of a schema: tenant, domain, product and the schema-level `<schema>/<schema>.yaml`. */
-export function levelFiles(root: string | undefined, id: SchemaIdentity, configs: LevelConfigs): (ArtifactFile & { levelKind: LevelFileKind })[] {
+export function levelFiles(root: string | undefined, id: SchemaIdentity, configs: LevelConfigs, options: LevelFileOptions = {}): RenderedLevelFile[] {
+  const hierarchy = (kind: HierarchyLevelKind, level: "tenant" | "domain" | "product", body: object): RenderedLevelFile => {
+    const esc = options.esc ? escLevelKeys(kind, configs, options.esc.payloadFormat) : undefined;
+    return { path: levelFilePath(root, level, id), content: renderLevelFile(kind, body, esc?.keys), levelKind: kind, ...(esc?.problems.length ? { escProblems: esc.problems } : {}) };
+  };
   return [
-    { path: levelFilePath(root, "tenant", id), content: renderLevelFile("Tenant", configs.tenant), levelKind: "Tenant" as const },
-    { path: levelFilePath(root, "domain", id), content: renderLevelFile("Domain", configs.domain), levelKind: "Domain" as const },
-    { path: levelFilePath(root, "product", id), content: renderLevelFile("Product", configs.product), levelKind: "Product" as const },
+    hierarchy("Tenant", "tenant", configs.tenant),
+    hierarchy("Domain", "domain", configs.domain),
+    hierarchy("Product", "product", configs.product),
     { path: schemaConfigPath(root, id), content: renderLevelFile(configs.schema.kind, configs.schema.kind === "Event" ? { ...configs.schema, asyncapi: { source: "authored" } } : configs.schema), levelKind: configs.schema.kind },
   ];
 }

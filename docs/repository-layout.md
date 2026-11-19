@@ -120,3 +120,16 @@ A Git workflow with **Validate with the repository's Event Schema Central toolki
 `schemas/`, writes them into an isolated copy of the destination and runs its `validate`, evolution and product-manifest
 gates before the PR is created (`scripts/prepare-event-contract.py`). The destination toolkit must accept Super
 Schema-authored contracts; see `event-schema-central/docs/proposal-superschema-layout-alignment.md`.
+
+A level file the PR **creates** in such a repository also carries ESC's required keys, written after `kind`:
+
+| ESC key | Level | From |
+|---|---|---|
+| `displayName` | tenant, domain, product | the name |
+| `ownership.team` | domain, product | the product's owner team; for a domain, the deployed product's team, else another product's |
+| `criticalityTier` | product | the product tier, when its name ends in 1–4 (`TIER_2` → 2) |
+| `payload.schemaFormat` | product | the event's payload format |
+| `schemaPolicy` | product | `{ validity: FULL, compatibility: BACKWARD_TRANSITIVE }` |
+
+The preview is refused, naming each value, when a file it would create lacks one. An existing file keeps its own ESC keys:
+they are never managed keys of a merge.

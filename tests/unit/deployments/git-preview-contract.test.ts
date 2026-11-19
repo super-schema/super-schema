@@ -146,6 +146,51 @@ describe("layout files outside the version directory", () => {
   });
 });
 
+describe("Event Schema Central level keys", () => {
+  const P = "schemas/acme/identity/accounts";
+  const levels = { tenant: { name: "Acme" }, domain: { name: "Identity", ownerTeam: "identity-team" }, product: { name: "Accounts", owners: { team: "accounts-team" }, tier: "TIER_2" }, schema: { kind: "Event" as const } };
+  const eventBundle = (product = levels.product) => ({ ...freezeArtifact({ ...entity, tenant: "acme" }, "avro", { version: 3, status: "published", output: "{}", entityVersion: 2, generatedAt: "2026-11-10" }),
+    subjectKind: "event" as const, versionLabel: "1.0.0", format: "asyncapi", primaryFile: "asyncapi.yaml", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }],
+    layout: { levels: { ...levels, product }, eventFormat: "json-schema" as const } });
+  const run = (b = eventBundle()) => prepareDelivery({ id: "run", method: "git", bundle: b, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ eventContract: true }), revision: 1, environment: "staging" }, { authType: "none" });
+  const fileOf = (plan: Awaited<ReturnType<typeof run>>, path: string) => plan.files!.find((f) => f.path === path)?.content;
+
+  it("writes ESC's required keys into the level files the PR creates", async () => {
+    h.tree.mockResolvedValue([]);
+    h.event.mockImplementation(async (_c, plan: { files: unknown[] }) => ({ files: [], validation: [], seen: plan.files }));
+    const plan = await run();
+    expect(fileOf(plan, "schemas/acme/acme.tenant.yaml")).toBe("version: 1.0.0\nkind: Tenant\ndisplayName: Acme\nname: Acme\n");
+    expect(fileOf(plan, "schemas/acme/identity/identity.domain.yaml")).toContain("ownership:\n  team: identity-team\n");
+    expect(fileOf(plan, `${P}/accounts.product.yaml`)).toBe([
+      "version: 1.0.0", "kind: Product", "displayName: Accounts", "ownership:", "  team: accounts-team", "criticalityTier: 2",
+      "payload:", "  schemaFormat: application/schema+json;version=2020-12", "schemaPolicy:", "  validity: FULL", "  compatibility: BACKWARD_TRANSITIVE",
+      "name: Accounts", "owners:", "  team: accounts-team", "tier: TIER_2", "",
+    ].join("\n"));
+  });
+
+  it("refuses to create a product file without the values ESC requires, naming each one", async () => {
+    h.tree.mockResolvedValue([]);
+    await expect(run(eventBundle({ name: "Accounts", owners: { team: "" }, tier: "Gold" }))).rejects.toThrow(/owner team for product Accounts.*; .*criticality tier from 1 to 4 for product Accounts: the tier "Gold"/);
+  });
+
+  it("keeps an existing product file's own ESC keys and does not require the missing values", async () => {
+    const existing = { path: `${P}/accounts.product.yaml`, content: "version: 1.0.0\nkind: Product\ndisplayName: Accounts (ESC)\ncriticalityTier: 1\n" };
+    h.tree.mockResolvedValue([{ path: existing.path, sha: "s", type: "blob", mode: "100644" }]);
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => [existing].filter((f) => select(f.path)));
+    const plan = await run(eventBundle({ name: "Accounts", owners: { team: "" }, tier: "Gold" }));
+    const merged = fileOf(plan, existing.path)!;
+    expect(merged).toContain("displayName: Accounts (ESC)");
+    expect(merged).toContain("criticalityTier: 1");
+    expect(merged).not.toContain("schemaPolicy");
+  });
+
+  it("writes no ESC keys without Event Schema Central validation", async () => {
+    h.tree.mockResolvedValue([]);
+    const plan = await prepareDelivery({ id: "run", method: "git", bundle: eventBundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "staging" }, { authType: "none" });
+    expect(fileOf(plan, `${P}/accounts.product.yaml`)).not.toContain("displayName");
+  });
+});
+
 describe("generated code in Git PR plans", () => {
   const eventBundle = () => ({ ...bundle(), subjectKind: "event" as const, versionLabel: "1.2.0", format: "asyncapi", primaryFile: "asyncapi.yaml", files: [{ path: "asyncapi.json", content: "{}\n" }, { path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }] });
   const runner = { availability: vi.fn(), run: vi.fn(async () => ({ files: [{ path: "src/Main.java", content: "class Main {}\n" }], skippedBinary: [] })) };

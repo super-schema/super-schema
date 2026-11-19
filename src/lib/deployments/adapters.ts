@@ -38,7 +38,7 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
     // Event Schema Central catalogs live under `schemas/`; its gates validate the same layout-rendered files.
     if (input.settings.eventContract && (input.config.gitRoot ?? "schemas") !== "schemas") throw new DeliveryError("Event Schema Central validation requires the repository root schemas/");
     {
-      const layout = renderSchemaLayout(input.bundle, input.settings.contractVersion, input.settings.eventContract ? "schemas" : input.config.gitRoot);
+      const layout = renderSchemaLayout(input.bundle, input.settings.contractVersion, input.settings.eventContract ? "schemas" : input.config.gitRoot, { esc: !!input.settings.eventContract });
       validateFiles(layout.files);
       plan.files = layout.files;
       plan.validation.push(...layout.notes);
@@ -51,6 +51,9 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
         plan.validation.push(...generated.validation);
       }
       const blobs = new Set(existing.filter((f) => f.type === "blob").map((f) => f.path));
+      // Event Schema Central requires its keys in a level file this PR creates; an existing file keeps its own ESC keys.
+      const escProblems = layout.levelFiles.filter((l) => l.escProblems && !blobs.has(l.path)).flatMap((l) => l.escProblems!);
+      if (escProblems.length) throw new DeliveryError(escProblems.join("; "));
       // A destination version is immutable per target format: once this format's manifest exists there, only an identical
       // version-directory file set may be re-delivered. Level files and referenced contracts live outside it and are handled below.
       const versionFiles = plan.files.filter((f) => f.path.startsWith(`${root}/`));

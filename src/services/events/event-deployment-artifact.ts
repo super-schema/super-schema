@@ -107,6 +107,7 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
     logical: [{ path: logicalSourceName(schema, "event-source"), content: stringify(version.sourceDocument, { lineWidth: 0 }) }],
     files: inputs.files,
     eventMessages: inputs.messages,
+    eventFormat: inputs.format,
     notes,
   };
 }

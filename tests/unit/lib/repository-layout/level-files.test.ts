@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parse } from "yaml";
-import { renderLevelFile, mergeLevelFile, levelFiles, type LevelConfigs } from "@/lib/repository-layout";
+import { renderLevelFile, mergeLevelFile, levelFiles, escLevelKeys, criticalityTier, type LevelConfigs } from "@/lib/repository-layout";
 
 const configs: LevelConfigs = {
   tenant: { name: "Acme" },
@@ -43,5 +43,29 @@ describe("level files", () => {
   it("is byte-stable when the destination already holds the same content", () => {
     const rendered = renderLevelFile("Event", configs.schema);
     expect(mergeLevelFile(rendered, rendered, "Event", "s.yaml")).toBe(rendered);
+  });
+  it("parses criticality tiers that end in 1–4", () => {
+    expect(["TIER_1", "Tier 2", "3", "tier-4"].map(criticalityTier)).toEqual([1, 2, 3, 4]);
+    expect(["Gold", "TIER_5", "TIER_12", "", null, undefined].map(criticalityTier)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+  it("maps Super Schema settings to Event Schema Central's required keys and names what is missing", () => {
+    expect(escLevelKeys("Tenant", configs)).toEqual({ keys: { displayName: "Acme" }, problems: [] });
+    expect(escLevelKeys("Product", configs, "avro")).toEqual({ keys: { displayName: "OneSCM", ownership: { team: "onescm" }, criticalityTier: 1, payload: { schemaFormat: "application/vnd.apache.avro+json;version=1.9.0" }, schemaPolicy: { validity: "FULL", compatibility: "BACKWARD_TRANSITIVE" } }, problems: [] });
+    const domain = escLevelKeys("Domain", configs);
+    expect(domain.keys).toEqual({ displayName: "Compliance" });
+    expect(domain.problems).toEqual(["Event Schema Central requires an owner team for domain Compliance: set the owner team of one of its products"]);
+    expect(escLevelKeys("Product", { ...configs, product: { name: "P", tier: null } }).problems).toEqual([
+      "Event Schema Central requires an owner team for product P: set it in the product settings",
+      "Event Schema Central requires a criticality tier from 1 to 4 for product P: set its tier",
+      "Event Schema Central requires the payload format of product P; only an event delivery sets it",
+    ]);
+  });
+  it("renders ESC keys after kind and never as managed keys of a merge", () => {
+    const files = levelFiles("schemas", id, { ...configs, domain: { ...configs.domain, ownerTeam: "compliance" } }, { esc: { payloadFormat: "json-schema" } });
+    expect(parse(files[1].content)).toEqual({ version: "1.0.0", kind: "Domain", displayName: "Compliance", ownership: { team: "compliance" }, name: "Compliance", description: "Compliance portfolio", policyTemplate: { classification: "restricted" } });
+    expect(files[1].escProblems).toBeUndefined();
+    const existing = "version: 1.0.0\nkind: Domain\ndisplayName: Kept\n";
+    expect(parse(mergeLevelFile(existing, files[1].content, "Domain", files[1].path))).toMatchObject({ displayName: "Kept", name: "Compliance" });
+    expect(parse(mergeLevelFile(existing, files[1].content, "Domain", files[1].path))).not.toHaveProperty("ownership");
   });
 });
