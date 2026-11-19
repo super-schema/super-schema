@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import Copy from "lucide-react/icons/copy";
 import { toast } from "sonner";
@@ -9,10 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { fileDiff } from "@/lib/deployments/file-diff";
-import { groupPlanFiles, isGeneratorGroup, sourceFormatFor } from "@/lib/deployments/file-groups";
+import { generatorFolders, groupPlanFiles, isGeneratorGroup, sourceFormatFor } from "@/lib/deployments/file-groups";
+import { buildFileTree, filterFileTree, type FileTreeFolder, type FileTreeNode } from "@/lib/deployments/file-tree";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import ChevronRight from "lucide-react/icons/chevron-right";
+import FileIcon from "lucide-react/icons/file";
+import Folder from "lucide-react/icons/folder";
+import FolderOpen from "lucide-react/icons/folder-open";
+import SquareDot from "lucide-react/icons/square-dot";
+import SquarePlus from "lucide-react/icons/square-plus";
 import type { PreparedPlan } from "@/lib/deployments/contracts";
 
 const DetailPanel = dynamic(() => import("@/components/custom/SchemaWorkbench/DetailPanel").then((module) => module.DetailPanel), { loading: () => <p role="status" className="p-4 text-sm text-muted-foreground">Loading file content…</p> });
@@ -29,37 +35,58 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
   const generated = groups.filter(isGeneratorGroup);
   const generatedCount = generated.reduce((n, g) => n + g.files.length, 0);
   const common = commonDirectory(files.map((f) => f.path));
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => Object.fromEntries(groups.map((g) => [g.key, g.files.length > 50])));
+  const generatorDirs = useMemo(() => generatorFolders(files), [files]);
+  const tree = useMemo(() => buildFileTree(files.map((f) => f.path), common, (p) => generatorDirs.has(p)), [files, common, generatorDirs]);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
-  const statusOf = (p: string) => plan.fileChanges?.find((entry) => entry.path === p)?.status;
-  const visible = (file: { path: string }) => (!filter.trim() || file.path.toLowerCase().includes(filter.trim().toLowerCase())) && (!changedOnly || statusOf(file.path) !== "unchanged");
+  const statuses = useMemo(() => new Map(plan.fileChanges?.map((entry) => [entry.path, entry.status])), [plan.fileChanges]);
+  const query = filter.trim().toLowerCase();
+  const shownTree = useMemo(() => query || changedOnly ? filterFileTree(tree, (p) => (!query || p.toLowerCase().includes(query)) && (!changedOnly || statuses.get(p) !== "unchanged")) : tree, [tree, query, changedOnly, statuses]);
+  // Large folders start closed unless they hold the selected file; a filter opens every folder so matches are visible.
+  const isOpen = (folder: FileTreeFolder) => !!query || (toggled[folder.path] ?? !(folder.fileCount > 50 && !selected?.path.startsWith(`${folder.path}/`)));
+  const renderNode = (node: FileTreeNode, depth: number): ReactNode => {
+    const indent = { paddingLeft: `${depth * 0.625 + 0.25}rem` };
+    if (node.kind === "folder") {
+      const open = isOpen(node);
+      const generator = generatorDirs.get(node.path);
+      return <li key={node.path} className="flex min-w-0 flex-col">
+        <Button variant="ghost" size="sm" className="h-7 w-full min-w-0 justify-start gap-1 pr-1 text-xs font-normal aria-expanded:bg-transparent hover:aria-expanded:bg-muted dark:hover:aria-expanded:bg-muted/50" style={indent} aria-expanded={open} title={node.path} onClick={() => setToggled((t) => ({ ...t, [node.path]: !open }))}>
+          <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden="true" />
+          {open ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          <span className="min-w-0 truncate font-mono">{node.name}</span>
+          {generator && <span className="min-w-0 truncate text-[10px] text-muted-foreground" title={generator}>{generator}</span>}
+          <span className="ml-auto shrink-0 pl-1 text-[10px] text-muted-foreground">{node.fileCount}</span>
+        </Button>
+        {open && <ul className="flex flex-col">{node.children.map((child) => renderNode(child, depth + 1))}</ul>}
+      </li>;
+    }
+    const status = statuses.get(node.path);
+    const current = node.path === selected?.path;
+    return <li key={node.path} className="min-w-0">
+      <Button variant="ghost" size="sm" className={cn("h-7 w-full min-w-0 justify-start gap-1 pr-1 text-xs font-normal", current && "bg-accent text-accent-foreground")} style={indent} aria-current={current ? "true" : undefined} title={node.path} onClick={() => setPath(node.path)}>
+        <span className="size-3.5 shrink-0" aria-hidden="true" />
+        <FileIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 truncate font-mono">{node.name}</span>
+        <StatusIcon status={status} />
+      </Button>
+    </li>;
+  };
   return <div className="flex min-w-0 flex-col gap-4" data-testid="git-pr-preview">
     <div className="flex min-w-0 flex-col gap-2"><p className="break-words text-sm font-medium" data-testid="git-preview-title">{plan.settings.title}</p><p className="break-all text-sm text-muted-foreground">{plan.connectionConfig.url}</p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="outline">{plan.connectionConfig.baseBranch}</Badge><span>←</span><span className="break-all font-mono">{plan.branch}</span><span>Base {plan.baseSha?.slice(0, 12)}</span>{generated.length ? <span>{`${files.length} files${count !== undefined ? ` · ${count} changed` : ""} · schema ${files.length - generatedCount} · generated ${generatedCount} (${generated.length} ${generated.length === 1 ? "generator" : "generators"})`}</span> : <span>{files.length} files{count !== undefined ? ` · ${count} changed` : ""}</span>}</div>
     </div>
-    {!files.length ? <p role="alert" className="text-sm text-destructive">The Git preview has no prepared files. Validate the workflow again.</p> : <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[minmax(14rem,0.35fr)_minmax(0,1fr)]">
+    {!files.length ? <p role="alert" className="text-sm text-destructive">The Git preview has no prepared files. Validate the workflow again.</p> : <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[minmax(18rem,0.42fr)_minmax(0,1fr)]">
       <nav aria-label="Files in Git PR" className="flex min-w-0 flex-col gap-2 border-b border-border bg-muted/15 p-2 lg:border-r lg:border-b-0">
-        {common && <p className="break-all px-1 font-mono text-[11px] text-muted-foreground" title="Common folder of every file in this PR">{common}/</p>}
-        {(generated.length > 0 || files.length > 10) && <div className="flex flex-col gap-1.5 px-1">
+        {common && <p className="px-1 font-mono text-[11px] leading-snug text-muted-foreground" title="Common folder of every file in this PR" data-testid="git-tree-root"><PathText path={`${common}/`} /></p>}
+        {files.length > 10 && <div className="flex flex-col gap-1.5 px-1">
           <Input aria-label="Filter paths" placeholder="Filter paths…" className="h-7 text-xs" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {plan.fileChanges && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />Changed only</label>}
         </div>}
-        <ul className="flex max-h-[32rem] flex-col gap-1 overflow-y-auto">{groups.map((group) => {
-          const shown = group.files.filter(visible);
-          if (!shown.length && groups.length > 1) return null;
-          const open = !collapsed[group.key] || !!filter.trim();
-          return <li key={group.key} className="flex min-w-0 flex-col gap-1">
-            {groups.length > 1 && <Button variant="ghost" size="sm" className="h-auto justify-start gap-1 px-1 py-1 text-left text-xs font-semibold whitespace-normal" aria-expanded={open} onClick={() => setCollapsed((c) => ({ ...c, [group.key]: open }))}><ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} aria-hidden="true" />{group.label} — {group.files.length}</Button>}
-            {open && <ul className="flex flex-col gap-1">{shown.map((file) => {
-              const status = statusOf(file.path);
-              return <li key={file.path}><Button variant={file.path === selected?.path ? "outline" : "ghost"} className="h-auto w-full min-w-0 justify-start py-2 whitespace-normal" aria-current={file.path === selected?.path ? "true" : undefined} onClick={() => setPath(file.path)}><span className="flex min-w-0 flex-1 flex-col items-start gap-1"><span className="break-all text-left font-mono text-xs">{common ? file.path.slice(common.length + 1) : file.path}</span><Badge variant={status === "added" ? "success" : status === "modified" ? "warning" : "outline"}>{status ?? "planned"}</Badge></span></Button></li>;
-            })}</ul>}
-          </li>;
-        })}</ul>
+        {shownTree.length ? <ul className="flex max-h-[36rem] flex-col overflow-y-auto" data-testid="git-file-tree">{shownTree.map((node) => renderNode(node, 0))}</ul> : <p className="px-1 text-xs text-muted-foreground">No files match.</p>}
       </nav>
       {selected && <div className="flex min-w-0 flex-col gap-3 p-3">
-        <div className="flex min-w-0 items-start justify-between gap-2"><p className="min-w-0 break-all font-mono text-xs" data-testid="git-selected-path">{selected.path}</p><Button variant="ghost" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(selected.content); toast.success("File content copied"); } catch { toast.error("Could not copy file content"); } }}><Copy data-icon="inline-start" />Copy</Button></div>
+        <div className="flex min-w-0 items-start justify-between gap-2"><p className="min-w-0 font-mono text-xs" data-testid="git-selected-path" title={selected.path}><PathText path={selected.path} emphasizeName /></p><Button variant="ghost" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(selected.content); toast.success("File content copied"); } catch { toast.error("Could not copy file content"); } }}><Copy data-icon="inline-start" />Copy</Button></div>
         <Tabs defaultValue="content" className="min-w-0"><TabsList variant="line" aria-label="File preview"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="changes" disabled={!change}>Changes</TabsTrigger></TabsList>
           <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly format={sourceFormatFor(selected.path)} /></TabsContent>
           <TabsContent value="changes" className="min-w-0">
@@ -85,4 +112,17 @@ function commonDirectory(paths: string[]): string {
   let n = 0;
   while (n < first.length && split.every((parts) => parts[n] === first[n])) n++;
   return first.slice(0, n).join("/");
+}
+
+/** A path that wraps only at `/` boundaries; the file name can be emphasised so it stands out from its folders. */
+function PathText({ path, emphasizeName = false }: { path: string; emphasizeName?: boolean }) {
+  const parts = path.split("/");
+  const name = parts.pop() ?? "";
+  return <>{parts.map((part, i) => <span key={i} className={emphasizeName ? "text-muted-foreground" : undefined}>{part}/<wbr /></span>)}<span className={emphasizeName ? "font-semibold text-foreground" : undefined}>{name}</span></>;
+}
+
+function StatusIcon({ status }: { status?: "added" | "modified" | "unchanged" }) {
+  if (status === "added") return <span className="ml-auto flex shrink-0 pl-1" title="Added"><SquarePlus className="size-3.5 text-success" aria-hidden="true" /><span className="sr-only">added</span></span>;
+  if (status === "modified") return <span className="ml-auto flex shrink-0 pl-1" title="Modified"><SquareDot className="size-3.5 text-warning" aria-hidden="true" /><span className="sr-only">modified</span></span>;
+  return null;
 }

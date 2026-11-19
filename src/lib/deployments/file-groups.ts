@@ -68,3 +68,9 @@ export function sourceFormatFor(path: string): string | undefined {
   if (SOURCE.test(path)) return "source-code";
   return undefined;
 }
+
+/** Output folder of each generator in the plan (`…/generated/<id>`, no trailing slash) mapped to its display label. */
+export function generatorFolders(files: readonly ArtifactFile[]): Map<string, string> {
+  const found = readManifest(files);
+  return new Map((found?.manifest.generators ?? []).map((g) => [`${found!.root}${g.dir}`, generatorLabel(g)]));
+}

@@ -11,7 +11,8 @@ const plan = { settings: WorkflowSettingsSchema.parse({ title: "Publish exact ar
 it("shows every prepared path and exact selected file content", async () => {
   render(<GitPrPreview plan={plan} />);
   const files = screen.getByRole("navigation", { name: "Files in Git PR" });
-  expect(within(files).getByText("schemas/account.avsc")).toBeInTheDocument();
+  expect(within(files).getByRole("button", { name: /schemas/ })).toHaveAttribute("aria-expanded", "true");
+  expect(within(files).getByText("account.avsc")).toBeInTheDocument();
   expect(within(files).getByText("product-manifest.json")).toBeInTheDocument();
   expect(await screen.findByTestId("readonly-file-content")).toHaveTextContent('{"name":"Account"}');
   expect(screen.getByTestId("git-preview-title")).toHaveTextContent("Publish exact artifacts");
@@ -45,30 +46,35 @@ describe("grouped generated code", () => {
     render(<GitPrPreview plan={groupedPlan} />);
     expect(screen.getByText("52 files · 49 changed · schema 3 · generated 49 (2 generators)")).toBeInTheDocument();
   });
-  it("lists files in collapsible groups per generator", () => {
+  it("shows files as a folder tree below the shared version folder, labelling generator folders", () => {
     render(<GitPrPreview plan={groupedPlan} />);
     const nav = screen.getByRole("navigation", { name: "Files in Git PR" });
-    const zen = within(nav).getByRole("button", { name: /Java · Code generator \(provider\) — 30/ });
-    expect(zen).toHaveAttribute("aria-expanded", "true");
-    expect(within(nav).getByText("generated/code/src/C0.java")).toBeInTheDocument();
-    fireEvent.click(zen);
-    expect(zen).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).queryByText("generated/code/src/C0.java")).not.toBeInTheDocument();
+    expect(within(nav).getByTestId("git-tree-root")).toHaveTextContent(`${root}/`);
+    expect(within(nav).getByRole("button", { name: /^\.superschema/ })).toBeInTheDocument();
+    const code = within(nav).getByRole("button", { name: /^code.*Java · Code generator \(provider\).*30$/ });
+    expect(code).toHaveAttribute("aria-expanded", "true");
+    // `src` is the only folder inside `code`, so it is shown alone (not merged into the labelled generator folder).
+    expect(within(nav).getByRole("button", { name: /^src30$/ })).toBeInTheDocument();
+    expect(within(nav).getByText("C0.java")).toHaveAttribute("class", expect.stringContaining("truncate"));
+    expect(within(nav).getByText("C0.java").closest("button")).toHaveAttribute("title", `${root}/generated/code/src/C0.java`);
+    fireEvent.click(code);
+    expect(code).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByText("C0.java")).not.toBeInTheDocument();
   });
-  it("collapses groups with more than 50 files by default", () => {
+  it("collapses folders with more than 50 files by default", () => {
     const many = Array.from({ length: 51 }, (_, i) => ({ path: `${root}/generated/modelina-typescript/X${i}.ts`, content: "" }));
     render(<GitPrPreview plan={{ ...plan, files: [...schema, ...many], fileChanges: undefined }} />);
-    expect(screen.getByRole("button", { name: /TypeScript models · Modelina — 51/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /^generated\/modelina-typescript.*51$/ })).toHaveAttribute("aria-expanded", "false");
   });
   it("filters by path and shows changed files only", () => {
     render(<GitPrPreview plan={groupedPlan} />);
     const nav = screen.getByRole("navigation", { name: "Files in Git PR" });
     fireEvent.change(screen.getByLabelText("Filter paths"), { target: { value: "M1" } });
-    expect(within(nav).getByText("generated/modelina-typescript/M1.ts")).toBeInTheDocument();
-    expect(within(nav).queryByText("generated/code/src/C0.java")).not.toBeInTheDocument();
+    expect(within(nav).getByText("M1.ts")).toBeInTheDocument();
+    expect(within(nav).queryByText("C0.java")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Filter paths"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Changed only" }));
     expect(within(nav).queryByText("asyncapi.yaml")).not.toBeInTheDocument();
-    expect(within(nav).getByText("generated/modelina-typescript/M0.ts")).toBeInTheDocument();
+    expect(within(nav).getByText("M0.ts")).toBeInTheDocument();
   });
 });
