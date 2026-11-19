@@ -10,10 +10,10 @@
     "@asyncapi/nodejs-ws-template": "0.10.0",
     "@asyncapi/java-spring-template": "1.6.0",
     "@asyncapi/java-spring-cloud-stream-template": "0.13.0",
-    "@asyncapi/python-paho-template": "0.2.15",
-    "@asyncapi/go-watermill-template": "0.2.79",
+    "@asyncapi/python-paho-template": "0.2.13",
+    "@asyncapi/go-watermill-template": "0.2.75",
     "@asyncapi/dotnet-rabbitmq-template": "1.0.0",
-    "@asyncapi/ts-nats-template": "0.10.4",
+    "@asyncapi/ts-nats-template": "0.10.3",
     "@asyncapi/html-template": "3.0.0",
     "@asyncapi/markdown-template": "1.6.6"
   }

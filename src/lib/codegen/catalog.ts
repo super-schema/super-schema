@@ -86,10 +86,10 @@ const DEFINITIONS: Def[] = [
   template("nodejs-ws", "Node.js WebSockets", "Node.js", "@asyncapi/nodejs-ws-template", "0.10.0", [server]),
   template("java-spring", "Java Spring Boot", "Java", "@asyncapi/java-spring-template", "1.6.0", [pkg("javaPackage", "Java package", "java")]),
   template("java-spring-cloud-stream", "Java Spring Cloud Stream", "Java", "@asyncapi/java-spring-cloud-stream-template", "0.13.0", [pkg("javaPackage", "Java package", "java")]),
-  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.15", []),
-  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.79", [text("moduleName", "Go module", "example.com/events")]),
+  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.13", []),
+  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.75", [text("moduleName", "Go module", "example.com/events")]),
   template("dotnet-rabbitmq", ".NET RabbitMQ", "C#", "@asyncapi/dotnet-rabbitmq-template", "1.0.0", [server]),
-  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.4", []),
+  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
   template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
   template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
   // The code generator: payload model classes (each shared entity in its owner's package) plus the Spring Cloud Stream

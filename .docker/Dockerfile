@@ -41,7 +41,7 @@ RUN apk add --no-cache nodejs npm bash
 WORKDIR /src
 COPY tools/codegen ./tools/codegen
 COPY scripts/install-codegen-toolkit.sh ./scripts/install-codegen-toolkit.sh
-RUN ./scripts/install-codegen-toolkit.sh /opt/codegen --node-if-locked
+RUN ./scripts/install-codegen-toolkit.sh /opt/codegen
 
 # Stage 5: Production runtime
 # KNOWN GAP (KD-040, docs/auth-ops.md): the standalone output below carries @typespec/compiler and NO emitter package and no

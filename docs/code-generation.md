@@ -96,10 +96,12 @@ CODEGEN_TOOLKIT=/opt/codegen npx vitest run tests/integration/codegen   # smoke-
 - ZenWave: `tools/codegen/zenwave/pom.xml`, resolved into `<toolkit>/zenwave/lib`. Runtime needs a JRE 17+ on `PATH`.
   The install calls `maven-dependency-plugin` fully qualified, because a bare `dependency:` prefix can resolve to an unrelated
   legacy plugin through `settings.xml` plugin groups.
-- Node generators install only from the committed `tools/codegen/package-lock.json` (`npm ci`); without it the script stops.
-  Create it with `npm install --package-lock-only --ignore-scripts` in `tools/codegen` and commit it.
-- `--skip-node` / `--skip-zenwave` install a subset; `--node-if-locked` (used by the image) skips the Node part with a
-  warning when there is no lockfile. Maven resolves the ZenWave classpath with strict checksums (`-C`).
+- Node generators install only from the committed `tools/codegen/package-lock.json` (`npm ci`), which pins every transitive
+  version. To change a version, edit `tools/codegen/package.json` and `src/lib/codegen/catalog.ts` together, run
+  `npm install --package-lock-only --ignore-scripts` in `tools/codegen`, then point its URLs at the public registry with
+  `node scripts/lockfile-registry.mjs --file tools/codegen/package-lock.json --registry https://registry.npmjs.org` before
+  committing (a mirror host must never be committed; `npm ci` maps the public host to your configured registry).
+- `--skip-node` / `--skip-zenwave` install a subset. Maven resolves the ZenWave classpath with strict checksums (`-C`).
 - The Docker image builds the toolkit in a `codegen` stage, adds a headless JRE and sets `CODEGEN_TOOLKIT=/opt/codegen`.
 
 ## Limits and settings

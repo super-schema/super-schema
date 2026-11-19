@@ -5,25 +5,18 @@
 #     time only, strict checksums; the runtime needs just a JRE 17+).
 # Generation never touches the network: everything is resolved here.
 set -euo pipefail
-dest="${1:?usage: install-codegen-toolkit.sh <absolute-dest-dir> [--skip-node] [--node-if-locked] [--skip-zenwave]}"
+dest="${1:?usage: install-codegen-toolkit.sh <absolute-dest-dir> [--skip-node] [--skip-zenwave]}"
 shift || true
-skip_node=false; skip_zenwave=false; node_if_locked=false
-for flag in "$@"; do case "$flag" in --skip-node) skip_node=true ;; --node-if-locked) node_if_locked=true ;; --skip-zenwave) skip_zenwave=true ;; *) echo "unknown flag $flag" >&2; exit 2 ;; esac; done
+skip_node=false; skip_zenwave=false
+for flag in "$@"; do case "$flag" in --skip-node) skip_node=true ;; --skip-zenwave) skip_zenwave=true ;; *) echo "unknown flag $flag" >&2; exit 2 ;; esac; done
 case "$dest" in /*) ;; *) echo "dest must be an absolute path" >&2; exit 2 ;; esac
 here="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$dest"
 
-# --node-if-locked (image builds): without a committed lockfile the Node generators are skipped with a warning. They are
-# unverified then and not offered anyway (src/lib/codegen/catalog.ts), so the image still builds with ZenWave.
-if [ "$node_if_locked" = true ] && [ ! -f "$here/tools/codegen/package-lock.json" ]; then
-  echo "warning: tools/codegen/package-lock.json is missing; skipping the Node generators" >&2
-  skip_node=true
-fi
-
 if [ "$skip_node" = false ]; then
   # Every transitive version is pinned by the committed lockfile; never resolve versions at install time.
   if [ ! -f "$here/tools/codegen/package-lock.json" ]; then
-    echo "tools/codegen/package-lock.json is missing: run 'npm install --package-lock-only --ignore-scripts' in tools/codegen, commit it, then rerun (or pass --skip-node)" >&2
+    echo "tools/codegen/package-lock.json is missing: see docs/code-generation.md to regenerate it (or pass --skip-node)" >&2
     exit 1
   fi
   cp "$here/tools/codegen/package.json" "$here/tools/codegen/package-lock.json" "$dest/"
