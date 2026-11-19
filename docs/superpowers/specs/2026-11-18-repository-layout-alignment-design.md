@@ -3,6 +3,12 @@
 Status: proposed · 2026-11-18
 Companion: `event-schema-central/docs/proposal-superschema-layout-alignment.md`
 
+> **Events amended** by [2026-11-18-event-version-inputs-design.md](2026-11-18-event-version-inputs-design.md):
+> event version directories now hold input files (payload per message, `<event>.metadata.yaml`, examples) beside
+> `generated/<event>.event.yaml`; one event = one topic (≤ 1 channel) with N messages; `x-superschema-payload`,
+> event-side entity reference contracts and the tenant `eventAuthoring.singleChannel` setting are dropped. The event
+> rows below are superseded.
+
 ## Goal
 
 Every file Super Schema writes to Git — deployment PRs (entity and event) and GitOps
