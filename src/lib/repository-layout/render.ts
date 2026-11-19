@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
-import type { EventManifestMessage, EventPayloadFormat } from "./event-inputs";
+import type { EventManifestMessage } from "./event-inputs";
 import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
 import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
@@ -26,8 +26,6 @@ export type LayoutContext = {
   references?: ReferenceContext[];
   /** Events: the messages behind the input files of `files` (payload, metadata, examples, `generated/<event>.event.yaml`). */
   eventMessages?: EventManifestMessage[];
-  /** Events: the one payload format of the topic (Event Schema Central's product `payload.schemaFormat`). */
-  eventFormat?: EventPayloadFormat;
   /** Preview warnings found while the context was built. */
   notes?: string[];
 };
@@ -35,8 +33,7 @@ export type RenderedReference = { entityId: string; versionRoot: string; payload
 export type RenderedLayout = {
   files: ArtifactFile[];
   versionRoot: string;
-  /** `escProblems`: Event Schema Central keys this file lacks; refused only when the PR creates the file. */
-  levelFiles: { path: string; kind: LevelFileKind; escProblems?: string[] }[];
+  levelFiles: { path: string; kind: LevelFileKind }[];
   references: RenderedReference[];
   notes: string[];
 };
@@ -75,8 +72,7 @@ function payloadOf(format: string, files: readonly ArtifactFile[], file: Artifac
   return file.content;
 }
 
-/** `options.esc`: the workflow validates with an Event Schema Central toolkit, so hierarchy files carry ESC's required keys. */
-export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitRoot?: string, options: { esc?: boolean } = {}): RenderedLayout {
+export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitRoot?: string): RenderedLayout {
   const e = bundle.entity;
   const identity: SchemaIdentity = { tenant: e.tenant, domain: e.domain, product: e.product, schema: e.schema };
   const versionRoot = versionDir(gitRoot, identity, version);
@@ -163,7 +159,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     }, null, 2) + "\n",
   });
 
-  const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels, options.esc ? { esc: { payloadFormat: layout.eventFormat } } : {}) : [];
+  const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
   for (const l of levels) out.push({ path: l.path, content: l.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
   // Last write wins (level files are pushed last), so the root's level file replaces a colliding entry.
@@ -171,7 +167,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
   return {
     files: unique.toSorted((a, b) => a.path.localeCompare(b.path)),
     versionRoot,
-    levelFiles: levels.map((l) => ({ path: l.path, kind: l.levelKind, ...(l.escProblems ? { escProblems: l.escProblems } : {}) })),
+    levelFiles: levels.map((l) => ({ path: l.path, kind: l.levelKind })),
     references: rendered,
     notes,
   };

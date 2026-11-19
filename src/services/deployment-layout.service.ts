@@ -10,14 +10,13 @@ import { DeliveryError } from "@/lib/deployments/contracts";
 export async function loadLevelConfigs(subject: { tenantId: string; domainId: string; productId: string; kind: "Entity" | "Event"; entityId?: string; eventSpecId?: string }): Promise<LevelConfigs> {
   const [tenant, domain, product, overrides] = await Promise.all([
     prisma.tenant.findUniqueOrThrow({ where: { id: subject.tenantId }, select: { name: true, description: true } }),
-    // `products`: Event Schema Central requires a domain owner team; the deployed product's team wins, else another product's.
-    prisma.domain.findUniqueOrThrow({ where: { id: subject.domainId }, select: { name: true, description: true, policyTemplate: true, products: { where: { ownerTeam: { not: null } }, select: { ownerTeam: true }, orderBy: { createdAt: "asc" }, take: 1 } } }),
+    prisma.domain.findUniqueOrThrow({ where: { id: subject.domainId }, select: { name: true, description: true, policyTemplate: true } }),
     prisma.product.findUniqueOrThrow({ where: { id: subject.productId }, select: { name: true, description: true, ownerTeam: true, engineeringLead: true, manager: true, tier: { select: { name: true } } } }),
     prisma.codegenPackageOverride.findMany({ where: subject.eventSpecId ? { eventSpecId: subject.eventSpecId } : { entityId: subject.entityId ?? "" }, select: { language: true, packageName: true }, orderBy: { language: "asc" } }),
   ]);
   return {
     tenant: { name: tenant.name, description: tenant.description },
-    domain: { name: domain.name, description: domain.description, policyTemplate: domain.policyTemplate ?? undefined, ownerTeam: product.ownerTeam?.trim() || domain.products.find((p) => p.ownerTeam?.trim())?.ownerTeam },
+    domain: { name: domain.name, description: domain.description, policyTemplate: domain.policyTemplate ?? undefined },
     product: { name: product.name, description: product.description, owners: { team: product.ownerTeam, engineeringLead: product.engineeringLead, manager: product.manager }, tier: product.tier?.name },
     schema: { kind: subject.kind, codegen: { packages: Object.fromEntries(overrides.map((o) => [o.language, o.packageName])) } },
   };

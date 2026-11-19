@@ -41,7 +41,7 @@ consolidated AsyncAPI document built from the same published event.
 ```text
 schemas/                                        # workflow gitRoot = repository catalog root
   <tenant>/
-    <tenant>.tenant.yaml                        # tenant settings (ESC keys + Super Schema keys, merged)
+    <tenant>.tenant.yaml                        # tenant settings (Super Schema keys; ESC reads them)
     <domain>/
       <domain>.domain.yaml                      # domain settings: displayName, ownership (+ Super Schema keys)
       <product>/
@@ -77,7 +77,7 @@ schemas/                                        # workflow gitRoot = repository 
 
 | File | Kind | Written from | Purpose and consumer |
 |---|---|---|---|
-| `<tenant>.tenant.yaml`, `<domain>.domain.yaml`, `<product>.product.yaml` | level config | tenant, domain and product settings | Ownership, tier and inherited policy. Merged: Super Schema replaces only the keys it manages. For ESC repositories it also maps its values to ESC's required keys (see *Level files for ESC*). |
+| `<tenant>.tenant.yaml`, `<domain>.domain.yaml`, `<product>.product.yaml` | level config | tenant, domain and product settings | Ownership, tier and inherited policy. Merged: Super Schema replaces only the keys it manages. Super Schema keys are primary; ESC reads them (see *Level files: Super Schema keys are primary*). |
 | `<event>/<event>.yaml` | topic config | event | `kind: Event`, `asyncapi.source: authored` and `codegen.packages`. ESC's `infra` and `routing` keys are kept. The future infrastructure workflow writes them. |
 | `<event>.schema.<ext>` / `<event>.<message>.schema.<ext>` | **input** | pinned payload entity version, from the published `resolvedSpec`, in the event's format, closure inlined | The data contract of each message. Evolution checks compare it version to version by message key. It is the future registry subject content. |
 | `<event>[.<message>].headers.schema.json` | **input**, optional | the message's `headers` entity pin | Application headers that are not CloudEvents attributes. They are a JSON Schema object (AsyncAPI requires it) and must not use the `ce_` prefix. ESC stores them and does not validate them. |
@@ -202,11 +202,11 @@ key comes from `x-superschema-input` in the generated document. File names are n
 
 ```text
 schemas/acme/
-  acme.tenant.yaml                                   # merged: displayName (ESC) + name (Super Schema); codegen is chosen per PR
+  acme.tenant.yaml                                   # name, description (Super Schema keys; ESC reads name as its displayName)
   identity/
     identity.domain.yaml
     accounts/
-      accounts.product.yaml                            # payload.schemaFormat: application/schema+json;version=2020-12
+      accounts.product.yaml                            # name, owners, tier (ESC derives the payload format from the event)
       account-activation-decision-event/
         account-activation-decision-event.yaml         # kind: Event, asyncapi.source: authored
         1.0.0_snapshot/
@@ -279,19 +279,21 @@ components:
       x-superschema-entity: { name: AccountClosedData, version: 1.0.0 }
 ```
 
-## Level files for ESC
+## Level files: Super Schema keys are primary (revised 2026-11-19)
 
-ESC requires keys that Super Schema does not manage today (`configuration.py:41-50`, `validation.py:143-182`). When
-the workflow validates with an ESC toolkit and Super Schema **creates** a level file, it writes these keys. Existing
-files are merged and their ESC keys are kept.
+Super Schema's spec is the source of truth for every key it writes. Super Schema does **not** write ESC's names
+next to its own. ESC reads Super Schema's keys and changes its toolkit where it needs to (proposal change 5). When ESC
+needs a concept Super Schema does not model, Super Schema adds it as a key of its own and ESC reads that key.
 
-| ESC key | From |
-|---|---|
-| `displayName` (all levels) | `name` |
-| `ownership.team` (domain, product) | product `owners.team`; for a domain, the first product's team, else the preview refuses |
-| `criticalityTier` (product, integer 1–4) | product `tier` (stored as a string today; parsed, else the preview refuses) |
-| `payload.schemaFormat` (product) | the event's payload format (D4) |
-| `schemaPolicy` (product) | `{ validity: FULL, compatibility: BACKWARD_TRANSITIVE }` |
+| ESC concept | Super Schema key ESC reads | Status |
+|---|---|---|
+| `displayName` (all levels) | `name` | ESC maps |
+| `ownership.team` (domain, product) | product `owners.team`; a domain has no owner in Super Schema | ESC maps; domain ownership becomes optional in ESC or ESC derives it from its products |
+| `criticalityTier` (product, integer 1–4) | product `tier` (`TIER_1` … `TIER_4`) | ESC maps the tier name |
+| `payload.schemaFormat` (product) | the payload input files of each event version (D4) | ESC derives it per event, not per product |
+| `schemaPolicy` (product) | none yet | New concept: candidate Super Schema key; until then ESC applies its default |
+
+The workflow never refuses a preview over an ESC-only key.
 
 ## Tenant identity (prerequisite for ESC repositories)
 
@@ -365,8 +367,8 @@ of `acme`.
      - a `contentType` that contradicts the payload format;
      - the tenant slug `default`;
      - a `cloudEventsSource` set while ESC validation is on (open question 1).
-6. **Level files** (`src/lib/repository-layout/level-files.ts`). Add the ESC key mapping when ESC validation is on, and
-   write `asyncapi.source: authored` into `<event>.yaml`.
+6. **Level files** (`src/lib/repository-layout/level-files.ts`). Write `asyncapi.source: authored` into `<event>.yaml`.
+   No ESC key mapping: ESC reads Super Schema's keys (see *Level files: Super Schema keys are primary*).
 7. **Validator** (`scripts/gitops-validate.ts`, `scripts/verify-gitops-validator.mjs`). Add the consistency rules and
    Event fixtures with one and with two messages, plus the 1 → 2 → 1 transitions.
 8. **ESC adapter** (`scripts/prepare-event-contract.py`). Unchanged entry points; it now sees the metadata and
