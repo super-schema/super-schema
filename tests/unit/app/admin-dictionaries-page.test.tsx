@@ -7,6 +7,7 @@ import { signInAs, tenantMember } from "../../helpers/access-mocks";
 const h = vi.hoisted(() => ({
   activeTenant: vi.fn(),
   overview: vi.fn(),
+  fieldsPage: vi.fn(),
   install: vi.fn(),
   uninstall: vi.fn(),
   createAttr: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("@/lib/active-tenant", async () => {
 });
 vi.mock("@/app/(dashboard)/admin/settings/dictionaries/actions", () => ({
   dictionariesOverviewAction: h.overview,
+  fieldDictionaryPageAction: h.fieldsPage,
   installPackAction: h.install,
   uninstallPackAction: h.uninstall,
   createAttributeAction: h.createAttr,
@@ -55,7 +57,8 @@ const packRow = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.activeTenant.mockResolvedValue("tenant-1");
-  h.overview.mockResolvedValue({ data: { fields: [], attributes: [], packs: [pack(false)] } });
+  h.overview.mockResolvedValue({ data: { attributes: [], packs: [pack(false)] } });
+  h.fieldsPage.mockResolvedValue({ data: { items: [], total: 0, page: 1, pageSize: 25, q: "", usage: {} } });
 });
 afterEach(cleanup);
 
@@ -92,7 +95,7 @@ describe("the dictionaries admin page", () => {
   it("shows a usage count per field entry and a drawer listing the fields with their drift, linked to the field page", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
     const entry = { id: "d1", tenantId: "tenant-1", name: "email", aliases: [], type: "string", description: "", classification: null, attributes: {}, conceptId: null, createdAt: new Date(), updatedAt: new Date() };
-    h.overview.mockResolvedValue({ data: { fields: [entry], usage: { d1: 2 }, attributes: [], packs: [] } });
+    h.fieldsPage.mockResolvedValue({ data: { items: [entry], total: 1, page: 1, pageSize: 25, q: "", usage: { d1: 2 } } });
     h.usage.mockResolvedValue({
       data: [
         { fieldId: "f1", fieldName: "email", entityId: "e1", entityName: "Customer", entitySlug: "customer", domainSlug: "pay", productSlug: "core", drift: ["description", "attributes"] },
@@ -101,6 +104,7 @@ describe("the dictionaries admin page", () => {
     });
     render(await DictionariesPage());
     expect(screen.getByText("2 fields")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details for email" }));
     fireEvent.click(screen.getByRole("button", { name: "Usage of email" }));
     await waitFor(() => expect(h.usage).toHaveBeenCalledWith("d1"));
     const link = await screen.findByRole("link", { name: /Customer/ });
@@ -116,5 +120,11 @@ describe("the dictionaries admin page", () => {
     fireEvent.change(screen.getByLabelText("Value schema (JSON)"), { target: { value: '{"type":"string","oneOf":[]}' } });
     expect(screen.getByRole("alert", { name: "Value schema problems" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add attribute" })).toBeDisabled();
+  });
+
+  it("reads the field list's page from the URL, so the first page is the one the link names", async () => {
+    signInAs(tenantMember("ADMIN", "tenant-1"));
+    render(await DictionariesPage({ searchParams: Promise.resolve({ q: " mail ", page: "2", pageSize: "50" }) }));
+    expect(h.fieldsPage).toHaveBeenCalledWith({ q: "mail", page: 2, pageSize: 50 });
   });
 });

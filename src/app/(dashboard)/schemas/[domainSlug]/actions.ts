@@ -18,7 +18,8 @@ import {
 import { parseScopeTarget, requireId } from "@/services/events/service-guards";
 import { STALE_SESSION_ENTITY_ERROR } from "@/lib/current-user";
 import { deleteEntityGuarded, entityDeleteFailure } from "@/services/events/entity-pin-usage";
-import { firstInvalidDecimalFactMessage, mapFieldCreateInput } from "@/lib/entity-field-input";
+import { firstInvalidDecimalFactMessage } from "@/lib/entity-field-input";
+import { dictionaryLinkedFieldCreates } from "@/services/field-dictionary-links";
 import { resolveScope, type ScopeTarget } from "@/lib/asset-scope";
 import { validateScope, type LevelScope } from "@/lib/levels";
 import { assertNameAvailable, type NamedAsset, type RegistryKind } from "@/services/name-registry.service";
@@ -146,6 +147,11 @@ export interface CreateFieldInput {
   decorators?: Record<string, unknown>;
   /** Protobuf field number, preserved by schema imports (Field.fieldNumber). */
   fieldNumber?: number | null;
+  /**
+   * The tenant enterprise attribute (field dictionary entry) this field comes from, by name (a tenant library template). Resolved inside
+   * the caller's tenant at create; an unknown name creates the field unlinked. A client id is never read.
+   */
+  dictionaryEntryName?: string | null;
 }
 
 /**
@@ -208,7 +214,7 @@ async function createProductEntity(params: {
                 ...(params.extends
                   ? { metadata: { ...(entityExtensionsMetadata(params.extensions).metadata ?? {}), [EXTENDS_METADATA_KEY]: params.extends } }
                   : entityExtensionsMetadata(params.extensions)),
-                ...(linked && { fields: { create: linked.fields.map(mapFieldCreateInput) } }),
+                ...(linked && { fields: { create: await dictionaryLinkedFieldCreates(tx, scope.tenantId, linked.fields) } }),
               },
             });
             await relinkDanglingFields(tx, { productId, entity: { id: row.id, name }, actor: { userId, tenantId: scope.tenantId } });

@@ -10,10 +10,11 @@ import {
   dictionaryFormOptions,
   dictionaryUsage,
   dictionaryUsageCounts,
-  listFieldDictionary,
+  listFieldDictionaryPage,
   updateFieldDictionaryEntry,
   type DictionaryFormOptions,
   type DictionaryUsageRow,
+  type FieldDictionaryPage,
 } from "@/services/field-dictionary.service";
 import {
   createMetadataAttribute,
@@ -23,19 +24,21 @@ import {
 } from "@/services/metadata-attribute.service";
 import { installMetadataPack, installedPacks, uninstallMetadataPack } from "@/services/metadata-pack.service";
 import { rederiveTenant } from "@/services/metadata-rederive.service";
-import type { DictionaryEntry } from "@/types/schemas/field-dictionary";
+import { deleteTenantLibrary, listTenantLibraries, type TenantLibrarySummary } from "@/services/standard-library.service";
 import type { MetadataAttributeRecord } from "@/types/schemas/metadata-attribute";
 import type { Result } from "@/types/result";
 
-/** What the admin page shows: both dictionaries and every pack with whether it is installed. */
+/**
+ * What the admin page shows besides the field list (which is paged and searched on its own, see `fieldDictionaryPageAction`): the metadata
+ * attributes, the packs with whether each is installed, the Fields form options and the standard libraries.
+ */
 export interface DictionariesOverview {
-  fields: DictionaryEntry[];
-  /** Linked-field count per field entry id (absent = 0). */
-  usage: Record<string, number>;
   attributes: MetadataAttributeRecord[];
   packs: { id: string; name: string; description: string; keys: string[]; installed: boolean }[];
   /** The Fields form's choices (classification levels, custom type names); absent = the form falls back to the standard levels. */
   formOptions?: DictionaryFormOptions;
+  /** The tenant's standard libraries (imported spreadsheets); absent = none listed. */
+  libraries?: TenantLibrarySummary[];
 }
 
 export type DictionaryActionResult<T> = { data: T } | { error: string };
@@ -119,20 +122,18 @@ function refresh() {
 export async function dictionariesOverviewAction(): Promise<DictionaryActionResult<DictionariesOverview>> {
   const g = await gate();
   if (!g.ok) return fail(g.error);
-  const [fields, attributes, installed, usage, formOptions] = await Promise.all([
-    listFieldDictionary(g.tenantId),
+  const [attributes, installed, formOptions, libraries] = await Promise.all([
     listMetadataAttributes(g.tenantId),
     installedPacks(g.tenantId),
-    dictionaryUsageCounts(g.tenantId),
     dictionaryFormOptions(g.tenantId),
+    listTenantLibraries(g.ctx),
   ]);
-  if (!fields.success) return fail(fields.error.message);
   if (!attributes.success) return fail(attributes.error.message);
+  if (!libraries.success) return fail(libraries.error.message);
   return {
     data: {
-      fields: fields.data,
-      usage,
       formOptions,
+      libraries: libraries.data,
       attributes: attributes.data,
       // Retain installed pack management without advertising predefined packs to new tenants.
       packs: METADATA_PACKS.filter((p) => installed.includes(p.id)).map((p) => ({
@@ -144,6 +145,52 @@ export async function dictionariesOverviewAction(): Promise<DictionaryActionResu
       })),
     },
   };
+}
+
+/**
+ * Deletes a tenant standard library and its templates (`tenant.admin`, audited by the service). The enterprise attributes and domains that
+ * the import created stay. Failures are answered, never thrown.
+ */
+export async function deleteTenantLibraryAction(id: string): Promise<DictionaryActionResult<{ id: string; name: string }>> {
+  const g = await gate();
+  if (!g.ok) return fail(g.error);
+  try {
+    const result = await deleteTenantLibrary(g.ctx, id);
+    if (!result.success) return fail(result.error.message);
+    refresh();
+    return { data: result.data };
+  } catch (e) {
+    console.error(`[dictionaries] deleting the standard library ${id} failed`, e);
+    return fail("The change could not be completed. Try again.");
+  }
+}
+
+/** One page of the field dictionary, searched by name, description or alias, with the linked-field count of each entry on it. */
+export interface FieldDictionaryPageData extends FieldDictionaryPage {
+  /** Linked-field count per entry id on this page (absent = 0). */
+  usage: Record<string, number>;
+}
+
+/**
+ * The field dictionary list for one page (`tenant.admin`, the same gate as the overview). Paged and searched in the database; the usage
+ * counts are read for this page's entries only. Failures are answered, never thrown.
+ */
+export async function fieldDictionaryPageAction(query: { q?: string; page?: number; pageSize?: number }): Promise<DictionaryActionResult<FieldDictionaryPageData>> {
+  const g = await gate();
+  if (!g.ok) return fail(g.error);
+  try {
+    const list = await listFieldDictionaryPage(g.tenantId, query);
+    if (!list.success) return fail(list.error.message);
+    const usage = await dictionaryUsageCounts(
+      g.tenantId,
+      list.data.items.map((e) => e.id),
+    );
+    return { data: { ...list.data, usage } };
+  } catch (e) {
+    // The page shows its error state with a retry; the cause is logged, not shown.
+    console.error(`[dictionaries] reading the field dictionary page of tenant ${g.tenantId} failed`, e);
+    return fail("The fields could not be loaded. Try again.");
+  }
 }
 
 /** The fields linked to one entry, with how each differs from it. Read-only. */

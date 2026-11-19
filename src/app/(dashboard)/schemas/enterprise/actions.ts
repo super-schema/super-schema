@@ -9,7 +9,8 @@ import { generateSlug } from "@/lib/slug";
 import { entityNameMessage } from "@/lib/entity-name";
 import { firstReservedFieldNameMessage } from "@/lib/reserved-field-names";
 import { STALE_SESSION_ENTITY_ERROR } from "@/lib/current-user";
-import { firstInvalidDecimalFactMessage, mapFieldCreateInput } from "@/lib/entity-field-input";
+import { firstInvalidDecimalFactMessage } from "@/lib/entity-field-input";
+import { dictionaryLinkedFieldCreates } from "@/services/field-dictionary-links";
 import { createInScope, ServiceErrorRejection } from "@/services/scoped-create.service";
 import { entityExtensionsMetadata } from "@/services/imported-entities";
 import type { CreateFieldInput } from "../[domainSlug]/actions";
@@ -101,7 +102,7 @@ export async function createTenantEntityAction(data: {
                 ownerId: userId,
                 ...entityExtensionsMetadata(data.extensions),
                 ...(data.fields.length > 0 && {
-                  fields: { create: data.fields.map(mapFieldCreateInput) },
+                  fields: { create: await dictionaryLinkedFieldCreates(tx, tenantId, data.fields) },
                 }),
               },
             });

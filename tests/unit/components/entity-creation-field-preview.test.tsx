@@ -122,6 +122,36 @@ describe("FieldPreview", () => {
     expect(screen.getByText("2 fields")).toBeDefined();
   });
 
+  it("unlinks a template field from its enterprise attribute when its type is changed, so it is not created linked to a different type", () => {
+    const onFieldsChange = vi.fn();
+    const linked: PreviewField = {
+      tempId: "t-linked",
+      name: "Customer Name",
+      type: "string",
+      classification: null,
+      description: "",
+      confidence: 0.95,
+      maxLength: 50,
+      dictionaryEntryName: "Customer Name",
+    };
+    render(
+      <FieldPreview
+        entityName="Customer"
+        entityDescription=""
+        fields={[linked]}
+        onFieldsChange={onFieldsChange}
+        onEntityNameChange={vi.fn()}
+        onEntityDescriptionChange={vi.fn()}
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "int32" } });
+    const [next] = onFieldsChange.mock.calls[0][0] as PreviewField[];
+    expect(next).toMatchObject({ type: "int32" });
+    expect(next.dictionaryEntryName).toBeUndefined();
+  });
+
   it("labels the entity name and description inputs (reachable by label)", () => {
     render(<FieldPreviewHarness />);
     expect((screen.getByLabelText("Entity Name") as HTMLInputElement).value).toBe("Customer");

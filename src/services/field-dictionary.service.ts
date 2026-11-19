@@ -9,6 +9,11 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { CLASS_SCALE } from "@/lib/classification-scale";
 import { dictionaryEntryFromField } from "@/lib/field-dictionary/from-field";
+import {
+  FIELD_LIST_DEFAULT_PAGE_SIZE,
+  FIELD_LIST_MAX_PAGE_SIZE,
+  FIELD_LIST_MAX_QUERY_LENGTH,
+} from "@/lib/field-dictionary/list-query";
 import { validateValue } from "@/lib/metadata-attributes/value-schema";
 import { listMetadataAttributes } from "@/services/metadata-attribute.service";
 import {
@@ -32,6 +37,9 @@ function toEntry(row: Row): DictionaryEntry {
     classification: row.classification,
     attributes: (row.attributes as Record<string, unknown> | null) ?? {},
     conceptId: row.conceptId,
+    precision: row.precision,
+    scale: row.scale,
+    maxLength: row.maxLength,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -62,7 +70,19 @@ function parseEntry(input: unknown): Result<FieldDictionaryEntryData> {
   if (!parsed.success) {
     return err({ code: "VALIDATION_ERROR", message: parsed.error.issues[0].message, suggestedFix: "Check the dictionary entry fields." });
   }
+  const { precision, scale } = parsed.data;
+  if (scale != null && precision == null) {
+    return err({ code: "VALIDATION_ERROR", message: "A scale needs a precision", suggestedFix: "Set the precision too, or remove the scale." });
+  }
+  if (precision != null && scale != null && scale > precision) {
+    return err({ code: "VALIDATION_ERROR", message: "The scale cannot be greater than the precision", suggestedFix: "Check the precision and scale." });
+  }
   return ok(parsed.data);
+}
+
+/** The full-type columns of a write: absent values are stored as null. */
+function typeColumns(d: FieldDictionaryEntryData): { precision: number | null; scale: number | null; maxLength: number | null } {
+  return { precision: d.precision ?? null, scale: d.scale ?? null, maxLength: d.maxLength ?? null };
 }
 
 /** Each default attribute is validated against its definition when one exists; an unknown x-* key is allowed. */
@@ -127,6 +147,63 @@ export async function listFieldDictionary(tenantId: string): Promise<Result<Dict
   return ok(rows.map(toEntry));
 }
 
+export interface FieldDictionaryPageQuery {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface FieldDictionaryPage {
+  items: DictionaryEntry[];
+  /** Every entry matching the search (not just this page). */
+  total: number;
+  /** 1-based page, clamped to at least 1. A page past the last one has no items. */
+  page: number;
+  pageSize: number;
+  /** The search text used (trimmed, cut to the maximum length). */
+  q: string;
+}
+
+function boundedInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof value === "number" ? Math.floor(value) : Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+/**
+ * The tenant's entries matching a search text: the name or the description contains it (case-insensitive), or an alias is exactly it
+ * (Postgres array match, so aliases match whole and case-sensitively). An empty text matches every entry.
+ */
+export function fieldDictionarySearchWhere(tenantId: string, q: string | undefined): Prisma.FieldDictionaryEntryWhereInput {
+  const term = (q ?? "").trim().slice(0, FIELD_LIST_MAX_QUERY_LENGTH);
+  if (!term) return { tenantId };
+  return {
+    tenantId,
+    OR: [
+      { name: { contains: term, mode: "insensitive" } },
+      { description: { contains: term, mode: "insensitive" } },
+      { aliases: { has: term } },
+    ],
+  };
+}
+
+/** One page of the tenant's entries, in a stable order (name, then id), with the total for the pager. Database paging: skip and take. */
+export async function listFieldDictionaryPage(tenantId: string, query: FieldDictionaryPageQuery = {}): Promise<Result<FieldDictionaryPage>> {
+  const pageSize = boundedInt(query.pageSize, 1, FIELD_LIST_MAX_PAGE_SIZE, FIELD_LIST_DEFAULT_PAGE_SIZE);
+  const page = boundedInt(query.page, 1, 1_000_000, 1);
+  const q = (query.q ?? "").trim().slice(0, FIELD_LIST_MAX_QUERY_LENGTH);
+  const where = fieldDictionarySearchWhere(tenantId, q);
+  const total = await prisma.fieldDictionaryEntry.count({ where });
+  // A page past the last one is served as the last page (as the template page is), so the page returned is the one whose items it holds.
+  const served = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+  const rows = await prisma.fieldDictionaryEntry.findMany({
+    where,
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    skip: (served - 1) * pageSize,
+    take: pageSize,
+  });
+  return ok({ items: rows.map(toEntry), total, page: served, pageSize, q });
+}
+
 export async function createFieldDictionaryEntry(tenantId: string, input: unknown): Promise<Result<DictionaryEntry>> {
   const parsed = parseEntry(input);
   if (!parsed.success) return parsed;
@@ -148,6 +225,7 @@ export async function createFieldDictionaryEntry(tenantId: string, input: unknow
         classification: d.classification ?? null,
         attributes: d.attributes as Prisma.InputJsonValue,
         conceptId: d.conceptId ?? null,
+        ...typeColumns(d),
       },
     });
     return ok(toEntry(row));
@@ -173,6 +251,9 @@ export async function updateFieldDictionaryEntry(
     classification: current.classification,
     attributes: current.attributes,
     conceptId: current.conceptId,
+    precision: current.precision,
+    scale: current.scale,
+    maxLength: current.maxLength,
     ...patch,
   });
   if (!parsed.success) return parsed;
@@ -195,6 +276,7 @@ export async function updateFieldDictionaryEntry(
       classification: d.classification ?? null,
       attributes: d.attributes as Prisma.InputJsonValue,
       conceptId: d.conceptId ?? null,
+      ...typeColumns(d),
     },
   });
   return ok(toEntry(updated));
@@ -208,11 +290,18 @@ export async function deleteFieldDictionaryEntry(tenantId: string, id: string): 
   return ok({ id });
 }
 
-/** How many fields are linked to each of the tenant's entries (entries with none are absent). */
-export async function dictionaryUsageCounts(tenantId: string): Promise<Record<string, number>> {
+/**
+ * How many fields are linked to each of the tenant's entries (entries with none are absent). With `entryIds`, only those entries are counted,
+ * so a page of the list costs one query for its rows only.
+ */
+export async function dictionaryUsageCounts(tenantId: string, entryIds?: readonly string[]): Promise<Record<string, number>> {
+  if (entryIds && entryIds.length === 0) return {};
   const groups = await prisma.field.groupBy({
     by: ["dictionaryEntryId"],
-    where: { dictionaryEntryId: { not: null }, entity: { tenantId } },
+    where: {
+      dictionaryEntryId: entryIds ? { in: [...entryIds] } : { not: null },
+      entity: { tenantId },
+    },
     _count: { _all: true },
   });
   return Object.fromEntries(groups.flatMap((g) => (g.dictionaryEntryId ? [[g.dictionaryEntryId, g._count._all]] : [])));

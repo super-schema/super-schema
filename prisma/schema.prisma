@@ -116,6 +116,7 @@ model Tenant {
   customScalars  CustomScalar[]
   metadataAttributes MetadataAttributeDefinition[]
   fieldDictionary    FieldDictionaryEntry[]
+  standardLibraries  StandardLibrary[]
   metadataAttributeCounter MetadataAttributeCounter?
   unionTypes     UnionType[]
   services       ServiceDefinition[]
@@ -1600,6 +1601,10 @@ model FieldDictionaryEntry {
   classification String?
   attributes     Json     @default("{}") // default metadata attribute values, x-key -> value
   conceptId      String? // optional BusinessConcept link
+  /// Full type of the attribute: numeric precision / scale (decimal), maximum length (string). Null when the type has none.
+  precision      Int?
+  scale          Int?
+  maxLength      Int?
   tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   fields         Field[]
   createdAt      DateTime @default(now())
@@ -1607,6 +1612,47 @@ model FieldDictionaryEntry {
 
   @@unique([tenantId, name])
   @@map("field_dictionary_entries")
+}
+
+/// A tenant-owned reference catalog of entity templates (imported, e.g. from a spreadsheet). Templates are instantiated into products
+/// through the entity creation wizard; the library owns no entities. Replaced wholesale on re-import.
+model StandardLibrary {
+  id          String   @id @default(cuid())
+  tenantId    String
+  /// User input, 1..64 characters.
+  name        String
+  /// Kebab of the name; never collides with the built-in sources (schema.org, financial, healthcare-fhir).
+  slug        String
+  description String   @default("")
+  /// Bumped on each re-import.
+  version     String   @default("1")
+  /// Original file name of the last import.
+  sourceName  String?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entities    StandardLibraryEntity[]
+
+  @@unique([tenantId, slug])
+  @@unique([tenantId, name])
+  @@map("standard_libraries")
+}
+
+model StandardLibraryEntity {
+  id          String          @id @default(cuid())
+  libraryId   String
+  name        String
+  description String          @default("")
+  /// Subject area (the domain name from the sheet).
+  category    String?
+  /// LibraryField[] (src/lib/enterprise-import/types.ts; zod-validated when read).
+  fields      Json
+  library     StandardLibrary @relation(fields: [libraryId], references: [id], onDelete: Cascade)
+
+  @@unique([libraryId, name])
+  @@index([libraryId, category])
+  @@map("standard_library_entities")
 }
 
 /// A per-language package / namespace override for code generated from one schema (entity or event). Deployment data, not

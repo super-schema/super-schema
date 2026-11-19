@@ -6,9 +6,10 @@ const h = vi.hoisted(() => {
   const fn = () => vi.fn();
   return {
     activeTenant: fn(), revalidatePath: fn(), withAudit: fn(),
-    listFields: fn(), usage: fn(), usageCounts: fn(), formOptions: fn(), createField: fn(), updateField: fn(), deleteField: fn(),
+    listFields: fn(), listFieldsPage: fn(), usage: fn(), usageCounts: fn(), formOptions: fn(), createField: fn(), updateField: fn(), deleteField: fn(),
     listAttrs: fn(), createAttr: fn(), updateAttr: fn(), deleteAttr: fn(),
     install: fn(), uninstall: fn(), installed: fn(), rederive: fn(),
+    listLibraries: fn(), deleteLibrary: fn(),
   };
 });
 
@@ -19,22 +20,24 @@ vi.mock("@/lib/access/principal", async () => (await import("../../helpers/acces
 vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: h.activeTenant }));
 vi.mock("@/lib/audit", () => ({ withAudit: h.withAudit, AuditUserMissingError: class extends Error {} }));
 vi.mock("@/services/field-dictionary.service", () => ({
-  listFieldDictionary: h.listFields, dictionaryUsage: h.usage, dictionaryUsageCounts: h.usageCounts, dictionaryFormOptions: h.formOptions, createFieldDictionaryEntry: h.createField, updateFieldDictionaryEntry: h.updateField, deleteFieldDictionaryEntry: h.deleteField,
+  listFieldDictionary: h.listFields, listFieldDictionaryPage: h.listFieldsPage, dictionaryUsage: h.usage, dictionaryUsageCounts: h.usageCounts, dictionaryFormOptions: h.formOptions, createFieldDictionaryEntry: h.createField, updateFieldDictionaryEntry: h.updateField, deleteFieldDictionaryEntry: h.deleteField,
 }));
 vi.mock("@/services/metadata-attribute.service", () => ({
   listMetadataAttributes: h.listAttrs, createMetadataAttribute: h.createAttr, updateMetadataAttribute: h.updateAttr, deleteMetadataAttribute: h.deleteAttr,
 }));
 vi.mock("@/services/metadata-pack.service", () => ({ installMetadataPack: h.install, uninstallMetadataPack: h.uninstall, installedPacks: h.installed }));
 vi.mock("@/services/metadata-rederive.service", () => ({ rederiveTenant: h.rederive }));
+vi.mock("@/services/standard-library.service", () => ({ listTenantLibraries: h.listLibraries, deleteTenantLibrary: h.deleteLibrary }));
 
 import * as actions from "@/app/(dashboard)/admin/settings/dictionaries/actions";
 
 const T = "tenant-1";
 const GENERIC_FORBIDDEN = "You do not have permission to do this";
-const effects = [h.listFields, h.usage, h.usageCounts, h.formOptions, h.createField, h.updateField, h.deleteField, h.listAttrs, h.createAttr, h.updateAttr, h.deleteAttr, h.install, h.uninstall, h.installed, h.rederive, h.withAudit];
+const effects = [h.listFields, h.listFieldsPage, h.usage, h.usageCounts, h.formOptions, h.createField, h.updateField, h.deleteField, h.listAttrs, h.createAttr, h.updateAttr, h.deleteAttr, h.install, h.uninstall, h.installed, h.rederive, h.withAudit, h.listLibraries, h.deleteLibrary];
 
 const CALLS: [string, () => Promise<unknown>][] = [
   ["overview", () => actions.dictionariesOverviewAction()],
+  ["fieldPage", () => actions.fieldDictionaryPageAction({ q: "a", page: 1, pageSize: 25 })],
   ["fieldUsage", () => actions.fieldEntryUsageAction("f1")],
   ["createField", () => actions.createFieldEntryAction({ name: "a" })],
   ["updateField", () => actions.updateFieldEntryAction("f1", {})],
@@ -44,6 +47,7 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["deleteAttr", () => actions.deleteAttributeAction("a1")],
   ["install", () => actions.installPackAction("security-classification")],
   ["uninstall", () => actions.uninstallPackAction("security-classification")],
+  ["deleteLibrary", () => actions.deleteTenantLibraryAction("lib-1")],
 ];
 
 beforeEach(() => {
@@ -77,9 +81,39 @@ describe("dictionary admin actions: behavior", () => {
     h.usageCounts.mockResolvedValue({});
     const options = { levels: [{ name: "PII", classNumber: 2 }], customTypes: ["Currency", "Status"] };
     h.formOptions.mockResolvedValue(options);
+    h.listLibraries.mockResolvedValue({ success: true, data: [] });
     const answer = await actions.dictionariesOverviewAction();
     expect(answer).toMatchObject({ data: { formOptions: options, packs: [] } });
     expect(h.formOptions).toHaveBeenCalledWith(T);
+  });
+
+  it("the overview no longer reads the field list: the list is paged on its own (the page action)", async () => {
+    h.listAttrs.mockResolvedValue({ success: true, data: [] });
+    h.installed.mockResolvedValue([]);
+    h.formOptions.mockResolvedValue({ levels: [], customTypes: [] });
+    h.listLibraries.mockResolvedValue({ success: true, data: [] });
+    const answer = await actions.dictionariesOverviewAction();
+    expect(answer).not.toMatchObject({ data: { fields: expect.anything() } });
+    expect(h.listFields).not.toHaveBeenCalled();
+    expect(h.listFieldsPage).not.toHaveBeenCalled();
+    expect(h.usageCounts).not.toHaveBeenCalled();
+  });
+
+  it("returns one page of the field list under the acting tenant, with the usage counts of that page only", async () => {
+    const items = [{ id: "f1", name: "email" }, { id: "f2", name: "phone" }];
+    h.listFieldsPage.mockResolvedValue({ success: true, data: { items, total: 3210, page: 2, pageSize: 2, q: "e" } });
+    h.usageCounts.mockResolvedValue({ f1: 4 });
+    expect(await actions.fieldDictionaryPageAction({ q: " e ", page: 2, pageSize: 2 })).toEqual({
+      data: { items, total: 3210, page: 2, pageSize: 2, q: "e", usage: { f1: 4 } },
+    });
+    expect(h.listFieldsPage).toHaveBeenCalledWith(T, { q: " e ", page: 2, pageSize: 2 });
+    expect(h.usageCounts).toHaveBeenCalledWith(T, ["f1", "f2"]);
+  });
+
+  it("answers a refused page read with the service message", async () => {
+    h.listFieldsPage.mockResolvedValue({ success: false, error: { code: "X", message: "no list" } });
+    expect(await actions.fieldDictionaryPageAction({ page: 1 })).toEqual({ error: "no list" });
+    expect(h.usageCounts).not.toHaveBeenCalled();
   });
 
   it("audits a field entry creation under the acting tenant", async () => {

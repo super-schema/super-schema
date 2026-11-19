@@ -10,6 +10,10 @@ export const FieldDictionaryEntrySchema = z.object({
   /** Default metadata attribute values, x-key to value. */
   attributes: z.record(z.string(), z.unknown()).default({}),
   conceptId: z.string().min(1).nullish(),
+  /** Full type: numeric precision and scale (decimal), maximum length (string). Null or absent when the type has none. */
+  precision: z.number().int().min(1).max(1000).nullish(),
+  scale: z.number().int().min(0).max(1000).nullish(),
+  maxLength: z.number().int().min(1).max(10_000_000).nullish(),
 });
 
 export type FieldDictionaryInput = z.input<typeof FieldDictionaryEntrySchema>;
@@ -26,6 +30,10 @@ export interface DictionaryEntry {
   classification: string | null;
   attributes: Record<string, unknown>;
   conceptId: string | null;
+  /** Full type (see FieldDictionaryEntrySchema). Optional so that a stub entry without them still type-checks; a stored entry always has them. */
+  precision?: number | null;
+  scale?: number | null;
+  maxLength?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

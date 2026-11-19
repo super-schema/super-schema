@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { TemplateSelector, type CreationMethod } from "./TemplateSelector";
-import { StandardsBrowser } from "./StandardsBrowser";
+import { StandardsBrowser, type BrowsableTemplate } from "./StandardsBrowser";
 import { NaturalLanguageInput } from "./NaturalLanguageInput";
 import { SchemaWorkbench } from "@/components/custom/SchemaWorkbench";
 import { FieldPreview, type PreviewField } from "./FieldPreview";
 import { createEntityWithFieldsAction, type CreateFieldInput } from "@/app/(dashboard)/schemas/[domainSlug]/actions";
 import { createTenantEntityAction } from "@/app/(dashboard)/schemas/enterprise/actions";
 import type { StandardTemplate } from "@/lib/schema-standards";
+import type { LibraryField } from "@/lib/enterprise-import/types";
 import { importTypeSpecDocumentAction } from "@/app/(dashboard)/schemas/[domainSlug]/typespec-import-actions";
 import { importOpenApiDocumentAction } from "@/app/(dashboard)/schemas/[domainSlug]/openapi-import-actions";
 import { buildImportAssetsPayload, decimalFacts } from "@/lib/importers/import-payload";
@@ -89,6 +90,38 @@ function makeTempId() {
   return `wiz-${++tempIdCounter}`;
 }
 
+/**
+ * A field of a standard template as a preview row. A tenant library field also carries its flags, its limits and the enterprise attribute
+ * it comes from (`dictionaryEntryName`, linked on create); a built-in one has only name, type, classification and description.
+ */
+function previewFieldFromTemplateField(f: StandardTemplate["fields"][number] | LibraryField): PreviewField {
+  const base: PreviewField = {
+    tempId: makeTempId(),
+    name: f.name,
+    type: f.type,
+    classification: ("classification" in f ? f.classification : undefined) ?? null,
+    description: f.description ?? "",
+    confidence: 0.95,
+  };
+  if (!("isKey" in f)) return base;
+  return {
+    ...base,
+    nullable: f.nullable,
+    isKey: f.isKey,
+    precision: f.precision ?? null,
+    scale: f.scale ?? null,
+    maxLength: f.maxLength ?? null,
+    dictionaryEntryName: f.dictionaryEntryName,
+  };
+}
+
+/** The decorators with `typespec.validation.maxLength` set (merged into any validation the imported decorators already carry). */
+function withMaxLength(decorators: Record<string, unknown>, maxLength: number): Record<string, unknown> {
+  const typespec = (decorators.typespec ?? {}) as Record<string, unknown>;
+  const validation = (typespec.validation ?? {}) as Record<string, unknown>;
+  return { ...decorators, typespec: { ...typespec, validation: { ...validation, maxLength } } };
+}
+
 export function EntityCreationWizard({
   target,
   isAiConfigured = false,
@@ -153,15 +186,8 @@ export function EntityCreationWizard({
 
   // Not memoized: goToPreview reads `state.method` from the render it belongs to. A memoized handler keeps the first render's
   // (null) method, and Back from the review then lands on a step that renders nothing.
-  function handleStandardSelect(template: StandardTemplate) {
-    const fields: PreviewField[] = template.fields.map((f) => ({
-      tempId: makeTempId(),
-      name: f.name,
-      type: f.type,
-      classification: f.classification ?? null,
-      description: f.description ?? "",
-      confidence: 0.95,
-    }));
+  function handleStandardSelect(template: BrowsableTemplate) {
+    const fields: PreviewField[] = template.fields.map(previewFieldFromTemplateField);
 
     goToPreview(template.entityName, template.description, fields);
   }
@@ -403,6 +429,8 @@ export function EntityCreationWizard({
       delete decorators.semantics;
       if (f.referencedEntityName) decorators.referencedEntityName = f.referencedEntityName;
       if (f.arrayElementType) decorators.arrayElementType = f.arrayElementType;
+      // A string template field's length rides in the decorators, as the validation every other string field uses.
+      const finalDecorators = f.maxLength != null && f.type === "string" ? withMaxLength(decorators, f.maxLength) : decorators;
 
       return {
         name: f.name,
@@ -411,10 +439,14 @@ export function EntityCreationWizard({
         isKey: f.isKey ?? false,
         description: sanitizeImportedText(f.description),
         classification: f.classification,
-        // A decimal the importer read with its precision and scale keeps them, until the reviewer changes the type of the row.
-        ...decimalFacts(f.parsed, f.type),
-        ...(Object.keys(decorators).length > 0 ? { decorators } : {}),
+        // A decimal the importer read with its precision and scale keeps them, until the reviewer changes the type of the row. A tenant
+        // library decimal carries its own precision and scale the same way.
+        ...(f.parsed
+          ? decimalFacts(f.parsed, f.type)
+          : { precision: f.type === "decimal" ? (f.precision ?? null) : null, scale: f.type === "decimal" ? (f.scale ?? null) : null }),
+        ...(Object.keys(finalDecorators).length > 0 ? { decorators: finalDecorators } : {}),
         ...(f.fieldNumber != null ? { fieldNumber: f.fieldNumber } : {}),
+        ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
       };
     });
 

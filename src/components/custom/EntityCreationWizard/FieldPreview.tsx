@@ -42,6 +42,13 @@ export interface PreviewField {
   nullable?: boolean;
   /** Imported key flag (kept through to creation). */
   isKey?: boolean;
+  /** Numeric precision and scale of a decimal template field (kept through to creation). */
+  precision?: number | null;
+  scale?: number | null;
+  /** Maximum length of a string template field (kept through to creation, as a decorator). */
+  maxLength?: number | null;
+  /** The tenant enterprise attribute this field comes from, by name: linked on create. */
+  dictionaryEntryName?: string;
   /** The importer's full view of this field (for the read-only "used / preserved / ignored" details). */
   parsed?: ParsedField;
 }
@@ -67,6 +74,38 @@ interface FieldPreviewProps {
 
 function makeTempId() {
   return `preview-${crypto.randomUUID()}`;
+}
+
+/** A template field's facts: its enterprise attribute, key and required flags, and its limits. */
+function TemplateFieldFacts({ field }: { field: PreviewField }) {
+  const limit =
+    field.type === "string" && field.maxLength != null
+      ? `string(${field.maxLength})`
+      : field.type === "decimal" && field.precision != null
+        ? `decimal(${field.precision},${field.scale ?? 0})`
+        : null;
+  return (
+    <div className="flex flex-wrap gap-1 mt-1 pl-5" data-testid="wizard-field-facts">
+      <Badge variant="outline" className="text-[10px] h-4 px-1">
+        Enterprise attribute
+      </Badge>
+      {field.isKey && (
+        <Badge variant="outline" className="text-[10px] h-4 px-1">
+          Key
+        </Badge>
+      )}
+      {field.nullable === false && (
+        <Badge variant="outline" className="text-[10px] h-4 px-1">
+          Required
+        </Badge>
+      )}
+      {limit && (
+        <Badge variant="outline" className="text-[10px] h-4 px-1 font-mono">
+          {limit}
+        </Badge>
+      )}
+    </div>
+  );
 }
 
 function getConfidenceBadge(confidence?: number) {
@@ -304,11 +343,13 @@ export function FieldPreview({
                       <ParsedFieldSummaryBadges field={field.parsed} entityNames={entityNames} />
                     </div>
                   )}
+                  {field.dictionaryEntryName && <TemplateFieldFacts field={field} />}
                 </TableCell>
                 <TableCell>
                   <TypePicker
                     value={field.type}
-                    onChange={(v) => updateField(field.tempId, { type: v })}
+                    // A linked field keeps its enterprise attribute only while it has the attribute's type: a change of type unlinks it.
+                    onChange={(v) => updateField(field.tempId, { type: v, ...(v !== field.type ? { dictionaryEntryName: undefined } : {}) })}
                     compact
                   />
                 </TableCell>

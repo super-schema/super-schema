@@ -1,6 +1,6 @@
 /**
  * U4 / U9: the dictionaries admin page confirms tenant-wide removals (entry delete, definition delete, pack uninstall) before running them,
- * and its Fields form reuses the schema type picker, including type descriptions and tenant-defined types.
+ * and its Fields editor (a dialog) reuses the schema type picker, including type descriptions and tenant-defined types.
  *
  * @vitest-environment jsdom
  */
@@ -8,10 +8,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
-  overview: vi.fn(), deleteField: vi.fn(), deleteAttr: vi.fn(), uninstall: vi.fn(), createField: vi.fn(),
+  overview: vi.fn(), fieldsPage: vi.fn(), deleteField: vi.fn(), deleteAttr: vi.fn(), uninstall: vi.fn(), createField: vi.fn(),
 }));
 vi.mock("@/app/(dashboard)/admin/settings/dictionaries/actions", () => ({
   dictionariesOverviewAction: h.overview,
+  fieldDictionaryPageAction: h.fieldsPage,
   fieldEntryUsageAction: vi.fn(),
   deleteFieldEntryAction: h.deleteField,
   createFieldEntryAction: h.createField,
@@ -21,6 +22,7 @@ vi.mock("@/app/(dashboard)/admin/settings/dictionaries/actions", () => ({
   deleteAttributeAction: h.deleteAttr,
   installPackAction: vi.fn(),
   uninstallPackAction: h.uninstall,
+  deleteTenantLibraryAction: vi.fn(),
 }));
 
 import { DictionariesAdmin } from "@/components/custom/admin/DictionariesAdmin";
@@ -35,9 +37,13 @@ const ATTR = {
 } as const;
 const PACK = { id: "p1", name: "Security pack", description: "", keys: ["x-sec"], installed: true };
 const INITIAL = {
-  fields: [ENTRY], usage: {}, attributes: [ATTR], packs: [PACK],
+  attributes: [ATTR], packs: [PACK],
   formOptions: { levels: [{ name: "NEVER_STORED", classNumber: 1 }, { name: "PII", classNumber: 2 }, { name: "FINANCIAL", classNumber: 2 }], customTypes: ["Currency"] },
 } as never;
+
+function fieldsOf(items: unknown[]) {
+  return { data: { items, total: items.length, page: 1, pageSize: 25, q: "", usage: {} } };
+}
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -50,13 +56,21 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.overview.mockResolvedValue({ data: INITIAL });
+  h.fieldsPage.mockResolvedValue(fieldsOf([ENTRY]));
   for (const f of [h.deleteField, h.deleteAttr, h.uninstall, h.createField]) f.mockResolvedValue({ data: {} });
 });
 afterEach(cleanup);
 
+/** Opens the New field editor and returns its dialog. */
+async function openNewField(): Promise<HTMLElement> {
+  fireEvent.click(screen.getByRole("button", { name: "New field" }));
+  return screen.findByRole("dialog");
+}
+
 describe("DictionariesAdmin confirmations (U4)", () => {
   it("asks before deleting a field entry; Cancel runs nothing, Delete runs the action", async () => {
     render(<DictionariesAdmin initial={INITIAL} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Details for email" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete email" }));
     let dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toMatch(/Delete "email"\?/);
@@ -93,9 +107,10 @@ describe("DictionariesAdmin confirmations (U4)", () => {
   });
 });
 
-describe("DictionariesAdmin Fields form (U9)", () => {
-  it("Default classification is a select of the levels plus None", () => {
+describe("DictionariesAdmin Fields editor (U9)", () => {
+  it("Default classification is a select of the levels plus None", async () => {
     render(<DictionariesAdmin initial={INITIAL} />);
+    await openNewField();
     const select = screen.getByLabelText("Default classification") as HTMLSelectElement;
     expect(select.tagName).toBe("SELECT");
     const labels = [...select.options].map((o) => o.textContent);
@@ -105,6 +120,7 @@ describe("DictionariesAdmin Fields form (U9)", () => {
 
   it("uses the schema type picker with built-in descriptions and selectable tenant-defined types", async () => {
     render(<DictionariesAdmin initial={INITIAL} />);
+    await openNewField();
     const type = screen.getByLabelText("Type");
     expect(type.tagName).toBe("BUTTON");
     fireEvent.click(type);
@@ -122,9 +138,10 @@ describe("DictionariesAdmin Fields form (U9)", () => {
     await waitFor(() => expect(h.createField).toHaveBeenCalledWith(expect.objectContaining({ type: "Currency", classification: "FINANCIAL" })));
   });
 
-  it("an entry whose stored classification is not a known level keeps it as an option", () => {
-    render(<DictionariesAdmin initial={{ ...(INITIAL as object), fields: [{ ...ENTRY, classification: "LEGACY" }] } as never} />);
-    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+  it("an entry whose stored classification is not a known level keeps it as an option", async () => {
+    h.fieldsPage.mockResolvedValue(fieldsOf([{ ...ENTRY, classification: "LEGACY" }]));
+    render(<DictionariesAdmin initial={INITIAL} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
     const select = screen.getByLabelText("Default classification") as HTMLSelectElement;
     expect(select.value).toBe("LEGACY");
   });

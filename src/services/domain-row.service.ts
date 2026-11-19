@@ -10,13 +10,17 @@
 
 import type { Domain, Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getActiveTenantId } from "@/lib/active-tenant";
-import { withAudit } from "@/lib/audit";
+import { AuditUserMissingError, withAudit } from "@/lib/audit";
+import { redactCredentials } from "@/lib/audit-redaction";
 import { ensureDefaultTenantId } from "@/lib/org-defaults";
 import { generateSlug, isReservedSchemaRouteSlug } from "@/lib/slug";
 import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
 
 const MAX_NAME_LENGTH = 64;
+
+/** The client a domain is written with: the shared client, or the transaction the caller runs in. */
+export type DomainRowDb = PrismaClient | Prisma.TransactionClient;
 
 export interface CreateDomainRowInput {
   name: string;
@@ -25,6 +29,12 @@ export interface CreateDomainRowInput {
   policyTemplate?: object;
   /** The acting user: the audit row names them. */
   userId: string;
+  /**
+   * The tenant the domain is made in. Given by a caller that writes inside its own transaction (the enterprise import): the tenant being
+   * viewed is not read, and the audit row is written through `db`, so it commits or rolls back with the domain. Left out, the tenant being
+   * viewed is used and the audit row goes through `withAudit`.
+   */
+  tenantId?: string;
 }
 
 const duplicate = (name: string) =>
@@ -41,7 +51,31 @@ function isUniqueViolation(e: unknown): boolean {
   return e instanceof Error && e.message.includes("Unique constraint");
 }
 
-export async function createDomainRow(input: CreateDomainRowInput, db: PrismaClient): Promise<Result<Domain>> {
+/** The tenant being viewed, made first when a fresh install has none yet. */
+async function tenantInView(db: DomainRowDb): Promise<string> {
+  await ensureDefaultTenantId(db);
+  return getActiveTenantId();
+}
+
+/** The audit row of a domain written through a transaction client: the shape `withAudit` writes, in the same transaction. */
+async function writeWithAuditIn(db: DomainRowDb, userId: string, tenantId: string, write: () => Promise<Domain>): Promise<Domain> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!user) throw new AuditUserMissingError(userId);
+  const created = await write();
+  await db.auditLog.create({
+    data: {
+      action: "CREATE",
+      entityType: "Domain",
+      entityId: created.id,
+      userId,
+      tenantId,
+      afterState: redactCredentials(created) as Prisma.InputJsonValue,
+    },
+  });
+  return created;
+}
+
+export async function createDomainRow(input: CreateDomainRowInput, db: DomainRowDb): Promise<Result<Domain>> {
   const name = input.name.trim();
   if (name === "") return err({ code: "VALIDATION_ERROR", message: "Domain name is required", suggestedFix: "Check the domain input fields." });
   if (name.length > MAX_NAME_LENGTH) {
@@ -57,31 +91,28 @@ export async function createDomainRow(input: CreateDomainRowInput, db: PrismaCli
     return err({ code: "VALIDATION_ERROR", message: `"${slug}" is reserved for a schemas utility page`, suggestedFix: "Choose a different domain name." });
   }
 
-  // A new domain belongs to the tenant being viewed; a fresh install has none until the default one is made.
-  await ensureDefaultTenantId(db);
-  const tenantId = await getActiveTenantId();
+  // A new domain belongs to the tenant being viewed (or the one the caller names); a fresh install has none until the default one is made.
+  const tenantId = input.tenantId ?? (await tenantInView(db));
 
   // Unique name per tenant, case-insensitively (the database's own unique index is case-sensitive).
   const existing = await db.domain.findFirst({ where: { tenantId, name: { equals: name, mode: "insensitive" } }, select: { id: true } });
   if (existing) return duplicate(name);
 
-  try {
-    const created = await withAudit({
-      action: "CREATE",
-      entityType: "Domain",
-      entityId: "pending",
-      userId: input.userId,
-      fn: () =>
-        db.domain.create({
-          data: {
-            name,
-            slug,
-            description: input.description ?? "",
-            tenantId,
-            ...(input.policyTemplate ? { policyTemplate: input.policyTemplate as Prisma.InputJsonValue } : {}),
-          },
-        }),
+  const write = () =>
+    db.domain.create({
+      data: {
+        name,
+        slug,
+        description: input.description ?? "",
+        tenantId,
+        ...(input.policyTemplate ? { policyTemplate: input.policyTemplate as Prisma.InputJsonValue } : {}),
+      },
     });
+  try {
+    const created =
+      input.tenantId === undefined
+        ? await withAudit({ action: "CREATE", entityType: "Domain", entityId: "pending", userId: input.userId, fn: write })
+        : await writeWithAuditIn(db, input.userId, tenantId, write);
     return ok(created);
   } catch (e: unknown) {
     // The same slug from another spelling ("Order Data" / "order-data") is caught by the unique index, not by the name check.
