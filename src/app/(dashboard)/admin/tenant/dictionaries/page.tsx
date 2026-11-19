@@ -10,7 +10,7 @@ import { dictionariesOverviewAction, fieldDictionaryPageAction } from "../../set
  * Tenant dictionaries: the Field Dictionary and the Metadata Attribute Dictionary (with packs). A tenant administrator's page (`tenant.admin`).
  * The field list reads its page from the URL (`?q=&page=&pageSize=`), so a shared link opens the same view.
  */
-export default async function DictionariesPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+export default async function DictionariesPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { principal, tenantId } = await requirePageAccess(),
     ctx = { ...contextOf(principal), tenantId };
   if (!ctxCan(ctx, "tenant.admin", { tenantId })) return <AdminNoPermission settingsHref="/admin/settings" />;

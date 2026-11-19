@@ -67,7 +67,7 @@ afterEach(cleanup);
 describe("the Dictionaries page: the enterprise model import", () => {
   it("shows an Import button in its header that opens the import dialog", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     expect(await screen.findByText("Import enterprise model")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Download template (.xlsx)" })).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("the Dictionaries page: the enterprise model import", () => {
 
   it("lists the tenant's standard libraries with their entity count, subject areas and source", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     const libraries = screen.getByRole("region", { name: "Standard libraries" });
     expect(within(libraries).getByText("Operations")).toBeInTheDocument();
     expect(within(libraries).getByText(/3 entities · version 2/)).toBeInTheDocument();
@@ -86,13 +86,13 @@ describe("the Dictionaries page: the enterprise model import", () => {
   it("says when there are no libraries yet", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
     h.overview.mockResolvedValue(overview([]));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     expect(screen.getByText(/No libraries yet/)).toBeInTheDocument();
   });
 
   it("asks before deleting a library, then deletes it and reloads the list", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     fireEvent.click(screen.getByRole("button", { name: "Delete library Operations" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -107,7 +107,7 @@ describe("the Dictionaries page: the enterprise model import", () => {
 
   it("keeps the library when the deletion is cancelled", async () => {
     signInAs(tenantMember("ADMIN", "tenant-1"));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     fireEvent.click(screen.getByRole("button", { name: "Delete library Operations" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

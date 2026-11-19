@@ -65,7 +65,7 @@ afterEach(cleanup);
 describe("the dictionaries admin page", () => {
   it("shows the no-permission screen to a non-admin and loads nothing", async () => {
     signInAs(tenantMember("AUTHOR", "tenant-1"));
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     expect(screen.getByTestId("admin-no-permission")).toBeInTheDocument();
     expect(h.overview).not.toHaveBeenCalled();
     expect(screen.queryByRole("tab", { name: "Fields" })).toBeNull();
@@ -102,7 +102,7 @@ describe("the dictionaries admin page", () => {
         { fieldId: "f2", fieldName: "email", entityId: "e2", entityName: "Order", entitySlug: "order", domainSlug: null, productSlug: null, drift: [] },
       ],
     });
-    render(await DictionariesPage());
+    render(await DictionariesPage({}));
     expect(screen.getByText("2 fields")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Details for email" }));
     fireEvent.click(screen.getByRole("button", { name: "Usage of email" }));
