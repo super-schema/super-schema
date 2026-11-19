@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { RetentionPolicySchema } from "./retention-policy.schema";
 import { FieldCompletenessPolicySchema } from "./field-completeness-policy";
+import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
 
 export const QualityRuleTemplateSchema = z.object({
   type: z.string(),
@@ -45,6 +46,11 @@ export const PolicyTemplateSchema = z
     namingConventions: z.string().optional(),
     completenessRequirements: CompletenessRequirementsSchema.optional(),
     fieldCompleteness: FieldCompletenessPolicySchema.optional(),
+    /**
+     * Schema compatibility mode enforced when an Avro, Protobuf or JSON Schema version of this domain's entities is published
+     * (Confluent semantics, checked within one entity MAJOR version). Absent = advisory: checked and recorded, never refused.
+     */
+    compatibility: z.enum(COMPATIBILITY_MODES).optional(),
     /** Per attribute key: this domain's `requiredWhen` override and default value. */
     metadataAttributes: z
       .record(

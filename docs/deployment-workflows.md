@@ -140,9 +140,29 @@ The request carries `Idempotency-Key`. With signing enabled, `X-Webhook-Signatur
 
 ## Confluent-compatible schema registry
 
-Configure its HTTPS API base and bearer or basic credentials once in tenant deployment settings. Choose that registry when defining or running a product workflow. Supply the root subject as a workflow variable; map dependent file paths to their own subjects when the artifact has external references. The adapter supports Avro, JSON Schema and Protobuf, discovers reachable dependencies, rejects missing mappings/cycles, and registers dependencies before the root. Self-contained schemas do not require a subject for every redundant helper file.
+Configure its HTTPS API base and bearer or basic credentials once in tenant deployment settings. Choose that registry when defining or running a product workflow. The adapter supports Avro, JSON Schema and Protobuf, discovers reachable dependencies, rejects missing references and cycles, and registers dependencies before the root. Self-contained schemas do not require a subject for every redundant helper file. Apicurio Registry serves the same protocol at `/apis/ccompat/v7`.
+
+**Subject naming.** Each registry workflow has a **Subject naming** strategy that must match the producers' and consumers' `value.subject.name.strategy` / `key.subject.name.strategy`:
+
+| Strategy | Subject | Kafka client class |
+| --- | --- | --- |
+| Topic name (default) | `<topic>-value`, `<topic>-key` | `TopicNameStrategy` |
+| Record name | `<fully.qualified.Record>` | `RecordNameStrategy` |
+| Topic and record name | `<topic>-<fully.qualified.Record>` | `TopicRecordNameStrategy` |
+
+The record name is the Avro full name (`namespace.name`), the first Protobuf message's full name (`package.Message`), or the JSON Schema `title`. For a schema, the root subject is the **Registry subject** variable; under the record name strategy it may be left blank and is derived from the root schema. A dependency file without a mapped subject is registered under the name it is referenced by (Avro full name, Protobuf import path or JSON `$ref`), Confluent's default reference subject naming; the Protobuf metadata options file keeps `<subject>-metadata-options`.
+
+**Events.** Allow **Schema registry** for **AsyncAPI (Events)** under **Target deployment methods** (it is off by default). An event's registry deployment registers the value schema of every message, and its Kafka key schema when it has one, from the published version, with internal metadata keys removed. Subjects come from the channel address (the topic) and the strategy; the preview lists them. The topic name strategies need a fixed channel address (no `{parameters}`). Under the topic name strategy a channel can carry only one value schema; use a record strategy for several message types per topic. One record shared by two channels is registered once; one subject with two different schemas is refused. Protobuf payloads must be self-contained.
 
 Preview performs applicable compatibility checks. Execution checks each referenced schema with its resolved subject/version references, registers it or finds the identical existing schema, and records the registry's actual ID and subject version. Registration retries reconcile by schema lookup. A partial or lost response remains recoverable; already registered dependencies are reused. Registry registration does not create Kafka topics, promote Event Schema Central snapshots, or update producers and consumers.
+
+## Schema compatibility at publish
+
+Publishing an Avro, Protobuf or JSON Schema version checks the generated files against the earlier published versions of the same target with each format's own rules: Avro schema resolution (defaults, aliases, promotions, enum defaults), Protobuf wire rules (field numbers, wire types, labels, oneofs) and JSON Schema reader/writer rules (types, required, enums, bounds, content model, `$ref`, unions). Versions are compared only within the same entity MAJOR version, so a deliberate breaking change ships as a new MAJOR entity version.
+
+The domain policy (**Admin › Domains**, policy template, **Schema Compatibility Mode**) sets the mode: `NONE`, `BACKWARD`, `BACKWARD_TRANSITIVE`, `FORWARD`, `FORWARD_TRANSITIVE`, `FULL` or `FULL_TRANSITIVE`, with Confluent semantics (transitive modes check every earlier version, the others the latest). Under a configured mode an incompatible version is refused (`INCOMPATIBLE_SCHEMA`) with the findings. Without one the check is advisory: BACKWARD against the latest version, recorded on the published version as `compatibility`, never refused. A version that cannot be parsed is recorded as unverifiable and never blocks.
+
+JSON Schema follows Confluent's content-model rules: adding a property to an open content model (no `additionalProperties: false`) is not BACKWARD compatible, because earlier data may already carry that property with any value. The domain policy is written to the Git domain level file with the rest of `policyTemplate`.
 
 ## Verification and operating boundaries
 

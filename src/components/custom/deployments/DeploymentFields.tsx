@@ -7,14 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
-import { deploymentMethodsFor, type TargetMethodMappings } from "@/lib/deployments/target-methods";
-import type { DeploymentMethod, WorkflowSettings } from "@/lib/deployments/contracts";
+import { deploymentMethodsFor, registryCapable, type TargetMethodMappings } from "@/lib/deployments/target-methods";
+import { SUBJECT_STRATEGIES, type DeploymentMethod, type SubjectStrategy, type WorkflowSettings } from "@/lib/deployments/contracts";
 
 export const DEPLOYMENT_METHODS = [{ value: "git", label: "Git PR" }, { value: "http", label: "API endpoint" }, { value: "registry", label: "Schema registry" }] as const;
 export const NO_RELEASED_EVENT_VERSIONS = "No event versions are available. Publish a snapshot or release from the event header before deploying.";
 export const targetLabel = (key: string) => key === "asyncapi" ? "AsyncAPI (Events)" : getSchemaTargetDefinition(key)?.displayName ?? key;
 export function targetOptions(method?: DeploymentMethod, mappings?: TargetMethodMappings) {
-  return [...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }].filter((t) => (!method || (method !== "registry" || t.key !== "asyncapi") && deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: t.displayName }));
+  return [...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }].filter((t) => (!method || (method !== "registry" || registryCapable(t.key)) && deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: t.displayName }));
 }
 export function DeploymentField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return <Field><FieldLabel htmlFor={id}>{label}</FieldLabel>{children}</Field>;
@@ -36,9 +36,20 @@ export function deploymentVariables(s: WorkflowSettings) {
   const { contractVersion, title, metadata, example, topicConfig, subject, referenceSubjects, expectedPayloadHash } = s;
   return { contractVersion, title, metadata, example, topicConfig, subject, referenceSubjects, expectedPayloadHash };
 }
-export function WorkflowVariablesFields({ method, settings, onChange, referenceJson, onReferenceChange, generatedTitle, onResetTitle }: {
+/** Registry subject naming, as producers and consumers must configure it (`value.subject.name.strategy`). */
+export const SUBJECT_STRATEGY_OPTIONS: { value: SubjectStrategy; label: string; example: string }[] = [
+  { value: "topic", label: "Topic name", example: "orders-value, orders-key" },
+  { value: "record", label: "Record name", example: "com.acme.OrderCreated" },
+  { value: "topic-record", label: "Topic and record name", example: "orders-com.acme.OrderCreated" },
+];
+const strategyLabel = (s: SubjectStrategy) => SUBJECT_STRATEGY_OPTIONS.find((o) => o.value === s)?.label ?? s;
+export function WorkflowVariablesFields({ method, settings, onChange, referenceJson, onReferenceChange, generatedTitle, onResetTitle, subjectKind, editStrategy = false }: {
   generatedTitle?: string; onResetTitle?: () => void;
   method: DeploymentMethod; settings: WorkflowSettings; onChange: (s: WorkflowSettings) => void; referenceJson: string; onReferenceChange: (s: string) => void;
+  /** The deployment subject: an event's registry subjects are all derived from its channels. Absent on the workflow editor. */
+  subjectKind?: "entity" | "event";
+  /** The workflow editor sets the naming strategy; a deployment only shows it (it must match the client configuration). */
+  editStrategy?: boolean;
 }) {
   const set = <K extends keyof WorkflowSettings>(key: K, value: WorkflowSettings[K]) => onChange({ ...settings, [key]: value });
   return <FieldGroup>
@@ -50,8 +61,18 @@ export function WorkflowVariablesFields({ method, settings, onChange, referenceJ
       </FieldGroup>
     </>}
     {method === "registry" && <>
-      <DeploymentField id="workflow-subject" label="Registry subject"><Input id="workflow-subject" value={settings.subject} onChange={(e) => set("subject", e.target.value)} placeholder="account-activation-value" /></DeploymentField>
-      <DeploymentField id="workflow-references" label="Dependency subjects (JSON, optional)"><Textarea id="workflow-references" value={referenceJson} onChange={(e) => onReferenceChange(e.target.value)} rows={3} /><p className="text-xs text-muted-foreground">Map dependent artifact paths to their registry subjects. Registry versions are assigned independently.</p></DeploymentField>
+      {editStrategy
+        ? <DeploymentField id="workflow-subject-strategy" label="Subject naming">
+            <DeploymentChoice id="workflow-subject-strategy" value={settings.subjectStrategy} options={SUBJECT_STRATEGY_OPTIONS.map((o) => ({ value: o.value, label: `${o.label} (${o.example})` }))} onChange={(v) => set("subjectStrategy", (SUBJECT_STRATEGIES as readonly string[]).includes(v) ? v as SubjectStrategy : "topic")} />
+            <p className="text-xs text-muted-foreground">Match the producers&apos; and consumers&apos; subject name strategy. Events derive every subject from their channels; schemas use it when the subject is left blank (record name only).</p>
+          </DeploymentField>
+        : <p className="text-sm text-muted-foreground" data-testid="subject-strategy-summary">Subject naming: {strategyLabel(settings.subjectStrategy)} (set on the workflow).</p>}
+      {subjectKind === "event"
+        ? <p className="text-sm text-muted-foreground" data-testid="event-subjects-derived">Each message&apos;s value and key schema is registered under a subject derived from the event&apos;s channel and record names. The preview lists every subject.</p>
+        : <>
+          <DeploymentField id="workflow-subject" label={settings.subjectStrategy === "record" ? "Registry subject (optional)" : "Registry subject"}><Input id="workflow-subject" value={settings.subject} onChange={(e) => set("subject", e.target.value)} placeholder={settings.subjectStrategy === "record" ? "Derived from the record name when blank" : "account-activation-value"} /></DeploymentField>
+          <DeploymentField id="workflow-references" label="Dependency subjects (JSON, optional)"><Textarea id="workflow-references" value={referenceJson} onChange={(e) => onReferenceChange(e.target.value)} rows={3} /><p className="text-xs text-muted-foreground">Map dependent artifact paths to their registry subjects. Unmapped dependencies use the name they are referenced by. Registry versions are assigned independently.</p></DeploymentField>
+        </>}
     </>}
   </FieldGroup>;
 }

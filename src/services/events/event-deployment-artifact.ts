@@ -9,6 +9,8 @@ import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
 import { loadInternalKeys } from "../metadata-emission.service";
 import { loadLevelConfigs } from "../deployment-layout.service";
 import { stringify } from "yaml";
+import { eventRegistryNodes, type EventRegistryPlan } from "@/lib/deployments/event-registry";
+import type { SubjectStrategy } from "@/lib/deployments/contracts";
 
 /** The positional schema name of an event (kebab-case of its name), with a deployment-facing error. */
 export function eventSchemaName(name: string): string {
@@ -109,4 +111,16 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
     eventMessages: inputs.messages,
     notes,
   };
+}
+
+/**
+ * Schema registry nodes of an event version: every message's value (and key) schema from the published `resolvedSpec`, with the
+ * tenant's internal metadata keys removed as the published document has them, under subjects the strategy derives.
+ */
+export async function eventRegistryPlan(event: { id: string; tenantId: string }, sequence: number, strategy: SubjectStrategy): Promise<EventRegistryPlan> {
+  const version = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { resolvedSpec: true } });
+  if (!version) throw new DeliveryError("The selected event version was not found");
+  if (!version.resolvedSpec) throw new DeliveryError("Republish this event version to register its schemas");
+  const internalKeys = await loadInternalKeys(event.tenantId);
+  return eventRegistryNodes(version.resolvedSpec as unknown as ResolvedEventSpec, strategy, (value) => deepStripInternal(value, internalKeys));
 }

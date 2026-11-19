@@ -9,6 +9,7 @@ import { FieldCompletenessPolicyEditor } from "./FieldCompletenessPolicyEditor";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { COMPATIBILITY_MODES, type CompatibilityMode } from "@/lib/compatibility/types";
 type AttributeOverride = NonNullable<PolicyTemplate["metadataAttributes"]>[string];
 
 interface PolicyTemplateEditorProps {
@@ -19,6 +20,17 @@ interface PolicyTemplateEditorProps {
 }
 
 const CLASSIFICATION_OPTIONS = ["PII", "SENSITIVE", "INTERNAL", "PUBLIC", "NEVER_STORED"] as const;
+/** What each mode lets a new schema version do, in the words a steward reads. */
+const COMPATIBILITY_LABELS: Record<CompatibilityMode, string> = {
+  NONE: "None: no checks",
+  BACKWARD: "Backward: new schema reads the previous version's data",
+  BACKWARD_TRANSITIVE: "Backward transitive: new schema reads every earlier version's data",
+  FORWARD: "Forward: previous version reads the new schema's data",
+  FORWARD_TRANSITIVE: "Forward transitive: every earlier version reads the new schema's data",
+  FULL: "Full: backward and forward with the previous version",
+  FULL_TRANSITIVE: "Full transitive: backward and forward with every earlier version",
+};
+
 const RETENTION_OPTIONS = [
   "30 days",
   "90 days",
@@ -135,6 +147,30 @@ export function PolicyTemplateEditor({ value, attributeDefinitions = [], onChang
             <option key={opt} value={opt}>{opt}</option>
           ))}
         </NativeSelect>
+      </div>
+
+      {/* Schema compatibility */}
+      <div className="space-y-space-2">
+        <label htmlFor="policy-compatibility" className="block text-body-small text-muted-foreground">
+          Schema Compatibility Mode
+        </label>
+        <NativeSelect
+          id="policy-compatibility"
+          value={draft.compatibility ?? ""}
+          onChange={(e) =>
+            setDraft({ ...draft, compatibility: (e.target.value || undefined) as PolicyTemplate["compatibility"] })
+          }
+          className="w-full"
+        >
+          <option value="">Advisory: check and record, never block</option>
+          {COMPATIBILITY_MODES.map((mode) => (
+            <option key={mode} value={mode}>{COMPATIBILITY_LABELS[mode]}</option>
+          ))}
+        </NativeSelect>
+        <p className="text-caption text-muted-foreground">
+          Checked when an Avro, Protobuf or JSON Schema version is published, against earlier versions of the same entity MAJOR
+          version. A new MAJOR version starts over.
+        </p>
       </div>
 
       {/* Naming Conventions */}

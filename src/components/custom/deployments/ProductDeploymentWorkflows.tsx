@@ -102,7 +102,7 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
     </FieldGroup>}
     {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref="/admin/workflows/codegen" />}
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
-    <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} />
+    <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} editStrategy />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>
     {workflow?.scope !== "schema" && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={isDefault && active} disabled={!active} onChange={(e) => setIsDefault(e.target.checked)} /><span className="flex flex-col">Default workflow<span className="text-xs text-muted-foreground">Preselected when delivering this product&apos;s schemas and events. Replaces the current default.</span></span></label>}
     <Button className="self-end" disabled={!name.trim() || !connectionId || !supportedTargets.length || !environment} onClick={() => void save()}>Save workflow</Button>

@@ -21,10 +21,21 @@ describe("registry registration", () => {
     const b = bundle("json-schema", [{ path: "Account.json", content: '{"type":"object","properties":{"address":{"$ref":"Address.json"}}}' }, { path: "Address.json", content: '{"type":"object"}' }]);
     expect(registryNodes(b, settings()).map((n) => n.path)).toEqual(["Address.json", "Account.json"]);
   });
-  it("requires explicit subjects for external dependencies and rejects missing references", () => {
+  it("registers unmapped dependencies under their reference name and rejects missing references", () => {
     const b = bundle("json-schema", [{ path: "Account.json", content: '{"$ref":"Address.json"}' }, { path: "Address.json", content: '{}' }]);
-    expect(() => registryNodes(b, WorkflowSettingsSchema.parse({ subject: "root" }))).toThrow(/subject for dependency/);
+    expect(registryNodes(b, WorkflowSettingsSchema.parse({ subject: "root" })).map((n) => [n.path, n.subject])).toEqual([["Address.json", "Address.json"], ["Account.json", "root"]]);
     expect(() => registryNodes(bundle("json-schema", [{ path: "Account.json", content: '{"$ref":"Missing.json"}' }]), settings())).toThrow(/missing from the frozen/);
+  });
+  it("derives the root subject from the record name under the record strategy only", () => {
+    const b = bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","namespace":"com.acme","fields":[]}' }]);
+    expect(registryNodes(b, WorkflowSettingsSchema.parse({ subjectStrategy: "record" }))[0].subject).toBe("com.acme.Account");
+    expect(() => registryNodes(b, WorkflowSettingsSchema.parse({}))).toThrow(/subject is required/);
+  });
+  it("registers nodes frozen into the plan instead of the bundle's files", async () => {
+    call.mockResolvedValue({ id: 5, version: 1 });
+    const b = { ...bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[]}' }]), registryNodes: [{ path: "orders/OrderCreated/value", subject: "orders-value", schema: "{}", schemaType: "AVRO", dependencies: [] }] };
+    const receipt = await new RegistryClient("https://registry.example", { authType: "none" }).deliver(b, WorkflowSettingsSchema.parse({}));
+    expect(receipt.registrations).toEqual([{ path: "orders/OrderCreated/value", subject: "orders-value", id: 5, version: 1 }]);
   });
   it("refuses cyclic separate references and formats the registry does not support", () => {
     const b = bundle("json-schema", [{ path: "Account.json", content: '{"$ref":"Address.json"}' }, { path: "Address.json", content: '{"$ref":"Account.json"}' }]);

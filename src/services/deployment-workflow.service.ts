@@ -23,7 +23,7 @@ import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
 import { RegistryClient } from "@/lib/deployments/registry";
-import { deploymentMethodsFor, TargetMethodMappingsSchema, registryTarget } from "@/lib/deployments/target-methods";
+import { deploymentMethodsFor, TargetMethodMappingsSchema, registryCapable } from "@/lib/deployments/target-methods";
 import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
 import { privateTargetsAllowed, requestExternal } from "@/lib/webhook-transport";
 import {
@@ -33,7 +33,7 @@ import {
 import type { ServiceContext } from "@/types/service-context";
 import { assetHref } from "@/lib/navigation/asset-href";
 import type { SchemaVersionsMap } from "@/types/schema-version";
-import { freezeEventArtifact, deployableEventVersions, eventLayoutContext } from "./events/event-deployment-artifact";
+import { freezeEventArtifact, deployableEventVersions, eventLayoutContext, eventRegistryPlan } from "./events/event-deployment-artifact";
 import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 
@@ -225,7 +225,7 @@ function validateEnvironment(environments: readonly string[], environment: strin
 }
 
 function validateTargetMethod(target: string, method: DeploymentMethod, configured: unknown) {
-  if (!deploymentMethodsFor(target, TargetMethodMappingsSchema.parse(configured)).includes(method) || (method === "registry" && !registryTarget(target))) asError("This deployment method is not enabled for the selected target in tenant settings");
+  if (!deploymentMethodsFor(target, TargetMethodMappingsSchema.parse(configured)).includes(method) || (method === "registry" && !registryCapable(target))) asError("This deployment method is not enabled for the selected target in tenant settings");
 }
 
 export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown, ctx: ServiceContext) {
@@ -234,7 +234,7 @@ export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown
   const targets = new Set(["*", "asyncapi", ...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab).map((t) => t.key)]);
   for (const [target, methods] of Object.entries(mappings)) {
     if (!targets.has(target)) asError("Choose a supported target datastore or format");
-    if (methods.includes("registry") && !registryTarget(target)) asError("Schema registry delivery requires an Avro, JSON Schema or Protobuf target");
+    if (methods.includes("registry") && !registryCapable(target)) asError("Schema registry delivery requires an Avro, JSON Schema, Protobuf or AsyncAPI target");
   }
   const workflows = await prisma.deploymentWorkflow.findMany({ where: { tenantId, active: true }, select: { name: true, format: true, supportedTargets: true, connection: { select: { method: true } } } });
   if (workflows.some((w) => workflowTargets(w).some((target) => !deploymentMethodsFor(target, mappings).includes(methodOf(w.connection))))) asError("Update or disable workflows that use a method before removing it from a target");
@@ -488,8 +488,18 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
         : await entityLayoutContext({ id: entity.id, slug: entity.slug, tenantId: entity.tenantId, domainId: entity.domain.id, productId: entity.product.id, tenant: entity.tenant }, version!.entityVersion, version!.resolution);
     } catch (error) { return asError(error instanceof Error ? error.message : "The repository layout could not be prepared"); }
   }
+  // An event registers each message's value and key schema under subjects derived from its channels (subject naming strategy).
+  let registryNotes: string[] = [];
+  if (methodOf(connection) === "registry" && entity.subjectKind === "event") {
+    try {
+      const derived = await eventRegistryPlan(entity, input.version, settings.subjectStrategy);
+      bundle.registryNodes = derived.nodes;
+      registryNotes = derived.notes;
+    } catch (error) { return asError(error instanceof Error ? error.message : "The registry subjects could not be derived"); }
+  }
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
+  plan.validation.push(...registryNotes);
   plan.requestHash = requestHash;
   const row = await prisma.$transaction(async (tx) => {
     // The plan froze paths, packages and namespaces from the tenant slug. A slug change (tenant-details.service) locks the tenant row

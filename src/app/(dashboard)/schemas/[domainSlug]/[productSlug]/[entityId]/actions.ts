@@ -40,6 +40,8 @@ import type { ParsedTypeSpecModel } from "@/lib/compiler/typespec-parser";
 import { entityModelOf } from "@/lib/typespec-sync/entity-model";
 import { unwritableFieldTypes } from "@/lib/typespec-sync/field-types";
 import { draftReferencedEntities, draftReferenceRefusal } from "@/lib/entity-versioning/schema-version-publishability";
+import { evaluateSchemaVersionCompatibility } from "@/services/schema-compatibility.service";
+import { incompatibilityMessage } from "@/lib/compatibility";
 import { getActiveTenantId } from "@/lib/active-tenant";
 import { runAfterResponse } from "@/lib/after-response";
 import { notifyEntityEmitted } from "@/services/notification.triggers";
@@ -2168,11 +2170,18 @@ export async function publishSchemaAction(
         continue;
       }
 
+      // Format-native compatibility (Avro, Protobuf, JSON Schema) against the earlier published versions of this target in the same
+      // entity MAJOR version. Refused only under a domain-configured mode; otherwise the advisory report is recorded with the version.
+      const compatibility = await evaluateSchemaVersionCompatibility(prisma, { entityId, target, candidate: targetVersions[idx], versions: targetVersions });
+      if (compatibility?.enforced && !compatibility.compatible) {
+        return { error: incompatibilityMessage(compatibility), code: "INCOMPATIBLE_SCHEMA", compatibility };
+      }
+
       // Publishing changes only the version it publishes. A deployed version stays deployed until another version is deployed in its place
       // (deploying un-deploys it), so the schema keeps recording which version is deployed. Which environment runs which version is the
       // deployment records' answer, and publishing leaves those alone too.
       const updated = targetVersions.map((v, i) =>
-        i === idx ? { ...v, status: "published" as const, publishedAt: new Date().toISOString() } : v
+        i === idx ? { ...v, status: "published" as const, publishedAt: new Date().toISOString(), ...(compatibility ? { compatibility } : {}) } : v
       );
 
       const updatedMeta = {

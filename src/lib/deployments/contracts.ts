@@ -43,6 +43,13 @@ export const SaveConnectionSchema = z.object({
 }).strict();
 export type SaveConnection = z.input<typeof SaveConnectionSchema>;
 
+/** Registry subject naming (`subject-naming.ts`): Confluent's TopicNameStrategy, RecordNameStrategy and TopicRecordNameStrategy. */
+export const SUBJECT_STRATEGIES = ["topic", "record", "topic-record"] as const;
+export type SubjectStrategy = typeof SUBJECT_STRATEGIES[number];
+export type RegistrySchemaType = "AVRO" | "JSON" | "PROTOBUF";
+/** One schema to register: dependencies (by reference name → bundle path) are registered first. */
+export interface RegistryNode { path: string; subject: string; schema: string; schemaType: RegistrySchemaType | string; dependencies: { name: string; path: string }[]; }
+
 export const WorkflowSettingsSchema = z.object({
   contractVersion: contractVersion.default("1.0.0_snapshot"),
   // Packaging is optional; generic Git layout is always <root>/domain/product/schema/version.
@@ -55,6 +62,8 @@ export const WorkflowSettingsSchema = z.object({
   topicConfig: z.string().max(100000).default(""),
   subject: z.string().max(250).default(""),
   referenceSubjects: z.record(z.string(), z.string().min(1).max(250)).default({}),
+  /** How registry subjects are derived: every subject of an event, an entity's root subject when `subject` is blank (record only). */
+  subjectStrategy: z.enum(SUBJECT_STRATEGIES).default("topic"),
   title: z.string().max(250).default(""),
   /** Code generators whose output joins an AsyncAPI Git PR (events only). */
   codegen: CodegenSelectionSchema.default([]),
@@ -116,6 +125,8 @@ export interface ArtifactBundle {
   referenceEntityIds: string[];
   /** Git layout inputs (level config, logical sources, reference identities), frozen at preview. Absent on plans made before it. */
   layout?: import("@/lib/repository-layout/render").LayoutContext;
+  /** Schema registry nodes derived at preview (events: one per message value and key), registered instead of the bundle's files. */
+  registryNodes?: RegistryNode[];
 }
 export interface DeliveryReceipt {
   outcome: "pr-opened" | "delivered" | "accepted" | "registered";

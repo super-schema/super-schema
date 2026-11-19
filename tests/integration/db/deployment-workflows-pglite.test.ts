@@ -239,7 +239,7 @@ describe("shared deployment configuration", () => {
 
 it("enforces configured target methods at preview and execution, including settings changes after queueing", async () => {
   await expect(saveDeploymentTargetMethods("tenant", { avro: ["git", "registry"] }, ctx())).rejects.toThrow(/Update or disable/);
-  await expect(saveDeploymentTargetMethods("tenant", { bigquery: ["registry"] }, ctx())).rejects.toThrow(/Avro, JSON Schema or Protobuf/);
+  await expect(saveDeploymentTargetMethods("tenant", { bigquery: ["registry"] }, ctx())).rejects.toThrow(/Avro, JSON Schema, Protobuf or AsyncAPI/);
   const result = await preview(); await queue(result.run);
   await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentTargetMethods: {} } });
   await expect(preview()).rejects.toThrow(/not enabled for the selected target/);
