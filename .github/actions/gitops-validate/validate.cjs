@@ -1503,7 +1503,7 @@ var require_stringify = __commonJS({
         props.push(doc.directives.tagString(tag));
       return props.join(" ");
     }
-    function stringify2(item, ctx, onComment, onChompKeep) {
+    function stringify3(item, ctx, onComment, onChompKeep) {
       if (identity.isPair(item))
         return item.toString(ctx, onComment, onChompKeep);
       if (identity.isAlias(item)) {
@@ -1532,7 +1532,7 @@ var require_stringify = __commonJS({
 ${ctx.indent}${str}`;
     }
     exports2.createStringifyContext = createStringifyContext;
-    exports2.stringify = stringify2;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -1542,7 +1542,7 @@ var require_stringifyPair = __commonJS({
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
@@ -1564,7 +1564,7 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str = stringify2.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      let str = stringify3.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
       if (!explicitKey && !ctx.inFlow && str.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
@@ -1616,7 +1616,7 @@ ${indent}:`;
         ctx.indent = ctx.indent.substring(2);
       }
       let valueCommentDone = false;
-      const valueStr = stringify2.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
+      const valueStr = stringify3.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
       let ws = " ";
       if (keyComment || vsb || vcb) {
         ws = vsb ? "\n" : "";
@@ -1757,7 +1757,7 @@ var require_addPairToJSMap = __commonJS({
     "use strict";
     var log = require_log();
     var merge2 = require_merge();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
     function addPairToJSMap(ctx, map2, { key, value }) {
@@ -1793,7 +1793,7 @@ var require_addPairToJSMap = __commonJS({
       if (typeof jsKey !== "object")
         return String(jsKey);
       if (identity.isNode(key) && ctx?.doc) {
-        const strCtx = stringify2.createStringifyContext(ctx.doc, {});
+        const strCtx = stringify3.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node2 of ctx.anchors.keys())
           strCtx.anchors.add(node2.anchor);
@@ -1860,12 +1860,12 @@ var require_stringifyCollection = __commonJS({
   "node_modules/yaml/dist/stringify/stringifyCollection.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyCollection(collection, ctx, options) {
       const flow = ctx.inFlow ?? collection.flow;
-      const stringify3 = flow ? stringifyFlowCollection : stringifyBlockCollection;
-      return stringify3(collection, ctx, options);
+      const stringify4 = flow ? stringifyFlowCollection : stringifyBlockCollection;
+      return stringify4(collection, ctx, options);
     }
     function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, flowChars, itemIndent, onChompKeep, onComment }) {
       const { indent, options: { commentString } } = ctx;
@@ -1890,7 +1890,7 @@ var require_stringifyCollection = __commonJS({
           }
         }
         chompKeep = false;
-        let str2 = stringify2.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
+        let str2 = stringify3.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
         if (comment2)
           str2 += stringifyComment.lineComment(str2, itemIndent, commentString(comment2));
         if (chompKeep && comment2)
@@ -1957,7 +1957,7 @@ ${indent}${line}` : "\n";
         }
         if (comment)
           reqNewline = true;
-        let str = stringify2.stringify(item, itemCtx, () => comment = null);
+        let str = stringify3.stringify(item, itemCtx, () => comment = null);
         reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
         if (i < items.length - 1) {
           str += ",";
@@ -3318,7 +3318,7 @@ var require_stringifyDocument = __commonJS({
   "node_modules/yaml/dist/stringify/stringifyDocument.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify2 = require_stringify();
+    var stringify3 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
       const lines = [];
@@ -3333,7 +3333,7 @@ var require_stringifyDocument = __commonJS({
       }
       if (hasDirectives)
         lines.push("---");
-      const ctx = stringify2.createStringifyContext(doc, options);
+      const ctx = stringify3.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
         if (lines.length !== 1)
@@ -3355,7 +3355,7 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify2.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body = stringify3.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
         if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
@@ -3363,7 +3363,7 @@ var require_stringifyDocument = __commonJS({
         } else
           lines.push(body);
       } else {
-        lines.push(stringify2.stringify(doc.contents, ctx));
+        lines.push(stringify3.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
@@ -5499,7 +5499,7 @@ var require_cst_scalar = __commonJS({
 var require_cst_stringify = __commonJS({
   "node_modules/yaml/dist/parse/cst-stringify.js"(exports2) {
     "use strict";
-    var stringify2 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
+    var stringify3 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
       switch (token.type) {
         case "block-scalar": {
@@ -5552,7 +5552,7 @@ var require_cst_stringify = __commonJS({
         res += stringifyToken(value);
       return res;
     }
-    exports2.stringify = stringify2;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -7244,7 +7244,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument3(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7263,14 +7263,14 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse3(src, reviver, options) {
+    function parse4(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument3(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7282,7 +7282,7 @@ var require_public_api = __commonJS({
       }
       return doc.toJS(Object.assign({ reviver: _reviver }, options));
     }
-    function stringify2(value, replacer, options) {
+    function stringify3(value, replacer, options) {
       let _replacer = null;
       if (typeof replacer === "function" || Array.isArray(replacer)) {
         _replacer = replacer;
@@ -7304,10 +7304,10 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports2.parse = parse3;
+    exports2.parse = parse4;
     exports2.parseAllDocuments = parseAllDocuments;
-    exports2.parseDocument = parseDocument2;
-    exports2.stringify = stringify2;
+    exports2.parseDocument = parseDocument3;
+    exports2.stringify = stringify3;
   }
 });
 
@@ -9227,18 +9227,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result2.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse3(schema, value, ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse4 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse3(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse4(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -10733,7 +10733,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse3 = inst._zod.parse;
+  const parse4 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -10747,7 +10747,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse3(payload, ctx);
+    return parse4(payload, ctx);
   };
 }
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
@@ -10931,7 +10931,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject4 = isObject;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -10939,7 +10939,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject4(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -11075,7 +11075,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject2 = isObject;
+  const isObject4 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -11084,7 +11084,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject4(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -29045,6 +29045,17 @@ function minimumVersion(previous2, current2) {
   return `${bump === "MAJOR" ? major + 1 : major}.${bump === "MAJOR" ? 0 : bump === "MINOR" ? minor + 1 : minor}.${bump === "PATCH" ? patch + 1 : 0}_snapshot`;
 }
 
+// src/lib/deployments/errors.ts
+var DeliveryError = class extends Error {
+  constructor(message, retryable = false, uncertain = false, retryAfterMs) {
+    super(message);
+    this.retryable = retryable;
+    this.uncertain = uncertain;
+    this.retryAfterMs = retryAfterMs;
+    this.name = "DeliveryError";
+  }
+};
+
 // src/lib/codegen/catalog.ts
 var safeText = external_exports.string().max(250).regex(/^(?:[^-\s\p{Cc}][^\p{Cc}]*)?$/u, "Use plain text that does not start with '-'");
 var packageName = external_exports.string().max(250).regex(/^(?:[a-zA-Z_][\w]*(?:\.[a-zA-Z_][\w]*)*)?$/, "Use a dotted package name like com.acme.events");
@@ -29075,10 +29086,10 @@ var DEFINITIONS = [
   template("nodejs-ws", "Node.js WebSockets", "Node.js", "@asyncapi/nodejs-ws-template", "0.10.0", [server]),
   template("java-spring", "Java Spring Boot", "Java", "@asyncapi/java-spring-template", "1.6.0", [pkg("javaPackage", "Java package", "java")]),
   template("java-spring-cloud-stream", "Java Spring Cloud Stream", "Java", "@asyncapi/java-spring-cloud-stream-template", "0.13.0", [pkg("javaPackage", "Java package", "java")]),
-  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.15", []),
-  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.79", [text("moduleName", "Go module", "example.com/events")]),
+  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.13", []),
+  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.75", [text("moduleName", "Go module", "example.com/events")]),
   template("dotnet-rabbitmq", ".NET RabbitMQ", "C#", "@asyncapi/dotnet-rabbitmq-template", "1.0.0", [server]),
-  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.4", []),
+  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
   template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
   template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
   // The code generator: payload model classes (each shared entity in its owner's package) plus the Spring Cloud Stream
@@ -29242,6 +29253,7 @@ var ExecuteSchema = external_exports.object({ runId: identifier, planHash: exter
 
 // src/lib/repository-layout/paths.ts
 var LOGICAL_DIR = ".superschema";
+var GENERATED_DIR = "generated";
 var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function kebabName(name) {
   const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -29267,6 +29279,8 @@ function schemaDir(root2, id2) {
 function versionDir(root2, id2, version2) {
   return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
 }
+var eventFileName = (schema) => `${GENERATED_DIR}/${schema}.event.yaml`;
+var eventMetadataFileName = (event) => `${event}.metadata.yaml`;
 function logicalSourceName(schema, kind) {
   return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;
 }
@@ -29782,6 +29796,238 @@ function validateRepository(files, base, previous2 = [], external = []) {
   return { documents, errors };
 }
 
+// src/lib/repository-layout/event-validate.ts
+var import_yaml3 = __toESM(require_dist());
+
+// src/lib/event-specs/schema-format.ts
+var SCHEMA_FORMATS = {
+  avro: "application/vnd.apache.avro+json;version=1.9.0",
+  protobuf: "application/vnd.google.protobuf;version=3",
+  jsonSchemaDraft07: "application/schema+json;version=draft-07",
+  jsonSchema202012: "application/schema+json;version=2020-12"
+};
+
+// src/lib/repository-layout/event-inputs.ts
+var import_yaml2 = __toESM(require_dist());
+var INPUT_EXTENSION = "x-superschema-input";
+var ENTITY_EXTENSION = "x-superschema-entity";
+var CORE_ATTRIBUTES = /* @__PURE__ */ new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
+var EXTENSION_FORMATS = /* @__PURE__ */ new Set(["date-time", "uri", "uuid", "byte"]);
+var EXTENSION_KEYS = ["description", "type", "required", "enum", "pattern", "format", "minLength", "maxLength", "example"];
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var unprefixed = (name) => name.replace(/^ce_/i, "");
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (isObject2(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+  return value;
+}
+function unrebase(value, pointer) {
+  if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
+  if (!isObject2(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
+}
+function headerExtensions(traitName, headers) {
+  const properties = isObject2(headers?.properties) ? headers.properties : {};
+  const required2 = new Set(Array.isArray(headers?.required) ? headers.required.filter((r) => typeof r === "string") : []);
+  const out = {};
+  for (const [raw, value] of Object.entries(properties)) {
+    const name = unprefixed(raw);
+    if (CORE_ATTRIBUTES.has(name.toLowerCase())) continue;
+    const where = `Trait ${traitName}, header ${raw}`;
+    const p = isObject2(value) ? value : {};
+    if (p.type !== void 0 && p.type !== "string") throw new DeliveryError(`${where}: CloudEvents extensions are strings (found ${JSON.stringify(p.type)})`);
+    if (typeof p.format === "string" && !EXTENSION_FORMATS.has(p.format)) throw new DeliveryError(`${where}: format ${p.format} is not one of ${[...EXTENSION_FORMATS].join(", ")}`);
+    if (!/^[a-z][a-z0-9]+$/.test(name) || name.length > 20) throw new DeliveryError(`${where}: a CloudEvents extension name is 2\u201320 lowercase letters and digits, starting with a letter`);
+    if (typeof p.description !== "string" || !p.description.trim()) throw new DeliveryError(`${where}: add a description`);
+    const ext = {};
+    for (const key of EXTENSION_KEYS) {
+      if (key === "type") ext.type = p.contentEncoding === "base64" ? "binary" : "string";
+      else if (key === "required") ext.required = required2.has(raw);
+      else if (key === "example") {
+        const first = Array.isArray(p.examples) ? p.examples[0] : p.example;
+        if (first !== void 0) ext.example = first;
+      } else if (p[key] !== void 0) ext[key] = p[key];
+    }
+    out[name] = ext;
+  }
+  return out;
+}
+
+// src/lib/repository-layout/event-validate.ts
+var MANIFEST = `${LOGICAL_DIR}/asyncapi.manifest.json`;
+var isEventLayoutPath = (path) => /(?:^|\/)[^/]+\/[^/]+\/(?:\.superschema\/asyncapi\.manifest\.json|generated\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
+var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var same2 = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+var formatOfFile = (name) => name.endsWith(".avsc") ? "avro" : "json-schema";
+function semver(label) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:_snapshot)?$/.exec(label);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : void 0;
+}
+function parseFile(file2, kind, issues) {
+  if (!file2) return void 0;
+  try {
+    return kind === "json" ? JSON.parse(file2.content) : (0, import_yaml3.parse)(file2.content);
+  } catch (e) {
+    issues.push({ path: file2.path, message: `is not valid ${kind === "json" ? "JSON" : "YAML"}: ${e.message}` });
+    return void 0;
+  }
+}
+function checkVersion(root2, event, manifest, byPath, issues) {
+  const at = (rel) => `${root2}/${rel}`;
+  const issue2 = (rel, message) => issues.push({ path: at(rel), message });
+  const generatedPath = eventFileName(event);
+  const doc = parseFile(byPath.get(at(generatedPath)), "yaml", issues);
+  if (!byPath.has(at(generatedPath))) {
+    issue2(generatedPath, "is missing: every event version has its generated AsyncAPI document");
+    return;
+  }
+  if (!isObject3(doc)) return;
+  const components = isObject3(doc.components) ? doc.components : {};
+  const messages = isObject3(components.messages) ? components.messages : {};
+  const names = Object.keys(messages);
+  if (!names.length) {
+    issue2(generatedPath, "declares no messages");
+    return;
+  }
+  const channels = isObject3(doc.channels) ? Object.entries(doc.channels) : [];
+  if (channels.length > 1) issue2(generatedPath, `declares ${channels.length} channels; an event is one topic with at most one channel`);
+  if (channels.length === 1) {
+    const [channelName, channel] = channels[0];
+    const refs = isObject3(channel) && isObject3(channel.messages) ? Object.values(channel.messages).map((m) => isObject3(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
+    if (!same2([...refs].sort(), [...names].sort())) issue2(generatedPath, `channel ${channelName} carries ${refs.join(", ") || "no messages"}, not the event's messages ${names.join(", ")}`);
+  }
+  const protocols = new Set(Object.values(isObject3(doc.servers) ? doc.servers : {}).map((s) => isObject3(s) ? s.protocol : void 0).filter(Boolean));
+  if (protocols.size > 1) issue2(generatedPath, `uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event uses one`);
+  const named = /* @__PURE__ */ new Map();
+  const formats = /* @__PURE__ */ new Set();
+  const many = names.length > 1;
+  for (const name of names) {
+    const message = messages[name];
+    const input2 = isObject3(message) && isObject3(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
+    const payloadName = typeof input2?.payload === "string" ? input2.payload : void 0;
+    if (!payloadName) {
+      issue2(generatedPath, `message ${name} has no ${INPUT_EXTENSION}.payload`);
+      continue;
+    }
+    const entity = isObject3(message) ? message[ENTITY_EXTENSION] : void 0;
+    if (entity !== void 0 && (!isObject3(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name}: ${ENTITY_EXTENSION} needs name and version`);
+    for (const [role, file2] of Object.entries(input2)) {
+      if (typeof file2 !== "string") continue;
+      if (file2.includes("/")) {
+        issue2(generatedPath, `message ${name}: ${role} input ${file2} must sit in the version directory`);
+        continue;
+      }
+      if (!byPath.has(at(file2))) issue2(file2, `is named by message ${name} (${role}) but missing`);
+      const other = named.get(file2);
+      if (other) issue2(file2, `is named by messages ${other} and ${name}; each input belongs to one message`);
+      named.set(file2, name);
+    }
+    const payload = isObject3(message) && isObject3(message.payload) ? message.payload : {};
+    const schemaFormat = typeof payload.schemaFormat === "string" ? payload.schemaFormat : "";
+    const declared = schemaFormat.startsWith("application/vnd.apache.avro") ? "avro" : schemaFormat === SCHEMA_FORMATS.jsonSchema202012 ? "json-schema" : void 0;
+    if (!declared) issue2(generatedPath, `message ${name} uses ${schemaFormat || "an untagged schema"}; event payloads are Avro or JSON Schema 2020-12`);
+    else if (declared !== formatOfFile(payloadName)) issue2(payloadName, `does not match message ${name}'s payload format ${schemaFormat}`);
+    formats.add(formatOfFile(payloadName));
+    const inputPayload = parseFile(byPath.get(at(payloadName)), "json", issues);
+    if (inputPayload !== void 0) {
+      const embedded = declared === "json-schema" ? unrebase(payload.schema, `/components/messages/${name}/payload/schema`) : payload.schema;
+      if (!same2(embedded, inputPayload)) issue2(payloadName, `differs from the payload embedded in ${generatedPath} for message ${name}`);
+    }
+    if (typeof input2.headers === "string") {
+      const headers = parseFile(byPath.get(at(input2.headers)), "json", issues);
+      const prefixed = isObject3(headers) && isObject3(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
+      if (prefixed.length) issue2(input2.headers, `uses the ce_ prefix reserved for CloudEvents attributes: ${prefixed.join(", ")}`);
+    }
+  }
+  if (formats.size > 1) issue2(generatedPath, "mixes Avro and JSON Schema payloads; one topic has one payload format");
+  for (const rel of [...byPath.keys()].filter((p) => p.startsWith(`${root2}/`)).map((p) => p.slice(root2.length + 1))) {
+    if (rel.includes("/") || !/\.schema\.(?:avsc|json)$/.test(rel) || /\.(?:headers|key)\.schema\.(?:avsc|json)$/.test(rel)) continue;
+    if (!named.has(rel)) issue2(rel, "is a payload file no message names; remove it or name it in x-superschema-input");
+  }
+  const manifestNames = manifest.messages.map((m) => m.message).sort();
+  if (!same2(manifestNames, [...names].sort())) issue2(MANIFEST, `lists messages ${manifestNames.join(", ")}, not ${names.join(", ")}`);
+  const metadataPath = eventMetadataFileName(event);
+  const metadata = parseFile(byPath.get(at(metadataPath)), "yaml", issues);
+  if (!byPath.has(at(metadataPath))) {
+    issue2(metadataPath, "is missing");
+    return;
+  }
+  const traits = isObject3(components.messageTraits) ? components.messageTraits : {};
+  const traitNames = new Set(names.flatMap((n) => {
+    const m = messages[n];
+    return isObject3(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject3(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
+  }));
+  const expected = {};
+  for (const t of traitNames) {
+    const trait = traits[t];
+    try {
+      Object.assign(expected, headerExtensions(t, isObject3(trait) && isObject3(trait.headers) ? trait.headers : void 0));
+    } catch (e) {
+      issue2(generatedPath, e.message);
+    }
+  }
+  const declaredExtensions = isObject3(metadata) && isObject3(metadata.cloudEvents) && isObject3(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
+  if (!same2(declaredExtensions, expected)) issue2(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
+  const map2 = isObject3(metadata) && isObject3(metadata.messages) ? metadata.messages : void 0;
+  if (many) {
+    const wanted = Object.fromEntries(manifest.messages.map((m) => [m.segment, { message: m.message, ...m.files }]));
+    if (!map2 || !same2(map2, wanted)) issue2(metadataPath, "messages must map each message segment to its message and input files");
+  } else if (map2) issue2(metadataPath, "has a messages map, but a single-message event uses the file names without a message segment");
+  for (const [file2, name] of named) {
+    if (!file2.endsWith(".example.yaml")) continue;
+    const example = parseFile(byPath.get(at(file2)), "yaml", issues);
+    if (!isObject3(example)) {
+      if (byPath.has(at(file2))) issue2(file2, "must be a mapping (a logical CloudEvent)");
+      continue;
+    }
+    if (typeof example.id !== "string" || !example.id) issue2(file2, `example of ${name} needs an id`);
+    if (!("data" in example)) issue2(file2, `example of ${name} needs data`);
+    for (const [ext, def] of Object.entries(expected)) {
+      const d = isObject3(def) ? def : {};
+      const value = example[ext];
+      if (value === void 0) {
+        if (d.required === true) issue2(file2, `example of ${name} lacks the required extension ${ext}`);
+        continue;
+      }
+      if (typeof value !== "string") issue2(file2, `extension ${ext} must be a string`);
+      else if (Array.isArray(d.enum) && !d.enum.includes(value)) issue2(file2, `extension ${ext} is "${value}", not one of ${d.enum.join(", ")}`);
+    }
+    for (const attr of Object.keys(example)) if (/^ce_/i.test(attr)) issue2(file2, `attribute ${attr} keeps the ce_ wire prefix; examples use logical names`);
+  }
+}
+function validateEventVersions(files) {
+  const issues = [];
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const versions = [];
+  for (const file2 of files) {
+    if (!file2.path.endsWith(`/${MANIFEST}`)) continue;
+    const root2 = file2.path.slice(0, -(MANIFEST.length + 1));
+    const parts = root2.split("/");
+    if (parts.length < 2) continue;
+    const manifest = parseFile(file2, "json", issues);
+    if (!isObject3(manifest) || !Array.isArray(manifest.messages)) continue;
+    const event = parts.at(-2);
+    checkVersion(root2, event, manifest, byPath, issues);
+    versions.push({ root: root2, schemaDir: parts.slice(0, -1).join("/"), event, label: parts.at(-1), keys: manifest.messages.map((m) => m.key) });
+  }
+  const bySchema = Map.groupBy(versions.filter((v) => semver(v.label)), (v) => v.schemaDir);
+  for (const list of bySchema.values()) {
+    const sorted = list.toSorted((a, b) => {
+      const [x, y] = [semver(a.label), semver(b.label)];
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a.label.endsWith("_snapshot") ? 1 : 0) - (b.label.endsWith("_snapshot") ? 1 : 0);
+    });
+    for (let i = 1; i < sorted.length; i++) {
+      const [prev, next] = [sorted[i - 1], sorted[i]];
+      const [p, n] = [semver(prev.label), semver(next.label)];
+      const removed = prev.keys.filter((k) => !next.keys.includes(k));
+      const added = next.keys.filter((k) => !prev.keys.includes(k));
+      if (removed.length && n[0] === p[0]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `removes message ${removed.join(", ")} from ${prev.label}; removing a message is breaking and needs a new major version` });
+      if (added.length && n[0] === p[0] && n[1] === p[1]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `adds message ${added.join(", ")} to ${prev.label}; adding a message needs at least a new minor version` });
+    }
+  }
+  return issues;
+}
+
 // scripts/gitops-validate.ts
 var args = (0, import_node_util.parseArgs)({
   options: {
@@ -29798,7 +30044,7 @@ var git = (...argv) => (0, import_node_child_process.execFileSync)("git", argv, 
   encoding: "utf8",
   maxBuffer: 100 * 1024 * 1024
 });
-var select2 = (path) => path.startsWith(root ? `${root}/` : "") && isCanonicalPath(path);
+var select2 = (path) => path.startsWith(root ? `${root}/` : "") && (isCanonicalPath(path) || isEventLayoutPath(path));
 function committed(ref) {
   const sha = git(
     "rev-parse",
@@ -29810,7 +30056,7 @@ function committed(ref) {
     const tab = line.indexOf("	"), [mode, type, blob] = line.slice(0, tab).split(" "), path = line.slice(tab + 1);
     if (!select2(path)) return [];
     if (mode !== "100644" || type !== "blob")
-      throw new Error(`Canonical path is not a regular file: ${path}`);
+      throw new Error(`Validated path is not a regular file: ${path}`);
     return [{ path, content: git("show", `${sha}:${path}`), blob }];
   });
 }
@@ -29822,14 +30068,16 @@ var current = args.values["current-ref"] ? committed(args.values["current-ref"])
   for (const segment2 of path.split("/")) {
     part = (0, import_node_path.resolve)(part, segment2);
     if ((0, import_node_fs.lstatSync)(part).isSymbolicLink())
-      throw new Error(`Canonical paths cannot follow symlinks: ${path}`);
+      throw new Error(`Validated paths cannot follow symlinks: ${path}`);
   }
   return { path, content: (0, import_node_fs.readFileSync)(full, "utf8") };
 });
 var eventBase = process.env.GITHUB_EVENT_PATH ? JSON.parse((0, import_node_fs.readFileSync)(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request?.base?.sha : void 0;
 var baseRef = args.values["base-ref"] || eventBase;
-var previous = baseRef ? committed(baseRef) : [];
-var result = validateRepository(current, root, previous);
+var canonicalOnly = (files) => files.filter((f) => isCanonicalPath(f.path));
+var previous = baseRef ? canonicalOnly(committed(baseRef)) : [];
+var result = validateRepository(canonicalOnly(current), root, previous);
+result.errors.push(...validateEventVersions(current.filter((f) => isEventLayoutPath(f.path))));
 if (!result.documents.some((d) => d.document.kind === "Tenant"))
   result.errors.push({
     path: [root, "tenant.yaml"].filter(Boolean).join("/"),
@@ -29840,5 +30088,5 @@ for (const error62 of result.errors)
 if (result.errors.length) process.exitCode = 1;
 else
   console.log(
-    `Validated ${result.documents.length} canonical documents under ${root || "repository root"}`
+    `Validated ${result.documents.length} canonical documents and their event versions under ${root || "repository root"}`
   );

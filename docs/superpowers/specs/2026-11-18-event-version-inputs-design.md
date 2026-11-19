@@ -1,6 +1,6 @@
 # Event version inputs: payload, envelope and examples beside the generated AsyncAPI
 
-Status: implemented in Super Schema 2026-11-18 (steps 1–6, 10; validator and ESC adapter pending) · revised after review
+Status: implemented in Super Schema 2026-11-19 (steps 1–7, 10; ESC adapter and ESC toolkit changes pending) · revised after review
 Amends: [2026-11-18-repository-layout-alignment-design.md](2026-11-18-repository-layout-alignment-design.md). This
 spec replaces that spec's **Events** section, its event rows of *Version directory contents*, its reference rule 2 and
 its implementation note "Event PRs do not add the payload entities' contracts".
@@ -370,7 +370,10 @@ of `acme`.
 6. **Level files** (`src/lib/repository-layout/level-files.ts`). Write `asyncapi.source: authored` into `<event>.yaml`.
    No ESC key mapping: ESC reads Super Schema's keys (see *Level files: Super Schema keys are primary*).
 7. **Validator** (`scripts/gitops-validate.ts`, `scripts/verify-gitops-validator.mjs`). Add the consistency rules and
-   Event fixtures with one and with two messages, plus the 1 → 2 → 1 transitions.
+   Event fixtures with one and with two messages, plus the 1 → 2 → 1 transitions. Implemented in
+   `src/lib/repository-layout/event-validate.ts`. Rule 6 checks the example envelope (id, data, required extensions and
+   their enums). Payload data validation stays with ESC, because the project declares no JSON Schema 2020-12 validator.
+   Headers and key files are not compared with the generated document, which may down-convert them.
 8. **ESC adapter** (`scripts/prepare-event-contract.py`). Unchanged entry points; it now sees the metadata and
    examples. It depends on proposal changes 1, 2, 4, 5 and 6 (single message) and 3 (multi-message).
 9. **Tenant identity**: the section above (service, actions, UI, tests).

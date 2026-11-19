@@ -174,6 +174,9 @@ npm run gitops:validate -- --repo /path/to/contracts --root contracts/catalog --
 
 The action also derives the base SHA from the pull-request event if `base-ref` is omitted. Local invocations without a base ref validate the current tree but cannot compare prior released bytes.
 
+The same run checks every event version directory written with input files (its `.superschema/asyncapi.manifest.json` lists `messages`):
+the payload inputs match the payloads embedded in `generated/<event>.event.yaml`, each input belongs to exactly one message, `<event>.metadata.yaml` matches the message traits' headers (with a message map when there are several messages), at most one channel and one protocol, one payload format, no `ce_`-prefixed application headers, and examples carry their required extensions with allowed values. Across the versions of one event, messages are matched by key: removing one needs a new major version, adding one at least a new minor version. Example payloads are not validated against their schema here; Event Schema Central validates them. Versions delivered before the input-file layout are skipped. Rules: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.
+
 ## Recovery and operations
 
 Use **Rebuild projection from Git** to reapply validated canonical content without creating duplicate versions or changing stable version IDs. The database is still required for users, bindings, private drafts, encrypted credentials and delivery/job receipts; back it up. Rebuilding content is not a substitute for restoring those operational records.

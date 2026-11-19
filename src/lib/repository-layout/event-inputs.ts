@@ -42,7 +42,7 @@ export type EventInputsSource = {
 };
 
 /** CloudEvents core attributes: never envelope extensions (ESC `CORE_ATTRIBUTE_NAMES`). */
-const CORE_ATTRIBUTES = new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
+export const CORE_ATTRIBUTES: ReadonlySet<string> = new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
 /** Identity attributes the repository policy derives (spec D8): written to an example only when its headers carry them. */
 const POLICY_ATTRIBUTES = ["specversion", "source", "type", "dataschema"] as const;
 const EXTENSION_FORMATS = new Set(["date-time", "uri", "uuid", "byte"]);
@@ -53,7 +53,8 @@ const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !==
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const unprefixed = (name: string) => name.replace(/^ce_/i, "");
 
-function canonical(value: unknown): unknown {
+/** Key-sorted copy, for comparing JSON documents regardless of key order. */
+export function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (isObject(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
   return value;
@@ -73,7 +74,7 @@ function formatOf(name: string, payload: unknown): EventPayloadFormat {
 const matches = (a: SchemaArtifact, format: EventPayloadFormat) => a.format === format && (format === "avro" || normalizeProfile(a).dialect === "2020-12");
 
 /** Undo `rebaseLocalRefs`: `#/components/messages/<m>/payload/schema/…` → `#/…`. */
-function unrebase(value: unknown, pointer: string): unknown {
+export function unrebase(value: unknown, pointer: string): unknown {
   if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
   if (!isObject(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
@@ -82,14 +83,18 @@ function unrebase(value: unknown, pointer: string): unknown {
 type Extension = Record<string, unknown>;
 /** Non-core header properties of a message trait → CloudEvents extensions; refuses what ESC would reject (spec: trait header mapping). */
 function traitExtensions(trait: ResolvedEventSpec["traits"][number]): Record<string, Extension> {
-  const headers = isObject(trait.headers?.schema) ? trait.headers.schema : isObject(trait.spec.headers) ? trait.spec.headers : undefined;
+  return headerExtensions(trait.name, isObject(trait.headers?.schema) ? trait.headers.schema : isObject(trait.spec.headers) ? trait.spec.headers : undefined);
+}
+
+/** The CloudEvents extensions a trait's headers schema maps to (`<event>.metadata.yaml`); throws on a header ESC would reject. */
+export function headerExtensions(traitName: string, headers: JsonObject | undefined): Record<string, Extension> {
   const properties = isObject(headers?.properties) ? headers.properties : {};
   const required = new Set(Array.isArray(headers?.required) ? headers.required.filter((r): r is string => typeof r === "string") : []);
   const out: Record<string, Extension> = {};
   for (const [raw, value] of Object.entries(properties)) {
     const name = unprefixed(raw);
     if (CORE_ATTRIBUTES.has(name.toLowerCase())) continue;
-    const where = `Trait ${trait.name}, header ${raw}`;
+    const where = `Trait ${traitName}, header ${raw}`;
     const p = isObject(value) ? value : {};
     if (p.type !== undefined && p.type !== "string") throw new DeliveryError(`${where}: CloudEvents extensions are strings (found ${JSON.stringify(p.type)})`);
     if (typeof p.format === "string" && !EXTENSION_FORMATS.has(p.format)) throw new DeliveryError(`${where}: format ${p.format} is not one of ${[...EXTENSION_FORMATS].join(", ")}`);
