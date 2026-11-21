@@ -20,6 +20,7 @@ function fakeDb() {
   const entity = { id: "d1", name: "Draft", typespecSource: SOURCE("Draft"), metadata: {}, tenantId: "t1", domainId: "dom", productId: "p1", fields: [], tenant: { slug: "acme" }, domain: { slug: "payments" }, product: { slug: "checkout" } };
   return {
     entityVersion: {
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
         id: where.id, entityId: `e-${where.id}`, major: 1, minor: 0, resolvedSource: SOURCE(where.id), fieldSnapshot: [], entity: { name: where.id, tenantId: "t1" },
       })),

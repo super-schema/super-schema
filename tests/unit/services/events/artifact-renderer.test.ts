@@ -24,7 +24,7 @@ const fieldPins: Record<string, string[]> = { vOrder: ["vAddress"], vCustomer: [
 function fakeDb(extraPins: Record<string, string[]> = {}) {
   const pins = { ...fieldPins, ...extraPins };
   return {
-    entityVersion: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => versions[where.id] ? { stage: "RELEASED", ...versions[where.id] } : null) },
+    entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => versions[where.id] ? { stage: "RELEASED", ...versions[where.id] } : null) },
     schemaReference: { findMany: vi.fn(async ({ where }: { where: { fromId: string } }) => (pins[where.fromId] ?? []).map((toId) => ({ toId }))) },
     entity: { findUnique: vi.fn(async () => ({ tenant: { slug: "acme" }, domain: { slug: "payments" }, product: { slug: "checkout" } })) },
   };
@@ -46,6 +46,13 @@ describe("artifact renderer", () => {
     expect(() => buildTargetSource("protobuf", second, later)).toThrow(/share field number 2/);
     expect(() => buildTargetSource("avro", second, later)).not.toThrow();
     expect(() => buildTargetSource("json-schema", second, later)).not.toThrow();
+  });
+
+  it("declares the numbers and names a part's earlier versions used as reserved in the payload .proto", () => {
+    const root = { label: "Order v2", entityId: "e", versionId: "v2", rootModel: "Order", source: "", fields: [{ name: "id", fieldNumber: 1 }], reserved: { numbers: [2], names: ["phone"] } };
+    const source = buildTargetSource("protobuf", { imports: [], usings: [], warnings: [], body: "model Order { id: string; }" }, { root, deps: [], namespace: "acme" });
+    expect(source).toMatch(/@reserve\(2, "phone"\)\s*model Order/);
+    expect(buildTargetSource("protobuf", { imports: [], usings: [], warnings: [], body: "model Order { id: string; }" }, { root: { ...root, reserved: undefined }, deps: [], namespace: "acme" })).not.toMatch(/@reserve/);
   });
 
   it.each(["vOrder", "vAddress"])("does not cache a mutable root or dependency (%s)", async (mutableId) => {
@@ -171,7 +178,7 @@ describe("artifact renderer — legacy @tag lines and draft subjects", () => {
             ? [{ relativePath: "main.proto", content: "message Legacy {\n  string id = 1;\n}\n" }]
             : avroFiles,
       }));
-      const db = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async () => legacy) } };
+      const db = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => legacy) } };
       const r = await createArtifactRenderer({ db: db as never, emitFiles }).render({ kind: "version", entityVersionId: "vLegacy", tenantId: TENANT }, format);
       expect(r.success).toBe(true);
       const source = emitFiles.mock.calls[0][1];
@@ -208,7 +215,7 @@ describe("artifact renderer — legacy @tag lines and draft subjects", () => {
             ? [{ relativePath: "main.proto", content: "message Governed {\n  string id = 1;\n}\n" }]
             : [{ relativePath: "Governed.avsc.json", content: '{"type":"record","name":"Governed"}' }],
       }));
-      const db = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async () => governed) } };
+      const db = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => governed) } };
       const r = await createArtifactRenderer({ db: db as never, emitFiles }).render({ kind: "version", entityVersionId: "vGoverned", tenantId: TENANT }, format);
       expect(r.success).toBe(true);
       const source = emitFiles.mock.calls[0][1];
@@ -403,14 +410,14 @@ describe("artifact renderer — failures never throw and are never cached", () =
   });
 
   it("turns a throwing cache-key lookup into a result too", async () => {
-    const db = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async () => { throw new Error("db down"); }) } };
+    const db = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => { throw new Error("db down"); }) } };
     const r = await createArtifactRenderer({ db: db as never, emitFiles: vi.fn() }).render(order, "avro");
     expect(!r.success && r.error.code).toBe("ARTIFACT_RENDER_FAILED");
     expect(!r.success && r.error.message).toContain("db down");
   });
 
   it("maps combine failures to ARTIFACT_RENDER_FAILED carrying the cause and the conflict details", async () => {
-    const conflicting = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+    const conflicting = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
       ...versions[where.id],
       resolvedSource: where.id === "vOrder" ? "enum Status { Active }\nmodel Order { s: Status; a: Address; }\n" : "enum Status { Active, Retired }\nmodel Address { s: Status; }\n",
     })) } };
@@ -423,7 +430,7 @@ describe("artifact renderer — failures never throw and are never cached", () =
   });
 
   it("refuses a source that imports anything but @typespec/* or the governance library", async () => {
-    const evil = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+    const evil = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
       ...versions[where.id], resolvedSource: 'import "./steal.js";\nmodel Order { id: string; address: Address; }\n',
     })) } };
     const emitFiles = vi.fn<EmitFiles>();
@@ -434,7 +441,7 @@ describe("artifact renderer — failures never throw and are never cached", () =
   });
 
   it("refuses to guess the root among several models when none is named after the entity", async () => {
-    const ambiguous = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
+    const ambiguous = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({
       ...versions[where.id], resolvedSource: "model Line { a: string; }\nmodel Other { b: string; }\n",
     })) } };
     const r = await createArtifactRenderer({ db: ambiguous as never, emitFiles: vi.fn() }).render(order, "avro");
@@ -600,7 +607,7 @@ describe("artifact renderer — cache", () => {
 describe("artifact renderer — protobuf imports", () => {
   const render = async (proto: string) => {
     const emitFiles = vi.fn<EmitFiles>(async () => ({ success: true, data: [{ relativePath: "main.proto", content: proto }] }));
-    const frozen = { ...fakeDb(), entityVersion: { findUnique: vi.fn(async () => ({
+    const frozen = { ...fakeDb(), entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => ({
       id: "vExt", entityId: "eExt", major: 1, minor: 0, patch: 0, entity: { name: "Ext" }, fieldSnapshot: [{ name: "other", fieldNumber: 1 }],
       resolvedSource: 'model Ext {\n  other: TypeSpec.Protobuf.Extern<"vendor/other.proto", "vendor.Other">;\n}\n',
     })) } };

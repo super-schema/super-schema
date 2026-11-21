@@ -1,4 +1,6 @@
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
+import { protobufReserved, type ProtobufReserved } from "@/lib/entity-versioning/field-numbers";
+import { compareVersions } from "@/lib/entity-versioning/version-math";
 import { entityPlaceOf, type PlaceReader } from "@/lib/access/entity-reader";
 import { placeRootMessageFirst } from "@/lib/event-specs/proto-root";
 import type { JsonObject, PayloadFormat, SchemaArtifact } from "@/lib/event-specs/types";
@@ -20,6 +22,7 @@ import {
   TSP_MAX_WAITING_RUNS,
   TSP_MAX_WAIT_MS,
   injectProtobufFieldNumbers,
+  injectProtobufReserved,
   runTypeSpecEmitterFiles,
   type EmitterRunOptions,
   type EmittedFile,
@@ -90,6 +93,8 @@ export interface ProgramPart {
   entityName?: string;
   /** A version's frozen fields (the metadata attribute post-pass reads their attribute values and shapes). */
   snapshot?: FieldSnapshot[];
+  /** Protobuf numbers and names earlier versions used that this part's fields no longer hold (set for a Protobuf render only). */
+  reserved?: ProtobufReserved;
 }
 export interface Program {
   root: ProgramPart;
@@ -202,6 +207,23 @@ async function loadClosure(db: Db, start: string[], present: Map<string, Program
     queue.push(...pins);
   }
   return ok(out);
+}
+
+/**
+ * Sets `reserved` on every part: the numbers and names the entity's versions up to the one used (every version for a draft root) gave
+ * to fields the part no longer has.
+ */
+async function attachProtobufReserved(db: Db, parts: ProgramPart[]): Promise<void> {
+  const rows = await db.entityVersion.findMany({
+    where: { entityId: { in: parts.map((p) => p.entityId) } },
+    select: { id: true, entityId: true, major: true, minor: true, patch: true, fieldSnapshot: true },
+  });
+  for (const part of parts) {
+    const used = part.versionId ? rows.find((r) => r.id === part.versionId) : undefined;
+    const earlier = rows.filter((r) => r.entityId === part.entityId && (!used || compareVersions(r, used) <= 0));
+    const reserved = protobufReserved(earlier, part.fields);
+    if (reserved.numbers.length > 0 || reserved.names.length > 0) part.reserved = reserved;
+  }
 }
 
 /** The program of a subject: its root and every version it reaches. With `canRead`, the whole program must be readable by the caller (see `ArtifactRenderer.render`). */
@@ -337,6 +359,8 @@ export function buildTargetSource(format: PayloadFormat, combined: CombinedSourc
         });
       }
       body = injectProtobufFieldNumbers(body, part.rootModel, fields);
+      // A deleted field's number and name stay reserved, as in the Schemas tab's Protobuf.
+      body = injectProtobufReserved(body, part.rootModel, part.reserved);
     }
   }
   // An Avro enum symbol must be [A-Za-z_][A-Za-z0-9_]*: the canonical source keeps wire values (`in-progress`).
@@ -566,6 +590,7 @@ export function createArtifactRenderer(options: ArtifactRendererOptions): Artifa
     const program = await loadProgram(options.db, subject, canRead);
     if (!program.success) return program;
     const parts = [program.data.root, ...program.data.deps];
+    if (format === "protobuf") await attachProtobufReserved(options.db, parts);
     const label = program.data.root.label;
     // A regenerated draft source marks an enum field without values (the generator never declares an empty enum); the
     // compiler would only say "Unknown identifier ERROR: …" — say what is wrong, and where, instead.

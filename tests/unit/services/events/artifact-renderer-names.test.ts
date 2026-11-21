@@ -60,7 +60,7 @@ const versions: Record<string, V> = {
 
 function fakeDb() {
   return {
-    entityVersion: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => versions[where.id] ?? null) },
+    entityVersion: { findMany: vi.fn(async () => []), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => versions[where.id] ?? null) },
     schemaReference: { findMany: vi.fn(async () => []) },
     entity: { findUnique: vi.fn(async () => ({ tenant: { slug: "acme" }, domain: { slug: "payments" }, product: { slug: "checkout" } })) },
   };
