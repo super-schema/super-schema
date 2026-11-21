@@ -341,3 +341,30 @@ describe("SchemasTab: an ambiguous reference opens the pick dialog", () => {
     expect(toastMock.error).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("SchemasTab: format-native compatibility at schema publish", () => {
+  const report = (enforced: boolean) => ({
+    mode: "FULL", enforced, compatible: false, checkedAgainst: [1], group: 1, checkedAt: "now",
+    findings: [{ path: "$.email", message: "Property email is now required", severity: "breaking", against: 1, direction: "backward" }],
+  });
+  const showDraft = () => getVersions.mockResolvedValue({ success: true, schemaVersions: { "json-schema": [closureVersion([{ ref: ROOT, source: "draft" }], { resolution: { mode: "draft", preview: false, entities: [{ ref: ROOT, source: "draft" }] } })] } });
+
+  it("shows every finding of an enforced refusal in a dialog, with what to do, instead of a toast", async () => {
+    showDraft();
+    publish.mockResolvedValueOnce({ error: "This schema version breaks the domain's FULL compatibility policy", code: "INCOMPATIBLE_SCHEMA", compatibility: report(true) });
+    render(<SchemasTab {...baseProps} />);
+    fireEvent.click(await screen.findByText("Publish schema"));
+    const dialog = await screen.findByTestId("schema-compat-refusal");
+    expect(dialog.textContent).toMatch(/publish the entity as a new MAJOR version/);
+    expect(within(dialog).getByTestId("compat-finding").textContent).toContain("$.email (backward, v1): Property email is now required");
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("warns after an advisory publish that is not compatible", async () => {
+    showDraft();
+    publish.mockResolvedValueOnce({ success: true, compatibility: report(false) });
+    render(<SchemasTab {...baseProps} />);
+    fireEvent.click(await screen.findByText("Publish schema"));
+    await waitFor(() => expect(toastMock.warning).toHaveBeenCalledWith(expect.stringMatching(/v1 is not FULL compatible with v1\. No compatibility mode is set/)));
+  });
+});

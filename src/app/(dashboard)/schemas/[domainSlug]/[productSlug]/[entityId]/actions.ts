@@ -2200,7 +2200,8 @@ export async function publishSchemaAction(
       });
 
       revalidatePath("/schemas");
-      return { success: true };
+      // The advisory verdict goes back with the answer, so an incompatible (but not refused) publish is said, not only stored.
+      return { success: true, ...(compatibility ? { compatibility } : {}) };
     }
   } catch (e: unknown) {
     return { ...unexpectedFailure("publishSchemaAction", e) };

@@ -4,6 +4,7 @@ import { Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SchemaVersion } from "@/types/schema-version";
 import { formatDateOnly } from "@/lib/date-format";
+import { CompatibilityBadge } from "@/components/custom/compatibility/CompatibilityReportView";
 
 // ---------------------------------------------------------------------------
 // Status badge
@@ -84,6 +85,8 @@ export function SchemaVersionList({
                   v{v.version}
                 </span>
                 <StatusBadge status={v.status} />
+                {/* The format-native verdict recorded when it was published (Avro, Protobuf, JSON Schema). */}
+                {v.compatibility && <CompatibilityBadge report={v.compatibility} />}
                 <span className="text-muted-foreground">{label}</span>
               </div>
               <Button

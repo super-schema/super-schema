@@ -29,6 +29,9 @@ import { useGenerateWithInputs } from "./useGenerateWithInputs";
 import { publishRefusalToast } from "./publish-refusal";
 import { generationWarningToast, stagedWarningToast } from "./generate-warnings";
 import { StagedEmitDialog } from "@/features/emission/StagedEmitDialog/StagedEmitDialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CompatibilityReportView } from "@/components/custom/compatibility/CompatibilityReportView";
+import type { CompatibilityReport } from "@/lib/compatibility/types";
 import { getTargetTypeOptions, type TargetTypeOption } from "@/lib/type-mapping/target-type-catalog";
 import {
   getSchemaTargetAvailabilities,
@@ -400,6 +403,8 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
   const { generate, resolveReferences, dialog } = useGenerateWithInputs(entityId);
   const [isPublishing, setIsPublishing] = useState(false);
   const [stagedOpen, setStagedOpen] = useState(false);
+  // A publish refused by an enforced compatibility mode: its findings, shown in a dialog.
+  const [compatRefusal, setCompatRefusal] = useState<{ target: string; version: number; report: CompatibilityReport } | null>(null);
   // Local override state (not yet saved until regeneration)
   const [localOverrides, setLocalOverrides] = useState<Map<string, Map<string, string>>>(new Map());
   const [viewingVersion, setViewingVersion] = useState<number | null>(null);
@@ -484,12 +489,21 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
       const result = await resolveReferences(() => publishSchemaAction(entityId, targetKey, version));
       if (!result) return; // the user declined to choose
       if (result.error) {
+        // An incompatible schema under an enforced mode: show every finding and what to do, not a one-line toast.
+        if ("compatibility" in result && result.compatibility && result.code === "INCOMPATIBLE_SCHEMA") {
+          setCompatRefusal({ target: targetKey, version, report: result.compatibility as CompatibilityReport });
+          return;
+        }
         const refusal = publishRefusalToast(result, () => void handleRegenerateAndPublish(targetKey, version));
         if (refusal.options) toast.error(refusal.message, refusal.options);
         else toast.error(refusal.message);
         return;
       }
       toast.success(`${getTargetMeta(targetKey).displayName} v${version} published`);
+      const advisory = "compatibility" in result ? (result.compatibility as CompatibilityReport | undefined) : undefined;
+      if (advisory && !advisory.compatible) {
+        toast.warning(`v${version} is not ${advisory.mode} compatible with v${advisory.checkedAgainst.join(", v")}. No compatibility mode is set, so it was published; registries holding this subject may refuse it.`);
+      }
       await loadVersions();
     } catch { toast.error("Publish failed"); }
     finally { setIsPublishing(false); }
@@ -789,6 +803,17 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
         </div>
       </div>
 
+      <Dialog open={compatRefusal !== null} onOpenChange={(open) => { if (!open) setCompatRefusal(null); }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" data-testid="schema-compat-refusal">
+          <DialogHeader>
+            <DialogTitle>{compatRefusal ? `${getTargetMeta(compatRefusal.target).displayName} v${compatRefusal.version} was not published` : "Not published"}</DialogTitle>
+            <DialogDescription>
+              It breaks the {compatRefusal?.report.mode} compatibility policy. Make the change compatible, or publish the entity as a new MAJOR version to start a new compatibility group, then generate and publish again.
+            </DialogDescription>
+          </DialogHeader>
+          {compatRefusal && <CompatibilityReportView rows={[{ label: compatRefusal.target, report: compatRefusal.report }]} />}
+        </DialogContent>
+      </Dialog>
       <StagedEmitDialog
         open={stagedOpen}
         onClose={() => setStagedOpen(false)}
@@ -796,8 +821,8 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
         versionId={entity.version}
         targets={allTargets.map((target) => ({
           target: target.key,
-          compatible: true,
-          migrationComplexity: "trivial" as const,
+          // Generating checks nothing: the entity publish checks the draft against the published versions (shown in its dialog).
+          compatible: null,
           details: target.displayName,
         }))}
         onEmitSelected={handleStagedEmit}

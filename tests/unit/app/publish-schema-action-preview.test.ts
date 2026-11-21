@@ -206,7 +206,7 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
     expect(version.resolution).toMatchObject({ mode: "published", preview: false });
 
     const result = await actions.publishSchemaAction("a", "json-schema", version.version);
-    expect(result).toEqual({ success: true });
+    expect(result).toMatchObject({ success: true });
     expect(statusOf("a", "json-schema", version.version)).toBe("published");
     expect(stored("a", "json-schema").find((v) => v.version === version.version)?.publishedAt).toBeDefined();
   });
@@ -215,7 +215,7 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
     h.store.entities = [entity("a", "Order")];
     await actions.generateSchemaAction("a", "json-schema");
     expect(stored("a", "json-schema")[0].resolution).toMatchObject({ mode: "draft", preview: true }); // preview counts the root
-    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toEqual({ success: true });
+    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toMatchObject({ success: true });
     expect(statusOf("a", "json-schema", 1)).toBe("published");
   });
 
@@ -227,14 +227,14 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
     ];
     await actions.generateSchemaAction("a", "json-schema");
     expect(stored("a", "json-schema")[0].resolution?.entities.map((e) => [e.ref.entity, e.source])).toEqual([["Order", "draft"], ["Customer", "pinned"]]);
-    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toEqual({ success: true });
+    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toMatchObject({ success: true });
   });
 
   it("a DB / native version (no resolution) publishes as before", async () => {
     h.store.entities = [entity("a", "Order")];
     entityOf("a")!.metadata = { schemaVersions: { bigquery: [{ version: 1, status: "draft", output: "DDL", generatedAt: "t", entityVersion: 1 }] } };
     expect(stored("a", "bigquery")[0].resolution).toBeUndefined();
-    expect(await actions.publishSchemaAction("a", "bigquery", 1)).toEqual({ success: true });
+    expect(await actions.publishSchemaAction("a", "bigquery", 1)).toMatchObject({ success: true });
     expect(statusOf("a", "bigquery", 1)).toBe("published");
   });
 
@@ -243,7 +243,7 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
     entityOf("a")!.metadata = {
       schemaVersions: { "json-schema": [{ version: 1, status: "draft", output: "x", generatedAt: "t", entityVersion: 1, resolution: { mode: "draft", preview: true, entities: "junk" } }] },
     };
-    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toEqual({ success: true });
+    expect(await actions.publishSchemaAction("a", "json-schema", 1)).toMatchObject({ success: true });
   });
 
   it("the refusal does not touch the other versions or the stored version it refused", async () => {
@@ -269,7 +269,7 @@ describe("publishSchemaAction with regenerateFromPublished", () => {
 
     const result = await actions.publishSchemaAction("a", "json-schema", 1, { regenerateFromPublished: true });
 
-    expect(result).toEqual({ success: true });
+    expect(result).toMatchObject({ success: true });
     const published = stored("a", "json-schema").find((v) => v.status === "published");
     expect(published?.resolution).toMatchObject({ mode: "published", preview: false });
     expect(published?.resolution?.entities.some((e) => e.source === "draft")).toBe(false);
@@ -328,7 +328,7 @@ describe("publishSchemaAction with regenerateFromPublished", () => {
     h.store.entities = [entity("a", "Order")];
     await actions.generateSchemaAction("a", "json-schema");
     h.emitClosure.mockClear();
-    expect(await actions.publishSchemaAction("a", "json-schema", 1, { regenerateFromPublished: true })).toEqual({ success: true });
+    expect(await actions.publishSchemaAction("a", "json-schema", 1, { regenerateFromPublished: true })).toMatchObject({ success: true });
     expect(h.emitClosure).not.toHaveBeenCalled();
     expect(stored("a", "json-schema")).toHaveLength(1);
   });

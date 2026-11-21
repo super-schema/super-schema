@@ -18,8 +18,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 interface TargetRow {
   target: string;
-  compatible: boolean;
-  migrationComplexity: "trivial" | "moderate" | "complex";
+  /** The verdict when one is known; null when nothing checked it (generating checks nothing: the entity publish does). */
+  compatible: boolean | null;
+  /** Shown only when known. */
+  migrationComplexity?: "trivial" | "moderate" | "complex";
   details: string;
 }
 
@@ -51,7 +53,7 @@ export function StagedEmitDialog({
   const [selected, setSelected] = useState<Set<string>>(() => {
     const initial = new Set<string>();
     for (const t of targets) {
-      if (t.compatible) initial.add(t.target);
+      if (t.compatible !== false) initial.add(t.target);
     }
     return initial;
   });
@@ -114,16 +116,22 @@ export function StagedEmitDialog({
                       {t.details || t.target}
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
-                      <Badge variant={t.compatible ? "success" : "destructive"}>
-                        {t.compatible ? "Compatible" : "Breaking"}
-                      </Badge>
-                      <Badge variant={COMPLEXITY_VARIANTS[t.migrationComplexity] ?? "warning"}>
-                        {t.migrationComplexity}
-                      </Badge>
+                      {t.compatible === null ? (
+                        <Badge variant="outline" title="Compatibility is checked when the entity is published">Checked at publish</Badge>
+                      ) : (
+                        <Badge variant={t.compatible ? "success" : "destructive"}>
+                          {t.compatible ? "Compatible" : "Breaking"}
+                        </Badge>
+                      )}
+                      {t.migrationComplexity && (
+                        <Badge variant={COMPLEXITY_VARIANTS[t.migrationComplexity] ?? "warning"}>
+                          {t.migrationComplexity}
+                        </Badge>
+                      )}
                     </span>
                   </label>
 
-                  {!t.compatible && !isSelected && onStageForLater && (
+                  {t.compatible === false && !isSelected && onStageForLater && (
                     <Button
                       type="button"
                       variant="link"
@@ -133,7 +141,7 @@ export function StagedEmitDialog({
                       Stage for Later
                     </Button>
                   )}
-                  {!t.compatible && !isSelected && !onStageForLater && (
+                  {t.compatible === false && !isSelected && !onStageForLater && (
                     <span className="text-xs text-warning">⚠ Breaking</span>
                   )}
                 </div>
