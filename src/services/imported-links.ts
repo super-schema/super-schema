@@ -364,6 +364,30 @@ export async function cascadeScalarToFields(tx: Prisma.TransactionClient, args: 
 }
 
 /**
+ * A tenant-level enum's edit, followed by the fields of every domain of the tenant that see it: a domain's own enum of the same name
+ * shadows it for that whole domain, a product's own enum for that product. Entities placed at the tenant level (no domain) are not
+ * reached: their fields are re-derived when next saved.
+ */
+export async function cascadeTenantEnumToFields(
+  tx: Prisma.TransactionClient,
+  args: { tenantId: string; enumId: string; enum: { name: string; values: string[]; valueDescriptions?: Record<string, string> | null } },
+  touchedEntities?: Set<string>,
+): Promise<number> {
+  const shadows = await tx.sharedEnum.findMany({
+    where: { tenantId: args.tenantId, name: args.enum.name, id: { not: args.enumId }, domainId: { not: null } },
+    select: { domainId: true, productId: true },
+  });
+  const domains = await tx.domain.findMany({ where: { tenantId: args.tenantId }, select: { id: true } });
+  let updated = 0;
+  for (const domain of domains) {
+    if (shadows.some((s) => s.domainId === domain.id && s.productId === null)) continue;
+    const excludeProductIds = shadows.filter((s) => s.domainId === domain.id && s.productId !== null).map((s) => s.productId as string);
+    updated += await cascadeEnumToFields(tx, { domainId: domain.id, excludeProductIds, enum: args.enum }, touchedEntities);
+  }
+  return updated;
+}
+
+/**
  * A shared enum was edited: every field of the domain that records it (`decorators.enumName`) takes its symbols and per-symbol descriptions
  * again, so the enum is the one place they are edited. An enum field keeps its symbols in `aliases` (verbatim) and in the `pattern` slot
  * ("A|B", read by older rows); an array / map of the enum in `decorators.enumValues`. Entities whose fields changed are marked as having
@@ -371,12 +395,19 @@ export async function cascadeScalarToFields(tx: Prisma.TransactionClient, args: 
  */
 export async function cascadeEnumToFields(
   tx: Prisma.TransactionClient,
-  args: { domainId: string; productId?: string | null; enum: { name: string; values: string[]; valueDescriptions?: Record<string, string> | null } },
+  args: {
+    domainId: string;
+    productId?: string | null;
+    /** Products whose own enum of the same name shadows this one (a tenant-level enum's cascade skips them). */
+    excludeProductIds?: string[];
+    enum: { name: string; values: string[]; valueDescriptions?: Record<string, string> | null };
+  },
   /** Filled with the ids of the entities whose fields changed (the caller reports them). */
   touchedEntities?: Set<string>,
 ): Promise<number> {
+  const excluded = args.excludeProductIds?.length ? { NOT: { productId: { in: args.excludeProductIds } } } : {};
   const rows = await tx.field.findMany({
-    where: { entity: { domainId: args.domainId, ...(args.productId ? { productId: args.productId } : {}) }, decorators: { path: ["enumName"], equals: args.enum.name } },
+    where: { entity: { domainId: args.domainId, ...(args.productId ? { productId: args.productId } : {}), ...excluded }, decorators: { path: ["enumName"], equals: args.enum.name } },
     select: { id: true, name: true, entityId: true, type: true, classification: true, aliases: true, decorators: true },
   });
   const derivation = rows.length > 0 ? await loadDerivationContextForDomain(args.domainId, tx) : null;

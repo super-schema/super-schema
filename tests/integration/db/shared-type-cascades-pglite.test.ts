@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createPgliteDb, type TestDb } from "../../helpers/pglite-db";
-import { cascadeEnumToFields, cascadeScalarToFields } from "@/services/imported-links";
+import { cascadeEnumToFields, cascadeScalarToFields, cascadeTenantEnumToFields } from "@/services/imported-links";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 let db: TestDb;
@@ -33,4 +33,34 @@ it.each(["enum", "scalar"] as const)("a product %s cascade leaves sibling produc
   expect(sibling.hasUnpublishedChanges).toBe(false);
   expect(sibling.metadata).toMatchObject({ keep: "preserved", sourceStale: false });
   expect(await p.field.findUniqueOrThrow({ where: { id: fields[1].id } })).toEqual(beforeSibling);
+});
+
+it("a tenant-level enum cascades to every domain except where a domain's or product's own enum of the same name shadows it", async () => {
+  const p = db.prisma;
+  const user = await p.user.create({ data: { email: "cascade-tenant-enum@example.test" } });
+  const tenant = await p.tenant.create({ data: { name: "Cascade T", slug: "cascade-t" } });
+  const domains = await Promise.all(["open", "shadowed", "partly"].map((name) => p.domain.create({ data: { name, slug: name, tenantId: tenant.id } })));
+  const products = await Promise.all(domains.map((d) => p.product.create({ data: { domainId: d.id, name: "P", slug: `p-${d.slug}` } })));
+  const shadowProduct = await p.product.create({ data: { domainId: domains[2].id, name: "Q", slug: "q-partly" } });
+  const shared = await p.sharedEnum.create({ data: { name: "Status", values: ["A"], tenantId: tenant.id } });
+  await p.sharedEnum.create({ data: { name: "Status", values: ["A"], tenantId: tenant.id, domainId: domains[1].id } });
+  await p.sharedEnum.create({ data: { name: "Status", values: ["A"], tenantId: tenant.id, domainId: domains[2].id, productId: shadowProduct.id } });
+  const fieldIn = async (domainId: string, productId: string) => {
+    const e = await p.entity.create({ data: { tenantId: tenant.id, domainId, productId, name: `E${productId.slice(-4)}`, slug: `e-${productId}`, ownerId: user.id, hasUnpublishedChanges: false } });
+    return p.field.create({ data: { entityId: e.id, name: "status", slug: "status", sortOrder: 0, type: "enum", aliases: ["A"], decorators: { enumName: "Status", typespec: { validation: { pattern: "A" } } } } });
+  };
+  const open = await fieldIn(domains[0].id, products[0].id);
+  const shadowedDomain = await fieldIn(domains[1].id, products[1].id);
+  const partlyOpen = await fieldIn(domains[2].id, products[2].id);
+  const shadowedProduct = await fieldIn(domains[2].id, shadowProduct.id);
+
+  const touched = new Set<string>();
+  await p.$transaction((tx) => cascadeTenantEnumToFields(tx, { tenantId: tenant.id, enumId: shared.id, enum: { name: "Status", values: ["A", "B"] } }, touched));
+  expect(touched.size).toBe(2);
+
+  const aliases = async (id: string) => (await p.field.findUniqueOrThrow({ where: { id } })).aliases;
+  expect(await aliases(open.id)).toEqual(["A", "B"]);
+  expect(await aliases(partlyOpen.id)).toEqual(["A", "B"]);
+  expect(await aliases(shadowedDomain.id)).toEqual(["A"]);
+  expect(await aliases(shadowedProduct.id)).toEqual(["A"]);
 });

@@ -24,7 +24,7 @@ import { resolveScope, type ScopeTarget } from "@/lib/asset-scope";
 import { validateScope, type LevelScope } from "@/lib/levels";
 import { assertNameAvailable, type NamedAsset, type RegistryKind } from "@/services/name-registry.service";
 import { createImportedEntities, entityExtensionsMetadata, existingEntityNames, IMPORT_TRANSACTION_OPTIONS } from "@/services/imported-entities";
-import { cascadeEnumToFields, cascadeScalarToFields, EXTENDS_METADATA_KEY, linkImportedEntity, readValueDescriptions, relinkDanglingFields, relinkDanglingFieldsToEnum, relinkDanglingFieldsToScalar } from "@/services/imported-links";
+import { cascadeEnumToFields, cascadeScalarToFields, cascadeTenantEnumToFields, EXTENDS_METADATA_KEY, linkImportedEntity, readValueDescriptions, relinkDanglingFields, relinkDanglingFieldsToEnum, relinkDanglingFieldsToScalar } from "@/services/imported-links";
 import { readScalarConstraints, SCALAR_CONSTRAINT_KEYS, type ScalarConstraints } from "@/lib/importers/scalar-asset";
 import { builtInNameConflict } from "@/lib/compiler/built-in-names";
 import { renameBuiltInPayload } from "@/lib/builtin-entity-renames";
@@ -616,9 +616,9 @@ export async function updateSharedEnumAction(
         } as Prisma.SharedEnumUpdateInput,
       });
       removedValues = (before?.values ?? []).filter((value) => !row.values.includes(value));
-      return row.domainId
-        ? cascadeEnumToFields(tx, { domainId: row.domainId, productId: row.productId, enum: { name: row.name, values: row.values, valueDescriptions: readValueDescriptions(row.valueDescriptions) } }, touched)
-        : 0;
+      const enumValue = { name: row.name, values: row.values, valueDescriptions: readValueDescriptions(row.valueDescriptions) };
+      if (row.domainId) return cascadeEnumToFields(tx, { domainId: row.domainId, productId: row.productId, enum: enumValue }, touched);
+      return cascadeTenantEnumToFields(tx, { tenantId: row.tenantId, enumId: row.id, enum: enumValue }, touched);
     }, IMPORT_TRANSACTION_OPTIONS);
     revalidatePath("/schemas");
     return { success: true, updatedFields, ...(removedValues.length > 0 ? { removedValues, affectedEntities: touched.size } : {}) };
