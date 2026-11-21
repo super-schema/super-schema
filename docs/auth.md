@@ -198,6 +198,14 @@ For an identity provider with no row of its own (a company's SSO, Authentik, Aut
 
 If the issuer does not send `email_verified` (some do not) every sign-in is refused (rule 3); there is no setting to waive it: ask the provider to send it, or do not use it.
 
+## Sample providers in development
+
+`next dev` loads the committed `.env.development`, which enables three **placeholder** providers (Company SSO through the generic `oidc`,
+Microsoft Entra ID, Google) so the login page shows the single sign-on buttons out of the box. Pressing one fails (the client IDs and the issuer
+are not real) and the login page shows the generic refusal. Replace the values in `.env.local` (not committed; it wins over `.env.development`)
+to make one work, or set `AUTH_PROVIDERS=` there to hide them. A production server (`next build` / `next start`) never reads `.env.development`,
+so its default stays "no provider, no button"; the E2E run blanks every provider setting (`scripts/e2e-env.mjs`).
+
 ## Not built: an in-app screen for provider settings
 
 Providers are configured in the environment of the server, and a change needs a restart. A screen where an administrator **enters a client secret in the app** is **not built** (KD-047 in
