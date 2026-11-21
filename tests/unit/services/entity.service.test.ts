@@ -44,6 +44,12 @@ vi.mock("@/lib/db", () => {
     schemaReference: { findMany: vi.fn().mockResolvedValue([]) },
     // Event documents pin entities without foreign keys: the event guard reads them (A9).
     eventSpec: { findMany: vi.fn().mockResolvedValue([]) },
+    // Retiring asks whether production uses the entity (production-use.service).
+    tenant: { findUnique: vi.fn().mockResolvedValue({ deploymentEnvironments: ["development", "staging", "production"], deploymentEnvironmentDetails: {} }) },
+    deploymentRun: { findMany: vi.fn().mockResolvedValue([]) },
+    deploymentRecord: { findMany: vi.fn().mockResolvedValue([]) },
+    eventSpecVersion: { findMany: vi.fn().mockResolvedValue([]) },
+    eventDeploymentRecord: { findMany: vi.fn().mockResolvedValue([]) },
     // The guarded delete locks the entity row (`SELECT ... FOR UPDATE`, answered with the id it was given) and runs in one transaction
     // (the callback gets this same client, so every delegate above is what the transaction reads and writes).
     $queryRaw: vi.fn(async (_strings: TemplateStringsArray, id: string) => [{ id }]),
@@ -690,68 +696,56 @@ describe("Entity Service", () => {
       });
     });
 
-    describe("retiring: blocked while an event holds the entity's LATEST version", () => {
+    describe("retiring: allowed unless production uses the entity", () => {
       const deprecated = { ...existing, status: "DEPRECATED", latestVersionId: "ev-2" };
-      const spec = { id: "ev-1", name: "checkout", domainId: "dom-1", productId: "prd-1", domain: { name: "payments" }, product: { name: "checkout" } };
       const retire = () => updateEntity("ent-1", { status: "RETIRED" }, mockCtx);
 
       beforeEach(() => {
         vi.mocked(prisma.entity.findUnique).mockResolvedValue(deprecated as never);
         vi.mocked(prisma.entity.update).mockResolvedValue({ ...deprecated, status: "RETIRED" } as never);
-        vi.mocked(prisma.schemaReference.findMany).mockResolvedValue([]);
       });
 
-      it("returns IN_USE naming the event when a draft or published edge points at the latest version; nothing is written", async () => {
-        vi.mocked(prisma.schemaReference.findMany).mockResolvedValueOnce([{ fromKind: "EVENT_SPEC", fromId: "ev-1", toId: "ev-2" }] as never);
-        vi.mocked(prisma.entityVersion.findUnique).mockResolvedValueOnce({ major: 2, minor: 0, patch: 0 } as never);
-        vi.mocked(prisma.eventSpec.findMany).mockResolvedValueOnce([spec] as never);
-
+      it("retires an entity production never used, even while an event pins it (that event's next release is held back)", async () => {
+        vi.mocked(prisma.entityVersion.findMany).mockResolvedValueOnce([{ id: "ev-2" }] as never);
+        vi.mocked(prisma.schemaReference.findMany).mockResolvedValueOnce([{ fromId: "esv-1" }] as never);
+        vi.mocked(prisma.eventSpecVersion.findMany).mockResolvedValueOnce([{ id: "esv-1", sequence: 3, eventSpecId: "evt-1", eventSpec: { name: "checkout" } }] as never);
         const result = await retire();
-
-        expect(result).toMatchObject({
-          success: false,
-          error: {
-            code: "IN_USE",
-            message: 'Entity "Customer" cannot be retired: its latest version is pinned by event checkout (payments/checkout).',
-            details: { referrers: [{ eventId: "ev-1", name: "checkout", referencedVersions: ["2.0.0"], draft: true, published: false }], truncated: false },
-          },
-        });
-        expect(prisma.schemaReference.findMany).toHaveBeenCalledWith(
-          expect.objectContaining({ where: expect.objectContaining({ toKind: "ENTITY_VERSION", toId: { in: ["ev-2"] } }) })
-        );
-        expect(prisma.eventSpec.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["ev-1"] }, tenantId: "tenant-1" } }));
-        expect(prisma.entity.update).not.toHaveBeenCalled();
-      });
-
-      it("retires when nothing holds the latest version", async () => {
-        const result = await retire();
-
         expect(result.success).toBe(true);
         expect(prisma.entity.update).toHaveBeenCalled();
       });
 
-      it("does not look at events for any other transition", async () => {
-        vi.mocked(prisma.entity.findUnique).mockResolvedValue({ ...existing, status: "ACTIVE", latestVersionId: "ev-2" } as never);
-        vi.mocked(prisma.entity.update).mockResolvedValue({ ...existing, status: "DEPRECATED" } as never);
-
-        const result = await updateEntity("ent-1", { status: "DEPRECATED" }, mockCtx);
-
-        expect(result.success).toBe(true);
-        expect(prisma.schemaReference.findMany).not.toHaveBeenCalled();
+      it("refuses IN_PRODUCTION when it was deployed to a production environment, naming the use; nothing is written", async () => {
+        vi.mocked(prisma.deploymentRun.findMany).mockResolvedValueOnce([{ environment: "production", format: "avro", artifactVersionLabel: "2.0.0", artifactVersion: 4 }] as never);
+        const result = await retire();
+        expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("avro v2.0.0 was deployed to production") } });
+        expect(prisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ entityId: "ent-1", status: "SUCCEEDED", environment: { in: ["production"] } }) }));
+        expect(prisma.entity.update).not.toHaveBeenCalled();
       });
 
-      it("keeps the transition rules first: a retire that is not allowed reports the transition, not events", async () => {
-        vi.mocked(prisma.entity.findUnique).mockResolvedValue({ ...existing, status: "ACTIVE", latestVersionId: "ev-2" } as never);
-
+      it("refuses when an event whose version pins it runs in production", async () => {
+        vi.mocked(prisma.entityVersion.findMany).mockResolvedValueOnce([{ id: "ev-2" }] as never);
+        vi.mocked(prisma.schemaReference.findMany).mockResolvedValueOnce([{ fromId: "esv-1" }] as never);
+        vi.mocked(prisma.eventSpecVersion.findMany).mockResolvedValueOnce([{ id: "esv-1", sequence: 3, eventSpecId: "evt-1", eventSpec: { name: "checkout" } }] as never);
+        vi.mocked(prisma.eventDeploymentRecord.findMany).mockResolvedValueOnce([{ versionId: "esv-1", environment: "production" }] as never);
         const result = await retire();
+        expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("event checkout pins it and runs in production") } });
+      });
 
-        expect(result).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
-        expect(prisma.schemaReference.findMany).not.toHaveBeenCalled();
+      it("follows the tenant's own production marks: a staging deployment does not count, an environment marked production does", async () => {
+        vi.mocked(prisma.tenant.findUnique).mockResolvedValueOnce({ deploymentEnvironments: ["staging", "live"], deploymentEnvironmentDetails: { live: { production: true } } } as never);
+        vi.mocked(prisma.deploymentRun.findMany).mockResolvedValueOnce([] as never);
+        expect((await retire()).success).toBe(true);
+        expect(prisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ environment: { in: ["live"] } }) }));
+      });
+
+      it("keeps the transition rules first: a retire that is not allowed reports the transition", async () => {
+        vi.mocked(prisma.entity.findUnique).mockResolvedValue({ ...existing, status: "ACTIVE", latestVersionId: "ev-2" } as never);
+        expect(await retire()).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
+        expect(prisma.deploymentRun.findMany).not.toHaveBeenCalled();
       });
 
       it("a failing lookup is a DB_ERROR with the generic message, not a throw", async () => {
-        vi.mocked(prisma.schemaReference.findMany).mockRejectedValueOnce(new Error("connection lost to 10.0.0.5:5432"));
-
+        vi.mocked(prisma.deploymentRun.findMany).mockRejectedValueOnce(new Error("connection lost to 10.0.0.5:5432"));
         expect(await retire()).toEqual({ success: false, error: { code: "DB_ERROR", message: GENERIC_ACTION_ERROR } });
         expect(prisma.entity.update).not.toHaveBeenCalled();
       });

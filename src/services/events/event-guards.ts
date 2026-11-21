@@ -177,25 +177,6 @@ export async function findEntityEventReferrers(db: Db, entity: { id: string; ten
 }
 
 /**
- * The events that hold the entity's LATEST version: draft or published edges to exactly that version. This is the retire rule:
- * retiring freezes the entity, and an event still pinned to its current version would be left on a retired entity; a pin on an
- * older version is a deliberate choice that retiring does not change, and an unpinned pin names no version. Unlike the
- * delete guard this reads edges only, so a hit is exact (never lost to the `MAX_EVENT_REFERRERS` cut: the list is non-empty).
- */
-export async function findEntityLatestVersionEventReferrers(
-  db: Db,
-  entity: { id: string; tenantId: string; latestVersionId: string | null }
-): Promise<EventReferrerList> {
-  const latestId = entity.latestVersionId;
-  if (!latestId) return referrerList([], false);
-  const scan = await scanEdges(db, "ENTITY_VERSION", [latestId]);
-  if (scan.edges.length === 0) return referrerList([], false);
-  const latest = await db.entityVersion.findUnique({ where: { id: latestId }, select: { major: true, minor: true, patch: true, stage: true } });
-  const labelOf = new Map([[latestId, latest ? formatVersionLabel(latest, latest.stage) : latestId]]);
-  return collect(await hitsOfEdges(db, entity.tenantId, scan.edges, labelOf), scan.truncated);
-}
-
-/**
  * Events of the trait's tenant that use the library trait:
  *  - drafts with `traits[].libraryTraitId` (JSONB containment on `event_specs.document`);
  *  - published versions that carry it in their source document (`traits[].libraryTraitId`) or froze it (`frozenTraits[].id`).

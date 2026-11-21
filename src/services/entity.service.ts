@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { entityProductionUses } from "@/services/production-use.service";
 import { AuditUserMissingError, withAudit } from "@/lib/audit";
 import { ok, err } from "@/types/result";
 import type { Result } from "@/types/result";
@@ -28,7 +29,6 @@ import { entityNameMessage } from "@/lib/entity-name";
 import { ensureDefaultProductId } from "@/lib/org-defaults";
 import { createInScope, writeWithUniqueName, ServiceErrorRejection } from "@/services/scoped-create.service";
 import { deleteEntityGuarded, entityDeleteFailure } from "@/services/events/entity-pin-usage";
-import { eventsInUseError, findEntityLatestVersionEventReferrers } from "@/services/events/event-guards";
 import { guardRead } from "@/services/events/service-guards";
 
 export async function createEntity(
@@ -300,13 +300,20 @@ export async function updateEntity(
     }
   }
 
-  // Retiring freezes the entity: blocked while an event (draft or published version) is pinned to its LATEST version.
-  // Older-version and unpinned pins do not block it (they protect the delete instead); a failing read is a DB_ERROR Result.
+  // Retiring freezes the entity. What never reached production may be retired at any time (an event pinning it is then held back from
+  // its next release until it pins something else). What production uses needs care: deprecate it with a sunset date and take it out of
+  // production first. A failing read is a DB_ERROR Result.
   if (parsed.data.status === "RETIRED" && existing.status !== "RETIRED") {
-    const pinned = await guardRead(async () => ok(await findEntityLatestVersionEventReferrers(prisma, existing)));
-    if (!pinned.success) return pinned;
-    const blocked = eventsInUseError("Entity", existing.name, pinned.data, "retired");
-    if (blocked) return err(blocked);
+    const uses = await guardRead(async () => ok(await entityProductionUses(prisma, existing)));
+    if (!uses.success) return uses;
+    if (uses.data.length > 0) {
+      return err({
+        code: "IN_PRODUCTION",
+        message: `${existing.name} cannot be retired while production uses it: ${uses.data.slice(0, 5).join("; ")}${uses.data.length > 5 ? ` (+${uses.data.length - 5} more)` : ""}.`,
+        suggestedFix: "Deprecate it with a sunset date, move its consumers off it and take it out of production, then retire it.",
+        details: { uses: uses.data },
+      });
+    }
   }
 
   // Check if renaming to a reserved slug
