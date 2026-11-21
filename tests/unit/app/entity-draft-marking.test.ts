@@ -125,19 +125,19 @@ describe("draft-mutating entity actions set hasUnpublishedChanges", () => {
       data: { metadata: { tags: ["a", "b"], sourceStale: true }, hasUnpublishedChanges: true },
     });
 
-    await updateEntityMetadataAction("ent-1", { schemaVersions: { avro: [] } });
+    await updateEntityMetadataAction("ent-1", { schemaTargetTypeOverrides: { avro: [] } });
     expect(mockPrisma.entity.update).toHaveBeenLastCalledWith({
       where: { id: "ent-1" },
-      data: { metadata: { tags: ["a"], schemaVersions: { avro: [] } } },
+      data: { metadata: { tags: ["a"], schemaTargetTypeOverrides: { avro: [] } } },
     });
   });
 
   it("updateEntityMetadataAction never lets an already-stale source go fresh, even on a bookkeeping-only edit", async () => {
     mockPrisma.entity.findUnique.mockResolvedValue({ metadata: { tags: ["a"], sourceStale: true }, tenantId: "tenant-1" });
-    await updateEntityMetadataAction("ent-1", { schemaVersions: { avro: [] } });
+    await updateEntityMetadataAction("ent-1", { schemaTargetTypeOverrides: { avro: [] } });
     expect(mockPrisma.entity.update).toHaveBeenLastCalledWith({
       where: { id: "ent-1" },
-      data: { metadata: { tags: ["a"], schemaVersions: { avro: [] }, sourceStale: true } },
+      data: { metadata: { tags: ["a"], schemaTargetTypeOverrides: { avro: [] }, sourceStale: true } },
     });
   });
 

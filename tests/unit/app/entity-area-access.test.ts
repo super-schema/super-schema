@@ -117,7 +117,6 @@ const OPS: Op[] = [
   { label: "deploySchemaAction", call: () => actions.deploySchemaAction("ent-1", "bigquery", 1), needs: ["deploy.run"] },
   { label: "updateEntityMetadataAction (tags)", call: () => actions.updateEntityMetadataAction("ent-1", { tags: ["a"] }), needs: ["entity.write"] },
   { label: "updateEntityMetadataAction (retention policy)", call: () => actions.updateEntityMetadataAction("ent-1", { retentionPolicy: {} }), needs: ["entity.write", "retention.write"] },
-  { label: "updateEntityMetadataAction (schema versions)", call: () => actions.updateEntityMetadataAction("ent-1", { schemaVersions: {} }), needs: ["entity.write", "entity.publish", "deploy.run"] },
   { label: "updateEntityMetadataAction (deprecation)", call: () => actions.updateEntityMetadataAction("ent-1", { deprecation: { deprecated: true } }), needs: ["entity.write", "entity.lifecycle"] },
   { label: "updateEntityAttributeAction", call: () => actions.updateEntityAttributeAction("ent-1", "x-owner", "team"), needs: ["entity.write"] },
   { label: "updateEntityDescriptionAction", call: () => actions.updateEntityDescriptionAction("ent-1", "text"), needs: ["entity.write"] },
@@ -291,9 +290,9 @@ describe("updateEntityMetadataAction: which keys, and who", () => {
     }
   });
 
-  it("an AUTHOR cannot publish, deploy, deprecate or change retention through a metadata patch (each key needs the action that changes that state): nothing is written", async () => {
+  it("an AUTHOR cannot deprecate or change retention through a metadata patch (each key needs the action that changes that state): nothing is written", async () => {
     signInAs(tenantMember("AUTHOR", T));
-    for (const metadata of [{ schemaVersions: { bigquery: [] } }, { retentionPolicy: { days: 1 } }, { deprecation: { deprecated: true } }, { tags: ["ok"], schemaVersions: {} }]) {
+    for (const metadata of [{ retentionPolicy: { days: 1 } }, { deprecation: { deprecated: true } }, { tags: ["ok"], deprecation: { deprecated: true } }]) {
       expect(await patch(metadata), JSON.stringify(metadata)).toEqual(GENERIC_FORBIDDEN);
     }
     expect(h.effects.entityUpdate).not.toHaveBeenCalled();
@@ -302,7 +301,7 @@ describe("updateEntityMetadataAction: which keys, and who", () => {
 
   it("a STEWARD may set every listed key", async () => {
     signInAs(tenantMember("STEWARD", T));
-    for (const metadata of [{ schemaVersions: {} }, { retentionPolicy: {} }, { deprecation: { deprecated: true } }, { schemaTargetTypeOverrides: {} }]) {
+    for (const metadata of [{ retentionPolicy: {} }, { deprecation: { deprecated: true } }, { schemaTargetTypeOverrides: {} }]) {
       expect(await patch(metadata), JSON.stringify(metadata)).toEqual({ success: true });
     }
   });
@@ -310,7 +309,8 @@ describe("updateEntityMetadataAction: which keys, and who", () => {
   it("refuses a key that is not listed (server-owned bookkeeping), for everybody, and writes nothing", async () => {
     for (const principal of [tenantMember("ADMIN", T), principalOf([assign.global()])]) {
       signInAs(principal);
-      for (const key of ["sourceStale", "importedFrom", "sourceFormat", "hasUnpublishedChanges", "__proto__x", "constructor", "relationships"]) {
+      // schemaVersions: written only by generate / publish / deploy (publish checks compatibility); a patch could rewrite a published version.
+      for (const key of ["sourceStale", "importedFrom", "sourceFormat", "hasUnpublishedChanges", "__proto__x", "constructor", "relationships", "schemaVersions"]) {
         const answer = await patch({ [key]: 1 });
         expect(answer, key).toMatchObject({ code: "VALIDATION_ERROR" });
       }

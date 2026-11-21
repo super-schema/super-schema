@@ -118,8 +118,8 @@ async function readableEntity(id: string): Promise<boolean> {
 /**
  * What a call to `updateEntityMetadataAction` must be allowed for each key it names (the metadata is a JSON document and the action merges
  * a patch into it): the entity's own bookkeeping (tags, owner, custom properties) is an edit; what carries the STATE of a release or of the
- * lifecycle is not, and needs the very action that changes that state (`entity.publish` and `deploy.run` for the stored schema versions, which
- * hold draft / published / deployed; `entity.lifecycle` for the deprecation notice; `retention.write` for the retention policy). A key that is
+ * lifecycle is not, and needs the very action that changes that state (`entity.lifecycle` for the deprecation notice; `retention.write` for
+ * the retention policy). The stored schema versions are written only by the generate, publish and deploy actions. A key that is
  * not listed (server-owned bookkeeping such as `sourceStale`, `importedFrom`, `sourceFormat`, `hasUnpublishedChanges`) cannot be set from here at
  * all: the server writes those itself.
  */
@@ -131,7 +131,8 @@ const METADATA_KEY_ACTIONS: Readonly<Record<string, readonly ActionId[]>> = Obje
   // The entity's own compatibility mode (null = inherit): a setting of the entity, like its tags, not a release.
   compatibility: ["entity.write"],
   deprecation: ["entity.lifecycle"],
-  schemaVersions: ["entity.publish", "deploy.run"],
+  // `schemaVersions` is deliberately absent: the generate, publish and deploy actions write it (publish checks compatibility and records
+  // the verdict). A patch from here could replace a published version's content or its verdict, so it is refused like any server-owned key.
   schemaTargetTypeOverrides: ["typemapping.entity"],
 });
 
