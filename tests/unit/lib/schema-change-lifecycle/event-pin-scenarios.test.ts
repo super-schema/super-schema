@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { comparePin, compareTraitHeaders, decide } from "@/lib/events/bump-rules";
 import { blockingPayloadEntries, payloadCompatibility, payloadRefusalMessage } from "@/lib/events/payload-compatibility";
 import type { ResolvedPin } from "@/lib/events/types";
+import { findPinnedDependents } from "@/services/schema-dependents.service";
 
 const pin = (label: string, entityId = "order"): ResolvedPin => ({
   entityId,
@@ -61,5 +62,19 @@ describe("event change lifecycle: re-pin a message entity", () => {
   });
 
   // Gaps closed by later phases (ids from the gap report).
-  it.todo("G9: a payload entity's new MAJOR flags every event that pins its previous MAJOR");
+  it("G9: a payload entity's new MAJOR reaches every event whose current release pins an older version", async () => {
+    // The finder the release notification uses (DEPENDENCY_OUTDATED + schema.dependency.outdated), over a minimal in-memory store.
+    const versions = [{ id: "addr@1", major: 1, minor: 2, patch: 0 }];
+    const db = {
+      entityVersion: { findMany: async () => versions },
+      eventSpecVersion: {
+        findMany: async () => [{ id: "ev@3", eventSpecId: "orders", publishedById: "ada", eventSpec: { id: "orders", name: "OrderCreated", tenantId: "t1", latestVersionId: "ev@3" } }],
+      },
+      trait: { findMany: async () => [] },
+      schemaReference: { findMany: async () => [{ fromKind: "EVENT_SPEC_VERSION", fromId: "ev@3", role: "PAYLOAD", toId: "addr@1" }] },
+    } as unknown as Parameters<typeof findPinnedDependents>[0];
+    expect(await findPinnedDependents(db, { kind: "ENTITY", id: "addr", tenantId: "t1" }, { excludeVersionId: "addr@2" })).toEqual([
+      { kind: "EVENT", id: "orders", name: "OrderCreated", ownerId: "ada", role: "PAYLOAD", pinnedVersion: "1.2.0", pinnedVersionId: "addr@1" },
+    ]);
+  });
 });
