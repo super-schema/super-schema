@@ -73,7 +73,7 @@ import { ApiTab, type ApiOperationData } from "./components/ApiTab";
 import type { ApiServiceInfo } from "./components/ApiServiceSettings";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
-import { getPublishPreviewAction, publishEntityAction, listEntityVersionsAction } from "./version-actions";
+import { compareEntityVersionsAction, getPublishPreviewAction, publishEntityAction, listEntityVersionsAction } from "./version-actions";
 import { PublishEntityDialog } from "./components/PublishEntityDialog";
 import { EntityVersionList } from "./components/EntityVersionList";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
@@ -1172,7 +1172,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
                 Loading published versions…
               </p>
             ) : (
-              <EntityVersionList versions={publishedVersions} />
+              <EntityVersionList versions={publishedVersions} onCompare={(from, to) => compareEntityVersionsAction(entity.id, from, to)} />
             )}
 
             <UsedByPanel subject={{ kind: "entity", entityId: entity.id }} />

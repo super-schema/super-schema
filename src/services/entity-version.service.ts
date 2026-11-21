@@ -19,6 +19,10 @@
  * EntityVersionArtifact (14.5).
  */
 
+import type { CompatibilityReport } from "@/lib/compatibility/types";
+import type { EntityVersionComparison } from "@/lib/entity-versioning/types";
+import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
+import { suggestBump } from "@/lib/entity-versioning/bump-suggestion";
 import { entityPolicy } from "@/services/compatibility-policy.service";
 import { checkDraftCompatibility, schemaVersionsOf } from "@/services/entity-compat-preview.service";
 import type { EntityVersion, PrismaClient, Prisma } from "@/generated/prisma/client";
@@ -77,10 +81,19 @@ const SUMMARY_SELECT = {
   publishedById: true,
   publishedAt: true,
   releasedAt: true,
+  compatReport: true,
   publishedBy: { select: { name: true } },
 } satisfies Prisma.EntityVersionSelect;
 
 type SummaryRow = Prisma.EntityVersionGetPayload<{ select: typeof SUMMARY_SELECT }>;
+
+/** The format-native verdict stored on a version (`compatReport.formats` / `.policy`), when it has one. */
+function compatibilityOf(report: unknown): Pick<EntityVersionSummary, "compatibility"> {
+  if (!isJsonObject(report) || !isJsonObject(report.formats) || Object.keys(report.formats).length === 0) return {};
+  const formats = report.formats as Record<string, CompatibilityReport>;
+  const policy = isJsonObject(report.policy) ? (report.policy as unknown as EffectiveCompatibility) : undefined;
+  return { compatibility: { formats, ...(policy ? { policy } : {}) } };
+}
 
 function toSummary(v: SummaryRow): EntityVersionSummary {
   return {
@@ -98,6 +111,7 @@ function toSummary(v: SummaryRow): EntityVersionSummary {
     publishedByName: v.publishedBy.name,
     publishedAt: v.publishedAt.toISOString(),
     releasedAt: v.releasedAt ? v.releasedAt.toISOString() : null,
+    ...compatibilityOf(v.compatReport),
   };
 }
 
@@ -693,6 +707,21 @@ export async function listEntityVersions(
   // Stable: releases keep their newest-first order behind the snapshot.
   const ordered = [...rows.filter((v) => v.stage === "SNAPSHOT"), ...rows.filter((v) => v.stage !== "SNAPSHOT")];
   return ok(ordered.map(toSummary));
+}
+
+/**
+ * Two stored versions compared field by field (from → to), with the bump the change carries under the entity's current policy. Any two
+ * versions: an older one against a newer one shows what changed, the other way round what a rollback would do.
+ */
+export async function compareEntityVersions(entityId: string, fromLabel: string, toLabel: string, ctx: ServiceContext): Promise<Result<EntityVersionComparison>> {
+  const from = await getEntityVersion(entityId, fromLabel, ctx);
+  if (!from.success) return from;
+  const to = await getEntityVersion(entityId, toLabel, ctx);
+  if (!to.success) return to;
+  const policy = await entityPolicy(ctx.prisma, entityId);
+  const fields = (v: EntityVersion) => (Array.isArray(v.fieldSnapshot) ? (v.fieldSnapshot as unknown as FieldSnapshot[]) : []);
+  const suggestion = suggestBump(fields(from.data), fields(to.data), { mode: policy?.mode ?? null });
+  return ok({ from: formatVersionLabel(from.data, from.data.stage), to: formatVersionLabel(to.data, to.data.stage), diff: suggestion.diff, bump: suggestion.bump, reasons: suggestion.reasons });
 }
 
 /** One frozen version by label ("2.1.0", "v2.1.0", legacy "2.1"), incl. resolvedSource + fieldSnapshot. */

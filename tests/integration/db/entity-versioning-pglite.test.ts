@@ -475,6 +475,39 @@ describe("entity snapshots and promotion (service, PGlite)", () => {
     ]));
   }, 60_000); // Three real emitter processes also run reliably under a parallel suite.
 
+  it("checks the draft against the published JSON Schema before the save, raises the bump under an enforced mode, stores the verdict and compares versions", async () => {
+    const sc = await scope();
+    const e = await sc.entity("Invoice");
+    unwrap(await publishEntity(e.id, {}, ctx));
+    const v1 = unwrap(await promoteEntityVersion(e.id, ctx));
+    // A published JSON Schema version generated from 1.0.0 (what the Schemas tab would have published).
+    const { loadReferenceClosure } = await import("@/lib/references/closure");
+    const { emitClosureTarget } = await import("@/lib/emission/closure-generation");
+    const closure = unwrap(await loadReferenceClosure(prisma(), TENANT, e.id, "published") as Result<Parameters<typeof emitClosureTarget>[0]>);
+    const emitted = await emitClosureTarget(closure, "json-schema");
+    await prisma().entity.update({ where: { id: e.id }, data: { metadata: { schemaVersions: { "json-schema": [{ version: 1, status: "published", entityVersion: v1.sequence, output: emitted.output, generatedAt: "", files: emitted.files, primaryFile: emitted.primaryFile }] } } } });
+    const row = await prisma().entity.findUniqueOrThrow({ where: { id: e.id }, select: { domainId: true } });
+    await prisma().domain.update({ where: { id: row.domainId! }, data: { policyTemplate: { compatibility: "BACKWARD" } } });
+
+    // An optional field: MINOR by the field rules, but JSON Schema's open content model makes it BACKWARD-incompatible.
+    await sc.edit(e.id);
+    const { previewPublish, compareEntityVersions } = await import("@/services/entity-version.service");
+    const preview = unwrap(await previewPublish(e.id, ctx));
+    expect(preview.policy).toEqual({ mode: "BACKWARD", source: "domain" });
+    expect(preview.formatCompatibility["json-schema"]).toMatchObject({ enforced: true, compatible: false, checkedAgainst: [1] });
+    expect(preview.suggestedBump).toBe("MAJOR");
+    expect(codeOf(await publishEntity(e.id, { bump: "MINOR" }, ctx))).toBe("BUMP_TOO_LOW");
+
+    const saved = unwrap(await publishEntity(e.id, { bump: "MAJOR" }, ctx));
+    expect(saved.label).toBe("2.0.0_snapshot");
+    expect(saved.compatibility?.formats["json-schema"]).toMatchObject({ compatible: false, mode: "BACKWARD" });
+    expect(saved.compatibility?.policy).toEqual({ mode: "BACKWARD", source: "domain" });
+
+    const compared = unwrap(await compareEntityVersions(e.id, "1.0.0", "2.0.0_snapshot", ctx));
+    expect(compared).toMatchObject({ from: "1.0.0", to: "2.0.0_snapshot", bump: "MINOR" });
+    expect(compared.diff.fields.filter((f) => f.changeType === "added").map((f) => f.fieldName)).toHaveLength(1);
+  }, 120_000);
+
   it("save → save → promote yields one RELEASED 1.0.0 and no snapshot", async () => {
     const sc = await scope();
     const e = await sc.entity("Order");

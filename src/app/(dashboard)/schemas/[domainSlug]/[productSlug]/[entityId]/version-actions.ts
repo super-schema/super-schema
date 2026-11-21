@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { contextOf, failureOf, guardSubject, unexpectedFailure } from "@/lib/action-context";
-import { listEntityVersions, previewPublish, publishEntity } from "@/services/entity-version.service";
+import { compareEntityVersions, listEntityVersions, previewPublish, publishEntity } from "@/services/entity-version.service";
 import { needsReferenceOf, type PublishAnalysis, type PublishBlocker, type PublishNeedsReference } from "@/lib/entity-versioning/publish-plan";
-import { isBumpKind, MAX_CHANGE_SUMMARY, type EntityVersionSummary, type PublishInput } from "@/lib/entity-versioning/types";
+import { isBumpKind, MAX_CHANGE_SUMMARY, type EntityVersionComparison, type EntityVersionSummary, type PublishInput } from "@/lib/entity-versioning/types";
 
 /**
  * Every action here addresses an entity by a bare id from the client and the services trust it, so the guard comes first
@@ -71,5 +71,25 @@ export async function listEntityVersionsAction(
     return { success: true, versions: res.data };
   } catch (e: unknown) {
     return { ...unexpectedFailure("listEntityVersionsAction", e) };
+  }
+}
+
+/** Two stored versions of the entity compared field by field (`from` → `to`), with the bump the change carries. */
+export async function compareEntityVersionsAction(
+  entityId: string,
+  from: string,
+  to: string
+): Promise<{ success: true; comparison: EntityVersionComparison } | { error: string; code?: string }> {
+  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || !to.trim()) {
+    return { error: "Choose two versions to compare", code: "VALIDATION_ERROR" };
+  }
+  try {
+    const access = await guardSubject("entity.read", { kind: "entity", id: entityId }, { label: "Entity" });
+    if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
+    const res = await compareEntityVersions(entityId, from, to, contextOf(access.principal));
+    if (!res.success) return { ...failureOf(res.error, "compareEntityVersionsAction") };
+    return { success: true, comparison: res.data };
+  } catch (e: unknown) {
+    return { ...unexpectedFailure("compareEntityVersionsAction", e) };
   }
 }

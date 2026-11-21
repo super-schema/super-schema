@@ -1,4 +1,6 @@
 /** Entity versioning value types (spec §5). Client-safe: no server imports. */
+import type { CompatibilityReport } from "@/lib/compatibility/types";
+import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
 
 export type BumpKind = "MAJOR" | "MINOR" | "PATCH";
 export type ChangeKind = BumpKind | "INITIAL";
@@ -40,6 +42,17 @@ export interface EntityVersionSummary {
   publishedAt: string;
   /** ISO-8601; null while a snapshot */
   releasedAt: string | null;
+  /** The format-native verdict the version was saved with (per target) and the policy; absent for versions saved before it was stored. */
+  compatibility?: { formats: Record<string, CompatibilityReport>; policy?: EffectiveCompatibility };
+}
+
+/** Two stored versions of an entity compared field by field, with the bump the change between them carries. */
+export interface EntityVersionComparison {
+  from: string;
+  to: string;
+  diff: import("@/services/version-history/version.types").DiffResult;
+  bump: BumpKind;
+  reasons: string[];
 }
 
 export function isBumpKind(value: unknown): value is BumpKind {
