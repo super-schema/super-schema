@@ -5,6 +5,8 @@ import { prisma } from "@/lib/db";
 import { fieldAttributeErrors, normalizeFieldDocumentation } from "@/lib/field-attributes";
 import type { Entity, Prisma } from "@/generated/prisma/client";
 import { withAudit, recordAuditFailure } from "@/lib/audit";
+import { isCompatibilityMode } from "@/lib/compatibility/policy";
+import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 import { revalidatePath } from "next/cache";
 import { generateSlug } from "@/lib/slug";
 import { firstReservedFieldNameMessage, reservedFieldNameMessage, reservedNameMessage } from "@/lib/reserved-field-names";
@@ -126,6 +128,8 @@ const METADATA_KEY_ACTIONS: Readonly<Record<string, readonly ActionId[]>> = Obje
   owner: ["entity.write"],
   custom: ["entity.write"],
   retentionPolicy: ["retention.write"],
+  // The entity's own compatibility mode (null = inherit): a setting of the entity, like its tags, not a release.
+  compatibility: ["entity.write"],
   deprecation: ["entity.lifecycle"],
   schemaVersions: ["entity.publish", "deploy.run"],
   schemaTargetTypeOverrides: ["typemapping.entity"],
@@ -2312,6 +2316,9 @@ export async function updateEntityMetadataAction(
   const keys = Object.keys(metadata);
   const unknownKey = keys.find((key) => !Object.hasOwn(METADATA_KEY_ACTIONS, key));
   if (unknownKey !== undefined) return { error: `The metadata key "${unknownKey.slice(0, 64)}" cannot be changed here`, code: "VALIDATION_ERROR" };
+  if (Object.hasOwn(metadata, "compatibility") && metadata.compatibility !== null && !isCompatibilityMode(metadata.compatibility)) {
+    return { error: "Choose a compatibility mode, or inherit the one above it.", code: "VALIDATION_ERROR" };
+  }
   const required = [...new Set<ActionId>(["entity.write", ...keys.flatMap((key) => METADATA_KEY_ACTIONS[key])])];
 
   try {
@@ -2345,6 +2352,8 @@ export async function updateEntityMetadataAction(
             ? { ...metadata, custom: customWithStoredExtensions(storedMeta.custom, metadata.custom) }
             : metadata;
           const mergedMeta = { ...storedMeta, ...sent };
+          // Inherit is the absence of the key: a null compatibility is removed, not stored (the stored shape has no null).
+          if (metadata.compatibility === null) delete mergedMeta.compatibility;
           // A draft edit (tags, owner, retention, custom, ...) marks the stored TypeSpec source stale (R45);
           // bookkeeping-only edits leave it alone, but never let an already-stale source go fresh.
           const changesDraft = metadataChangesDraft(storedMeta, mergedMeta);
@@ -2362,6 +2371,8 @@ export async function updateEntityMetadataAction(
     revalidatePath("/schemas");
     return { success: true };
   } catch (e: unknown) {
+    // A Git-stored tenant refuses a content write made outside GitOps authoring: say so, instead of the generic failure.
+    if (isTenantGitWriteError(e)) return { error: GITOPS_AUTHORING_MESSAGE, code: "GITOPS_AUTHORING_REQUIRED" as const };
     return { ...unexpectedFailure("updateEntityMetadataAction", e) };
   }
 }

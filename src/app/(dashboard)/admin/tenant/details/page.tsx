@@ -2,11 +2,19 @@ import { requirePageAccess } from "@/lib/access/page-access";
 import { contextOf } from "@/lib/action-context";
 import { AdminNoPermission } from "@/components/custom/admin/AdminShell";
 import { TenantDetailsSettings } from "@/components/custom/admin/TenantDetailsSettings";
-import { loadTenantDetails } from "@/services/tenant-details.service";
+import { TenantSchemaPolicySettings } from "@/components/custom/admin/TenantSchemaPolicySettings";
+import { loadTenantDetails, loadTenantSchemaPolicy } from "@/services/tenant-details.service";
 
 export default async function TenantDetailsPage() {
   const { principal, tenantId } = await requirePageAccess();
-  const result = await loadTenantDetails(tenantId, { ...contextOf(principal), tenantId });
+  const serviceContext = { ...contextOf(principal), tenantId };
+  const result = await loadTenantDetails(tenantId, serviceContext);
   if (!result.success) return <AdminNoPermission settingsHref="/admin/settings" />;
-  return <TenantDetailsSettings key={tenantId} initial={result.data} />;
+  const schemaPolicy = await loadTenantSchemaPolicy(tenantId, serviceContext);
+  return (
+    <div className="space-y-space-10">
+      <TenantDetailsSettings key={tenantId} initial={result.data} />
+      {schemaPolicy.success && <TenantSchemaPolicySettings key={tenantId} initial={schemaPolicy.data} />}
+    </div>
+  );
 }

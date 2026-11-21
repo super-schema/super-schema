@@ -9,7 +9,8 @@ import { FieldCompletenessPolicyEditor } from "./FieldCompletenessPolicyEditor";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { COMPATIBILITY_MODES, type CompatibilityMode } from "@/lib/compatibility/types";
+import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
+import { COMPATIBILITY_LABELS } from "@/components/custom/CompatibilitySetting";
 type AttributeOverride = NonNullable<PolicyTemplate["metadataAttributes"]>[string];
 
 interface PolicyTemplateEditorProps {
@@ -20,17 +21,6 @@ interface PolicyTemplateEditorProps {
 }
 
 const CLASSIFICATION_OPTIONS = ["PII", "SENSITIVE", "INTERNAL", "PUBLIC", "NEVER_STORED"] as const;
-/** What each mode lets a new schema version do, in the words a steward reads. */
-const COMPATIBILITY_LABELS: Record<CompatibilityMode, string> = {
-  NONE: "None: no checks",
-  BACKWARD: "Backward: new schema reads the previous version's data",
-  BACKWARD_TRANSITIVE: "Backward transitive: new schema reads every earlier version's data",
-  FORWARD: "Forward: previous version reads the new schema's data",
-  FORWARD_TRANSITIVE: "Forward transitive: every earlier version reads the new schema's data",
-  FULL: "Full: backward and forward with the previous version",
-  FULL_TRANSITIVE: "Full transitive: backward and forward with every earlier version",
-};
-
 const RETENTION_OPTIONS = [
   "30 days",
   "90 days",
@@ -171,6 +161,28 @@ export function PolicyTemplateEditor({ value, attributeDefinitions = [], onChang
           Checked when an Avro, Protobuf or JSON Schema version is published, against earlier versions of the same entity MAJOR
           version. A new MAJOR version starts over.
         </p>
+      </div>
+
+      {/* MAJOR approval: inherit the tenant default, or set it for this domain (tri-state: the key is absent when inheriting) */}
+      <div className="space-y-space-2">
+        <label htmlFor="policy-require-major-approval" className="block text-body-small text-muted-foreground">
+          Approval for MAJOR versions
+        </label>
+        <NativeSelect
+          id="policy-require-major-approval"
+          value={draft.requireMajorApproval === undefined ? "" : draft.requireMajorApproval ? "yes" : "no"}
+          onChange={(e) =>
+            setDraft({
+              ...draft,
+              requireMajorApproval: e.target.value === "" ? undefined : e.target.value === "yes",
+            })
+          }
+          className="w-full"
+        >
+          <option value="">Inherit from the tenant default</option>
+          <option value="yes">Required: a MAJOR release needs an approved governance request</option>
+          <option value="no">Not required</option>
+        </NativeSelect>
       </div>
 
       {/* Naming Conventions */}

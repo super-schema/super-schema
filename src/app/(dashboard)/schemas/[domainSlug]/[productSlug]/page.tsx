@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db";
+import { describeCompatibility, isCompatibilityMode } from "@/lib/compatibility/policy";
+import { productPolicy } from "@/services/compatibility-policy.service";
 import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { OPERATION_DETAILS_INCLUDE } from "@/lib/api-operations/records";
 import { notFound, redirect } from "next/navigation";
@@ -210,6 +212,7 @@ export default async function ProductWorkspacePage({
   const domainPolicy =
     (domain as { policyTemplate?: Record<string, unknown> }).policyTemplate ??
     null;
+  const productCompatibilityPolicy = await productPolicy(prisma, product.id);
 
   return (
     <DomainWorkspace
@@ -234,6 +237,10 @@ export default async function ProductWorkspacePage({
         engineeringLead: product.engineeringLead ?? null,
         manager: product.manager ?? null,
         teamEmails: product.teamEmails ?? [],
+      }}
+      productCompatibility={{
+        value: isCompatibilityMode(product.compatibilityMode) ? product.compatibilityMode : null,
+        effective: describeCompatibility(productCompatibilityPolicy ?? { mode: null, source: null }),
       }}
     />
   );

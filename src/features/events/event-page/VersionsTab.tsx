@@ -10,6 +10,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { JsonEditor } from "@/features/events/builder/template/controls/JsonEditor";
 import { EventVersionList } from "@/features/events/shared/EventVersionList";
+import { CompatibilitySetting } from "@/components/custom/CompatibilitySetting";
+import { updateEventCompatibilityAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { useEventVersionCode, useEventVersions } from "./use-event-versions";
 
 type Format = "yaml" | "json";
@@ -24,12 +27,27 @@ export interface VersionsTabProps {
   version: string | null;
   onVersionChange: (label: string) => void;
   onDeploy?: (label: string) => void;
+  /** The event's own compatibility mode and what applies now; the control is shown only when the page passes it. */
+  compatibility?: { own: CompatibilityMode | null; effective: string };
 }
 
-export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy }: VersionsTabProps) {
+export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy, compatibility }: VersionsTabProps) {
   const { versions, error, reload } = useEventVersions({ eventId, productId, latestLabel });
   return (
     <div data-testid="event-versions" className="space-y-space-6">
+      {compatibility && (
+        // Checked when a version is published, so it sits above the versions it governs.
+        <CompatibilitySetting
+          id="event-compatibility"
+          value={compatibility.own}
+          inheritLabel="Inherit from the product, domain or tenant"
+          effective={compatibility.effective}
+          onSave={async (mode) => {
+            const result = await updateEventCompatibilityAction(eventId, productId, mode);
+            return result.success ? null : result.error;
+          }}
+        />
+      )}
       <section className="space-y-space-3">
         <h2 className="text-heading-2 text-foreground">Published versions</h2>
         {error ? (

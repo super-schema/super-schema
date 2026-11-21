@@ -7,6 +7,9 @@ import { can, readableWhere } from "@/lib/access";
 import { getPrincipal } from "@/lib/access/principal";
 import { assetHref, normalizeBuilderSection, normalizeEventTab, type BuilderSection, type EventTab } from "@/lib/navigation/asset-href";
 import { EVENT_SELECT, toEventDetail, type EventDetail } from "@/services/events/event.service";
+import { describeCompatibility, isCompatibilityMode } from "@/lib/compatibility/policy";
+import { eventPolicy } from "@/services/compatibility-policy.service";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { productCrumbs } from "@/features/events/crumbs";
 import type { LibraryTraitOption } from "@/features/events/builder/EventBuilder";
 import { loadEntityOptions, loadTraitOptions, type LibraryTraitSource } from "@/features/events/load-options";
@@ -39,6 +42,8 @@ export interface EventPageData {
   initialItem: string | null;
   /** `?version=`: the published version the Versions tab opens on (a label like "1.1", not checked here); null = none. */
   initialVersion: string | null;
+  /** The event's own compatibility mode (null = inherit) and what applies to it now; the Versions tab shows the control. */
+  compatibility?: { own: CompatibilityMode | null; effective: string };
 }
 
 /**
@@ -84,7 +89,7 @@ export async function loadEventPage(params: {
   if (!can(assignments, "event.read", { tenantId: route.tenantId, domainId: route.domain.id, productId: route.product.id })) return null;
   const row = await prisma.eventSpec.findFirst({
     where: { id: params.eventId, tenantId: route.tenantId, productId: route.product.id },
-    select: EVENT_SELECT,
+    select: { ...EVENT_SELECT, compatibilityMode: true },
   });
   if (!row) return null;
 
@@ -101,11 +106,12 @@ export async function loadEventPage(params: {
     enterprise: can(assignments, "trait.read", { tenantId: route.tenantId }),
     domain: can(assignments, "trait.read", { tenantId: route.tenantId, domainId: route.domain.id }),
   };
-  const [entityOptions, messageTraits, operationTraits, eventAuthoring] = await Promise.all([
+  const [entityOptions, messageTraits, operationTraits, eventAuthoring, compatibilityPolicy] = await Promise.all([
     loadEntityOptions(route.tenantId, readableWhere(assignments, "entity.read", route.tenantId)),
     loadTraitOptions(libraryScope, "MESSAGE", readTraits),
     loadTraitOptions(libraryScope, "OPERATION", readTraits),
     loadEventAuthoringConfiguration(route.tenantId),
+    eventPolicy(prisma, row.id),
   ]);
   const metadataAttributes = await loadDictionary(route.tenantId);
   const libraryTraits = [
@@ -130,5 +136,9 @@ export async function loadEventPage(params: {
     initialSection: normalizeBuilderSection(params.section),
     initialItem: params.item ? params.item : null,
     initialVersion: params.version ? params.version : null,
+    compatibility: {
+      own: isCompatibilityMode(row.compatibilityMode) ? row.compatibilityMode : null,
+      effective: describeCompatibility(compatibilityPolicy ?? { mode: null, source: null }),
+    },
   };
 }

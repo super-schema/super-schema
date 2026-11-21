@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
+import { describeCompatibility, isCompatibilityMode } from "@/lib/compatibility/policy";
+import { entityPolicy } from "@/services/compatibility-policy.service";
 import { resolveDefinitionsForDomain } from "@/lib/metadata-attributes/policy";
 import type { PolicyTemplate } from "@/types/schemas/domain-policy";
 import { can, readableWhere } from "@/lib/access";
@@ -160,7 +162,13 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
   const referenceStaleness = await loadStaleReferences(entity.id);
   // Definitions as this entity's domain resolves them (its `requiredWhen` overrides), so the alerts follow the domain policy.
   const metadataAttributes = resolveDefinitionsForDomain(await loadMetadataAttributes(where.tenantId), domainPolicy as PolicyTemplate | null);
-  const [fieldDictionary, authoring] = await Promise.all([loadFieldDictionary(where.tenantId), loadEventAuthoringConfiguration(where.tenantId)]);
+  const [fieldDictionary, authoring, compatibilityPolicy] = await Promise.all([
+    loadFieldDictionary(where.tenantId),
+    loadEventAuthoringConfiguration(where.tenantId),
+    entityPolicy(prisma, entity.id),
+  ]);
+  // The entity's own mode (null = inherit), and what applies to it now with the level it comes from.
+  const ownMode = (entity.metadata as { compatibility?: unknown } | null)?.compatibility;
   // The entities of THIS tenant (the scope's tenant, never the client's) a reference field can be pointed at, for the type picker.
   // ... and only those the caller may read.
   const referenceTargets = await loadPickableEntities(prisma, where.tenantId, readable);
@@ -168,6 +176,10 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
   return {
     props: {
       apisEnabled: authoring.apis === true,
+      compatibility: {
+        own: isCompatibilityMode(ownMode) ? ownMode : null,
+        effective: describeCompatibility(compatibilityPolicy ?? { mode: null, source: null }),
+      },
       referenceStaleness,
       metadataAttributes,
       fieldDictionary,

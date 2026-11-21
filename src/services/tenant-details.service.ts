@@ -12,6 +12,10 @@ import { segment } from "@/lib/deployments/contracts";
 import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import type { Prisma } from "@/generated/prisma/client";
+import { AuditUserMissingError, withAudit } from "@/lib/audit";
+import { dbErrorResult } from "@/lib/db-error";
+import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
+import { TenantSchemaPolicySchema, type TenantSchemaPolicy } from "@/types/schemas/schema-policy";
 
 export type TenantDetails = {
   id: string;
@@ -125,5 +129,47 @@ export async function updateTenantDetails(tenantId: string, input: unknown, ctx:
   } catch (e) {
     if (isUniqueViolation(e)) return err({ code: "CONFLICT", message: "That name or slug is already used by another tenant." });
     return err({ code: "DB_ERROR", message: "Could not save the tenant details. Try again." });
+  }
+}
+
+// ── tenant default schema policy (`tenants.schemaPolicy`) ────────────────────────────────────────────────────────────────
+
+/** A stored value that no longer parses reads as nothing set, so the tenant's levels below it still decide. */
+function storedSchemaPolicy(value: unknown): TenantSchemaPolicy {
+  const parsed = TenantSchemaPolicySchema.safeParse(value);
+  return parsed.success ? parsed.data : {};
+}
+
+export async function loadTenantSchemaPolicy(tenantId: string, ctx: ServiceContext): Promise<Result<TenantSchemaPolicy>> {
+  if (!ctxCan(ctx, "tenant.admin", { tenantId }))
+    return err({ code: "FORBIDDEN", message: "Only a tenant administrator can view the schema policy." });
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { schemaPolicy: true } });
+  if (!tenant) return err({ code: "NOT_FOUND", message: "Tenant not found." });
+  return ok(storedSchemaPolicy(tenant.schemaPolicy));
+}
+
+/** Replaces the tenant default: the form sends the whole policy, and an absent key means "not set" (the domain or the product decides). */
+export async function updateTenantSchemaPolicy(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<TenantSchemaPolicy>> {
+  if (!ctxCan(ctx, "tenant.admin", { tenantId }))
+    return err({ code: "FORBIDDEN", message: "Only a tenant administrator can change the schema policy." });
+  const parsed = TenantSchemaPolicySchema.safeParse(input);
+  if (!parsed.success) return err({ code: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message ?? "Check the schema policy." });
+  try {
+    const before = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { schemaPolicy: true } });
+    if (!before) return err({ code: "NOT_FOUND", message: "Tenant not found." });
+    const saved = await withAudit({
+      action: "UPDATE",
+      entityType: "Tenant",
+      entityId: tenantId,
+      tenantId,
+      userId: ctx.userId,
+      beforeState: { schemaPolicy: before.schemaPolicy },
+      fn: () => prisma.tenant.update({ where: { id: tenantId }, data: { schemaPolicy: parsed.data as Prisma.InputJsonValue }, select: { schemaPolicy: true } }),
+    });
+    return ok(storedSchemaPolicy(saved.schemaPolicy));
+  } catch (e: unknown) {
+    if (e instanceof AuditUserMissingError) return err({ code: "UNAUTHORIZED", message: e.message });
+    if (isTenantGitWriteError(e)) return err({ code: "GITOPS_AUTHORING_REQUIRED", message: GITOPS_AUTHORING_MESSAGE });
+    return dbErrorResult(`updateTenantSchemaPolicy ${tenantId}`, e);
   }
 }

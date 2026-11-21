@@ -45,3 +45,7 @@ export function isTenantGitWriteError(error: unknown): boolean {
     return false;
   }
 }
+
+/** What a user is told when a Git-stored tenant refuses a write made outside GitOps authoring (the error code is GITOPS_AUTHORING_REQUIRED). */
+export const GITOPS_AUTHORING_MESSAGE =
+  "This tenant stores content in Git. Open GitOps authoring to save a private draft and submit a pull request.";

@@ -10,6 +10,9 @@ import { eventsInUseError, findCrossProductEventRefs, type EventReferrer } from 
 import { guardRead } from "@/services/events/service-guards";
 import { normalizeProductContacts } from "@/lib/product-contacts";
 import type { ProductContactsInput } from "@/lib/product-contacts";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
+import { compatibilityModeInput } from "@/services/compatibility-policy.service";
+import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 
 export interface ProductListItem {
   id: string;
@@ -46,6 +49,8 @@ export interface UpdateProductInput extends ProductContactsInput {
   description?: string;
   tierId?: string | null;
   ownerTeam?: string | null;
+  /** The product's schema compatibility mode; `null` inherits from the domain. Left out, the stored mode is kept. */
+  compatibilityMode?: CompatibilityMode | null;
 }
 
 export async function getProductTiers(
@@ -222,6 +227,12 @@ export async function updateProduct(
   if (!contacts.success) return contacts;
   Object.assign(data, contacts.data);
 
+  if (input.compatibilityMode !== undefined) {
+    const mode = compatibilityModeInput(input.compatibilityMode);
+    if (!mode.success) return mode;
+    data.compatibilityMode = mode.data;
+  }
+
   try {
     const product = await withAudit({
       action: "UPDATE",
@@ -238,6 +249,8 @@ export async function updateProduct(
         message: "A product with that name already exists in this domain",
       });
     }
+    // A Git-stored tenant keeps products in Git: the write is refused and the user is told where to go instead.
+    if (isTenantGitWriteError(e)) return err({ code: "GITOPS_AUTHORING_REQUIRED", message: GITOPS_AUTHORING_MESSAGE });
     throw e;
   }
 }

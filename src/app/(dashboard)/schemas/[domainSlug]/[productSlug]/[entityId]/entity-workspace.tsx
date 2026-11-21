@@ -53,6 +53,8 @@ import { RightPanelRouter } from "./components/RightPanelRouter";
 import { InlineEntityMeta } from "./components/InlineEntityMeta";
 import { RetentionPolicyEditor } from "@/features/governance/RetentionPolicyEditor/RetentionPolicyEditor";
 import { updateEntityMetadataAction, updateEntityAttributeAction } from "./actions";
+import { EntityCompatibility } from "./components/EntityCompatibility";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { EntityAttributesSection } from "./components/EntityAttributesSection";
 import { NO_ENTITY_CAPABILITIES, type EntityCapabilities } from "@/lib/access/capabilities";
 import type { RetentionPolicy } from "@/types/schemas/retention-policy.schema";
@@ -138,6 +140,8 @@ interface FieldData {
 
 export interface EntityWorkspaceProps {
   apisEnabled?: boolean;
+  /** The entity's own compatibility mode (null = inherit) and what applies to it now; the governance tab shows the control when present. */
+  compatibility?: { own: CompatibilityMode | null; effective: string };
   /**
    * Where the entity lives. TENANT (Enterprise) entities have no domain or
    * product, so features that need one (the APIs tab) are hidden.
@@ -196,7 +200,7 @@ export interface EntityWorkspaceProps {
   capabilities?: EntityCapabilities;
 }
 
-export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES, apisEnabled = false }: EntityWorkspaceProps) {
+export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES, apisEnabled = false, compatibility }: EntityWorkspaceProps) {
   const readOnly_ = isReadOnly(entity.status as EntityStatus);
 
   // Track recent entity access for command palette
@@ -1249,6 +1253,9 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
         {activeTab === "governance" && (
           <div className="space-y-space-6" data-testid="governance-tab">
             <h2 className="text-heading-2 text-foreground">Governance</h2>
+            {compatibility && (
+              <EntityCompatibility entityId={entity.id} value={compatibility.own} effective={compatibility.effective} onSaved={markDraftDirty} />
+            )}
             <RetentionPolicyEditor
               entityId={entity.id}
               entityName={entity.name}

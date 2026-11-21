@@ -10,7 +10,8 @@ import type { EntityPin, EventVersionSummary } from "@/lib/events/types";
 import { importAsyncApi, previewAsyncApiImport, type AsyncApiImportInput, type AsyncApiImportPreview } from "@/services/events/asyncapi-import.service";
 import { emitEventDocumentPreview, emitEventDraft, emitEventStoredVersion, type EventEmission } from "@/services/events/event-emit.service";
 import { listEventVersions, previewEventPublish, publishEvent } from "@/services/events/event-publish.service";
-import { createEvent, deleteEvent, renameEvent, updateEventDocument, type EventDetail } from "@/services/events/event.service";
+import { createEvent, deleteEvent, renameEvent, updateEventCompatibility, updateEventDocument, type EventDetail } from "@/services/events/event.service";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import {
   getExternalRefStatuses, getExternalVersionItems, listExternalEventCandidates, listExternalEventVersions,
 } from "@/services/events/external-refs.service";
@@ -48,6 +49,11 @@ export async function updateEventDocumentAction(eventId: string, productId: stri
 
 export async function renameEventAction(eventId: string, productId: string, name: string): Promise<ActionResult<EventDetail>> {
   return mutation("renameEventAction", "event.write", productId, (ctx) => renameEvent(eventId, name, productOwner(productId), ctx));
+}
+
+/** The event's own compatibility mode (`null` inherits from the product, domain or tenant). Guarded like every other edit of the event. */
+export async function updateEventCompatibilityAction(eventId: string, productId: string, mode: CompatibilityMode | null): Promise<ActionResult<EventDetail>> {
+  return mutation("updateEventCompatibilityAction", "event.write", productId, (ctx) => updateEventCompatibility(eventId, mode, productOwner(productId), ctx));
 }
 
 export async function deleteEventAction(eventId: string, productId: string): Promise<ActionResult<{ id: string }>> {

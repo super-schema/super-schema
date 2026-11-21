@@ -7,6 +7,7 @@ import { GENERIC_ACTION_ERROR, authorizeSubject, contextOf } from "@/lib/action-
 import { isOpaqueErrorCode } from "@/types/action-result";
 import type { Result } from "@/types/result";
 import type { ProductContactErrors, ProductContactsInput } from "@/lib/product-contacts";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import {
   createProduct,
   updateProduct,
@@ -99,6 +100,8 @@ export async function updateProductAction(
     description?: string;
     tierId?: string | null;
     ownerTeam?: string | null;
+    /** `null` inherits the domain's mode. */
+    compatibilityMode?: CompatibilityMode | null;
   } & ProductContactsInput
 ) {
   const outcome = await runProductAction("updateProductAction", "product.update", { kind: "product", id }, (ctx) => updateProduct(id, input, ctx));

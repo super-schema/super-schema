@@ -21,6 +21,8 @@ import { eventsInUseError, findEventVersionReferrers } from "@/services/events/e
 import { validatePinRefs } from "@/services/events/pin-refs";
 import { deleteReferencesFrom, replaceReferences } from "@/services/events/schema-references";
 import { guardRead, loadOwnedRow, optionalString, requireId } from "@/services/events/service-guards";
+import { compatibilityModeInput } from "@/services/compatibility-policy.service";
+import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 import { ok, err, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 
@@ -239,6 +241,29 @@ export async function renameEvent(id: string, rawName: unknown, owner: ScopeTarg
         exclude: { kind: "eventSpec", id },
         write: async (tx) => detailOrRollback(await tx.eventSpec.update({ where: { id }, data: { name: name.data }, select: EVENT_SELECT })),
       }),
+  });
+}
+
+/**
+ * The event's own schema compatibility mode (`event_specs.compatibilityMode`); `null` inherits from the product, domain or tenant. Not a
+ * draft change: the mode is checked at publish, it does not alter the document. A Git-stored tenant refuses the write (GitOps authoring).
+ */
+export async function updateEventCompatibility(id: string, mode: unknown, owner: ScopeTarget, ctx: ServiceContext): Promise<Result<EventDetail>> {
+  const chosen = compatibilityModeInput(mode);
+  if (!chosen.success) return chosen;
+  const owned = await loadOwned(ctx, id, owner);
+  if (!owned.success) return owned;
+  return auditedWrite({
+    action: "UPDATE", entityType: "EventSpec", entityId: id, userId: ctx.userId,
+    run: async () => {
+      try {
+        const updated = await ctx.prisma.eventSpec.update({ where: { id }, data: { compatibilityMode: chosen.data }, select: EVENT_SELECT });
+        return toDetail(updated);
+      } catch (e: unknown) {
+        if (isTenantGitWriteError(e)) return err({ code: "GITOPS_AUTHORING_REQUIRED", message: GITOPS_AUTHORING_MESSAGE });
+        throw e;
+      }
+    },
   });
 }
 

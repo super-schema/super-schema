@@ -34,6 +34,8 @@ import { DomainTypesTab, type DomainTypeCreateIntent, type InheritedDataTypes, t
 import { DomainApisTab, type DomainApiCreateIntent, type InheritedServices, type ServiceData } from "./components/DomainApisTab";
 import { ProductContacts, type ProductContactsValue } from "./components/ProductContacts";
 import { EditProductContactsDialog } from "./components/EditProductContactsDialog";
+import { ProductCompatibility } from "./components/ProductCompatibility";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { EventsList } from "@/features/events/workspace/EventsList";
 import { NewEventDialog } from "@/features/events/workspace/NewEventDialog";
 import type { EventListItem } from "@/features/events/event-page/load-events-list";
@@ -107,6 +109,8 @@ interface DomainWorkspaceProps {
   events?: EventListItem[];
   /** The product's Engineering Lead, Manager and team addresses, shown under the header when present. */
   productContacts?: ProductContactsValue;
+  /** The product's own schema compatibility mode and what applies to it now; the control is shown only when the page passes it. */
+  productCompatibility?: { value: CompatibilityMode | null; effective: string };
 }
 
 /** What the Edit contacts dialog starts from when the page passes no contacts: a product without any. */
@@ -156,6 +160,7 @@ export function DomainWorkspace({
   inheritedServices,
   events,
   productContacts,
+  productCompatibility,
 }: DomainWorkspaceProps) {
   const router = useRouter();
   const invalidateDomainsTree = useInvalidateDomainsTree();
@@ -392,6 +397,12 @@ export function DomainWorkspace({
           Edit contacts
         </Button>
       </div>
+
+      {productCompatibility && (
+        <div className="mb-space-4 max-w-2xl">
+          <ProductCompatibility productId={productId} value={productCompatibility.value} effective={productCompatibility.effective} />
+        </div>
+      )}
 
       {/* Domain tabs */}
       <Tabs value={activeTab} onValueChange={(value) => selectTab(value as DomainTab)} className="gap-0">
