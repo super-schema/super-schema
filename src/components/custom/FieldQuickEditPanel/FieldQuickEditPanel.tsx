@@ -26,6 +26,7 @@ import {
 import { Loader2, AlertCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -79,6 +80,9 @@ interface FieldData {
 
 type SaveStatus = "idle" | "saving" | "error";
 
+/** A rename keeps the old name as an alias only on a non-enum field: an enum's `aliases` are its symbols. */
+const keepOldNameFor = (before: string, after: string): boolean => before !== "enum" && after !== "enum";
+
 interface FieldQuickEditPanelProps {
   policyContext?: PolicyContext;
   knownVersions?: string[];
@@ -87,7 +91,12 @@ interface FieldQuickEditPanelProps {
   entitySlug?: string;
   domainSlug: string | null;
   isReadOnly?: boolean;
-  onUpdateField: (id: string, data: Partial<FieldData>) => Promise<void>;
+  onUpdateField: (id: string, data: Partial<FieldData> & { keepOldNameAsAlias?: boolean }) => Promise<void>;
+  /**
+   * The entity has a released (published) version. A rename then offers to keep the old name as an alias, checked by default: consumers
+   * reading the old name keep working. Without a released version the box is unchecked.
+   */
+  entityHasReleasedVersion?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onSavingChange?: (saving: boolean) => void;
   fieldSaveRef?: MutableRefObject<(() => Promise<boolean>) | null>;
@@ -219,6 +228,7 @@ export function FieldQuickEditPanel({
   referenceTargets,
   policyContext,
   knownVersions,
+  entityHasReleasedVersion = false,
 }: FieldQuickEditPanelProps) {
   const [expandedSections, setExpandedSections] = useState<Set<number>>(
     new Set([0]),
@@ -226,6 +236,9 @@ export function FieldQuickEditPanel({
 
   // Core field state (shown in header)
   const [localName, setLocalName] = useState(field.name);
+  // The "keep the old name as an alias" choice of a rename: null until the author touches it (then the released-version default holds).
+  const [keepOldNameChoice, setKeepOldNameChoice] = useState<boolean | null>(null);
+  const keepOldNameDefault = keepOldNameChoice ?? entityHasReleasedVersion;
   const [localType, setLocalType] = useState(field.type);
   const [localNullable, setLocalNullable] = useState(
     fieldPresence(field).optional,
@@ -490,6 +503,9 @@ export function FieldQuickEditPanel({
           decorators: normalized.decorators,
         });
         if (errors.length) throw new Error(errors.join(" "));
+        // A rename keeps the old name readable when the author chose it (an enum field's aliases are its symbols, so never).
+        const renamedHere = c.localName.trim() !== field.name;
+        const keepOldName = renamedHere && keepOldNameFor(field.type, c.localType) && keepOldNameDefault;
         await onUpdateField(field.id, {
           name: c.localName,
           type: c.localType,
@@ -502,6 +518,7 @@ export function FieldQuickEditPanel({
           classification: c.localClassification,
           fieldNumber: c.localFieldNumber,
           decorators: normalized.decorators,
+          ...(keepOldName ? { keepOldNameAsAlias: true } : {}),
         });
         if (mountGeneration.current !== generation) return false;
         const allEditsSaved = editRevision.current === submittedRevision;
@@ -541,7 +558,7 @@ export function FieldQuickEditPanel({
       notificationsRef.current.onSavingChange?.(false);
     });
     return pending;
-  }, [field.id, field.decorators, isReadOnly, onUpdateField]);
+  }, [field.id, field.name, field.type, field.decorators, isReadOnly, onUpdateField, keepOldNameDefault]);
 
   const saveRef = useRef(doSave);
   const discardRef = useRef(handleDiscard);
@@ -642,6 +659,20 @@ export function FieldQuickEditPanel({
                 </button>
               )}
             </InspectorRow>
+            {!isReadOnly && localName.trim() !== field.name && keepOldNameFor(field.type, localType) && (
+              <label className="flex items-start gap-2 text-sm text-muted-foreground">
+                <Checkbox
+                  data-testid="keep-old-name-alias"
+                  className="mt-0.5"
+                  checked={keepOldNameDefault}
+                  onChange={(event) => setKeepOldNameChoice(event.target.checked)}
+                />
+                <span>
+                  Keep the old name as an alias (compatible rename). Readers of the old name keep working through the alias in Avro and the
+                  unchanged field number in Protobuf; JSON Schema readers by name still break.
+                </span>
+              </label>
+            )}
 
             <fieldset disabled={isReadOnly} className="min-w-0">
               <legend className="sr-only">Field documentation</legend>

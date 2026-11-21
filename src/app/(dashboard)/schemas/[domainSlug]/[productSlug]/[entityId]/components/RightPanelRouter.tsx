@@ -30,6 +30,8 @@ interface FieldData {
 interface RightPanelRouterProps {
   policyContext?: PolicyContext;
   knownVersions?: string[];
+  /** The entity has a published (released) version: a rename offers to keep the old name as an alias, checked by default. */
+  entityHasReleasedVersion?: boolean;
   selectedField: FieldData | null;
   entityId: string;
   entitySlug?: string;
@@ -70,7 +72,7 @@ export function RightPanelRouter({
   onSavingChange,
   fieldSaveRef,
   fieldDiscardRef,
-  referenceTargets, policyContext, knownVersions,
+  referenceTargets, policyContext, knownVersions, entityHasReleasedVersion,
 }: RightPanelRouterProps) {
   const { setContent: setRightPanelContent } = useRightPanelContent();
 
@@ -107,6 +109,7 @@ export function RightPanelRouter({
             actionsOutside
             referenceTargets={referenceTargets}
             policyContext={policyContext} knownVersions={knownVersions}
+            entityHasReleasedVersion={entityHasReleasedVersion}
           />
         );
       } else {
@@ -158,7 +161,7 @@ export function RightPanelRouter({
     onSavingChange,
     fieldSaveRef,
     fieldDiscardRef,
-    referenceTargets, policyContext, knownVersions,
+    referenceTargets, policyContext, knownVersions, entityHasReleasedVersion,
   ]);
 
   // This component renders nothing itself -- it pushes content into the layout's RightPanel via context

@@ -328,12 +328,17 @@ export async function updateFieldAction(
     fieldNumber?: number | null;
     aliases?: string[];
     decorators?: Record<string, unknown>;
+    /** A rename keeps the old name readable: the old name is appended to the field's aliases in this same write (non-enum fields only). */
+    keepOldNameAsAlias?: boolean;
   }
 ) {
 
   const fieldIdCheck = requireId(fieldId, "Field id");
   if (!fieldIdCheck.success) return { error: fieldIdCheck.error.message, code: fieldIdCheck.error.code };
-  const picked = pickEditable(data, FIELD_EDITABLE, "a field");
+  // The flag is not a field column: it is taken out before the payload is checked against the editable columns.
+  const keepOldNameAsAlias = isPlainObject(data) && data.keepOldNameAsAlias === true;
+  const editable = isPlainObject(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => key !== "keepOldNameAsAlias")) : data;
+  const picked = pickEditable(editable, FIELD_EDITABLE, "a field");
   if (!picked.success) return { error: picked.error.message, code: picked.error.code };
   const { decorators, ...rest } = picked.data as { decorators?: Record<string, unknown> } & Record<string, unknown>;
   // A renamed field is stored trimmed and never blank (the quick editor sends the raw blur value).
@@ -359,6 +364,16 @@ export async function updateFieldAction(
     if (typeof rest.name === "string" && rest.name !== existing.name) {
       const reserved = reservedFieldNameMessage(rest.name);
       if (reserved !== null) return { error: reserved, code: "VALIDATION_ERROR" };
+    }
+
+    // A compatible rename: the old name stays readable as an alias, written with the rename. An enum's aliases are its symbols, so it cannot.
+    if (keepOldNameAsAlias === true && typeof rest.name === "string" && rest.name !== existing.name) {
+      const typeAfter = typeof rest.type === "string" ? rest.type : existing.type;
+      if (existing.type === "enum" || typeAfter === "enum") {
+        return { error: "An enum field's aliases hold its symbols, so a rename cannot keep the old name as an alias.", code: "VALIDATION_ERROR" as const };
+      }
+      const aliasesBefore = Array.isArray(rest.aliases) ? (rest.aliases as string[]) : existing.aliases;
+      rest.aliases = [...new Set([...aliasesBefore, existing.name])].filter((alias) => alias !== rest.name);
     }
 
     // Regenerate slug when name changes (the slug is server-derived: a client-supplied `slug` was rejected above)

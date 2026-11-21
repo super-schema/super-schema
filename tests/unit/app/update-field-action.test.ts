@@ -58,6 +58,21 @@ describe("updateFieldAction whitelist", () => {
     expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { ...LEGIT, slug: "email-address" } });
   });
 
+  it("a rename with keepOldNameAsAlias appends the old name to the aliases in the same write; the flag is not a column", async () => {
+    mockPrisma.field.findUnique.mockImplementation(async () => ({ ...OWN_FIELD, aliases: ["mail"] }));
+    expect(await update("fld-1", { name: "email_address", keepOldNameAsAlias: true })).toEqual({ success: true });
+    expect(mockPrisma.field.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: "email_address", aliases: ["mail", "email"] }) }));
+    expect(mockPrisma.field.update.mock.calls[0][0].data).not.toHaveProperty("keepOldNameAsAlias");
+  });
+
+  it("keepOldNameAsAlias on an unchanged name adds nothing, and on an enum field the rename is refused", async () => {
+    mockPrisma.field.findUnique.mockImplementation(async () => ({ ...OWN_FIELD, aliases: [] }));
+    expect(await update("fld-1", { keepOldNameAsAlias: true, description: "x" })).toEqual({ success: true });
+    expect(mockPrisma.field.update.mock.calls[0][0].data).not.toHaveProperty("aliases");
+    mockPrisma.field.findUnique.mockImplementation(async () => ({ ...OWN_FIELD, type: "enum", aliases: ["ACTIVE"] }));
+    expect(await update("fld-1", { name: "state", keepOldNameAsAlias: true })).toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
   it("the drag-reorder payload ({ sortOrder }) alone is accepted", async () => {
     expect(await update("fld-1", { sortOrder: 2 })).toEqual({ success: true });
     expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { sortOrder: 2 } });

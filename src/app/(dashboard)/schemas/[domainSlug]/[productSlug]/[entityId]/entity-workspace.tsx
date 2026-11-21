@@ -983,6 +983,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
       {/* Right panel router (renders nothing itself, pushes content via context) */}
       <RightPanelRouter
         policyContext={fieldPolicy} knownVersions={knownFieldVersions}
+        entityHasReleasedVersion={publishedVersions.length > 0}
         selectedField={selectedField}
         entityId={entity.id}
         entitySlug={entity.slug}
