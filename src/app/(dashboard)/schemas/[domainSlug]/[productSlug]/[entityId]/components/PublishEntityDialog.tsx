@@ -14,8 +14,15 @@ import {
 } from "@/components/ui/dialog";
 import type { PublishAnalysis } from "@/lib/entity-versioning/publish-plan";
 import type { BumpKind, PublishInput } from "@/lib/entity-versioning/types";
+import type { CompatibilityReport } from "@/lib/compatibility/types";
+import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
+import type { DiffResult } from "@/services/version-history/version.types";
+import { CompatibilityReportView, rowsOf, type CompatibilityRow } from "@/components/custom/compatibility/CompatibilityReportView";
+import { FieldDiffTable } from "@/components/custom/compatibility/FieldDiffTable";
 
-const BUMPS: BumpKind[] = ["MINOR", "MAJOR"];
+const BUMPS: BumpKind[] = ["PATCH", "MINOR", "MAJOR"];
+const RANK: Record<BumpKind, number> = { PATCH: 0, MINOR: 1, MAJOR: 2 };
+const BUMP_LABEL: Record<BumpKind, string> = { PATCH: "Patch", MINOR: "Minor", MAJOR: "Major" };
 
 /**
  * The subset of a publish analysis the dialog renders — entity, message and event spec analyses
@@ -27,6 +34,14 @@ export type PublishPreview = Pick<
 > & {
   blockers: ReadonlyArray<{ kind: string; message: string }>;
   warnings?: ReadonlyArray<{ kind: string; message: string }>;
+  /** The field-level diff against the latest release (entities). */
+  diff?: DiffResult | null;
+  /** The effective compatibility mode and where it comes from. */
+  policy?: EffectiveCompatibility;
+  /** Format-native verdicts per target (entities). */
+  formatCompatibility?: Record<string, CompatibilityReport>;
+  /** Format-native verdicts as labelled rows (events: one per message payload / key / headers and format). */
+  compatibility?: ReadonlyArray<CompatibilityRow>;
 };
 
 interface PublishEntityFormProps {
@@ -57,6 +72,7 @@ export function PublishEntityForm({
   const [summary, setSummary] = useState("");
   const blocked = preview.blockers.length > 0;
   const targetLabel = preview.candidateLabels ? preview.candidateLabels[bump] : preview.initialLabel;
+  const compatibilityRows = preview.compatibility ? [...preview.compatibility] : rowsOf(preview.formatCompatibility);
 
   return (
     <div className="space-y-space-4">
@@ -113,9 +129,10 @@ export function PublishEntityForm({
             Latest published: <strong>v{preview.latestLabel}</strong> · suggested bump:{" "}
             <strong>{preview.suggestedBump}</strong>
           </p>
-          <div className="flex gap-space-2" role="radiogroup" aria-label="Version bump">
-            {BUMPS.map((kind) => {
-              const wouldLower = preview.suggestedBump === "MAJOR" && kind === "MINOR";
+          <div className="flex flex-wrap gap-space-2" role="radiogroup" aria-label="Version bump">
+            {BUMPS.filter((kind) => kind !== "PATCH" || preview.suggestedBump === "PATCH").map((kind) => {
+              // Raise-only: a bump below the suggested one is refused by the server, so it is not offered.
+              const wouldLower = RANK[kind] < RANK[preview.suggestedBump ?? "MINOR"];
               return (
                 <Button
                   key={kind}
@@ -128,7 +145,7 @@ export function PublishEntityForm({
                   onClick={() => setBump(kind)}
                   data-testid={`bump-${kind.toLowerCase()}`}
                 >
-                  {kind === "MAJOR" ? "Major" : "Minor"} · v{preview.candidateLabels?.[kind]}
+                  {BUMP_LABEL[kind]} · v{preview.candidateLabels?.[kind]}
                 </Button>
               );
             })}
@@ -148,12 +165,30 @@ export function PublishEntityForm({
         </div>
       )}
 
+      {!preview.isFirstPublish && preview.diff && (
+        <details data-testid="publish-diff" className="rounded-lg border border-border p-space-3" open={preview.diff.fields.some((f) => f.changeType !== "unchanged") && preview.diff.fields.length <= 30}>
+          <summary className="cursor-pointer text-body-small font-medium">Changes since v{preview.latestLabel}</summary>
+          <div className="mt-space-2"><FieldDiffTable diff={preview.diff} /></div>
+        </details>
+      )}
+
+      {(preview.policy || compatibilityRows.length > 0) && (
+        <div className="rounded-lg border border-border p-space-3" data-testid="publish-compatibility">
+          <h3 className="mb-space-1 text-body-small font-medium">Compatibility</h3>
+          <CompatibilityReportView
+            policy={preview.policy}
+            rows={compatibilityRows}
+            emptyText={preview.isFirstPublish ? "First version: nothing to be compatible with yet." : "No published Avro, Protobuf or JSON Schema version to check against."}
+          />
+        </div>
+      )}
+
       <section aria-label="Publication impact" data-testid="publish-impact" className="flex flex-col gap-space-2 rounded-lg border border-border p-space-3">
         <h3 className="text-body-small font-medium">What this publish changes</h3>
         <p className="text-body-small text-muted-foreground">
           {preview.isFirstPublish
             ? `Creates the first published contract for ${entityName}.`
-            : `Creates v${targetLabel} from the saved draft${bump === "MAJOR" ? " as a major version" : " as a minor version"}.`}
+            : `Creates v${targetLabel} from the saved draft as a ${BUMP_LABEL[bump].toLowerCase()} version.`}
         </p>
         <p className="text-caption text-muted-foreground">Existing published versions remain unchanged. Review consumers before adopting the new version.</p>
       </section>
