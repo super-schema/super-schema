@@ -18,7 +18,8 @@ export interface EventCompatibilityRow {
 
 /** The event preview: the shared dialog's preview plus the compatibility policy and rows (rendered by the dialog once it shows them). */
 export type EventPublishPreview = PublishPreview & {
-  policy: EffectiveCompatibility | null;
+  /** The event's effective compatibility mode (absent before the analysis says it). */
+  policy?: EffectiveCompatibility;
   compatibility: EventCompatibilityRow[];
 };
 
@@ -33,7 +34,7 @@ export function eventPublishPreview(analysis: EventPublishAnalysis): EventPublis
   const folded = foldPublishBlockers(analysis);
   return {
     ...folded,
-    policy: analysis.compatibility ?? null,
+    ...(analysis.compatibility ? { policy: analysis.compatibility } : {}),
     compatibility: (analysis.payloadCompatibility ?? []).map((entry) => ({ label: compatibilityRowLabel(entry), report: entry.report })),
   };
 }
