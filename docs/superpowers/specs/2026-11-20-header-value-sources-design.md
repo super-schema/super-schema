@@ -118,12 +118,11 @@ Storage:
 
 | Where | Field | Notes |
 |---|---|---|
-| Library trait (`model Trait`) | `headerSources Json @default("{}")` | New column, MESSAGE traits only (same CHECK as `headersEntityId`). Migration. |
-| Inline trait (`DocTrait`, spec variant) | `headerSources?: HeaderSources` | Optional field; no document version change needed |
+| Library trait (`model Trait`) and inline trait (`DocTrait`) | `spec["x-header-sources"]` | Reserved key inside the trait spec, like the `x-bundled` marker: stripped when the trait resolves (never emitted as written), so Git storage, frozen traits and the trait API carry it with no migration *(plan-time call, replaces a new column)* |
 | Message (`DocMessage`) | `headerSources?: HeaderSources` | Overrides, keyed by header name, regardless of which trait contributed the header |
-| Resolved (`ResolvedTrait`, `ResolvedMessage`) | `headerSources?: HeaderSources` | Carried through `resolve.ts` like `headers` |
+| Resolved (`ResolvedTrait`, `ResolvedMessage`) | `headerSources?: HeaderSources` | Set by `resolve.ts` / `toResolvedTrait` from the above |
 
-Every place that serializes a library trait (GitOps storage, import/export, trait library API) carries `headerSources`.
+Because sources live in `spec`, every place that already serializes a trait's spec carries them unchanged.
 
 ### 2. Resolution (per message)
 
@@ -216,7 +215,7 @@ Built-ins already exist (`src/lib/events/bundled-traits.ts`): `CloudEvents` (`cl
 
 - `CloudEvents` gains `headerSources`: every attribute → `{ kind: "cloudevents", attribute: <same> }` (so `subject` is `caller`).
 - W3C Trace Context gains `traceparent` → `{ kind: "supplier", name: "tracingIdSupplier" }`.
-- `BundledTrait` gains an optional `headerSources`. `ensureBundledTraits` rewrites a tenant's bundled row (`spec`, `headerSources`)
+- The definitions carry sources in `spec["x-header-sources"]`. `ensureBundledTraits` rewrites a tenant's bundled row's `spec`
   whenever it differs from the definition. Ids and names stay. The file's "never edit, new id instead" comment and the matching
   service behavior are removed.
 - Events using the built-in emit prefixed CloudEvents names (`ce_id` on Kafka) from their next publish. No call-out or special bump.
