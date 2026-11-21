@@ -75,7 +75,8 @@ import { ApiTab, type ApiOperationData } from "./components/ApiTab";
 import type { ApiServiceInfo } from "./components/ApiServiceSettings";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
-import { compareEntityVersionsAction, deprecateEntityVersionAction, getPublishPreviewAction, publishEntityAction, listEntityVersionsAction } from "./version-actions";
+import { compareEntityVersionsAction, deprecateEntityVersionAction, getPublishPreviewAction, publishEntityAction, listEntityVersionsAction, promoteEntityVersionAction } from "./version-actions";
+import { ReleaseSnapshotPanel } from "@/components/custom/ReleaseSnapshotPanel/ReleaseSnapshotPanel";
 import { PublishEntityDialog } from "./components/PublishEntityDialog";
 import { EntityVersionList } from "./components/EntityVersionList";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
@@ -1167,6 +1168,23 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
                 </Button>
               )}
             </div>
+            {versionsLoaded && !versionsError && !readOnly_ && publishedVersions[0]?.stage === "SNAPSHOT" && (
+              <ReleaseSnapshotPanel
+                label={publishedVersions[0].label}
+                changeKind={publishedVersions[0].changeKind}
+                disabledReason={versionState.hasUnpublishedChanges ? "Publish your draft changes first, then release." : null}
+                onRelease={async () => {
+                  const res = await promoteEntityVersionAction(entity.id);
+                  if ("error" in res) return { success: false, error: res.error, code: res.code, requestId: res.requestId ?? null };
+                  return { success: true };
+                }}
+                onReleased={() => {
+                  toast.success(`Released ${entity.name}`);
+                  void loadPublishedHistory();
+                  router.refresh();
+                }}
+              />
+            )}
             {versionsError ? (
               <div className="flex flex-col items-start gap-space-2">
                 <p role="alert" data-testid="versions-error" className="text-body-small text-destructive">Could not load published versions: {versionsError}</p>

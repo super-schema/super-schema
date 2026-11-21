@@ -341,7 +341,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="versions" keepMounted data-testid="event-panel-versions" className="flex-none text-[length:inherit]">
           {tab === "versions" && (
-            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} compatibility={data.compatibility} />
+            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} compatibility={data.compatibility} onReleased={() => router.refresh()} />
           )}
         </TabsContent>
         <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">

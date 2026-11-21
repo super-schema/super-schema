@@ -120,6 +120,7 @@ export function GovernanceDashboard({
           <div className="space-y-4">
             <h2 className="text-heading-2 text-foreground">
               {selectedRequest.entityName ?? selectedRequest.entityId}
+              {selectedRequest.subjectKind === "EVENT" && <span className="ml-2 text-body font-normal text-muted-foreground">Event</span>}
             </h2>
             <div className="text-caption text-muted-foreground">
               Version {selectedRequest.versionId} - {selectedRequest.changeType}{" "}

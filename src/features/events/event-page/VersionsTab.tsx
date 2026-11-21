@@ -8,10 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ReleaseSnapshotPanel } from "@/components/custom/ReleaseSnapshotPanel/ReleaseSnapshotPanel";
 import { JsonEditor } from "@/features/events/builder/template/controls/JsonEditor";
 import { EventVersionList } from "@/features/events/shared/EventVersionList";
 import { CompatibilitySetting } from "@/components/custom/CompatibilitySetting";
-import { updateEventCompatibilityAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
+import { promoteEventAction, updateEventCompatibilityAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { useEventVersionCode, useEventVersions } from "./use-event-versions";
 
@@ -29,9 +30,11 @@ export interface VersionsTabProps {
   onDeploy?: (label: string) => void;
   /** The event's own compatibility mode and what applies now; the control is shown only when the page passes it. */
   compatibility?: { own: CompatibilityMode | null; effective: string };
+  /** A release made from this tab: the page reloads what it shows of the event (its latest version). */
+  onReleased?: () => void;
 }
 
-export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy, compatibility }: VersionsTabProps) {
+export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy, compatibility, onReleased }: VersionsTabProps) {
   const { versions, error, reload } = useEventVersions({ eventId, productId, latestLabel });
   return (
     <div data-testid="event-versions" className="space-y-space-6">
@@ -50,6 +53,23 @@ export function VersionsTab({ eventId, productId, latestLabel, version, onVersio
       )}
       <section className="space-y-space-3">
         <h2 className="text-heading-2 text-foreground">Published versions</h2>
+        {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && (
+          <ReleaseSnapshotPanel
+            label={versions[0].label}
+            changeKind={versions[0].changeKind}
+            onRelease={async () => {
+              const result = await promoteEventAction(eventId, productId);
+              if (result.success) return { success: true };
+              const details = result.details as { requestId?: string | null } | undefined;
+              return { success: false, error: result.error, code: result.code, requestId: details?.requestId ?? null };
+            }}
+            onReleased={() => {
+              toast.success("Released");
+              reload();
+              onReleased?.();
+            }}
+          />
+        )}
         {error ? (
           <p role="alert" data-testid="event-versions-error" className="text-body-small text-destructive">
             Could not load published versions: {error} <RetryButton testId="event-versions-retry" onClick={reload} />

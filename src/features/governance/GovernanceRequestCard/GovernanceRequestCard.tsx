@@ -93,6 +93,9 @@ export function GovernanceRequestCard({
         <div>
           <h3 className="text-body font-semibold text-foreground">
             {request.entityName ?? request.entityId}
+            {request.subjectKind === "EVENT" && (
+              <span className="ml-2 text-mono-small font-normal text-muted-foreground" data-testid="governance-subject-kind">Event</span>
+            )}
           </h3>
           <p className="text-caption text-muted-foreground mt-0.5">
             {request.impactReport?.summary ?? `${request.changeType} change`}
