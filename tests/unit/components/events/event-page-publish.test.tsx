@@ -63,10 +63,12 @@ const publishButton = () => button("event-publish");
 
 const FIRST: EventPublishAnalysis = {
   isFirstPublish: true, latestLabel: null, openSnapshotLabel: null, suggestedBump: null, candidateLabels: null, initialLabel: "1.0", reasons: [], blockers: [],
+  warnings: [], compatibility: null, payloadCompatibility: [],
 };
 const REPUBLISH: EventPublishAnalysis = {
   isFirstPublish: false, latestLabel: "1.0", openSnapshotLabel: null, suggestedBump: "MINOR", candidateLabels: { MAJOR: "2.0", MINOR: "1.1", PATCH: "1.0.1" },
   initialLabel: "1.0", reasons: ['Message "refund" added'], blockers: [],
+  warnings: [], compatibility: null, payloadCompatibility: [],
 };
 const BREAKING: EventPublishAnalysis = { ...REPUBLISH, suggestedBump: "MAJOR", reasons: ["payload now references OrderCancelled instead of OrderCreated"] };
 const SUMMARY = { id: "v1", major: 1, minor: 1, label: "1.1", sequence: 2, changeKind: "MINOR", changeSummary: null, publishedByName: "Ada", publishedAt: "2026-10-16T10:00:00.000Z" };

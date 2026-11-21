@@ -13,7 +13,7 @@ import { parseEventDocument } from "@/lib/events/document/parse";
 import { effectiveRepresentationFormats } from "@/lib/events/document/representation";
 import { isLibraryTrait, type EventDocument } from "@/lib/events/document/types";
 import { isJsonObject, PAYLOAD_FORMATS } from "@/lib/events/inputs";
-import type { EventPublishBlocker, LatestVersion } from "@/lib/events/publish-plan";
+import type { EventPublishBlocker, EventPublishWarning, LatestVersion } from "@/lib/events/publish-plan";
 import type { FrozenTrait } from "@/lib/events/types";
 import type { PayloadFormat } from "@/lib/event-specs/types";
 import { ok, err, type Result } from "@/types/result";
@@ -40,8 +40,10 @@ export interface PublishFacts {
   draftChanged: boolean;
   previous: EventBumpSide | null;
   current: EventBumpSide;
-  /** Every blocker that does not need an emission: unpinned pins, missing entity versions. */
+  /** Every blocker that does not need an emission: unpinned pins, missing entity versions, pinned entities that are RETIRED. */
   blockers: EventPublishBlocker[];
+  /** Advisory notes that never stop a publish: a pinned entity that is DEPRECATED (one per entity). */
+  warnings: EventPublishWarning[];
   /** False when a pin has no facts or is unpinned: the bump cannot be classified yet (planner input `bump: null`). */
   classifiable: boolean;
   /**
@@ -153,7 +155,7 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
           select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true, publishedAt: true, entity: { select: { name: true } } },
         })
       : [],
-    lockEntityIds.length > 0 ? db.entity.findMany({ where: { id: { in: lockEntityIds }, tenantId }, select: { id: true, name: true } }) : [],
+    lockEntityIds.length > 0 ? db.entity.findMany({ where: { id: { in: lockEntityIds }, tenantId }, select: { id: true, name: true, status: true } }) : [],
     frozen.length + baseFrozen.length > 0
       ? db.trait.findMany({ where: { id: { in: unique([...frozen, ...baseFrozen].map((t) => t.id)) }, tenantId }, select: TRAIT_SELECT })
       : [],
@@ -163,6 +165,7 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
   ]);
   const versionById = new Map(versionRows.map((r) => [r.id, r]));
   const entityName = new Map(entityRows.map((e) => [e.id, e.name]));
+  const entityStatus = new Map(entityRows.map((e) => [e.id, e.status]));
   const liveTraits = new Map(liveTraitRows.map((row) => [row.id, toFrozenTrait(row)]));
 
   /**
@@ -197,6 +200,20 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
 
   // ── blockers: every pin that cannot be published, all at once ──
   const blockers: EventPublishBlocker[] = [];
+  // A pinned entity's STATUS (not its version) decides: a RETIRED one cannot be pinned by a publish, the same rule retiring applies to
+  // its latest version; a DEPRECATED one still publishes, with one warning per entity.
+  const warnings: EventPublishWarning[] = [];
+  const warnedEntities = new Set<string>();
+  const checkEntityStatus = (entityId: string, pointer: string) => {
+    const name = entityName.get(entityId) ?? `Entity "${entityId}"`;
+    const status = entityStatus.get(entityId);
+    if (status === "RETIRED") {
+      blockers.push({ kind: "RETIRED_PIN", pointer, message: `${name} is retired and cannot be pinned by a publish` });
+    } else if (status === "DEPRECATED" && !warnedEntities.has(entityId)) {
+      warnedEntities.add(entityId);
+      warnings.push({ kind: "DEPRECATED_PIN", message: `${name} is deprecated: this event still pins it, plan to move the message to a newer entity` });
+    }
+  };
   for (const { pointer, pin } of currentSites) {
     const name = entityName.get(pin.entityId) ?? `Entity "${pin.entityId}"`;
     if (pin.entityVersionId === null) {
@@ -204,13 +221,16 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
     } else if (!versionOf(pin.entityId, pin.entityVersionId)) {
       blockers.push({ kind: "MISSING_ENTITY", pointer, message: `"${pin.entityVersionId}" is not a published version of ${name}` });
     }
+    checkEntityStatus(pin.entityId, pointer);
   }
   // A library trait has no pin site of its own, but its message properties entity is a pin all the same (spec §5): unpinned, the
   // headers would be rendered from the entity's mutable draft and frozen into an immutable version nobody can reproduce.
   document.traits.forEach((t, i) => {
     if (!isLibraryTrait(t)) return;
     const trait = snapshot.libraryTraits.get(t.libraryTraitId);
-    if (!trait?.headersEntityId || trait.headersEntityVersionId !== null) return;
+    if (!trait?.headersEntityId) return;
+    checkEntityStatus(trait.headersEntityId, `/traits/${i}`);
+    if (trait.headersEntityVersionId !== null) return;
     const name = entityName.get(trait.headersEntityId) ?? `Entity "${trait.headersEntityId}"`;
     blockers.push({ kind: "UNPUBLISHED_PIN", pointer: `/traits/${i}`, message: `Library trait "${trait.name}": ${name} has no published version pinned` });
   });
@@ -277,6 +297,7 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
     previous,
     current,
     blockers,
+    warnings,
     classifiable: blockers.length === 0,
     pinStamps,
     lockEntityIds,

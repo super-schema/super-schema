@@ -18,6 +18,10 @@ import {
   GENERIC_VALIDATION_FAILURE, normalizeDiagnostics, type Diagnostic, type EmitOutput, type ResolvedEventSpec,
 } from "@/lib/event-specs";
 import { classifyEventBump } from "@/lib/events/document/bump";
+import { eventPolicy, type EffectivePolicy } from "@/services/compatibility-policy.service";
+import {
+  advisoryPayloadEntries, blockingPayloadEntries, payloadAdvisoryMessage, payloadCompatibility, payloadRefusalMessage, type PayloadCompatibilityEntry,
+} from "@/lib/events/payload-compatibility";
 import { collectDocumentEdges, collectDocumentRefs, collectPinSites } from "@/lib/events/document/edges";
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { isJsonObject } from "@/lib/events/inputs";
@@ -58,6 +62,22 @@ interface Prepared {
   resolved: ResolvedEventSpec | null;
   output: EmitOutput | null;
   diagnostics: Diagnostic[];
+  /** The effective policy the payload check ran under; re-read under the lock (a changed policy is a retryable CONFLICT). */
+  policy: EffectivePolicy | null;
+  /** Each message artifact against the latest release (G4). */
+  payloadCompatibility: PayloadCompatibilityEntry[];
+}
+
+/** The refusal of an enforced incompatible payload: every such message in `details`, the first one named in the message. */
+function incompatiblePayloadError(entries: PayloadCompatibilityEntry[]): ServiceError {
+  const listed = entries.slice(0, 3).map(payloadRefusalMessage);
+  const more = entries.length > 3 ? ` (+${entries.length - 3} more)` : "";
+  return {
+    code: "INCOMPATIBLE_PAYLOAD",
+    message: `${listed.join(" ")}${more}`,
+    details: { findings: entries.map((e) => ({ message: e.message, subject: e.subject, format: e.format, trait: e.trait, previousLabel: e.previousLabel, findings: e.report.findings.filter((f) => f.severity === "breaking") })) },
+    suggestedFix: "Publish the event as a MAJOR version (a new compatibility group), or make the message's schema compatible.",
+  };
 }
 
 /**
@@ -121,13 +141,33 @@ async function prepare(db: Db, eventId: string, requested: BumpKind | undefined,
     share();
   }
   const emissionBlockers = diagnostics.filter((d) => d.severity === "error").map(diagnosticBlocker);
+  // G4: every message artifact against the latest release, under the effective mode (advisory BACKWARD when none is set). Read here
+  // only; the locked publish re-reads the policy and refuses when it changed.
+  const policy = await eventPolicy(db, eventId);
+  const previousRelease = snapshot.data.latestRelease;
+  const payload = draft.resolved && previousRelease
+    ? payloadCompatibility({
+        current: draft.resolved,
+        previous: { sequence: previousRelease.sequence, label: formatVersionLabel(previousRelease), resolvedSpec: previousRelease.resolvedSpec },
+        mode: policy?.mode ?? null,
+      })
+    : [];
+  const advisory = advisoryPayloadEntries(payload).map((e) => ({ kind: "PAYLOAD_INCOMPATIBLE" as const, message: payloadAdvisoryMessage(e) }));
   return ok({
     snapshot: snapshot.data,
     facts: facts.data,
-    input: { ...base, blockers: [...facts.data.blockers, ...emissionBlockers] },
+    input: {
+      ...base,
+      blockers: [...facts.data.blockers, ...emissionBlockers],
+      warnings: [...facts.data.warnings, ...advisory],
+      compatibility: { mode: policy?.mode ?? null, source: policy?.source ?? null },
+      payloadCompatibility: payload,
+    },
     resolved: draft.resolved,
     output,
     diagnostics,
+    policy,
+    payloadCompatibility: payload,
   });
 }
 
@@ -184,8 +224,11 @@ export async function publishEvent(eventId: string, productId: string, input: Pu
   if (!prepared.success) return prepared;
   const plan = planVersionedPublish(prepared.data.input, bump);
   if (!plan.success) return plan; // PUBLISH_BLOCKED (all blockers), BUMP_TOO_LOW, INVALID_PLAN_INPUT — straight to the UI
-  const { snapshot, facts, resolved, output, diagnostics } = prepared.data;
+  const { snapshot, facts, resolved, output, diagnostics, policy, payloadCompatibility: payload } = prepared.data;
   if (!output || !resolved) return err({ code: "PUBLISH_BLOCKED", message: "The event could not be emitted" });
+  // An enforced payload that broke compatibility refuses every bump below MAJOR; a MAJOR starts a new compatibility group and is accepted.
+  const refused = blockingPayloadEntries(payload);
+  if (refused.length > 0 && plan.data.changeKind !== "MAJOR") return err(incompatiblePayloadError(refused));
 
   return auditedWrite({
     action: "PUBLISH_VERSION", entityType: "EventSpec", entityId: eventId, userId: ctx.userId,
@@ -206,6 +249,8 @@ export async function publishEvent(eventId: string, productId: string, input: Pu
             const freshFacts = await gatherPublishFacts(tx, fresh.data);
             if (!freshFacts.success) return freshFacts;
             if (!isDeepStrictEqual(fresh.data, snapshot) || !isDeepStrictEqual(freshFacts.data, facts)) return changedDuringPublish();
+            // The payload check ran under the policy read above: a mode changed at any level since is a retryable CONFLICT.
+            if (!isDeepStrictEqual(await eventPolicy(tx, eventId), policy)) return changedDuringPublish();
 
             const content = {
               major: plan.data.version.major,
@@ -217,11 +262,13 @@ export async function publishEvent(eventId: string, productId: string, input: Pu
               frozenTraits: [...snapshot.libraryTraits.values()] as unknown as Prisma.InputJsonValue,
               changeKind: plan.data.changeKind,
               // reasons / diagnostics as before; `representations` = the format every message was emitted in: the baseline the next
-              // publish compares an entity's recorded source format against (it is not part of the draft document)
+              // publish compares an entity's recorded source format against (it is not part of the draft document);
+              // `payloadCompatibility` = each message artifact against the latest release (G4), as checked at this publish.
               compatReport: {
                 reasons: plan.data.reasons,
                 diagnostics: diagnostics.filter((d) => d.severity !== "error"),
                 representations: effectiveRepresentationFormats(snapshot.document, snapshot.entityFormats),
+                payloadCompatibility: payload,
               } as unknown as Prisma.InputJsonValue,
               changeSummary,
               publishedById: ctx.userId,

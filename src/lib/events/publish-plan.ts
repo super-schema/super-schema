@@ -2,16 +2,26 @@ import { ok, err, type Result } from "@/types/result";
 import type { BumpKind, ChangeKind, VersionNumber } from "@/lib/entity-versioning/types";
 import { INITIAL_VERSION, changeKindFrom, formatVersionLabel, resolveBump, snapshotVersionNumber } from "@/lib/entity-versioning/version-math";
 import type { BumpDecision } from "./bump-rules";
+import type { PayloadCompatibilityEntry } from "./payload-compatibility";
+import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
 
 // The publish planner is generic: it only needs "what changed, what blocks, what the bump classifier said". The event document's
 // own facts and classifier (`document/bump.ts`) feed it.
 export type EventPublishBlockerKind =
-  | "NO_CHANGES" | "UNPUBLISHED_PIN" | "MISSING_ENTITY" | "NAME_CONFLICT" | "UNRESOLVED_REFERENCE" | "VALIDATION_ERROR";
+  | "NO_CHANGES" | "UNPUBLISHED_PIN" | "MISSING_ENTITY" | "RETIRED_PIN" | "NAME_CONFLICT" | "UNRESOLVED_REFERENCE" | "VALIDATION_ERROR";
 
 export interface EventPublishBlocker {
   kind: EventPublishBlockerKind;
   message: string;
   pointer?: string;
+}
+
+/** A publish that goes through and should still be seen first: a deprecated pin, an advisory compatibility finding. Never blocks. */
+export type EventPublishWarningKind = "DEPRECATED_PIN" | "PAYLOAD_INCOMPATIBLE";
+
+export interface EventPublishWarning {
+  kind: EventPublishWarningKind;
+  message: string;
 }
 
 /** What the publish dialog shows (structurally a `PublishPreview`, Task 8). Never fails — blockers are data. */
@@ -30,6 +40,12 @@ export interface EventPublishAnalysis {
   initialLabel: string;
   reasons: string[];
   blockers: EventPublishBlocker[];
+  /** Advisory notes that do not stop the publish (deprecated pinned entities, advisory payload incompatibilities). */
+  warnings: EventPublishWarning[];
+  /** The effective compatibility policy the payload check ran under (null before the first release: nothing is compared). */
+  compatibility: EffectiveCompatibility | null;
+  /** Each message artifact compared with the latest release. An enforced incompatible entry refuses a publish below MAJOR. */
+  payloadCompatibility: PayloadCompatibilityEntry[];
 }
 
 export interface EventPublishPlan {
@@ -60,11 +76,17 @@ export interface VersionedPublishInput {
   blockers: EventPublishBlocker[];
   /** null when it cannot be classified yet (e.g. an unpublished pin); ignored before the first release. */
   bump: BumpDecision | null;
+  warnings?: EventPublishWarning[];
+  compatibility?: EffectiveCompatibility | null;
+  payloadCompatibility?: PayloadCompatibilityEntry[];
 }
 
 export function analyzeVersionedPublish(input: VersionedPublishInput): EventPublishAnalysis {
   const { latestRelease, openSnapshot } = input;
   const blockers = input.blockers.map((b) => ({ ...b }));
+  const warnings = (input.warnings ?? []).map((w) => ({ ...w }));
+  const compatibility = input.compatibility ?? null;
+  const payloadCompatibility = input.payloadCompatibility ?? [];
   if (!input.hasChanges) {
     if (openSnapshot) {
       blockers.unshift({ kind: "NO_CHANGES", message: `No unsaved changes since v${formatVersionLabel(openSnapshot, "SNAPSHOT")}.` });
@@ -75,7 +97,7 @@ export function analyzeVersionedPublish(input: VersionedPublishInput): EventPubl
   const initialLabel = formatVersionLabel(INITIAL_VERSION, "SNAPSHOT");
   const openSnapshotLabel = openSnapshot ? formatVersionLabel(openSnapshot, "SNAPSHOT") : null;
   if (!latestRelease) {
-    return { isFirstPublish: true, latestLabel: null, openSnapshotLabel, suggestedBump: null, candidateLabels: null, initialLabel, reasons: [], blockers };
+    return { isFirstPublish: true, latestLabel: null, openSnapshotLabel, suggestedBump: null, candidateLabels: null, initialLabel, reasons: [], blockers, warnings, compatibility, payloadCompatibility };
   }
   const candidate = (bump: BumpKind) => formatVersionLabel(snapshotVersionNumber(latestRelease, openSnapshot, bump), "SNAPSHOT");
   return {
@@ -87,6 +109,9 @@ export function analyzeVersionedPublish(input: VersionedPublishInput): EventPubl
     initialLabel,
     reasons: [...(input.bump?.reasons ?? [])],
     blockers,
+    warnings,
+    compatibility,
+    payloadCompatibility,
   };
 }
 

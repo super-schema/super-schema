@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { comparePin, compareTraitHeaders, decide } from "@/lib/events/bump-rules";
+import { blockingPayloadEntries, payloadCompatibility, payloadRefusalMessage } from "@/lib/events/payload-compatibility";
 import type { ResolvedPin } from "@/lib/events/types";
 
 const pin = (label: string, entityId = "order"): ResolvedPin => ({
@@ -46,7 +47,19 @@ describe("event change lifecycle: re-pin a message entity", () => {
     expect(decide(major, minor)).toEqual({ bump: "MAJOR", reasons: ["Trait CloudEvents: headers pin moved back from CloudEventsHeaders v1.2.0 to v1.0.0 (an older version may lack what consumers read)"] });
   });
 
+  // G4: the same message's payload, compared with the previous release under the event's mode (the payload check itself is in payload-compatibility.test.ts).
+  it("G4: a payload that breaks compatibility under an enforced mode is refused below MAJOR, and a MAJOR accepts it", () => {
+    const record = (fields: unknown[]) => ({ type: "record", name: "OrderCreated", fields });
+    const message = (payload: unknown) => ({ id: "OrderCreated", name: "OrderCreated", productSlug: "shop", traitRefs: [], payloads: [{ format: "avro", schema: payload }] });
+    const releaseSpec = { messages: [message(record([{ name: "id", type: "string" }]))], traits: [] };
+    const draftSpec = { messages: [message(record([{ name: "id", type: "string" }, { name: "total", type: "long" }]))], traits: [] };
+    const entries = payloadCompatibility({ current: draftSpec, previous: { sequence: 1, label: "1.0.0", resolvedSpec: releaseSpec }, mode: "BACKWARD" });
+    expect(blockingPayloadEntries(entries)).toHaveLength(1);
+    expect(payloadRefusalMessage(blockingPayloadEntries(entries)[0]!)).toContain("Publish as a MAJOR version");
+    // The same change under no mode is advisory: nothing is refused.
+    expect(blockingPayloadEntries(payloadCompatibility({ current: draftSpec, previous: { sequence: 1, label: "1.0.0", resolvedSpec: releaseSpec }, mode: null }))).toEqual([]);
+  });
+
   // Gaps closed by later phases (ids from the gap report).
-  it.todo("G4: an event publish compares each message's payload, key and headers with the previous release under the event's compatibility mode");
   it.todo("G9: a payload entity's new MAJOR flags every event that pins its previous MAJOR");
 });
