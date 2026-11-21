@@ -255,7 +255,8 @@ describe("MessagesSection: payload, headers and key pins", () => {
     const doc = sampleDocument();
     doc.messages[0] = { ...doc.messages[0], payload: { entityId: "ent-1", entityVersionId: "ver-0" } };
     await renderMessages({ doc });
-    expect(text("payload-newer")).toContain("Newer version available");
+    // Pinned 0.9, latest 1.0: a new MAJOR, which the hint says distinctly.
+    expect(text("payload-newer")).toContain("Newer MAJOR available (v1.0)");
   });
 
   it("headers and key are optional pins: pick one, clear it, the property is removed", async () => {

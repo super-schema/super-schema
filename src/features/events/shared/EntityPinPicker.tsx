@@ -43,6 +43,12 @@ type LoadedVersions = { entityId: string; options: VersionOption[] } | { entityI
 
 const selectClass = "rounded-md border border-border bg-background px-space-2 py-1 text-body-small";
 
+/** The MAJOR of a version label ("2.1.0" → 2), or null when it is not one. */
+const majorOf = (label: string | null | undefined): number | null => {
+  const match = /^(\d+)\./.exec(label ?? "");
+  return match ? Number(match[1]) : null;
+};
+
 /**
  * Entity + published-version picker (spec §6.1 / §9). Choosing an entity pins its latest
  * published version (D5); "Unpinned" keeps the draft for preview only. `loadVersions` must be
@@ -95,6 +101,10 @@ export function EntityPinPicker({
     ? `v${pinnedLabel} (pinned)`
     : current ? "Version number unavailable (pinned)" : "Loading version number… (pinned)";
   const behind = pinned !== null && entity?.latestVersionId && pinned !== entity.latestVersionId;
+  // A newer MAJOR is a breaking change the pin does not take on its own: say so (the same comparison as the external refs' newerIsMajor).
+  const pinnedMajor = majorOf(pinnedLabel);
+  const latestMajor = majorOf(entity?.latestVersionLabel);
+  const newerIsMajor = behind && pinnedMajor !== null && latestMajor !== null && latestMajor > pinnedMajor;
 
   return (
     <fieldset className="min-w-0 space-y-space-1" data-testid={`${id}-picker`}>
@@ -126,7 +136,11 @@ export function EntityPinPicker({
         </p>
       )}
       {behind && entity?.latestVersionLabel && (
-        <Badge variant="secondary" data-testid={`${id}-newer`}>Newer version available (v{entity.latestVersionLabel})</Badge>
+        newerIsMajor ? (
+          <Badge variant="warning" data-testid={`${id}-newer`} data-major="true">Newer MAJOR available (v{entity.latestVersionLabel})</Badge>
+        ) : (
+          <Badge variant="secondary" data-testid={`${id}-newer`}>Newer version available (v{entity.latestVersionLabel})</Badge>
+        )
       )}
       {entityId && !pinned && (
         <p className="text-caption text-muted-foreground">Not pinned — publishing is blocked until a published version is pinned.</p>
