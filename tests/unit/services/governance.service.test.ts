@@ -223,8 +223,9 @@ describe("Governance Service", () => {
 
     async function twoRequests() {
       entities = [home, away];
-      const mine = await createRequest(home.id, 2, makeClassification("breaking"), null, stewardCtx, "Home");
-      const theirs = await createRequest(away.id, 2, makeClassification("breaking"), null, stewardCtx, "Away");
+      // Made by an author: the steward who decides is never the requester (a requester cannot approve their own request).
+      const mine = await createRequest(home.id, 2, makeClassification("breaking"), null, authorCtx, "Home");
+      const theirs = await createRequest(away.id, 2, makeClassification("breaking"), null, authorCtx, "Away");
       if (!mine.success || !theirs.success) throw new Error("setup");
       return { mine: mine.data, theirs: theirs.data };
     }
@@ -367,6 +368,23 @@ describe("Governance Service", () => {
     });
   });
 
+  describe("who may approve", () => {
+    beforeEach(() => {
+      entities = [ENT_1];
+    });
+    it("refuses the requester's own approval, lets them reject it, and lets a tenant administrator approve their own", async () => {
+      const own = await createRequest("ent-1", 2, makeClassification("breaking"), null, stewardCtx, "Order");
+      if (!own.success) throw new Error("setup");
+      const refused = await approveRequest(own.data.id, null, stewardCtx);
+      expect(!refused.success && refused.error.message).toMatch(/cannot approve a request you made/);
+      expect((await rejectRequest(own.data.id, "withdrawn", stewardCtx)).success).toBe(true);
+
+      const admins = await createRequest("ent-1", 3, makeClassification("breaking"), null, adminCtx, "Order");
+      if (!admins.success) throw new Error("setup");
+      expect((await approveRequest(admins.data.id, null, adminCtx)).success).toBe(true);
+    });
+  });
+
   // FINAL WAVE 2b, G9: a decision is ONE atomic step: two stewards deciding at once cannot both win.
   describe("two decisions at once", () => {
     beforeEach(() => {
@@ -374,7 +392,7 @@ describe("Governance Service", () => {
     });
 
     it("exactly one of two simultaneous decisions is recorded; the other is told the request was already decided", async () => {
-      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, stewardCtx, "Order");
+      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, authorCtx, "Order");
       if (!created.success) throw new Error("setup");
 
       const [approved, rejected] = await Promise.all([
@@ -395,7 +413,7 @@ describe("Governance Service", () => {
     });
 
     it("many simultaneous approvals record exactly one", async () => {
-      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, stewardCtx, "Order");
+      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, authorCtx, "Order");
       if (!created.success) throw new Error("setup");
       const results = await Promise.all(Array.from({ length: 6 }, (_, i) => approveRequest(created.data.id, null, { ...stewardCtx, userId: "steward-" + i })));
       expect(results.filter((r) => r.success)).toHaveLength(1);
@@ -403,7 +421,7 @@ describe("Governance Service", () => {
     });
 
     it("both writes of a decision go through ONE transaction", async () => {
-      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, stewardCtx, "Order");
+      const created = await createRequest("ent-1", 2, makeClassification("breaking"), null, authorCtx, "Order");
       if (!created.success) throw new Error("setup");
       const { prisma } = await import("@/lib/db");
       vi.mocked(prisma.$transaction).mockClear();

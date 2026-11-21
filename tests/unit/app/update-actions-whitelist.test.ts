@@ -14,7 +14,8 @@ const { mockPrisma, mockAuth, mockGetActiveTenantId, mockRevalidate } = await vi
     mockPrisma: {
       ...emptyRegistryDelegates(),
       tenant: { findUnique: vi.fn() },
-      domain: { findUnique: vi.fn() },
+      // findMany: a tenant-level enum's edit follows it into the tenant's domains (none here).
+      domain: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       product: { findUnique: vi.fn() },
       entity: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       sharedEnum: writable(),
@@ -61,8 +62,11 @@ beforeEach(() => {
   mockPrisma.domain.findUnique.mockResolvedValue({ id: "domain-1", tenantId: "tenant-1" });
   mockPrisma.product.findUnique.mockResolvedValue({ id: "prd-1", domainId: "domain-1", domain: { tenantId: "tenant-1" } });
   for (const kind of ["sharedEnum", "customScalar", "unionType"] as const) {
-    mockPrisma[kind].findMany.mockImplementation(async ({ where }: { where: { tenantId: string; name: { equals: string } } }) =>
-      existing[kind].filter((r) => r.tenantId === where.tenantId && r.name.toLowerCase() === where.name.equals.toLowerCase())
+    // The name lookups match case-insensitively ({ equals, mode }); the enum cascade's shadow lookup matches the exact name (a string).
+    mockPrisma[kind].findMany.mockImplementation(async ({ where }: { where: { tenantId: string; name: { equals: string } | string } }) =>
+      existing[kind].filter((r) =>
+        r.tenantId === where.tenantId && (typeof where.name === "string" ? r.name === where.name : r.name.toLowerCase() === where.name.equals.toLowerCase())
+      )
     );
     mockPrisma[kind].create.mockResolvedValue({ id: `${kind}-new` });
     mockPrisma[kind].update.mockResolvedValue({ id: "row-1" });
