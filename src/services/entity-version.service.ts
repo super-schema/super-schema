@@ -19,6 +19,8 @@
  * EntityVersionArtifact (14.5).
  */
 
+import { entityPolicy } from "@/services/compatibility-policy.service";
+import { checkDraftCompatibility, schemaVersionsOf } from "@/services/entity-compat-preview.service";
 import type { EntityVersion, PrismaClient, Prisma } from "@/generated/prisma/client";
 import { withAudit, AuditUserMissingError } from "@/lib/audit";
 import { ok, err, type Result } from "@/types/result";
@@ -119,6 +121,8 @@ function isUniqueViolation(e: unknown): boolean {
  * (`null` exactly when `closureBlocker` is set: the plan then refuses before anything uses it).
  */
 type LoadedPublishState = PublishState & {
+  /** The entity's metadata (its stored schema versions feed the format-native check before publish). */
+  metadata: unknown;
   /** When the open snapshot was last written (null: none open): with the ids, what tells a save or promote that the other ran first. */
   openSnapshotUpdatedAt: Date | null;
   sourceStale: boolean;
@@ -276,6 +280,7 @@ async function loadPublishState(db: Db, entityId: string, reader: ClosureReader)
     referencedStamps: await referencedStamps(db, referencedVersions, entity.tenantId),
     changedReferences,
     sourceStale: isSourceStale(entity.metadata),
+    metadata: entity.metadata,
     tenantId: entity.tenantId,
     entity: {
       id: entity.id,
@@ -308,11 +313,32 @@ async function loadPublishState(db: Db, entityId: string, reader: ClosureReader)
   });
 }
 
-/** What the publish dialog shows: suggested bump, next labels, reasons, blockers, pins. */
+/**
+ * The policy and format-native verdict a plan is made with: the entity's effective compatibility mode, the targets it is generated for
+ * and, per Avro / Protobuf / JSON Schema target with published versions, the draft checked against its current MAJOR. Computed outside
+ * any transaction (the emitters take seconds) and handed to every plan of the same publish.
+ */
+async function draftVerdict(db: Db, state: LoadedPublishState): Promise<Pick<PublishState, "policy" | "targets" | "formatCompatibility"> & { notes: string[] }> {
+  const policy = (await entityPolicy(db, state.entity.id)) ?? { mode: null, source: null };
+  const effective = { mode: policy.mode, source: policy.source };
+  if (!state.closure) return { policy: effective, targets: Object.keys(schemaVersionsOf(state.metadata)), formatCompatibility: {}, notes: [] };
+  const checked = await checkDraftCompatibility(db, {
+    entityId: state.entity.id,
+    metadata: state.metadata,
+    closure: state.closure,
+    latestRelease: state.latestRelease ? { major: state.latestRelease.major, sequence: state.latestRelease.sequence } : null,
+    policy: effective,
+  });
+  return { policy: effective, targets: checked.targets, formatCompatibility: checked.reports, notes: checked.notes };
+}
+
+/** What the publish dialog shows: suggested bump, next labels, reasons, blockers, pins, the diff and the compatibility verdict. */
 export async function previewPublish(entityId: string, ctx: ServiceContext): Promise<Result<PublishAnalysis>> {
   const state = await loadPublishState(ctx.prisma, entityId, entityReader(ctx.assignments));
   if (!state.success) return state;
-  return ok(analyzePublish(state.data));
+  const { notes, ...verdict } = await draftVerdict(ctx.prisma, state.data);
+  const analysis = analyzePublish({ ...state.data, ...verdict });
+  return ok({ ...analysis, warnings: [...analysis.warnings, ...notes.map((message) => ({ kind: "FORMAT_NOT_CHECKED" as const, message }))] });
 }
 
 export async function publishEntity(
@@ -330,6 +356,9 @@ export async function publishEntity(
     // must never run while holding the row lock (or PGlite's single connection).
     const pre = await loadPublishState(db, entityId, reader);
     if (!pre.success) return err(pre.error);
+    // The format-native verdict raises the bump an enforced mode requires; every plan of this publish uses the same one.
+    const verdict = await draftVerdict(db, pre.data);
+    Object.assign(pre.data, verdict);
     const prePlan = planPublish(pre.data, opts.bump);
     if (!prePlan.success) return err(prePlan.error);
     // A closure blocker (a member never published, a pin that is gone, ...) was already a plan blocker above, so the closure is here.
@@ -365,6 +394,7 @@ export async function publishEntity(
             // another save created or rewrote it, since, that plan is void: abort, retryable (never a second snapshot, never a write
             // to a row that is now a release).
             if (versionStateKey(pre.data) !== versionStateKey(state.data)) throw new ServiceErrorRejection(VERSIONS_MOVED);
+            Object.assign(state.data, verdict);
             const plan = planPublish(state.data, opts.bump);
             if (!plan.success) throw new ServiceErrorRejection(plan.error);
 
@@ -428,6 +458,8 @@ export async function publishEntity(
               compatReport: {
                 ...referencedVersionsReport(plan.data.referencedVersions),
                 ...(state.data.closure ? entitySnapshotReport(state.data.closure.root.entity) : {}),
+                // The format-native verdict this version was published with (Story 14.3): per target, against its MAJOR's schema versions.
+                ...(Object.keys(verdict.formatCompatibility ?? {}).length > 0 ? { formats: verdict.formatCompatibility, policy: verdict.policy } : {}),
               } as unknown as Prisma.InputJsonValue,
               changeSummary,
               publishedById: ctx.userId,

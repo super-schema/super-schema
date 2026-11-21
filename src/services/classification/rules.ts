@@ -17,6 +17,8 @@ export interface ClassificationReason {
   severity: Severity;
   reason: string;
   fieldName: string;
+  /** Which rule found a breaking change a compatibility mode can make safe (see src/lib/entity-versioning/bump-suggestion.ts). */
+  rule?: "added-required" | "removed-optional" | "type-changed";
 }
 
 // ---------------------------------------------------------------------------
@@ -74,6 +76,7 @@ function evaluateAddedField(field: DiffField): ClassificationReason[] {
       severity: "high",
       reason: `Added required (non-nullable) field "${field.fieldName}" — consumers must provide a value`,
       fieldName: field.fieldName,
+      rule: "added-required",
     },
   ];
 }
@@ -89,6 +92,7 @@ function evaluateRemovedField(field: DiffField): ClassificationReason[] {
       severity: "critical",
       reason: `Removed field "${field.fieldName}" — consumers depending on this field will break`,
       fieldName: field.fieldName,
+      ...(field.versionA?.nullable ? { rule: "removed-optional" as const } : {}),
     },
   ];
 }
@@ -116,6 +120,7 @@ function evaluateModifiedField(field: DiffField): ClassificationReason[] {
           severity: "high",
           reason: `Changed type of field "${field.fieldName}" from "${prop.before}" to "${prop.after}"`,
           fieldName: field.fieldName,
+          rule: "type-changed",
         });
         break;
 

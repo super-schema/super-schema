@@ -11,6 +11,7 @@ function analysis(overrides: Partial<PublishAnalysis> = {}): PublishAnalysis {
   return {
     isFirstPublish: false, latestLabel: "2.1", openSnapshotLabel: null, suggestedBump: "MINOR", candidateLabels: { MAJOR: "3.0", MINOR: "2.2", PATCH: "2.1.1" },
     initialLabel: "1.0", reasons: [], diffSummary: { added: 1, removed: 0, modified: 0 }, blockers: [], warnings: [], pins: [],
+    diff: null, policy: { mode: null, source: null }, formatCompatibility: {},
     ...overrides,
   };
 }

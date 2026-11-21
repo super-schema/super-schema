@@ -133,7 +133,35 @@ describe("entity change lifecycle: suggested bump", () => {
 
   // Gaps closed by later phases (ids from the gap report).
   it.todo("G6: rename keeps the field id and the old name as an alias → MINOR under BACKWARD (Avro reads by alias)");
-  it.todo("G10: widen int32 → int64 → MINOR when no deployed target needs a cast (BigQuery-only break is a target warning)");
-  it.todo("G10: remove an optional field → MINOR under a BACKWARD domain mode, MAJOR under FORWARD/FULL");
-  it.todo("G10: add a required field → MINOR under a FORWARD domain mode");
+});
+
+describe("entity change lifecycle: the compatibility mode and the targets in use", () => {
+  const removeOptional = RELEASED.filter((f) => f.name !== "email");
+  const addRequired = [...RELEASED, field("phone", { nullable: false }, 9)];
+  const widen = change("age", { type: "int64" });
+  it.each([
+    { scenario: "remove an optional field under BACKWARD", next: removeOptional, mode: "BACKWARD", bump: "MINOR", reason: /compatible under BACKWARD/ },
+    { scenario: "remove an optional field under BACKWARD_TRANSITIVE", next: removeOptional, mode: "BACKWARD_TRANSITIVE", bump: "MINOR" },
+    { scenario: "remove an optional field under FORWARD", next: removeOptional, mode: "FORWARD", bump: "MAJOR" },
+    { scenario: "remove an optional field under FULL", next: removeOptional, mode: "FULL", bump: "MAJOR" },
+    { scenario: "add a required field under FORWARD", next: addRequired, mode: "FORWARD", bump: "MINOR", reason: /readers of earlier versions ignore it/ },
+    { scenario: "add a required field under BACKWARD", next: addRequired, mode: "BACKWARD", bump: "MAJOR" },
+    { scenario: "widen int32 → int64 under BACKWARD", next: widen, mode: "BACKWARD", bump: "MINOR", reason: /Widened "age" from int32 to int64/ },
+    { scenario: "narrow int32 → int16 under BACKWARD", next: change("age", { type: "int16" }), mode: "BACKWARD", bump: "MAJOR" },
+    { scenario: "remove the required key under BACKWARD", next: RELEASED.filter((f) => f.name !== "id"), mode: "BACKWARD", bump: "MAJOR" },
+  ] as const)("$scenario → $bump (no BigQuery target)", ({ next, mode, bump, ...rest }) => {
+    const suggestion = suggestBump(RELEASED, [...next], { mode, targets: ["avro", "json-schema"] });
+    expect(suggestion.bump).toBe(bump);
+    if ("reason" in rest && rest.reason) expect(suggestion.reasons.join("\n")).toMatch(rest.reason);
+  });
+
+  it("keeps a BigQuery column rule only for an entity that has a BigQuery target", () => {
+    expect(suggestBump(RELEASED, widen, { mode: "BACKWARD", targets: ["avro", "bigquery"] }).bump).toBe("MAJOR");
+    expect(suggestBump(RELEASED, widen, { mode: "BACKWARD", targets: ["avro"] }).bump).toBe("MINOR");
+  });
+
+  it("stays conservative without a mode (advisory): removal and widening remain MAJOR", () => {
+    expect(suggestBump(RELEASED, removeOptional, { targets: ["avro"] }).bump).toBe("MAJOR");
+    expect(suggestBump(RELEASED, widen, { targets: ["avro"] }).bump).toBe("MAJOR");
+  });
 });

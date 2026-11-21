@@ -5,6 +5,9 @@ import { INITIAL_VERSION, changeKindFrom, compareVersions, formatVersionLabel, r
 import type { BumpKind, ChangeKind, VersionNumber } from "./types";
 import type { ReferencedVersion } from "./referenced-versions";
 import type { EntityRef } from "@/lib/references/entity-reference";
+import type { CompatibilityReport } from "@/lib/compatibility/types";
+import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
+import type { DiffResult } from "@/services/version-history/version.types";
 
 export interface PublishState {
   entity: {
@@ -39,6 +42,15 @@ export interface PublishState {
    * longer holds what it was checked against, so a save is possible (no NO_CHANGES) even with a clean draft.
    */
   changedReferences?: string[];
+  /** The entity's effective compatibility mode and where it comes from (absent: advisory). */
+  policy?: EffectiveCompatibility;
+  /** The schema targets the entity is generated for (absent: unknown, every heuristic applies). */
+  targets?: string[];
+  /**
+   * The format-native check of the draft against the published schema versions of its current MAJOR, per target (Avro, Protobuf,
+   * JSON Schema targets that have published versions). Computed before the plan (it needs the emitters); absent when not computed.
+   */
+  formatCompatibility?: Record<string, CompatibilityReport>;
 }
 
 export type PublishBlocker =
@@ -87,7 +99,12 @@ export function needsReferenceOf(blockers: ReadonlyArray<PublishBlocker>): Publi
 }
 
 /** Shown in the publish dialog; never stops the publish. */
-export type PublishWarning = { kind: "UNRESOLVED_REFERENCE"; entityName: string; message: string };
+export type PublishWarning =
+  | { kind: "UNRESOLVED_REFERENCE"; entityName: string; message: string }
+  /** An advisory format-native check (no mode set) found the draft incompatible: shown, never refused, never forces the bump. */
+  | { kind: "INCOMPATIBLE_FORMAT"; target: string; message: string }
+  /** A target whose draft could not be generated, so its compatibility was not checked. */
+  | { kind: "FORMAT_NOT_CHECKED"; message: string };
 
 export interface ReferencePin {
   entityId: string;
@@ -113,6 +130,20 @@ export interface PublishAnalysis {
   blockers: PublishBlocker[];
   warnings: PublishWarning[];
   pins: ReferencePin[];
+  /** The field-level diff against the latest release (null before the first release). */
+  diff: DiffResult | null;
+  /** The effective compatibility mode the suggestion used. */
+  policy: EffectiveCompatibility;
+  /** The format-native check per target, as the suggestion used it (empty when none ran). */
+  formatCompatibility: Record<string, CompatibilityReport>;
+}
+
+/** One line per breaking finding of an incompatible report, for the reasons and warnings. */
+function findingsText(target: string, report: CompatibilityReport): string {
+  const breaking = report.findings.filter((f) => f.severity === "breaking");
+  const listed = breaking.slice(0, 3).map((f) => `${f.path}: ${f.message}`).join("; ");
+  const more = breaking.length > 3 ? ` (+${breaking.length - 3} more)` : "";
+  return `${target}: incompatible under ${report.mode} with published schema version ${breaking[0]?.against ?? "?"} — ${listed}${more}`;
 }
 
 export interface PublishPlan {
@@ -207,23 +238,44 @@ export function analyzePublish(state: PublishState): PublishAnalysis {
       blockers,
       warnings,
       pins,
+      diff: null,
+      policy: state.policy ?? { mode: null, source: null },
+      formatCompatibility: {},
     };
   }
 
-  const suggestion = suggestBump(latestRelease.fieldSnapshot, state.currentFields);
+  const policy = state.policy ?? { mode: null, source: null };
+  const formatCompatibility = state.formatCompatibility ?? {};
+  const suggestion = suggestBump(latestRelease.fieldSnapshot, state.currentFields, { mode: policy.mode, targets: state.targets });
+  let bump = suggestion.bump;
+  const reasons = [...suggestion.reasons];
+  // The format-native check speaks for what consumers of Avro, Protobuf and JSON Schema actually read. Under a mode it is enforced: an
+  // incompatible draft can only ship as a new MAJOR (which starts a new compatibility group). Without one it is advice.
+  for (const [target, report] of Object.entries(formatCompatibility)) {
+    if (report.compatible) continue;
+    if (report.enforced) {
+      bump = "MAJOR";
+      reasons.push(findingsText(target, report));
+    } else {
+      warnings.push({ kind: "INCOMPATIBLE_FORMAT", target, message: `${findingsText(target, report)}. No compatibility mode is set, so this is advice: registries holding these subjects may refuse the schema.` });
+    }
+  }
   const candidate = (bump: BumpKind) => formatVersionLabel(snapshotNumber(latestRelease, openSnapshot, bump), "SNAPSHOT");
   return {
     isFirstPublish: false,
     latestLabel: formatVersionLabel(latestRelease),
     openSnapshotLabel,
-    suggestedBump: suggestion.bump,
+    suggestedBump: bump,
     candidateLabels: { MAJOR: candidate("MAJOR"), MINOR: candidate("MINOR"), PATCH: candidate("PATCH") },
     initialLabel,
-    reasons: suggestion.reasons,
+    reasons,
     diffSummary: suggestion.summary,
     blockers,
     warnings,
     pins,
+    diff: suggestion.diff,
+    policy,
+    formatCompatibility,
   };
 }
 

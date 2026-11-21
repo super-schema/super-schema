@@ -148,7 +148,7 @@ describe("entity version service", () => {
       expect(blocked.success).toBe(false);
       if (!blocked.success) expect(blocked.error).toMatchObject({ code: "PUBLISH_BLOCKED", message: "Publish Seller first" });
       const preview = unwrap(await previewPublish(listing.id, ctx));
-      expect(preview.warnings.map((w) => w.entityName)).toEqual(["Ghost"]);
+      expect(preview.warnings.flatMap((w) => (w.kind === "UNRESOLVED_REFERENCE" ? [w.entityName] : []))).toEqual(["Ghost"]);
 
       const sellerV = unwrap(await publishEntity(seller.id, {}, ctx));
       const listingV = unwrap(await publishEntity(listing.id, {}, ctx));
