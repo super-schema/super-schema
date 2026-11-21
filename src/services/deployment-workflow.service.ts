@@ -20,6 +20,7 @@ import { ROLE_ROW_SELECT, assignmentsFromRows } from "@/lib/access/assignments";
 import { openSecret, sealSecret } from "@/lib/crypto/secret-box";
 import { freezeArtifact, digest } from "@/lib/deployments/artifact";
 import { entityPolicy, eventPolicy } from "@/services/compatibility-policy.service";
+import { isProductionEnvironment, snapshotInProductionMessage } from "@/lib/deployments/environments";
 import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
@@ -330,7 +331,7 @@ export async function saveDeploymentEnvironments(tenantId: string, raw: unknown,
   return withAudit({ action: "UPDATE", entityType: "Tenant", entityId: tenantId, tenantId, userId: ctx.userId, fn: async () => {
     const previous = environmentDetails((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentEnvironmentDetails: true } }))?.deploymentEnvironmentDetails);
     const details: EnvironmentDetails = definitions
-      ? Object.fromEntries(definitions.map((e) => [e.name, { ...(e.description ? { description: e.description } : {}), ...(e.branch ? { branch: e.branch } : {}) }]))
+      ? Object.fromEntries(definitions.map((e) => [e.name, { ...(e.description ? { description: e.description } : {}), ...(e.branch ? { branch: e.branch } : {}), ...(e.production !== undefined ? { production: e.production } : {}) }]))
       : Object.fromEntries(Object.entries(previous).filter(([name]) => environments.includes(name)));
     const moved: { workflow: string; from: string; to: string | null }[] = [];
     await prisma.$transaction(async (tx) => {
@@ -466,6 +467,12 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const environment = input.environment ?? workflow.environment;
   const gitOps=await gitOpsWorkflowPolicy(workflow.id,environment);
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, environment);
+  // Production takes released versions only: a snapshot (an open, still-changing version) is refused there, whatever the method.
+  // Development, QA and staging environments (and their registries) take any version.
+  if (isProductionEnvironment(environment, environmentDetails(entity.tenant.deploymentEnvironmentDetails))) {
+    const label = entity.subjectKind === "event" ? bundle.versionLabel : await entityVersionLabel(entity.id, version!.entityVersion);
+    if (label?.endsWith("_snapshot")) return asError(snapshotInProductionMessage(label, environment));
+  }
   const settings = WorkflowSettingsSchema.parse({ ...WorkflowSettingsSchema.parse(workflow.settings), ...input.variables });
   // The destination version follows the published version unless the deployer overrides it: an entity's own contract and a
   // reference to it (pinned by that label) then share one directory.

@@ -1,11 +1,14 @@
 import { z } from "zod";
+import { isProductionEnvironment, snapshotInProductionMessage } from "@/lib/deployments/environments";
+import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { ctxCan } from "@/lib/access/context";
 import { withAudit } from "@/lib/audit";
 import { DeliveryError } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
 
 async function ownedEvent(eventId: string, productId: string, ctx: ServiceContext) {
-  const event = await ctx.prisma.eventSpec.findFirst({ where: { id: eventId, productId }, include: { tenant: { select: { deploymentEnvironments: true } } } });
+  const event = await ctx.prisma.eventSpec.findFirst({ where: { id: eventId, productId }, include: { tenant: { select: { deploymentEnvironments: true, deploymentEnvironmentDetails: true } } } });
   if (!event || !ctxCan(ctx, "deploy.run", event)) throw new DeliveryError("Event not found or deployment access denied");
   return event;
 }
@@ -14,8 +17,12 @@ export async function recordEventDeployment(eventId: string, productId: string, 
   const input = z.object({ version: z.number().int().positive(), environment: z.string().trim().min(1).max(100) }).strict().parse(raw);
   const event = await ownedEvent(eventId, productId, ctx);
   if (!event.tenant.deploymentEnvironments.includes(input.environment)) throw new DeliveryError("Choose an environment configured in tenant settings");
-  const version = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId, sequence: input.version, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { id: true } });
+  const version = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId, sequence: input.version, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { id: true, stage: true, major: true, minor: true, patch: true } });
   if (!version) throw new DeliveryError("Choose a released or snapshot version of this event");
+  // Production records released versions only, as deployments to it do.
+  if (version.stage === "SNAPSHOT" && isProductionEnvironment(input.environment, EnvironmentDetailsSchema.parse(event.tenant.deploymentEnvironmentDetails))) {
+    throw new DeliveryError(snapshotInProductionMessage(formatVersionLabel(version, "SNAPSHOT"), input.environment));
+  }
   return withAudit({ action: "UPDATE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
     await ctx.prisma.eventDeploymentRecord.upsert({
       where: { eventSpecId_environment: { eventSpecId: eventId, environment: input.environment } },

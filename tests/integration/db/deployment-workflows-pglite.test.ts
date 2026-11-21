@@ -53,6 +53,37 @@ const AVRO_PAYLOAD = { type: "record", name: "AccountChanged", fields: [{ name: 
 /** The published `resolvedSpec` of a one-message Avro event (event Git PRs build their input files from it). */
 const avroResolvedSpec = (key: string) => ({ productSlug: "accounts", info: { title: key, version: "1.2.0" }, servers: [], operations: [], channels: [], traits: [], components: {}, messages: [{ id: key, name: key, productSlug: "accounts", traitRefs: [], payloads: [{ format: "avro", schema: AVRO_PAYLOAD }] }] });
 
+describe("snapshots stay out of production", () => {
+  const registryWorkflow = async (environment: string) => {
+    const registry = await saveDeploymentConnection("root", { name: `Registry ${environment}`, method: "registry", config: { url: "https://registry.example" }, credentials: { authType: "none" } }, ctx());
+    return (await saveDeploymentWorkflow("root", { name: `Register ${environment}`, connectionId: registry.id, format: "avro", environment, settings: { subject: "account-value" } }, ctx())).id;
+  };
+  const snapshotEntityVersion = async () => {
+    await h.db.entityVersion.create({ data: { entityId: "root", major: 1, minor: 0, patch: 0, stage: "SNAPSHOT", sequence: 1, resolvedSource: "", fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor" } });
+  };
+
+  it("refuses a snapshot for a production environment, and accepts it for staging (a QA or staging registry takes any version)", async () => {
+    await snapshotEntityVersion();
+    const prod = await registryWorkflow("production");
+    await expect(previewDeployment("root", { workflowId: prod, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/v1\.0\.0_snapshot is a snapshot, and production is a production environment/);
+    const staging = await registryWorkflow("staging");
+    expect((await previewDeployment("root", { workflowId: staging, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).plan).toBeDefined();
+  });
+
+  it("follows the tenant's production marks", async () => {
+    await snapshotEntityVersion();
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentEnvironments: ["development", "staging", "live"], deploymentEnvironmentDetails: { live: { production: true } } } });
+    const live = await registryWorkflow("live");
+    await expect(previewDeployment("root", { workflowId: live, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/live is a production environment/);
+  });
+
+  it("deploys a released version to production", async () => {
+    await h.db.entityVersion.create({ data: { entityId: "root", major: 1, minor: 0, patch: 0, stage: "RELEASED", sequence: 1, resolvedSource: "", fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor", releasedAt: new Date(), releasedById: "actor" } });
+    const prod = await registryWorkflow("production");
+    expect((await previewDeployment("root", { workflowId: prod, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).plan).toBeDefined();
+  });
+});
+
 describe("registry subject compatibility mode", () => {
   const registryWorkflow = async (settings: Record<string, unknown>) => {
     const registry = await saveDeploymentConnection("root", { name: "Registry", method: "registry", config: { url: "https://registry.example" }, credentials: { authType: "none" } }, ctx());
@@ -376,6 +407,13 @@ describe("event deployments share the durable delivery pipeline", () => {
     await h.db.eventSpec.update({ where: { id: "event" }, data: { productId: "other-product" } });
     await processDeploymentRun(result.run.id);
     expect(h.deliver).not.toHaveBeenCalled();
+  });
+  it("never records a snapshot in a production environment; staging takes it, production takes the release", async () => {
+    await setup();
+    await expect(recordEventDeployment("event", "product", { version: 2, environment: "production" }, ctx())).rejects.toThrow(/v1\.2\.1_snapshot is a snapshot, and production is a production environment/);
+    await recordEventDeployment("event", "product", { version: 2, environment: "staging" }, ctx());
+    await recordEventDeployment("event", "product", { version: 1, environment: "production" }, ctx());
+    expect(await h.db.eventDeploymentRecord.count()).toBe(2);
   });
   it("records published versions (release or snapshot) in configured environments, independently of receipts", async () => {
     await setup();

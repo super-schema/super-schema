@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { environmentBranchSlug } from "@/lib/deployments/git-branch";
+import { isProductionEnvironment } from "@/lib/deployments/environments";
 import type { EnvironmentDefinition, EnvironmentDetails, EnvironmentWorkflowUsage } from "@/lib/deployments/contracts";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +21,14 @@ export type EnvironmentRow = EnvironmentDefinition & { key: string; original?: s
 let next = 0;
 const key = () => `env-${++next}`;
 export const toRows = (names: string[], details: EnvironmentDetails = {}): EnvironmentRow[] =>
-  names.map((name) => ({ key: key(), name, original: name, description: details[name]?.description ?? "", branch: details[name]?.branch ?? "" }));
+  names.map((name) => ({
+    key: key(), name, original: name, description: details[name]?.description ?? "", branch: details[name]?.branch ?? "",
+    ...(typeof details[name]?.production === "boolean" ? { production: details[name]?.production } : {}),
+  }));
 export const toDefinitions = (rows: EnvironmentRow[]): EnvironmentDefinition[] =>
-  rows.map(({ name, description, branch }) => ({ name: name.trim(), description: description.trim(), ...(branch?.trim() ? { branch: branch.trim() } : {}) }));
+  rows.map(({ name, description, branch, production }) => ({
+    name: name.trim(), description: description.trim(), ...(branch?.trim() ? { branch: branch.trim() } : {}), ...(typeof production === "boolean" ? { production } : {}),
+  }));
 
 /** Saved environments renamed in the draft (old → new). */
 export function environmentRenames(rows: EnvironmentRow[]): Record<string, string> {
@@ -99,7 +105,20 @@ export function EnvironmentPipelineEditor({ rows, onChange }: { rows: Environmen
           <span className="hidden h-9 items-center justify-center text-xs font-medium text-muted-foreground tabular-nums sm:flex" aria-hidden="true">{i + 1}</span>
           <div className="flex min-w-0 flex-col gap-1">
             <Input ref={(el) => { if (el) nameRefs.current.set(row.key, el); else nameRefs.current.delete(row.key); }} aria-label={`Environment ${i + 1} name`} value={row.name} placeholder={i === 0 ? "development" : "name"} onChange={(e) => update(i, { name: e.target.value })} />
-            <span className="text-[11px] text-muted-foreground">{i === 0 ? "First stage" : i === last ? "Final stage" : `Stage ${i + 1}`}</span>
+            <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              {i === 0 ? "First stage" : i === last ? "Final stage" : `Stage ${i + 1}`}
+              {/* Production takes released versions only: a snapshot cannot be deployed or recorded there. Unmarked: decided by the name. */}
+              <label className="flex items-center gap-1" title="A production environment takes released versions only; snapshots are refused">
+                <input
+                  type="checkbox"
+                  data-testid="environment-production"
+                  checked={isProductionEnvironment(row.name, { [row.name]: { production: row.production } })}
+                  onChange={(e) => update(i, { production: e.target.checked })}
+                  aria-label={`${label} is production`}
+                />
+                Production
+              </label>
+            </span>
           </div>
           <Input className="col-span-3 sm:col-span-1" aria-label={`${label} description`} value={row.description} placeholder="What this environment is for" onChange={(e) => update(i, { description: e.target.value })} />
           <Input className="col-span-2 font-mono sm:col-span-1" aria-label={`${label} Git branch`} value={row.branch ?? ""} placeholder={environmentBranchSlug(row.name || "branch")} spellCheck={false} onChange={(e) => update(i, { branch: e.target.value })} />

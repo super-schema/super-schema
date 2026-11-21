@@ -98,11 +98,13 @@ export const EnvironmentDefinitionSchema = z.object({
   name: z.string().trim().min(1, "Name every environment").max(100),
   description: z.string().trim().max(500).default(""),
   branch: z.union([z.literal(""), gitBranch]).optional(),
+  /** A production environment takes released versions only (snapshots are refused). Absent: decided by its name (src/lib/deployments/environments.ts). */
+  production: z.boolean().optional(),
 }).strict();
 export type EnvironmentDefinition = z.infer<typeof EnvironmentDefinitionSchema>;
 export const EnvironmentDefinitionsSchema = z.array(EnvironmentDefinitionSchema).min(1, "Define at least one environment").max(50)
   .refine((list) => new Set(list.map((e) => e.name.toLowerCase())).size === list.length, "Environment names must be unique");
-export type EnvironmentDetails = Record<string, { description?: string; branch?: string }>;
+export type EnvironmentDetails = Record<string, { description?: string; branch?: string; production?: boolean }>;
 /** Active workflows that deliver to an environment, so renames and removals can carry them along. */
 export interface EnvironmentWorkflowUsage { id: string; name: string; scope: string; href: string | null }
 /**
@@ -115,7 +117,7 @@ export const SaveEnvironmentsSchema = z.object({
   reassign: z.record(z.string(), z.string().nullable()).default({}),
 }).strict();
 export type SaveEnvironments = z.input<typeof SaveEnvironmentsSchema>;
-export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ description: z.string().optional(), branch: z.string().optional() }).passthrough()).catch({});
+export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ description: z.string().optional(), branch: z.string().optional(), production: z.boolean().optional() }).passthrough()).catch({});
 // Only deployment variables may override a centrally defined workflow.
 export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
 export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional() }).strict();
