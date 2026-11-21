@@ -12,6 +12,7 @@ import {
 } from "./types";
 import { createObjectReaders, isBag, ptr, type Bad, type Bag } from "./parse-objects";
 import { isAttributeKey, isJsonValue } from "./extensions";
+import { HEADER_SOURCES_KEY, readHeaderSources } from "../header-sources";
 import { ANY_PROPERTIES, propertiesNoun } from "./wording";
 
 /** A parsed array item plus what the cross-reference pass needs to know about it. */
@@ -274,6 +275,13 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
     };
   });
 
+  /** Reports the problems of a header-sources value; returns the valid entries. */
+  const readSources = (v: unknown, at: string) => {
+    const { sources, problems: found } = readHeaderSources(v, at);
+    found.forEach((f) => bad(f.pointer, f.message));
+    return sources;
+  };
+
   const messages = r.array(value, "messages", "").map((raw, i): Entry<DocMessage> => {
     const p = `/messages/${i}`;
     const m = r.item(raw, p, "message");
@@ -298,6 +306,7 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
         headers: r.pin(m, "headers", p, false),
         keyPin: r.pin(m, "keyPin", p, false),
         traitKeys: r.list(m, "traitKeys", p),
+        headerSources: m.headerSources === undefined || m.headerSources === null ? undefined : readSources(m.headerSources, `${p}/headerSources`),
         extensions: r.extensions(m, p),
       }),
     };
@@ -323,6 +332,7 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
       else if (kind) spec = ax.read(t, "spec", p, ax.traitSpec(kind)); // unknown kind: already reported, nothing to check the spec against
       else spec = t.spec as JsonObject;
     }
+    if (spec && hasOwn(spec, HEADER_SOURCES_KEY)) readSources(spec[HEADER_SOURCES_KEY], `${p}/spec/${HEADER_SOURCES_KEY}`);
     return { keyOk, kind, value: compact<DocTrait>({ key, kind: kind ?? "MESSAGE", spec: spec ?? {}, headers: r.pin(t, "headers", p, false) }) };
   });
 

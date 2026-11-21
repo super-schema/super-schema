@@ -4,6 +4,7 @@ import type {
   AsyncApiExternalDocs, AsyncApiReplyAddress, AsyncApiServerVariable, AsyncApiTag, EventSpecInfo, JsonObject, JsonSchemaDialect, JsonValue,
   OperationAction, PayloadFormat, TraitKind,
 } from "@/lib/event-specs/types";
+import type { HeaderSources } from "@/lib/events/header-sources";
 import type { EntityPin } from "@/lib/events/types";
 
 export const DOCUMENT_VERSION = 2 as const;
@@ -81,6 +82,8 @@ export interface DocMessage {
    */
   representation?: PayloadFormat;
   payload: EntityPin; headers?: EntityPin; keyPin?: EntityPin; traitKeys: string[];
+  /** Header name → where its value comes from; overrides what the message's traits set. Absent header = the trait's source, else the caller. */
+  headerSources?: HeaderSources;
   /** Metadata attributes: `x-…` key (the attribute key rule) → JSON value. Emitted on the item after its native keys. */
   extensions?: Record<string, JsonValue>;
 }

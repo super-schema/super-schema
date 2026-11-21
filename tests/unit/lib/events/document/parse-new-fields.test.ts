@@ -624,3 +624,23 @@ describe("authored order and blank handling", () => {
     ]));
   });
 });
+
+describe("header sources", () => {
+  it("parses a message's headerSources", () => {
+    const d = parsed(mutate((x) => { x.messages[0].headerSources = { tenantId: { kind: "payload", pointer: "/tenantId" } }; }));
+    expect(d.messages[0].headerSources).toEqual({ tenantId: { kind: "payload", pointer: "/tenantId" } });
+  });
+  it("reports an invalid message source at its pointer", () => {
+    expect(pointersOf(mutate((x) => { loose(x.messages[0]).headerSources = { tenantId: { kind: "payload", pointer: "" } }; })))
+      .toEqual(["/messages/0/headerSources/tenantId"]);
+  });
+  it("reports a headerSources value that is not an object", () => {
+    expect(pointersOf(mutate((x) => { loose(x.messages[0]).headerSources = []; }))).toEqual(["/messages/0/headerSources"]);
+  });
+  it("validates x-header-sources in an inline trait and keeps it in the spec", () => {
+    const ok = parsed(mutate((x) => { x.traits.push({ key: "Sourced", kind: "MESSAGE", spec: { "x-header-sources": { id: { kind: "cloudevents", attribute: "id" } } } }); }));
+    expect(ok.traits.find((t) => t.key === "Sourced")).toMatchObject({ spec: { "x-header-sources": { id: { kind: "cloudevents", attribute: "id" } } } });
+    const d = mutate((x) => { x.traits.push({ key: "Sourced", kind: "MESSAGE", spec: { "x-header-sources": { id: { kind: "nope" } } } }); });
+    expect(pointersOf(d)).toEqual([`/traits/${d.traits.length - 1}/spec/x-header-sources/id`]);
+  });
+});
