@@ -194,6 +194,52 @@ describe("Classification Service", () => {
       expect(result.severity).toBe("high");
     });
 
+    it("classifies a rename that keeps the old name as an alias as non-breaking", () => {
+      const diff = makeDiffResult([
+        {
+          fieldName: "mail",
+          changeType: "modified",
+          versionA: makeFieldSnapshot({ name: "email", aliases: [] }),
+          versionB: makeFieldSnapshot({ name: "mail", aliases: ["email"] }),
+          changedProperties: [{ property: "name", category: "field", before: "email", after: "mail" }],
+        },
+      ]);
+
+      const result = classifyFromDiff(diff);
+      expect(result.changeType).toBe("non-breaking");
+      expect(result.reasons.join("\n")).toMatch(/Renamed field "email" to "mail" with alias "email" — compatible/);
+      expect(result.reasons.join("\n")).toMatch(/JSON Schema readers by name still break/);
+      expect(result.perTarget.find((t) => t.target === "avro")?.changeType).toBe("non-breaking");
+    });
+
+    it("classifies a rename whose renamedFrom hint names the old name as non-breaking", () => {
+      const diff = makeDiffResult([
+        {
+          fieldName: "mail",
+          changeType: "modified",
+          versionA: makeFieldSnapshot({ name: "email" }),
+          versionB: makeFieldSnapshot({ name: "mail", decorators: { typespec: { versioning: { renamedFrom: { version: "2.0.0", oldName: "email" } } } } }),
+          changedProperties: [{ property: "name", category: "field", before: "email", after: "mail" }],
+        },
+      ]);
+
+      expect(classifyFromDiff(diff).changeType).toBe("non-breaking");
+    });
+
+    it("keeps a rename of an enum field breaking even when an alias holds the old name (aliases are its symbols)", () => {
+      const diff = makeDiffResult([
+        {
+          fieldName: "status2",
+          changeType: "modified",
+          versionA: makeFieldSnapshot({ name: "status", type: "enum", aliases: ["ACTIVE"] }),
+          versionB: makeFieldSnapshot({ name: "status2", type: "enum", aliases: ["ACTIVE", "status"] }),
+          changedProperties: [{ property: "name", category: "field", before: "status", after: "status2" }],
+        },
+      ]);
+
+      expect(classifyFromDiff(diff).changeType).toBe("breaking");
+    });
+
     it("classifies reducing precision as breaking (medium)", () => {
       const diff = makeDiffResult([
         {

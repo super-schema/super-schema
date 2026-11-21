@@ -9,6 +9,7 @@
 
 import type { DiffField } from "@/services/version-history/version.types";
 import type { PerTargetClassification, ChangeType } from "@/types/schemas/classification";
+import { renameKeepsOldName } from "@/lib/field-renames";
 
 /** Avro type promotion rules — some type changes are safe */
 const AVRO_PROMOTIONS: Record<string, string[]> = {
@@ -95,10 +96,19 @@ export function classifyForAvro(
               );
             }
           } else if (prop.property === "name") {
-            details.push(
-              `Field renamed "${prop.before}" → "${prop.after}" — breaking (Avro identifies by name)`
-            );
-            changeType = "breaking";
+            const before = field.versionA;
+            const after = field.versionB;
+            if (before && after && renameKeepsOldName(before, after)) {
+              // The emitted field carries the old name as an Avro alias, so readers written against the old schema still resolve it.
+              details.push(
+                `Field renamed "${prop.before}" → "${prop.after}" with alias — compatible (Avro reads by the alias; the old name must stay in the emitted aliases)`
+              );
+            } else {
+              details.push(
+                `Field renamed "${prop.before}" → "${prop.after}" — breaking (Avro identifies by name; no alias keeps the old name)`
+              );
+              changeType = "breaking";
+            }
           } else if (prop.property === "classification") {
             if (changeType !== "breaking") {
               changeType = "classification-change";

@@ -60,7 +60,10 @@ const rows: Record<string, Row[]> = {
     { scenario: "remove the key field", next: RELEASED.filter((f) => f.name !== "id"), bump: "MAJOR", reason: /Removed field "id"/ },
   ],
   "rename a field": [
-    { scenario: "rename without an alias (reads as remove + add)", next: change("email", { name: "emailAddress" }), bump: "MAJOR", reason: /Removed field "email"/ },
+    { scenario: "rename without an alias (the field keeps its id)", next: change("email", { name: "emailAddress" }), bump: "MAJOR", reason: /Renamed field "email" to "emailAddress" without alias/ },
+    { scenario: "rename with the old name as an alias", next: change("email", { name: "emailAddress", aliases: ["email"] }), bump: "MINOR", reason: /with alias "email" — compatible/ },
+    { scenario: "rename with the old name in renamedFrom", next: change("email", { name: "emailAddress", decorators: { typespec: { versioning: { renamedFrom: { version: "2.0.0", oldName: "email" } } } } }), bump: "MINOR", reason: /with alias "email" — compatible/ },
+    { scenario: "rename an enum field with the old name among its symbols", next: change("status", { name: "state", aliases: ["ACTIVE", "CLOSED", "status"] }), bump: "MAJOR", reason: /Renamed field "status" to "state" without alias/ },
   ],
   "change a type": [
     { scenario: "string to int32", next: change("email", { type: "int32" }), bump: "MAJOR", reason: /Changed type/ },
@@ -132,7 +135,6 @@ describe("entity change lifecycle: suggested bump", () => {
   });
 
   // Gaps closed by later phases (ids from the gap report).
-  it.todo("G6: rename keeps the field id and the old name as an alias → MINOR under BACKWARD (Avro reads by alias)");
 });
 
 describe("entity change lifecycle: the compatibility mode and the targets in use", () => {

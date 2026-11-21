@@ -22,6 +22,7 @@
  */
 
 import type { ChangeEntry } from "@/services/version-history/version.types";
+import { renameKeepsOldName } from "@/lib/field-renames";
 import type {
   CompatibilityResult,
   AvroCompatibility,
@@ -127,14 +128,17 @@ export function classifyAvroCompatibility(
           }
         }
 
-        // Name change on a field is detected as remove + add, not here,
-        // but if changedProperties includes "name" we flag it
+        // A rename keeps the field's id. With the old name as an alias the emitted Avro field still resolves for old readers.
         if (changedProps.includes("name")) {
-          details.push(
-            `Field renamed from "${before.name}" to "${after.name}" — BREAKING: Avro identifies fields by name`
-          );
-          isBackwardCompatible = false;
-          isForwardCompatible = false;
+          if (renameKeepsOldName(before, after)) {
+            details.push(`Field renamed from "${before.name}" to "${after.name}" with alias — compatible (Avro reads by the alias)`);
+          } else {
+            details.push(
+              `Field renamed from "${before.name}" to "${after.name}" — BREAKING: Avro identifies fields by name`
+            );
+            isBackwardCompatible = false;
+            isForwardCompatible = false;
+          }
         }
 
         // Other property changes (description, classification, etc.) are non-breaking

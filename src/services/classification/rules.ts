@@ -5,6 +5,7 @@
  * classification reasons. No side effects, no database access.
  */
 
+import { renameKeepsOldName } from "@/lib/field-renames";
 import type { DiffField } from "@/services/version-history/version.types";
 import type {
   ChangeType,
@@ -145,16 +146,11 @@ function evaluateModifiedField(field: DiffField): ClassificationReason[] {
         break;
 
       case "name":
-        // Check if an alias was added
-        if (
-          after.aliases &&
-          after.aliases.length > 0 &&
-          after.aliases.includes(String(prop.before))
-        ) {
+        if (renameKeepsOldName(before, after)) {
           reasons.push({
             changeType: "non-breaking",
             severity: "low",
-            reason: `Renamed field "${prop.before}" to "${prop.after}" with alias — backward compatible`,
+            reason: `Renamed field "${prop.before}" to "${prop.after}" with alias "${prop.before}" — compatible: Avro readers by the old name are served by the alias and Protobuf keeps the field number, but JSON Schema readers by name still break`,
             fieldName: field.fieldName,
           });
         } else {

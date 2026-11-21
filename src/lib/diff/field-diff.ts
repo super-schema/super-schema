@@ -55,67 +55,98 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/** A field of the previous snapshot paired with its counterpart in the current one (`before` / `after`). */
+type FieldPair = { before: FieldSnapshot; after: FieldSnapshot };
+
+/**
+ * Pairs the fields of two snapshots. A field keeps its row id when it is renamed, so ids pair first: a previous and a current field with
+ * the same non-empty id are the same field. The fields left over pair by name (a field that changed its id, or a snapshot without ids).
+ * Anything still unpaired is added (current only) or removed (previous only).
+ */
+export function pairFields(
+  previousFields: FieldSnapshot[],
+  currentFields: FieldSnapshot[]
+): { pairs: FieldPair[]; added: FieldSnapshot[]; removed: FieldSnapshot[] } {
+  const pairedPrevious = new Set<FieldSnapshot>();
+  const pairedCurrent = new Set<FieldSnapshot>();
+  const pairs: FieldPair[] = [];
+
+  const hasId = (field: FieldSnapshot): boolean => typeof field.id === "string" && field.id !== "";
+  const previousById = new Map<string, FieldSnapshot>();
+  for (const field of previousFields) {
+    if (hasId(field)) previousById.set(field.id, field);
+  }
+  for (const field of currentFields) {
+    const before = hasId(field) ? previousById.get(field.id) : undefined;
+    if (before === undefined || pairedPrevious.has(before)) continue;
+    pairs.push({ before, after: field });
+    pairedPrevious.add(before);
+    pairedCurrent.add(field);
+  }
+
+  const previousByName = new Map<string, FieldSnapshot>();
+  for (const field of previousFields) {
+    if (!pairedPrevious.has(field)) previousByName.set(field.name, field);
+  }
+  for (const field of currentFields) {
+    if (pairedCurrent.has(field)) continue;
+    const before = previousByName.get(field.name);
+    if (before === undefined) continue;
+    previousByName.delete(field.name);
+    pairs.push({ before, after: field });
+    pairedPrevious.add(before);
+    pairedCurrent.add(field);
+  }
+
+  return {
+    pairs,
+    added: currentFields.filter((field) => !pairedCurrent.has(field)),
+    removed: previousFields.filter((field) => !pairedPrevious.has(field)),
+  };
+}
+
 /**
  * Compare two sets of field snapshots and produce a list of change entries.
  *
  * Algorithm:
- * 1. Index fields by name from both snapshots
- * 2. Fields in current but not previous = "added"
- * 3. Fields in previous but not current = "removed"
- * 4. Fields in both = compare all properties; if any differ = "modified"
+ * 1. Pair fields by id, then by name for the rest (see `pairFields`)
+ * 2. Fields in current but not paired = "added"
+ * 3. Fields in previous but not paired = "removed"
+ * 4. Paired fields: compare all properties; if any differ = "modified" (a renamed field is modified with a `name` change)
  */
 export function computeFieldDiff(
   previousFields: FieldSnapshot[],
   currentFields: FieldSnapshot[]
 ): ChangeEntry[] {
   const changes: ChangeEntry[] = [];
+  const { pairs, added, removed } = pairFields(previousFields, currentFields);
 
-  const previousByName = new Map<string, FieldSnapshot>();
-  for (const field of previousFields) {
-    previousByName.set(field.name, field);
+  for (const field of added) {
+    changes.push({
+      type: "added",
+      fieldName: field.name,
+      details: {
+        after: field,
+        changedProperties: COMPARABLE_PROPERTIES.slice(),
+      },
+    });
   }
 
-  const currentByName = new Map<string, FieldSnapshot>();
-  for (const field of currentFields) {
-    currentByName.set(field.name, field);
+  for (const field of removed) {
+    changes.push({
+      type: "removed",
+      fieldName: field.name,
+      details: {
+        before: field,
+        changedProperties: COMPARABLE_PROPERTIES.slice(),
+      },
+    });
   }
 
-  // Detect added fields (in current but not previous)
-  for (const [name, field] of currentByName) {
-    if (!previousByName.has(name)) {
-      changes.push({
-        type: "added",
-        fieldName: name,
-        details: {
-          after: field,
-          changedProperties: COMPARABLE_PROPERTIES.slice(),
-        },
-      });
-    }
-  }
-
-  // Detect removed fields (in previous but not current)
-  for (const [name, field] of previousByName) {
-    if (!currentByName.has(name)) {
-      changes.push({
-        type: "removed",
-        fieldName: name,
-        details: {
-          before: field,
-          changedProperties: COMPARABLE_PROPERTIES.slice(),
-        },
-      });
-    }
-  }
-
-  // Detect modified fields (in both, with property differences)
-  for (const [name, currentField] of currentByName) {
-    const previousField = previousByName.get(name);
-    if (!previousField) continue;
-
+  for (const { before, after } of pairs) {
     const changedProperties: string[] = [];
     for (const prop of COMPARABLE_PROPERTIES) {
-      if (propertyDiffers(previousField, currentField, prop)) {
+      if (propertyDiffers(before, after, prop)) {
         changedProperties.push(prop);
       }
     }
@@ -123,10 +154,10 @@ export function computeFieldDiff(
     if (changedProperties.length > 0) {
       changes.push({
         type: "modified",
-        fieldName: name,
+        fieldName: after.name,
         details: {
-          before: previousField,
-          after: currentField,
+          before,
+          after,
           changedProperties,
         },
       });
@@ -280,61 +311,43 @@ export function computeDiffResult(
   fromVersion: number,
   toVersion: number
 ): DiffResult {
-  const previousByName = new Map<string, FieldSnapshot>();
-  for (const field of previousFields) {
-    previousByName.set(field.name, field);
-  }
-
-  const currentByName = new Map<string, FieldSnapshot>();
-  for (const field of currentFields) {
-    currentByName.set(field.name, field);
-  }
-
+  const { pairs, added, removed } = pairFields(previousFields, currentFields);
   const fields: DiffField[] = [];
 
-  // Added fields (in current but not previous)
-  for (const [name, field] of currentByName) {
-    if (!previousByName.has(name)) {
-      fields.push({
-        fieldName: name,
-        changeType: "added",
-        versionB: field,
-      });
-    }
+  for (const field of added) {
+    fields.push({
+      fieldName: field.name,
+      changeType: "added",
+      versionB: field,
+    });
   }
 
-  // Removed fields (in previous but not current)
-  for (const [name, field] of previousByName) {
-    if (!currentByName.has(name)) {
-      fields.push({
-        fieldName: name,
-        changeType: "removed",
-        versionA: field,
-      });
-    }
+  for (const field of removed) {
+    fields.push({
+      fieldName: field.name,
+      changeType: "removed",
+      versionA: field,
+    });
   }
 
-  // Modified and unchanged fields (in both)
-  for (const [name, currentField] of currentByName) {
-    const previousField = previousByName.get(name);
-    if (!previousField) continue;
-
-    const propertyChanges = computePropertyChanges(previousField, currentField);
+  // Modified and unchanged fields (paired)
+  for (const { before, after } of pairs) {
+    const propertyChanges = computePropertyChanges(before, after);
 
     if (propertyChanges.length > 0) {
       fields.push({
-        fieldName: name,
+        fieldName: after.name,
         changeType: "modified",
-        versionA: previousField,
-        versionB: currentField,
+        versionA: before,
+        versionB: after,
         changedProperties: propertyChanges,
       });
     } else {
       fields.push({
-        fieldName: name,
+        fieldName: after.name,
         changeType: "unchanged",
-        versionA: previousField,
-        versionB: currentField,
+        versionA: before,
+        versionB: after,
       });
     }
   }

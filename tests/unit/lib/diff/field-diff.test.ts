@@ -401,3 +401,39 @@ describe("summarizeChanges", () => {
     );
   });
 });
+
+describe("rename identity (fields pair by row id, then by name)", () => {
+  it("reads a field renamed under the same id as one modified field with a name change", () => {
+    const previous = [makeField({ id: "row-1", name: "email" })];
+    const current = [makeField({ id: "row-1", name: "mail" })];
+
+    const changes = computeFieldDiff(previous, current);
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0].type).toBe("modified");
+    expect(changes[0].fieldName).toBe("mail");
+    expect(changes[0].details.changedProperties).toEqual(["name"]);
+    const modified = computeDiffResult(previous, current, 1, 2).fields[0];
+    expect(modified.changeType).toBe("modified");
+    expect(modified.changedProperties).toEqual([{ property: "name", category: "field", before: "email", after: "mail" }]);
+  });
+
+  it("pairs a renamed field by id even when another field now takes its old name", () => {
+    const previous = [makeField({ id: "row-1", name: "email" })];
+    const current = [makeField({ id: "row-2", name: "email" }), makeField({ id: "row-1", name: "mail" })];
+
+    const diff = computeDiffResult(previous, current, 1, 2);
+
+    expect(diff.summary).toEqual({ added: 1, removed: 0, modified: 1, unchanged: 0 });
+    expect(diff.fields.find((f) => f.changeType === "added")?.fieldName).toBe("email");
+  });
+
+  it("falls back to the name when ids are empty or differ", () => {
+    const previous = [makeField({ id: "", name: "email" })];
+    const current = [makeField({ id: "", name: "email", description: "changed" })];
+    expect(computeFieldDiff(previous, current)[0].details.changedProperties).toEqual(["description"]);
+
+    const reid = computeFieldDiff([makeField({ id: "row-1", name: "email" })], [makeField({ id: "row-9", name: "email" })]);
+    expect(reid).toEqual([]);
+  });
+});
