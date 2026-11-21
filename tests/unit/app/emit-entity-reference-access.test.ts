@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   prisma: {
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     field: { findMany: vi.fn() },
-    entityVersion: { findUnique: vi.fn() },
+    entityVersion: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
   },
 }));
 

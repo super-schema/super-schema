@@ -6,6 +6,7 @@
  * unlinked), and an id is never taken from the client. Only `dictionaryEntryName` is read; a client-sent `dictionaryEntryId` is ignored.
  */
 
+import { numberNewFields } from "@/lib/entity-versioning/field-numbers";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CreateFieldInput } from "@/app/(dashboard)/schemas/[domainSlug]/actions";
 import { mapFieldCreateInput } from "@/lib/entity-field-input";
@@ -42,7 +43,9 @@ export async function dictionaryLinkedFieldCreates(
   fields: readonly CreateFieldInput[],
 ): Promise<Prisma.FieldCreateWithoutEntityInput[]> {
   const ids = await dictionaryEntryIdsByName(db, tenantId, requestedDictionaryNames(fields));
-  return fields.map((field, index) => {
+  // Created in one statement: every field gets its Protobuf number here, so a field without one never takes a number another field of
+  // the batch states (the database trigger numbers rows one by one and would not see the later rows).
+  return numberNewFields(fields).map((field, index) => {
     const data = mapFieldCreateInput(field, index);
     const name = typeof field.dictionaryEntryName === "string" ? field.dictionaryEntryName.trim() : "";
     const id = name ? ids.get(name) : undefined;

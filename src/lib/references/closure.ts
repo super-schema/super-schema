@@ -2,7 +2,8 @@ import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { ok, type Result } from "@/types/result";
 import type { PrismaEntityInput, PrismaFieldInput } from "@/lib/compiler/compiler.service";
 import { sanitizeIdentifier } from "@/lib/compiler/typespec-generator";
-import { formatVersionLabel, parseVersionLabel, storedVersionWhere } from "@/lib/entity-versioning/version-math";
+import { compareVersions, formatVersionLabel, parseVersionLabel, storedVersionWhere } from "@/lib/entity-versioning/version-math";
+import { protobufReserved, type ProtobufReserved } from "@/lib/entity-versioning/field-numbers";
 import { readEntitySnapshot, withoutSchemaVersions, type EntitySnapshot } from "@/lib/entity-versioning/entity-snapshot";
 import { loadEntityApiOperations } from "@/lib/api-operations/load-entity-operations";
 import { primitiveTypeSpecScalar } from "@/lib/api-operations/to-typespec";
@@ -40,6 +41,12 @@ export type ClosureEntity = {
    * qualified model. A name that resolved to nothing (or to several entities equally well) is absent.
    */
   operationTypes?: Record<string, string>;
+  /**
+   * Field numbers and names an earlier version of the entity used that its fields here no longer hold (versions up to the one used; every
+   * version for a draft source). The Protobuf target declares them `reserved`. Loaded only on request (`opts.protobufReserved`); absent
+   * when there are none.
+   */
+  protobufReserved?: ProtobufReserved;
 };
 
 export type ClosureError =
@@ -496,7 +503,13 @@ export async function loadReferenceClosure(
   tenantId: string,
   rootEntityId: string,
   mode: ResolveMode,
-  opts?: { maxEntities?: number; rootAtDraft?: boolean; reader?: ClosureReader }
+  opts?: {
+    maxEntities?: number;
+    rootAtDraft?: boolean;
+    reader?: ClosureReader;
+    /** Read the members' version history for `protobufReserved` (only a Protobuf emission needs it). */
+    protobufReserved?: boolean;
+  }
 ): Promise<Result<ReferenceClosure, ClosureError>> {
   const limit = opts?.maxEntities ?? DEFAULT_MAX_CLOSURE_ENTITIES;
   // Fail closed: Prisma reads `where: { tenantId: undefined }` as "no filter", i.e. every tenant. A caller without a tenant gets the
@@ -753,6 +766,8 @@ export async function loadReferenceClosure(
     if (legacy.has(entity.entityId)) notes.push(`${entity.ref.entity} ${entity.version ?? ""}: metadata read from the live row: published before snapshots.`.replace("  ", " "));
   }
 
+  if (opts?.protobufReserved) await attachProtobufReserved(db, entities);
+
   const labels = new Map(entities.map((e) => [e.entityId, qualifiedName(e.ref)]));
   return ok({
     root: entities[0],
@@ -762,6 +777,25 @@ export async function loadReferenceClosure(
     upgrades,
     notes,
   });
+}
+
+/**
+ * Sets `protobufReserved` on every member: what its earlier versions numbered or named that its fields here no longer hold. A published or
+ * pinned member counts the versions up to the one used, a draft member every version.
+ */
+async function attachProtobufReserved(db: DbClient, entities: ClosureEntity[]): Promise<void> {
+  if (entities.length === 0) return;
+  const versions = await db.entityVersion.findMany({
+    where: { entityId: { in: entities.map((e) => e.entityId) } },
+    select: { entityId: true, major: true, minor: true, patch: true, stage: true, fieldSnapshot: true },
+  });
+  for (const entity of entities) {
+    const used = entity.version ? parseVersionLabel(entity.version) : undefined;
+    const upTo = used?.success ? used.data : undefined;
+    const earlier = versions.filter((v) => v.entityId === entity.entityId && (upTo === undefined || compareVersions(v, upTo) <= 0));
+    const reserved = protobufReserved(earlier, entity.fields as ReadonlyArray<{ name: string; fieldNumber?: number | null }>);
+    if (reserved.numbers.length > 0 || reserved.names.length > 0) entity.protobufReserved = reserved;
+  }
 }
 
 /**

@@ -18,6 +18,8 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => [{ ...entityRow, latestVersionId: null, domain: { id: "d1", name: "Sales", slug: "sales" }, product: null }]),
     },
     field: { findMany: vi.fn(async () => []) },
+    // The Protobuf target reads the version history for reserved field numbers.
+    entityVersion: { findMany: vi.fn(async () => []) },
   },
 }));
 

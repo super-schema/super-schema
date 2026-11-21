@@ -85,7 +85,7 @@ export async function emitTargetsForEntity(
   let closure: ReferenceClosure | undefined;
   let refusal: ServiceError | undefined;
   if (targets.some((target) => target.closureEmission)) {
-    const loaded = await loadReferenceClosure(db, entity.tenantId, entity.id, mode, { reader });
+    const loaded = await loadReferenceClosure(db, entity.tenantId, entity.id, mode, { reader, protobufReserved: targets.some((target) => target.key === "protobuf") });
     if (loaded.success) closure = loaded.data;
     else refusal = closureFailure(loaded.error);
   }

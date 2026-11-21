@@ -457,6 +457,18 @@ export function injectProtobufFieldNumbers(
   return `${before}${body}${after}`;
 }
 
+/**
+ * Put `@reserve(...)` on `model <modelName>` for the numbers and names an earlier version used that no field holds now, so the Protobuf
+ * message declares them `reserved` and nothing can reuse them. The decorator goes on the line before the model, at its indentation.
+ */
+export function injectProtobufReserved(source: string, modelName: string, reserved: { numbers: readonly number[]; names: readonly string[] } | undefined): string {
+  if (!reserved || (reserved.numbers.length === 0 && reserved.names.length === 0)) return source;
+  const header = new RegExp(`^([ \\t]*)model\\s+${escapeRegExp(modelName)}(?![A-Za-z0-9_])`, "m").exec(source);
+  if (!header) return source;
+  const args = [...reserved.numbers.map(String), ...reserved.names.map((n) => `"${n.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)].join(", ");
+  return `${source.slice(0, header.index)}${header[1]}@reserve(${args})\n${source.slice(header.index)}`;
+}
+
 export interface EmittedFile {
   relativePath: string;
   content: string;

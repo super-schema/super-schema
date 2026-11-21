@@ -62,6 +62,7 @@ import {
   escapeTypeSpecString,
   findOverlongName,
   injectProtobufFieldNumbers,
+  injectProtobufReserved,
   overlongNameMessage,
   resolveEmittableTarget,
   runTypeSpecEmitterWithWarnings,
@@ -369,8 +370,10 @@ function standalonePlan(closure: Closure, model: SuperSchemaModel, key: string):
   const built = buildSourceForTarget(model, key);
   const warnings = [...built.warnings, ...danglingReferenceWarnings(model, key)];
   const entityId = closure.entities[0].entityId;
+  // Numbers and names an earlier version used are declared reserved, so a deleted field's number can never come back.
+  const source = key === "protobuf" ? injectProtobufReserved(built.source, sanitizeIdentifier(model.entity.name), closure.entities[0].protobufReserved) : built.source;
   return {
-    source: built.source,
+    source,
     options: buildEmitterOptions(key, "entity"),
     warnings,
     errors: built.errors,
@@ -662,6 +665,8 @@ function protobufPlan(
   // does), then number every entity's fields.
   let body = projectTypeSpecSourceForProtobuf(generated.source);
   for (const p of places) body = injectProtobufFieldNumbers(body, p.modelName, generated.fields.get(p.entityId) ?? p.model.fields);
+  // Numbers and names an earlier version used are declared reserved, so a deleted field's number can never come back.
+  for (const p of places) body = injectProtobufReserved(body, p.modelName, closure.entities.find((e) => e.entityId === p.entityId)?.protobufReserved);
 
   const groupsOfPackages = placesByNamespace(places);
   const packageOf = (namespace: string): string => stripRoot(namespace);

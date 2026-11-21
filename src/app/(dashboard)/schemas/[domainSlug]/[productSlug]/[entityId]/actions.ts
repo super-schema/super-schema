@@ -40,6 +40,7 @@ import type { ParsedTypeSpecModel } from "@/lib/compiler/typespec-parser";
 import { entityModelOf } from "@/lib/typespec-sync/entity-model";
 import { unwritableFieldTypes } from "@/lib/typespec-sync/field-types";
 import { draftReferencedEntities, draftReferenceRefusal } from "@/lib/entity-versioning/schema-version-publishability";
+import { retiredNumberHolder, retiredNumberMessage } from "@/lib/entity-versioning/field-numbers";
 import { evaluateSchemaVersionCompatibility } from "@/services/schema-compatibility.service";
 import { incompatibilityMessage } from "@/lib/compatibility";
 import { getActiveTenantId } from "@/lib/active-tenant";
@@ -164,6 +165,13 @@ async function fieldHoldingSlug(entityId: string, name: string, exceptFieldId?: 
   }
 }
 
+/** The refusal for an explicit field number a frozen version gave to another field, or null. */
+async function retiredFieldNumberRefusal(entityId: string, number: number, field: { id?: string; name: string }): Promise<string | null> {
+  const versions = await prisma.entityVersion.findMany({ where: { entityId }, select: { major: true, minor: true, patch: true, stage: true, fieldSnapshot: true } });
+  const holder = retiredNumberHolder(versions, number, field);
+  return holder ? retiredNumberMessage(number, holder) : null;
+}
+
 export async function addFieldAction(
   entityId: string,
   name: string,
@@ -212,24 +220,9 @@ export async function addFieldAction(
       return { error: FOREIGN_REFERENCE_MESSAGE, code: "VALIDATION_ERROR" as const };
     }
 
-    // Auto-assign field number if not provided
-    let assignedFieldNumber = opts?.fieldNumber ?? null;
-    if (assignedFieldNumber == null) {
-      const maxFieldNumber = await prisma.field.findFirst({
-        where: { entityId, fieldNumber: { not: null } },
-        orderBy: { fieldNumber: "desc" },
-        select: { fieldNumber: true },
-      });
-      if (maxFieldNumber?.fieldNumber != null) {
-        assignedFieldNumber = maxFieldNumber.fieldNumber + 1;
-      } else {
-        // Fall back to sortOrder + 1 if no field numbers exist
-        assignedFieldNumber = (maxField ? maxField.sortOrder + 1 : 0) + 1;
-      }
-    }
-
-    if (opts?.fieldNumber == null && assignedFieldNumber >= 19000 && assignedFieldNumber <= 19999) assignedFieldNumber = 20000;
-    // Validate field number uniqueness
+    // A field added without a number gets one from the database (superschema_next_field_number): past every number a field holds or a
+    // version froze, so a deleted field's number is never handed out again.
+    const assignedFieldNumber = opts?.fieldNumber ?? null;
     if (assignedFieldNumber != null) {
       const conflict = await prisma.field.findFirst({
         where: { entityId, fieldNumber: assignedFieldNumber },
@@ -238,6 +231,8 @@ export async function addFieldAction(
       if (conflict) {
         return { error: `Field number ${assignedFieldNumber} is already assigned to field '${conflict.name}'` };
       }
+      const retired = await retiredFieldNumberRefusal(entityId, assignedFieldNumber, { name: fieldName.name });
+      if (retired) return { error: retired, code: "VALIDATION_ERROR" as const };
     }
 
     const normalizedDocumentation = normalizeFieldDocumentation({ description: opts?.description, decorators: opts?.decorators });
@@ -398,6 +393,10 @@ export async function updateFieldAction(
       });
       if (conflict) {
         return { error: `Field number ${fieldNumber} is already assigned to field '${conflict.name}'` };
+      }
+      if (fieldNumber !== existing.fieldNumber) {
+        const retired = await retiredFieldNumberRefusal(existing.entityId, fieldNumber, { id: existing.id, name: typeof rest.name === "string" ? rest.name : existing.name });
+        if (retired) return { error: retired, code: "VALIDATION_ERROR" as const };
       }
     }
 
@@ -1192,12 +1191,7 @@ async function applyTypeSpecFields(
     const maxSort = existingFields.reduce((max, f) => Math.max(max, f.sortOrder), -1);
     let nextSort = maxSort + 1;
 
-    // Get max field number for new fields
-    const maxFieldNum = existingFields.reduce(
-      (max, f) => Math.max(max, f.fieldNumber ?? 0),
-      0
-    );
-    let nextFieldNum = maxFieldNum + 1;
+    // New fields get their Protobuf number from the database (superschema_next_field_number), past every number a version froze.
 
     for (const pf of parsedFields) {
       const existing = existingByName.get(pf.name);
@@ -1249,7 +1243,6 @@ async function applyTypeSpecFields(
                 sortOrder: nextSort++,
                 nullable: merged.nullable,
                 isKey: pf.isKey,
-                fieldNumber: nextFieldNum++,
                 description: (pf.decorators.doc as string) ?? "",
                 classification,
                 decorators: decoratorsJson as Prisma.InputJsonValue,
@@ -1863,7 +1856,10 @@ async function generateSchema(entityId: string, target: string, opts: { mode?: R
         // entity itself are not in the result (publish the entity first to include them), exactly like its referenced entities.
         const { closureFailure, describeResolution, emitClosureTarget } = await import("@/lib/emission/closure-generation");
         const tenantId = await getActiveTenantId();
-        const loaded = await loadReferenceClosure(prisma, tenantId, entityId, mode, { reader: entityReader(access.principal.assignments) });
+        const loaded = await loadReferenceClosure(prisma, tenantId, entityId, mode, {
+          reader: entityReader(access.principal.assignments),
+          protobufReserved: targetDefinition.key === "protobuf",
+        });
         if (!loaded.success) {
           // A name frozen in a published or pinned member is not a question (a pick cannot change a published version): it is the refusal.
           if (loaded.error.code === "AMBIGUOUS_REFERENCE" && !loaded.error.frozen) {
