@@ -10,7 +10,9 @@ import type { EntityPin, EventVersionSummary } from "@/lib/events/types";
 import { importAsyncApi, previewAsyncApiImport, type AsyncApiImportInput, type AsyncApiImportPreview } from "@/services/events/asyncapi-import.service";
 import { setEventLifecycle, type EventLifecycleView } from "@/services/events/event-lifecycle.service";
 import { emitEventDocumentPreview, emitEventDraft, emitEventStoredVersion, type EventEmission } from "@/services/events/event-emit.service";
-import { listEventVersions, previewEventPublish, publishEvent } from "@/services/events/event-publish.service";
+import { listEventVersions, previewEventPublish, promoteEvent, publishEvent } from "@/services/events/event-publish.service";
+import { runAfterResponse } from "@/lib/after-response";
+import { notifyReleaseApprovalRequested, notifyVersionReleased } from "@/services/notification.triggers";
 import { createEvent, deleteEvent, renameEvent, updateEventCompatibility, updateEventDocument, type EventDetail } from "@/services/events/event.service";
 import type { CompatibilityMode } from "@/lib/compatibility/types";
 import {
@@ -179,6 +181,27 @@ export async function publishEventAction(eventId: string, productId: string, inp
  */
 export async function setEventLifecycleAction(eventId: string, productId: string, input: unknown): Promise<ActionResult<EventLifecycleView>> {
   return mutation("setEventLifecycleAction", "event.publish", productId, (ctx) => setEventLifecycle(eventId, productId, input, ctx));
+}
+
+/**
+ * Releases the event's open snapshot (promote). A MAJOR release on a policy that requires approval answers GOVERNANCE_REQUIRED with the request's id
+ * in `details.requestId` (opened by this call when none existed; the stewards are told after the answer), GOVERNANCE_REJECTED when it was rejected.
+ * A released version tells the tenant's endpoints after the answer (`schema.version.released`, and `schema.breaking_change` for a MAJOR one).
+ */
+export async function promoteEventAction(eventId: string, productId: string): Promise<ActionResult<EventVersionSummary>> {
+  return mutation("promoteEventAction", "event.publish", productId, async (ctx) => {
+    const res = await promoteEvent(eventId, productId, ctx);
+    if (res.success) {
+      runAfterResponse("Version released notification", () => notifyVersionReleased("EVENT", res.data.id, ctx));
+    } else {
+      const details = res.error.details as { requestId?: string | null; created?: boolean } | undefined;
+      if (details?.requestId && details.created) {
+        const requestId = details.requestId;
+        runAfterResponse("Release approval request notification", () => notifyReleaseApprovalRequested(requestId, ctx));
+      }
+    }
+    return res;
+  });
 }
 
 /** The published versions of the event, newest first. */

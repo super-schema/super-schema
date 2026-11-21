@@ -39,6 +39,7 @@ import { auditedWrite } from "./audited";
 import { emitResolved, withInternalKeys, type EmitDeps } from "./event-emit.service";
 import { gatherPublishFacts, parseFrozenTraits, type PublishFacts } from "./event-publish-facts";
 import { entityReader } from "@/lib/access/entity-reader";
+import { releaseApproval, openReleaseRequestFor, type ReleaseCandidate } from "@/services/release-governance.service";
 import { validateDocumentRefs } from "./event.service";
 import { eventRenderShare, loadEventSnapshot, resolveEventSnapshot, type EventSnapshot } from "./event-snapshot";
 import { isConcurrentWriteFailure } from "./publish-concurrency";
@@ -403,7 +404,10 @@ export async function promoteEvent(eventId: string, productId: string, ctx: Serv
   });
   if (!seen.success) return seen;
 
-  return auditedWrite({
+  // Set inside the transaction when a MAJOR release has no governance request yet: the transaction writes nothing before that point, and the request
+  // is opened after it (openReleaseRequestFor), so a refused promote leaves no request behind.
+  let needsRequest = null as ReleaseCandidate | null; // assigned inside the transaction callback, which the control flow does not see
+  const written = await auditedWrite({
     action: "PROMOTE_VERSION", entityType: "EventSpec", entityId: eventId, userId: ctx.userId,
     run: async () => {
       try {
@@ -438,6 +442,28 @@ export async function promoteEvent(eventId: string, productId: string, ctx: Serv
             const plan = planPromote({ ...state, snapshotReferences: refs.data.snapshots, changedReferences: refs.data.changed });
             if (!plan.success) return plan;
 
+            // The MAJOR gate (G8), read under the lock (src/services/release-governance.service.ts): an approval that counts is recorded on the release.
+            const snapshotRow = await tx.eventSpecVersion.findUniqueOrThrow({
+              where: { id: plan.data.snapshotId },
+              select: { id: true, sequence: true, major: true, minor: true, patch: true, changeKind: true, publishedAt: true, compatReport: true },
+            });
+            const owner = await tx.eventSpec.findUniqueOrThrow({ where: { id: eventId }, select: { name: true, domainId: true, product: { select: { domainId: true } } } });
+            const candidate: ReleaseCandidate = {
+              subject: { kind: "EVENT", id: eventId },
+              name: owner.name,
+              tenantId: fresh.data.event.tenantId,
+              domainId: owner.domainId ?? owner.product?.domainId ?? null,
+              snapshot: snapshotRow,
+              reasons: reasonsOf(snapshotRow.compatReport),
+              requestedBy: ctx.userId,
+            };
+            const approval = await releaseApproval(tx, candidate);
+            if (approval.kind === "REFUSED") return err(approval.error);
+            if (approval.kind === "NEEDS_REQUEST") {
+              needsRequest = candidate;
+              return err({ code: "GOVERNANCE_REQUIRED", message: "A governance request is needed for this release." });
+            }
+
             const stored = await tx.eventSpecVersion.findUniqueOrThrow({ where: { id: plan.data.snapshotId }, select: { document: true, resolvedSpec: true } });
             const document = withInfoVersion(stored.document, plan.data.label);
             if (!document) return err({ code: "DATA_CORRUPT", message: `The stored document of v${formatVersionLabel(open!, "SNAPSHOT")} is invalid` });
@@ -453,6 +479,7 @@ export async function promoteEvent(eventId: string, productId: string, ctx: Serv
                 releasedById: ctx.userId,
                 document,
                 ...(resolvedSpec ? { resolvedSpec } : {}),
+                ...(approval.requestId ? { governanceRequestId: approval.requestId } : {}),
               },
             });
             if (updated.count !== 1) return versionsMovedErr();
@@ -469,6 +496,14 @@ export async function promoteEvent(eventId: string, productId: string, ctx: Serv
       }
     },
   });
+  if (needsRequest) return openReleaseRequestFor(ctx.prisma, needsRequest);
+  return written;
+}
+
+/** The bump reasons a version recorded at publish (`compatReport.reasons`). */
+function reasonsOf(compatReport: unknown): string[] {
+  const reasons = isJsonObject(compatReport) ? compatReport.reasons : undefined;
+  return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === "string") : [];
 }
 
 /** Stored versions: the open snapshot first, then the releases, newest first. */

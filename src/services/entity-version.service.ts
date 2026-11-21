@@ -66,6 +66,7 @@ import {
 } from "@/lib/entity-versioning/referenced-versions";
 import type { ReferenceClosure } from "@/lib/references/closure";
 import { ServiceErrorRejection } from "@/services/scoped-create.service";
+import { openReleaseRequestFor, releaseApproval, type ReleaseCandidate } from "@/services/release-governance.service";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -629,6 +630,8 @@ async function snapshotReferences(
 export async function promoteEntityVersion(entityId: string, ctx: ServiceContext): Promise<Result<EntityVersionSummary>> {
   const db = ctx.prisma;
   const reader = entityReader(ctx.assignments);
+  // Set inside the transaction when a MAJOR release has no governance request yet: the transaction is rolled back, then the request is opened.
+  let needsRequest = null as ReleaseCandidate | null; // assigned inside the transaction callback, which the control flow does not see
   try {
     // The snapshot the caller is promoting, as it is now (no lock): a save that lands before the lock below changes it.
     const seen = await db.entityVersion.findFirst({
@@ -675,6 +678,30 @@ export async function promoteEntityVersion(entityId: string, ctx: ServiceContext
             const plan = planPromote({ ...state.data, draftDirty, snapshotReferences: refs.snapshots, changedReferences: refs.changed });
             if (!plan.success) throw new ServiceErrorRejection(plan.error);
 
+            // The MAJOR gate (G8), read under the lock: an approval that counts is recorded on the release. Without one, nothing is written: the
+            // request is opened after the rollback (openReleaseRequestFor), so a refused promote leaves no request for a snapshot it could not release.
+            const snapshotRow = await tx.entityVersion.findUniqueOrThrow({
+              where: { id: plan.data.snapshotId },
+              select: { id: true, sequence: true, major: true, minor: true, patch: true, changeKind: true, publishedAt: true },
+            });
+            const reasons = analyzePublish(state.data).reasons;
+            const place = await tx.entity.findUniqueOrThrow({ where: { id: entityId }, select: { domainId: true, product: { select: { domainId: true } } } });
+            const candidate: ReleaseCandidate = {
+              subject: { kind: "ENTITY", id: entityId },
+              name: state.data.entity.name,
+              tenantId: state.data.tenantId,
+              domainId: place.domainId ?? place.product?.domainId ?? null,
+              snapshot: snapshotRow,
+              reasons,
+              requestedBy: ctx.userId,
+            };
+            const approval = await releaseApproval(tx, candidate);
+            if (approval.kind === "REFUSED") throw new ServiceErrorRejection(approval.error);
+            if (approval.kind === "NEEDS_REQUEST") {
+              needsRequest = candidate;
+              throw new ServiceErrorRejection({ code: "GOVERNANCE_REQUIRED", message: "A governance request is needed for this release." });
+            }
+
             const releasedRecord = refs.releasedRecord;
             const updated = await tx.entityVersion.updateMany({
               where: { id: plan.data.snapshotId, entityId, stage: "SNAPSHOT" },
@@ -682,14 +709,13 @@ export async function promoteEntityVersion(entityId: string, ctx: ServiceContext
                 stage: "RELEASED",
                 releasedAt: new Date(),
                 releasedById: ctx.userId,
-                ...(releasedRecord
-                  ? {
-                      compatReport: {
-                        ...(isJsonObject(refs.compatReport) ? refs.compatReport : {}),
-                        ...referencedVersionsReport(releasedRecord),
-                      } as unknown as Prisma.InputJsonValue,
-                    }
-                  : {}),
+                // Why this release is what it is (the bump reasons): what the release notifications and the dependents tell people.
+                compatReport: {
+                  ...(isJsonObject(refs.compatReport) ? refs.compatReport : {}),
+                  ...(releasedRecord ? referencedVersionsReport(releasedRecord) : {}),
+                  reasons,
+                } as unknown as Prisma.InputJsonValue,
+                ...(approval.requestId ? { governanceRequestId: approval.requestId } : {}),
               },
             });
             if (updated.count !== 1) throw new ServiceErrorRejection(VERSIONS_MOVED);
@@ -702,6 +728,7 @@ export async function promoteEntityVersion(entityId: string, ctx: ServiceContext
     });
     return ok(toSummary(promoted));
   } catch (e: unknown) {
+    if (needsRequest) return openReleaseRequestFor(db, needsRequest);
     return failure(e, "Promote failed");
   }
 }

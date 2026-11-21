@@ -15,12 +15,15 @@
  * event (or the other way round).
  */
 
-import { can, type ActionId, type ResourceRef } from "@/lib/access";
+import { can, roleAtLeast, type ActionId, type ResourceRef } from "@/lib/access";
 import { isServiceUserId } from "@/lib/access/api-key";
 import { loadActorAssignments } from "@/lib/access/granter";
 import { prisma } from "@/lib/db";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { createNotification } from "@/services/notification.service";
+import { findPinnedDependents } from "@/services/schema-dependents.service";
 import { dispatchEvent } from "@/services/webhook.service";
+import { ROLE_HIERARCHY } from "@/types/schemas/rbac";
 import type { CreateNotificationInput, EntityRef } from "@/types/schemas/notification";
 import type { WebhookPayload } from "@/types/schemas/webhook";
 import type { ServiceContext } from "@/types/service-context";
@@ -29,13 +32,33 @@ import type { ServiceContext } from "@/types/service-context";
 // Shared steps
 // ---------------------------------------------------------------------------
 
+const PLACE_SELECT = { tenantId: true, domainId: true, productId: true, product: { select: { domainId: true } } } as const;
+
+/** A row's place: its tenant, domain (a product-level row takes its product's domain) and product. */
+function placeOfRow(row: { tenantId: string; domainId: string | null; productId: string | null; product: { domainId: string | null } | null }): ResourceRef {
+  return { tenantId: row.tenantId, domainId: row.domainId ?? row.product?.domainId ?? null, productId: row.productId ?? null };
+}
+
 /** Where the entity lives (tenant, domain, product), or null when there is no such entity. */
 async function placeOfEntity(entityId: string): Promise<ResourceRef | null> {
-  const row = await prisma.entity.findUnique({
-    where: { id: entityId },
-    select: { tenantId: true, domainId: true, productId: true, product: { select: { domainId: true } } },
+  const row = await prisma.entity.findUnique({ where: { id: entityId }, select: PLACE_SELECT });
+  return row ? placeOfRow(row) : null;
+}
+
+/** Where the event lives, or null when there is no such event. */
+async function placeOfEvent(eventId: string): Promise<ResourceRef | null> {
+  const row = await prisma.eventSpec.findUnique({ where: { id: eventId }, select: PLACE_SELECT });
+  return row ? placeOfRow(row) : null;
+}
+
+/** The users who hold a steward's role or above in the tenant (or platform-wide): the candidates to decide a request, the requester left out. */
+async function stewardUserIdsOf(tenantId: string, requesterId: string): Promise<string[]> {
+  const roles = ROLE_HIERARCHY.filter((role) => roleAtLeast(role, "STEWARD"));
+  const rows = await prisma.userRole.findMany({
+    where: { role: { in: [...roles] }, OR: [{ tenantId }, { scopeKey: "G" }] },
+    select: { userId: true },
   });
-  return row ? { tenantId: row.tenantId, domainId: row.domainId ?? row.product?.domainId ?? null, productId: row.productId ?? null } : null;
+  return [...new Set(rows.map((row) => row.userId))].filter((userId) => userId !== requesterId);
 }
 
 /** The users among `userIds` whose roles let them do `action` on `place`. A user who does not exist, is disabled or holds no such role is not one. */
@@ -84,17 +107,21 @@ async function sendEvent(payload: WebhookPayload, label: string): Promise<void> 
 // Governance — Approval Request
 // ---------------------------------------------------------------------------
 
-/** A breaking change needs a decision: the stewards who may decide it (`governance.decide` over the entity) hear of it, and the event is dispatched. */
+/**
+ * A breaking change needs a decision: the stewards who may decide it (`governance.decide` over the entity, or over the event for an EVENT request)
+ * hear of it, and the event is dispatched.
+ */
 export async function notifyGovernanceApprovalRequest(
   entityId: string,
   entityName: string,
   version: string,
   _domainId: string,
   stewardUserIds: string[],
-  ctx: ServiceContext
+  ctx: ServiceContext,
+  subjectKind: "ENTITY" | "EVENT" = "ENTITY"
 ): Promise<void> {
   try {
-    const place = await placeOfEntity(entityId);
+    const place = subjectKind === "EVENT" ? await placeOfEvent(entityId) : await placeOfEntity(entityId);
     if (!place) return;
 
     await notifyUsers(
@@ -115,7 +142,7 @@ export async function notifyGovernanceApprovalRequest(
       {
         event: "governance.request.created",
         timestamp: new Date().toISOString(),
-        data: { tenantId: place.tenantId, entityId, entityName, version },
+        data: { tenantId: place.tenantId, entityId, entityName, version, subjectKind },
       },
       "Governance approval request webhook"
     );
@@ -263,6 +290,184 @@ export async function notifyEmissionComplete(
       "Failed to send emission complete notification:",
       error
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Release — a version was released, and what pins the one it replaces (G9)
+// ---------------------------------------------------------------------------
+
+/** What a release says about itself, read from the released row: the same for an entity version and an event version. */
+export interface ReleaseFacts {
+  kind: "ENTITY" | "EVENT";
+  /** The entity or event spec. */
+  id: string;
+  name: string;
+  tenantId: string;
+  /** "1.2.0". */
+  label: string;
+  changeKind: string;
+  /** The bump reasons recorded at the release (why it is MAJOR, MINOR or PATCH). */
+  reasons: string[];
+  /** Who is told in the app: an entity's owner; null for an event (it has no owner, its publisher is the releaser). */
+  ownerId: string | null;
+  place: ResourceRef;
+}
+
+/** The reasons a version recorded, bounded: a webhook payload stays small. */
+const MAX_REASONS = 20;
+const reasonsOf = (compatReport: unknown): string[] => {
+  const reasons = compatReport !== null && typeof compatReport === "object" ? (compatReport as { reasons?: unknown }).reasons : undefined;
+  return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === "string").slice(0, MAX_REASONS) : [];
+};
+
+/** The release a version row describes, or null when there is none. Reads the row only: nothing is written. */
+export async function loadReleaseFacts(kind: "ENTITY" | "EVENT", versionId: string): Promise<ReleaseFacts | null> {
+  if (kind === "ENTITY") {
+    const row = await prisma.entityVersion.findUnique({
+      where: { id: versionId },
+      select: {
+        major: true, minor: true, patch: true, changeKind: true, compatReport: true,
+        entity: { select: { id: true, name: true, tenantId: true, ownerId: true, domainId: true, productId: true, product: { select: { domainId: true } } } },
+      },
+    });
+    if (!row) return null;
+    return {
+      kind, id: row.entity.id, name: row.entity.name, tenantId: row.entity.tenantId, label: formatVersionLabel(row),
+      changeKind: row.changeKind, reasons: reasonsOf(row.compatReport), ownerId: row.entity.ownerId, place: placeOfRow(row.entity),
+    };
+  }
+  const row = await prisma.eventSpecVersion.findUnique({
+    where: { id: versionId },
+    select: {
+      major: true, minor: true, patch: true, changeKind: true, compatReport: true,
+      eventSpec: { select: { id: true, name: true, tenantId: true, domainId: true, productId: true, product: { select: { domainId: true } } } },
+    },
+  });
+  if (!row) return null;
+  return {
+    kind, id: row.eventSpec.id, name: row.eventSpec.name, tenantId: row.eventSpec.tenantId, label: formatVersionLabel(row),
+    changeKind: row.changeKind, reasons: reasonsOf(row.compatReport), ownerId: null, place: placeOfRow(row.eventSpec),
+  };
+}
+
+/** The webhook data every release event carries. */
+const releaseData = (release: ReleaseFacts) => ({
+  tenantId: release.tenantId,
+  kind: release.kind === "ENTITY" ? "entity" : "event",
+  id: release.id,
+  name: release.name,
+  version: release.label,
+  changeKind: release.changeKind,
+  reasons: release.reasons,
+});
+
+/**
+ * A version was released (promoted). Dispatched: `schema.version.released` for every release, and `schema.breaking_change` on top of it for a MAJOR
+ * one. The entity's owner is told in the app (VERSION_RELEASED) unless they made the release; the pinned dependents of the entity are told
+ * (`notifyDependentsOutdated`). Called after the release is committed; never throws.
+ */
+export async function notifyVersionReleased(kind: "ENTITY" | "EVENT", versionId: string, ctx: ServiceContext): Promise<void> {
+  try {
+    const release = await loadReleaseFacts(kind, versionId);
+    if (!release) return;
+    const timestamp = new Date().toISOString();
+
+    await sendEvent({ event: "schema.version.released", timestamp, data: releaseData(release) }, "Version released webhook");
+    if (release.changeKind === "MAJOR") {
+      await sendEvent({ event: "schema.breaking_change", timestamp, data: releaseData(release) }, "Breaking change webhook");
+    }
+
+    if (release.ownerId) {
+      await notifyUsers(
+        release.ownerId === ctx.userId ? [] : [release.ownerId],
+        "entity.read",
+        release.place,
+        {
+          type: "VERSION_RELEASED",
+          title: `${release.name} v${release.label} released (${release.changeKind})`,
+          body: `${release.name} v${release.label} was released as a ${release.changeKind} change.`,
+          entityRef: { entityId: release.id, versionId: release.label },
+        },
+        ctx,
+        "Version released notification"
+      );
+    }
+
+    if (kind === "ENTITY") await notifyDependentsOutdated(release, versionId, ctx);
+  } catch (error) {
+    console.error("Failed to send version released notifications:", error);
+  }
+}
+
+/**
+ * The entity's pinned dependents (their current release pins an older version of it) hear that a newer one was released: an in-app
+ * DEPENDENCY_OUTDATED to each owner (a trait has none), and `schema.dependency.outdated` for each, to the endpoints of the tenant.
+ */
+async function notifyDependentsOutdated(release: ReleaseFacts, releasedVersionId: string, ctx: ServiceContext): Promise<void> {
+  const dependents = await findPinnedDependents(prisma, { kind: "ENTITY", id: release.id, tenantId: release.tenantId }, { excludeVersionId: releasedVersionId });
+  for (const dependent of dependents) {
+    await sendEvent(
+      {
+        event: "schema.dependency.outdated",
+        timestamp: new Date().toISOString(),
+        data: {
+          tenantId: release.tenantId,
+          entityId: release.id,
+          entityName: release.name,
+          version: release.label,
+          changeKind: release.changeKind,
+          dependentKind: dependent.kind.toLowerCase(),
+          dependentId: dependent.id,
+          dependentName: dependent.name,
+          pinnedVersion: dependent.pinnedVersion,
+        },
+      },
+      "Dependency outdated webhook"
+    );
+    if (!dependent.ownerId || dependent.kind === "TRAIT") continue;
+    const place = dependent.kind === "EVENT" ? await placeOfEvent(dependent.id) : await placeOfEntity(dependent.id);
+    if (!place) continue;
+    await notifyUsers(
+      [dependent.ownerId],
+      dependent.kind === "EVENT" ? "event.read" : "entity.read",
+      place,
+      {
+        type: "DEPENDENCY_OUTDATED",
+        title: `${release.name} v${release.label} released (${release.changeKind}); ${dependent.name} pins v${dependent.pinnedVersion}`,
+        body: `${dependent.name} pins ${release.name} v${dependent.pinnedVersion}. Save and promote it against v${release.label} to pick up the change.`,
+        entityRef: { entityId: dependent.id },
+      },
+      ctx,
+      "Dependency outdated notification"
+    );
+  }
+}
+
+/**
+ * A MAJOR release is waiting for a decision: the stewards who may decide it hear of it (the requester is left out). Called after the promote refused
+ * it, once the request is committed. The label is the snapshot's version, read from its row.
+ */
+export async function notifyReleaseApprovalRequested(requestId: string, ctx: ServiceContext): Promise<void> {
+  try {
+    const request = await prisma.governanceRequest.findUnique({
+      where: { id: requestId },
+      select: { entityId: true, entityName: true, versionId: true, subjectKind: true, requestedBy: true },
+    });
+    if (!request) return;
+    const kind = request.subjectKind === "EVENT" ? "EVENT" : "ENTITY";
+    const sequence = Number(request.versionId);
+    const snapshot =
+      kind === "EVENT"
+        ? await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: request.entityId, sequence }, select: { major: true, minor: true, patch: true } })
+        : await prisma.entityVersion.findFirst({ where: { entityId: request.entityId, sequence }, select: { major: true, minor: true, patch: true } });
+    const place = kind === "EVENT" ? await placeOfEvent(request.entityId) : await placeOfEntity(request.entityId);
+    if (!place) return;
+    const stewards = await stewardUserIdsOf(place.tenantId, request.requestedBy);
+    const label = snapshot ? formatVersionLabel(snapshot) : String(request.versionId ?? "");
+    await notifyGovernanceApprovalRequest(request.entityId, request.entityName, label, "", stewards, ctx, kind);
+  } catch (error) {
+    console.error("Failed to send release approval request notifications:", error);
   }
 }
 

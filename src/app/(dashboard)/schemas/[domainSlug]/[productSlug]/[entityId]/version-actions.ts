@@ -2,10 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { contextOf, failureOf, guardSubject, unexpectedFailure } from "@/lib/action-context";
-import { compareEntityVersions, listEntityVersions, previewPublish, publishEntity } from "@/services/entity-version.service";
+import { compareEntityVersions, listEntityVersions, previewPublish, promoteEntityVersion, publishEntity } from "@/services/entity-version.service";
 import { setVersionDeprecation } from "@/services/version-lifecycle.service";
 import { needsReferenceOf, type PublishAnalysis, type PublishBlocker, type PublishNeedsReference } from "@/lib/entity-versioning/publish-plan";
 import { isBumpKind, MAX_CHANGE_SUMMARY, type EntityVersionComparison, type EntityVersionSummary, type PublishInput } from "@/lib/entity-versioning/types";
+import { runAfterResponse } from "@/lib/after-response";
+import { notifyReleaseApprovalRequested, notifyVersionReleased } from "@/services/notification.triggers";
 
 /**
  * Every action here addresses an entity by a bare id from the client and the services trust it, so the guard comes first
@@ -58,6 +60,33 @@ export async function publishEntityAction(
     return { success: true, version: res.data };
   } catch (e: unknown) {
     return { ...unexpectedFailure("publishEntityAction", e) };
+  }
+}
+
+/**
+ * Releases the open snapshot (promote). A MAJOR release on a policy that requires approval answers GOVERNANCE_REQUIRED with the request's id
+ * (`requestId`): the request is opened by this call when none existed (the stewards are told after the answer), and the release happens once it is
+ * approved. A rejected one answers GOVERNANCE_REJECTED. A released version tells the owner and the pinned dependents (after the answer).
+ */
+export async function promoteEntityVersionAction(
+  entityId: string
+): Promise<{ success: true; version: EntityVersionSummary } | { error: string; code?: string; requestId?: string }> {
+  try {
+    const access = await guardSubject("entity.publish", { kind: "entity", id: entityId }, { label: "Entity" });
+    if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
+    const ctx = contextOf(access.principal);
+    const res = await promoteEntityVersion(entityId, ctx);
+    if (!res.success) {
+      const details = res.error.details as { requestId?: string | null; created?: boolean } | undefined;
+      const requestId = details?.requestId ?? undefined;
+      if (requestId && details?.created) runAfterResponse("Release approval request notification", () => notifyReleaseApprovalRequested(requestId, ctx));
+      return { ...failureOf(res.error, "promoteEntityVersionAction"), ...(requestId ? { requestId } : {}) };
+    }
+    revalidatePath("/schemas");
+    runAfterResponse("Version released notification", () => notifyVersionReleased("ENTITY", res.data.id, ctx));
+    return { success: true, version: res.data };
+  } catch (e: unknown) {
+    return { ...unexpectedFailure("promoteEntityVersionAction", e) };
   }
 }
 

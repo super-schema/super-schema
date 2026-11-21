@@ -41,11 +41,13 @@ export interface GovernanceContext {
   tenantId?: string;
 }
 
-/** Whether the entity a request is about belongs to the tenant. */
-async function entityInTenant(entityId: string, tenantId: string): Promise<boolean> {
-  const row = await prisma.entity.findFirst({ where: { id: entityId, tenantId }, select: { id: true } });
-  return row !== null;
-}
+/** What a request is about: an entity, or an event spec (an EVENT request keeps the event's id in `entityId`). */
+type Subject = { kind: "ENTITY" | "EVENT"; id: string };
+const subjectOf = (request: { entityId: string; subjectKind?: string | null }): Subject => ({
+  kind: request.subjectKind === "EVENT" ? "EVENT" : "ENTITY",
+  id: request.entityId,
+});
+const subjectKey = (subject: Subject): string => `${subject.kind}:${subject.id}`;
 
 /**
  * Where the entity a request is about lives (its tenant, domain and product), or null when there is no such entity, or, with a `tenantId`, when
@@ -55,6 +57,16 @@ async function entityInTenant(entityId: string, tenantId: string): Promise<boole
 async function entityPlace(entityId: string, tenantId: string | undefined): Promise<ResourceRef | null> {
   const row = await prisma.entity.findFirst({
     where: tenantId === undefined ? { id: entityId } : { id: entityId, tenantId },
+    select: PLACE_SELECT,
+  });
+  return row ? placeOf(row) : null;
+}
+
+/** Where the subject of a request lives: its entity, or its event spec (same place rules, same tenant rule). */
+async function subjectPlace(subject: Subject, tenantId: string | undefined): Promise<ResourceRef | null> {
+  if (subject.kind === "ENTITY") return entityPlace(subject.id, tenantId);
+  const row = await prisma.eventSpec.findFirst({
+    where: tenantId === undefined ? { id: subject.id } : { id: subject.id, tenantId },
     select: PLACE_SELECT,
   });
   return row ? placeOf(row) : null;
@@ -72,6 +84,8 @@ function toGovernanceRequest(row: {
   id: string;
   entityId: string;
   entityName: string;
+  subjectKind?: string;
+  eventSpecId?: string | null;
   domainId: string | null;
   versionId: string | null;
   changeType: string;
@@ -86,6 +100,8 @@ function toGovernanceRequest(row: {
     id: row.id,
     entityId: row.entityId,
     entityName: row.entityName,
+    subjectKind: row.subjectKind === "EVENT" ? "EVENT" : "ENTITY",
+    eventSpecId: row.eventSpecId ?? null,
     domainId: row.domainId ?? undefined,
     versionId: row.versionId ? Number(row.versionId) : 0,
     changeType: row.changeType,
@@ -179,9 +195,9 @@ async function decide(
   const request = await prisma.governanceRequest.findUnique({
     where: { id: requestId },
   });
-  // Where the request's entity lives decides who may see and decide it: a request of another tenant, one whose entity is gone and one nothing of the
-  // caller's covers all read as missing; one the caller sees but may not decide (below a steward there) is a generic refusal.
-  const place = request ? await entityPlace(request.entityId, ctx.tenantId) : null;
+  // Where the request's subject lives (its entity, or its event) decides who may see and decide it: a request of another tenant, one whose subject is
+  // gone and one nothing of the caller's covers all read as missing; one the caller sees but may not decide (below a steward there) is a generic refusal.
+  const place = request ? await subjectPlace(subjectOf(request), ctx.tenantId) : null;
   const assignments = [...(ctx.assignments ?? [])];
   if (!request || !place || effectiveRole(assignments, place) === null) {
     return err({
@@ -192,6 +208,14 @@ async function decide(
   }
   if (!can(assignments, "governance.decide", place)) {
     return err({ code: "FORBIDDEN", message: "You do not have permission to do this" });
+  }
+  // The one who asked for a release cannot approve it: another steward decides, unless the caller administers the tenant.
+  if (decision === "APPROVE" && request.requestedBy === ctx.userId && !can(assignments, "tenant.admin", place)) {
+    return err({
+      code: "FORBIDDEN",
+      message: "You cannot approve a request you made; another steward has to decide it",
+      suggestedFix: "Ask a steward (or a tenant administrator) to approve it.",
+    });
   }
 
   const notPending = (status: string): Result<GovernanceApproval> =>
@@ -252,11 +276,14 @@ export async function rejectRequest(
  */
 export async function countPendingRequests(tenantId?: string): Promise<number> {
   if (tenantId === undefined) return prisma.governanceRequest.count({ where: { status: "PENDING" } });
-  // ONE counting query in the database: a request has no foreign key to its entity, so the join is a subquery. (It used to read every PENDING
-  // request of all tenants into memory and filter them there: unbounded on a large install.)
+  // ONE counting query in the database: a request has no foreign key to its subject, so the join is a subquery per subject kind. (It used to read
+  // every PENDING request of all tenants into memory and filter them there: unbounded on a large install.)
   const rows = await prisma.$queryRaw<Array<{ n: number }>>`
     SELECT COUNT(*)::int AS n FROM "governance_requests" r
-    WHERE r."status" = 'PENDING' AND EXISTS (SELECT 1 FROM "entities" e WHERE e."id" = r."entityId" AND e."tenantId" = ${tenantId})`;
+    WHERE r."status" = 'PENDING' AND (
+      (r."subjectKind" = 'ENTITY' AND EXISTS (SELECT 1 FROM "entities" e WHERE e."id" = r."entityId" AND e."tenantId" = ${tenantId}))
+      OR (r."subjectKind" = 'EVENT' AND EXISTS (SELECT 1 FROM "event_specs" s WHERE s."id" = r."entityId" AND s."tenantId" = ${tenantId}))
+    )`;
   return Number(rows[0]?.n ?? 0);
 }
 
@@ -313,20 +340,26 @@ export async function getAllRequests(tenantId?: string, visible?: (place: Resour
   });
   if (tenantId === undefined) return ok(rows.map(toGovernanceRequest));
 
-  const entities = await prisma.entity.findMany({
-    where: { tenantId, id: { in: [...new Set(rows.map((row) => row.entityId))] } },
-    select: { id: true, ...PLACE_SELECT },
-  });
-  // The requests of entities of the tenant; with `visible`, only those whose entity the caller may read (a domain- or product-scoped caller is not
-  // told the requests, entity names and impact reports of domains their roles do not cover).
-  const visibleEntities = entities.filter((entity) => visible === undefined || visible(placeOf(entity)));
-  const inTenant = new Set(visibleEntities.map((entity) => entity.id));
-  const decidable = new Set(visibleEntities.filter((entity) => mayDecide !== undefined && mayDecide(placeOf(entity))).map((entity) => entity.id));
+  const entityIds = [...new Set(rows.filter((row) => subjectOf(row).kind === "ENTITY").map((row) => row.entityId))];
+  const eventIds = [...new Set(rows.filter((row) => subjectOf(row).kind === "EVENT").map((row) => row.entityId))];
+  const [entities, events] = await Promise.all([
+    entityIds.length > 0 ? prisma.entity.findMany({ where: { tenantId, id: { in: entityIds } }, select: { id: true, ...PLACE_SELECT } }) : [],
+    eventIds.length > 0 ? prisma.eventSpec.findMany({ where: { tenantId, id: { in: eventIds } }, select: { id: true, ...PLACE_SELECT } }) : [],
+  ]);
+  const subjects = [
+    ...entities.map((row) => ({ subject: { kind: "ENTITY" as const, id: row.id }, place: placeOf(row) })),
+    ...events.map((row) => ({ subject: { kind: "EVENT" as const, id: row.id }, place: placeOf(row) })),
+  ];
+  // The requests of subjects of the tenant; with `visible`, only those whose subject the caller may read (a domain- or product-scoped caller is not
+  // told the requests, names and impact reports of domains their roles do not cover).
+  const visibleSubjects = subjects.filter(({ place }) => visible === undefined || visible(place));
+  const inTenant = new Set(visibleSubjects.map(({ subject }) => subjectKey(subject)));
+  const decidable = new Set(visibleSubjects.filter(({ place }) => mayDecide !== undefined && mayDecide(place)).map(({ subject }) => subjectKey(subject)));
   return ok(
     rows
-      .filter((row) => inTenant.has(row.entityId))
+      .filter((row) => inTenant.has(subjectKey(subjectOf(row))))
       .map(toGovernanceRequest)
-      .map((request) => (decidable.has(request.entityId) ? request : withoutOwnerEmails(request)))
+      .map((request) => (decidable.has(subjectKey(subjectOf(request))) ? request : withoutOwnerEmails(request)))
   );
 }
 
@@ -340,7 +373,7 @@ export async function getRequest(
   const request = await prisma.governanceRequest.findUnique({
     where: { id: requestId },
   });
-  if (!request || (tenantId !== undefined && !(await entityInTenant(request.entityId, tenantId)))) {
+  if (!request || (tenantId !== undefined && !(await subjectPlace(subjectOf(request), tenantId)))) {
     return err({
       code: "NOT_FOUND",
       message: `Governance request "${requestId}" not found`,
@@ -360,6 +393,40 @@ export async function getApprovalsForRequest(
   });
   return ok(rows.map(toGovernanceApproval));
 }
+
+/**
+ * The PENDING request a MAJOR release of an entity or event waits on (the release gate, src/services/release-governance.service.ts). It is
+ * created once per snapshot save: `versionId` is the snapshot's sequence, which a re-save keeps.
+ */
+export async function openReleaseRequest(input: {
+  subject: Subject;
+  subjectName: string;
+  domainId: string | null;
+  versionSequence: number;
+  severity: "high" | "critical";
+  impactReport: ImpactReport;
+  requestedBy: string;
+}): Promise<GovernanceRequest> {
+  const row = await prisma.governanceRequest.create({
+    data: {
+      entityId: input.subject.id,
+      entityName: input.subjectName,
+      subjectKind: input.subject.kind,
+      eventSpecId: input.subject.kind === "EVENT" ? input.subject.id : null,
+      domainId: input.domainId,
+      versionId: String(input.versionSequence),
+      changeType: "breaking",
+      severity: input.severity,
+      status: "PENDING",
+      impactReport: input.impactReport as unknown as Prisma.InputJsonValue,
+      requestedBy: input.requestedBy,
+    },
+  });
+  return toGovernanceRequest(row);
+}
+
+/** What a request is about: an entity or an event spec, by id. */
+export type GovernanceSubject = Subject;
 
 // ---------------------------------------------------------------------------
 // Emission Gate
