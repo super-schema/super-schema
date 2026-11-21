@@ -44,6 +44,8 @@ export interface EventPageData {
   initialVersion: string | null;
   /** The event's own compatibility mode (null = inherit) and what applies to it now; the Versions tab shows the control. */
   compatibility?: { own: CompatibilityMode | null; effective: string };
+  /** The event a deprecation names as its replacement, when the caller may read it (name and link). */
+  replacementEvent?: { id: string; name: string; href: string } | null;
 }
 
 /**
@@ -119,6 +121,18 @@ export async function loadEventPage(params: {
     ...operationTraits.map((t) => libraryOption(t, "OPERATION")),
   ];
   const listHref = assetHref({ kind: "events", domainSlug: route.domain.slug, productSlug: route.product.slug });
+  // The replacement a deprecation names: shown by name and linked, only when the caller may read it (otherwise nothing is said of it).
+  const replacementId = detail.data.deprecation?.replacementEventId;
+  const replacementRow = replacementId
+    ? await prisma.eventSpec.findFirst({
+        where: { id: replacementId, tenantId: route.tenantId },
+        select: { id: true, name: true, domainId: true, productId: true, domain: { select: { slug: true } }, product: { select: { slug: true } } },
+      })
+    : null;
+  const replacementEvent =
+    replacementRow?.domain && replacementRow.product && can(assignments, "event.read", { tenantId: route.tenantId, domainId: replacementRow.domainId, productId: replacementRow.productId })
+      ? { id: replacementRow.id, name: replacementRow.name, href: assetHref({ kind: "event", id: replacementRow.id, domainSlug: replacementRow.domain.slug, productSlug: replacementRow.product.slug }) }
+      : null;
   return {
     event: detail.data,
     eventAuthoring,
@@ -140,5 +154,6 @@ export async function loadEventPage(params: {
       own: isCompatibilityMode(row.compatibilityMode) ? row.compatibilityMode : null,
       effective: describeCompatibility(compatibilityPolicy ?? { mode: null, source: null }),
     },
+    replacementEvent,
   };
 }

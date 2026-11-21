@@ -281,7 +281,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
           )}
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
-          <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} />
+          <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} replacementName={data.replacementEvent?.name ?? null} />
           <PublishVersionButton
             subjectName={name} description="Publishing freezes the saved draft as an immutable version that other events can reference."
             loadPreview={loadPublishPreview} publish={publishDraft} disabled={publishBlockedReason !== null}
@@ -312,7 +312,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
       {deleteError && (
         <p data-testid="event-delete-error" role="alert" className="text-body-small text-destructive">{deleteError}</p>
       )}
-      <EventLifecycleBanner status={event.status} deprecation={event.deprecation} />
+      <EventLifecycleBanner status={event.status} deprecation={event.deprecation} replacement={data.replacementEvent ?? null} />
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as EventTab)} className="gap-4">
         <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`} className="w-full justify-start border-b border-border">
