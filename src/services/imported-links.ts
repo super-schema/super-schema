@@ -365,8 +365,7 @@ export async function cascadeScalarToFields(tx: Prisma.TransactionClient, args: 
 
 /**
  * A tenant-level enum's edit, followed by the fields of every domain of the tenant that see it: a domain's own enum of the same name
- * shadows it for that whole domain, a product's own enum for that product. Entities placed at the tenant level (no domain) are not
- * reached: their fields are re-derived when next saved.
+ * shadows it for that whole domain, a product's own enum for that product. Entities placed at the tenant level (no domain) follow it too.
  */
 export async function cascadeTenantEnumToFields(
   tx: Prisma.TransactionClient,
@@ -384,6 +383,8 @@ export async function cascadeTenantEnumToFields(
     const excludeProductIds = shadows.filter((s) => s.domainId === domain.id && s.productId !== null).map((s) => s.productId as string);
     updated += await cascadeEnumToFields(tx, { domainId: domain.id, excludeProductIds, enum: args.enum }, touchedEntities);
   }
+  // The tenant's own entities (no domain) see the tenant-level enum too; nothing can shadow it there.
+  updated += await cascadeEnumToFields(tx, { domainId: null, tenantId: args.tenantId, enum: args.enum }, touchedEntities);
   return updated;
 }
 
@@ -396,7 +397,9 @@ export async function cascadeTenantEnumToFields(
 export async function cascadeEnumToFields(
   tx: Prisma.TransactionClient,
   args: {
-    domainId: string;
+    /** null: the tenant's own entities (no domain), with `tenantId`. */
+    domainId: string | null;
+    tenantId?: string;
     productId?: string | null;
     /** Products whose own enum of the same name shadows this one (a tenant-level enum's cascade skips them). */
     excludeProductIds?: string[];
@@ -406,11 +409,13 @@ export async function cascadeEnumToFields(
   touchedEntities?: Set<string>,
 ): Promise<number> {
   const excluded = args.excludeProductIds?.length ? { NOT: { productId: { in: args.excludeProductIds } } } : {};
+  if (args.domainId === null && !args.tenantId) return 0;
+  const scope = args.domainId === null ? { tenantId: args.tenantId, domainId: null } : { domainId: args.domainId };
   const rows = await tx.field.findMany({
-    where: { entity: { domainId: args.domainId, ...(args.productId ? { productId: args.productId } : {}), ...excluded }, decorators: { path: ["enumName"], equals: args.enum.name } },
+    where: { entity: { ...scope, ...(args.productId ? { productId: args.productId } : {}), ...excluded }, decorators: { path: ["enumName"], equals: args.enum.name } },
     select: { id: true, name: true, entityId: true, type: true, classification: true, aliases: true, decorators: true },
   });
-  const derivation = rows.length > 0 ? await loadDerivationContextForDomain(args.domainId, tx) : null;
+  const derivation = rows.length === 0 ? null : args.domainId === null ? await loadDerivationContext(args.tenantId, tx) : await loadDerivationContextForDomain(args.domainId, tx);
   const descriptions = readValueDescriptions(args.enum.valueDescriptions);
   const kept = descriptions ? Object.fromEntries(Object.entries(descriptions).filter(([symbol]) => args.enum.values.includes(symbol))) : undefined;
   const touched = new Set<string>();
