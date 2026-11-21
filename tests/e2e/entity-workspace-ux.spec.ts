@@ -20,7 +20,7 @@ async function editDescription(page: Page, description: string) {
   await panel.getByRole("button", { name: "Add description...", exact: true }).click();
   await panel.getByRole("textbox", { name: "Field description", exact: true }).fill(description);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("workspace-draft-status")).toContainText("Unsaved field edits");
+  await expect(page.getByTestId("workspace-draft-status")).toContainText("Unsaved changes");
 }
 
 async function navigationState(page: Page) {
@@ -123,7 +123,7 @@ test.describe("Entity workspace UX", () => {
     await guard.getByRole("button", { name: "Discard and continue", exact: true }).click();
     await expect(guard).toBeHidden();
     await expect(page.getByTestId("field-edit-panel")).toBeHidden();
-    await expect(page.getByTestId("workspace-draft-status")).not.toContainText("Unsaved field edits");
+    await expect(page.getByTestId("workspace-draft-status")).not.toContainText("Unsaved changes");
   });
 
   test("all workspace views remain keyboard reachable at 900px", { tag: ["@regression"] }, async ({ authedPage: page, workspace }, testInfo) => {

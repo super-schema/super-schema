@@ -179,7 +179,7 @@ describe("entity workspace UX", () => {
   it("does not discard dirty edits when Escape is pressed", () => {
     mount(); dirty(); fireEvent.keyDown(window, { key: "Escape" });
     expect(mocks.discard).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
-    expect(screen.getByTestId("workspace-draft-status")).toHaveTextContent(/unsaved field edits/i);
+    expect(screen.getByTestId("workspace-draft-status")).toHaveTextContent(/unsaved changes/i);
   });
   it("keeps the guard and current view when saving fails", async () => {
     mocks.save.mockResolvedValue(false); mount(); dirty(); fireEvent.click(tab("versions"));
@@ -249,6 +249,6 @@ describe("entity workspace UX", () => {
     expect(screen.getByRole("textbox", { name: "Entity source" })).toHaveAttribute("readonly");
     expect(new URLSearchParams(window.location.search).get("keep")).toBe("1");
     expect(screen.getByTestId("entity-version-state")).toHaveTextContent(/draft.*unpublished/i);
-    expect(screen.getByTestId("workspace-draft-status")).toBeEmptyDOMElement(); dirty(); expect(screen.getByTestId("workspace-draft-status")).toHaveTextContent(/unsaved field edits/i);
+    expect(screen.getByTestId("workspace-draft-status")).toBeEmptyDOMElement(); dirty(); expect(screen.getByTestId("workspace-draft-status")).toHaveTextContent(/unsaved changes/i);
   });
 });

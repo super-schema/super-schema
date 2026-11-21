@@ -98,6 +98,11 @@ interface FieldQuickEditPanelProps {
    * for the target; the pick is saved with the panel's Save as a fully qualified reference. Without it `reference` is a plain type change.
    */
   referenceTargets?: PickableEntity[];
+  /**
+   * The host shows the unsaved state with Save and Discard (the entity workspace's status line), so the footer keeps only a save error.
+   * Without it the footer shows the unsaved state, Save and Discard itself.
+   */
+  actionsOutside?: boolean;
 }
 
 function fieldForm(field: FieldData) {
@@ -210,6 +215,7 @@ export function FieldQuickEditPanel({
   onSavingChange,
   fieldSaveRef,
   fieldDiscardRef,
+  actionsOutside = false,
   referenceTargets,
   policyContext,
   knownVersions,
@@ -764,7 +770,8 @@ export function FieldQuickEditPanel({
         />
       </div>
 
-      {/* Footer — Save/Discard when dirty, error indicator */}
+      {/* Footer — Save/Discard when dirty (unless the host shows them), error indicator */}
+      {(!actionsOutside || saveStatus === "error") && (
       <div className="border-t border-border/50 px-space-4 py-space-2">
         {saveStatus === "error" && (
           <span
@@ -775,7 +782,7 @@ export function FieldQuickEditPanel({
             {saveError ?? "Save failed. Please try again."}
           </span>
         )}
-        {saveStatus === "saving" && (
+        {saveStatus === "saving" && !actionsOutside && (
           <span
             role="status"
             className="flex items-center gap-1 text-body-small text-muted-foreground animate-pulse"
@@ -784,7 +791,7 @@ export function FieldQuickEditPanel({
             Saving&hellip;
           </span>
         )}
-        {isDirty && !justSaved && saveStatus !== "saving" && !isReadOnly && (
+        {isDirty && !justSaved && saveStatus !== "saving" && !isReadOnly && !actionsOutside && (
           <div className="flex items-center gap-2">
             <span className="text-body-small text-warning flex-1">
               Unsaved changes
@@ -809,6 +816,7 @@ export function FieldQuickEditPanel({
           </div>
         )}
       </div>
+      )}
       <Dialog open={discardOpen} onOpenChange={setDiscardOpen}>
         <DialogContent initialFocus={discardCancelRef}>
           <DialogHeader>

@@ -104,6 +104,7 @@ export function RightPanelRouter({
             onSavingChange={onSavingChange}
             fieldSaveRef={fieldSaveRef}
             fieldDiscardRef={fieldDiscardRef}
+            actionsOutside
             referenceTargets={referenceTargets}
             policyContext={policyContext} knownVersions={knownVersions}
           />

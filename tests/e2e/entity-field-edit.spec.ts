@@ -84,13 +84,13 @@ test.describe("entity field edit through the tenant-guarded actions", () => {
     await panel.getByRole("button", { name: "Add description..." }).click();
     await panel.getByPlaceholder("Add description...").fill(description);
     await page.keyboard.press("Enter");
-    await expect(panel.getByText("Unsaved changes")).toBeVisible();
+    await expect(page.getByTestId("workspace-draft-status")).toHaveText("Unsaved changes");
 
-    await panel.getByTestId("field-save-btn").click();
+    await page.getByTestId("field-save-btn").click();
 
     // Success state: the header flash, the Save bar gone, no error toast.
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-    await expect(panel.getByTestId("field-save-btn")).toHaveCount(0);
+    await expect(page.getByTestId("field-save-btn")).toHaveCount(0);
     await expect(errorToast(page)).toHaveCount(0);
 
     // Persisted: a fresh load of the page shows the description on the field row.

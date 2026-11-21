@@ -323,6 +323,9 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
   // Refs for keyboard shortcut save/discard delegation
   const fieldSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const fieldDiscardRef = useRef<(() => void) | null>(null);
+  // The status line's Discard asks first (the field panel shows no Save or Discard of its own here).
+  const [fieldDiscardOpen, setFieldDiscardOpen] = useState(false);
+  const fieldDiscardCancelRef = useRef<HTMLButtonElement>(null);
   const [pendingAction, setPendingAction] = useState<PendingLeave | null>(null);
   const [savingField, setSavingField] = useState(false);
   const [panelSaving, setPanelSaving] = useState(false);
@@ -868,6 +871,21 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
       onDiscardAndLeave={discardDrafts}
       onStay={() => { if (!fieldBusy && !savingDrafts) { pendingDecision?.stay(); setGuardError(null); } }}
     />
+    <Dialog open={fieldDiscardOpen} onOpenChange={setFieldDiscardOpen}>
+      <DialogContent initialFocus={fieldDiscardCancelRef}>
+        <DialogHeader>
+          <DialogTitle>Discard field edits?</DialogTitle>
+          <DialogDescription>Your unsaved changes to this field will be lost. The saved draft will remain unchanged.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button ref={fieldDiscardCancelRef} type="button" variant="outline" onClick={() => setFieldDiscardOpen(false)}>Keep editing</Button>
+          <Button type="button" variant="destructive" disabled={fieldBusy} data-testid="field-confirm-discard" onClick={() => {
+            if (!discardField()) toast.error("Could not discard the field edits. Try again.");
+            setFieldDiscardOpen(false);
+          }}>Discard changes</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <Dialog
       open={deleteConfirmOpen}
       disablePointerDismissal={isDeletingEntity}
@@ -926,9 +944,18 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
         </div>
       )}
 
-      <p role="status" aria-live="polite" data-testid="workspace-draft-status" className={fieldBusy || isFieldDirty ? "mb-space-4 text-body-small text-muted-foreground" : "sr-only"}>
-        {fieldBusy ? "Saving field edits…" : isFieldDirty ? "Unsaved field edits" : ""}
-      </p>
+      {/* Field panel edits: the unsaved state with Save and Discard (the panel itself shows only a save error). */}
+      <div className={fieldBusy || isFieldDirty ? "mb-space-4 flex items-center gap-space-2" : "sr-only"}>
+        <p role="status" aria-live="polite" data-testid="workspace-draft-status" className={fieldBusy ? "text-body-small text-muted-foreground animate-pulse" : "text-body-small text-warning"}>
+          {fieldBusy ? "Saving…" : isFieldDirty ? "Unsaved changes" : ""}
+        </p>
+        {isFieldDirty && !fieldBusy && !readOnly_ && (
+          <>
+            <Button type="button" variant="ghost" size="sm" className="h-8 text-body-small" data-testid="field-discard-btn" onClick={() => setFieldDiscardOpen(true)}>Discard</Button>
+            <Button type="button" size="sm" className="h-8 text-body-small" data-testid="field-save-btn" onClick={() => { void saveField(); }}>Save</Button>
+          </>
+        )}
+      </div>
 
       {/* Inline entity metadata */}
       <InlineEntityMeta

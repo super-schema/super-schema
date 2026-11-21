@@ -220,8 +220,8 @@ test.describe("Governance and Alerts", () => {
     await panel.getByPlaceholder("Add description...").fill("The key of the ledger entry");
     await page.keyboard.press("Enter");
     // The Save bar goes at once; the server's answer is what says the field is stored (a load before it would read the old field).
-    await afterServerAction(page, () => panel.getByTestId("field-save-btn").click(), { body: "The key of the ledger entry" });
-    await expect(panel.getByTestId("field-save-btn")).toHaveCount(0);
+    await afterServerAction(page, () => page.getByTestId("field-save-btn").click(), { body: "The key of the ledger entry" });
+    await expect(page.getByTestId("field-save-btn")).toHaveCount(0);
 
     await openEntityPage(page, ledger.url, ledger.name);
     await expect(tab).toHaveText("Alerts");
