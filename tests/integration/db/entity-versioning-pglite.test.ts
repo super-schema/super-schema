@@ -508,6 +508,29 @@ describe("entity snapshots and promotion (service, PGlite)", () => {
     expect(compared.diff.fields.filter((f) => f.changeType === "added").map((f) => f.fieldName)).toHaveLength(1);
   }, 120_000);
 
+  it("deprecates a released version (sunset, reason), lists it, warns where it is pinned, and withdraws it", async () => {
+    const sc = await scope();
+    const address = await sc.entity("Address");
+    unwrap(await publishEntity(address.id, {}, ctx));
+    unwrap(await promoteEntityVersion(address.id, ctx));
+    const { setVersionDeprecation } = await import("@/services/version-lifecycle.service");
+    const { previewPublish } = await import("@/services/entity-version.service");
+    unwrap(await setVersionDeprecation(address.id, "1.0.0", { sunset: "2099-01-31", reason: "Use 2.x" }, ctx));
+    expect(codeOf(await setVersionDeprecation(address.id, "1.0.0_snapshot", { }, ctx))).toBe("VALIDATION_ERROR");
+    expect(codeOf(await setVersionDeprecation(address.id, "9.0.0", {}, ctx))).toBe("NOT_FOUND");
+    expect(codeOf(await setVersionDeprecation(address.id, "1.0.0", { sunset: "soon" }, ctx))).toBe("VALIDATION_ERROR");
+    const [listed] = unwrap(await listEntityVersions(address.id, ctx));
+    expect(listed.deprecation).toMatchObject({ sunset: "2099-01-31", reason: "Use 2.x" });
+
+    const order = await sc.entity("Order");
+    await sc.reference(order.id, "address", address);
+    const preview = unwrap(await previewPublish(order.id, ctx));
+    expect(preview.warnings).toEqual(expect.arrayContaining([{ kind: "DEPRECATED_REFERENCE", message: "Address v1.0.0 is deprecated (sunset 2099-01-31): Use 2.x. Pin a newer version." }]));
+
+    unwrap(await setVersionDeprecation(address.id, "1.0.0", null, ctx));
+    expect(unwrap(await listEntityVersions(address.id, ctx))[0].deprecation).toBeUndefined();
+  }, 120_000);
+
   it("save → save → promote yields one RELEASED 1.0.0 and no snapshot", async () => {
     const sc = await scope();
     const e = await sc.entity("Order");

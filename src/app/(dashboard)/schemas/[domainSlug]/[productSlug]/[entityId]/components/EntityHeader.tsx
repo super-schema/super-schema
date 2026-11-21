@@ -80,6 +80,7 @@ export function EntityHeader({
   const [depSince, setDepSince] = useState(new Date().toISOString().split("T")[0]);
   const [depReplacementEntityId, setDepReplacementEntityId] = useState("");
   const [depMigrationNotes, setDepMigrationNotes] = useState("");
+  const [depSunset, setDepSunset] = useState("");
 
   // Close status dropdown on click outside or Escape
   useEffect(() => {
@@ -121,6 +122,8 @@ export function EntityHeader({
         since: depSince,
         replacementEntityId: depReplacementEntityId || null,
         migrationNotes: depMigrationNotes || undefined,
+        // When consumers must have moved by (YYYY-MM-DD); shown in the banner and wherever the entity is pinned.
+        sunset: depSunset || undefined,
       },
     };
     onStatusChange("DEPRECATED", metadata);
@@ -266,6 +269,17 @@ export function EntityHeader({
                 data-testid="deprecation-since"
                 value={depSince}
                 onChange={(e) => setDepSince(e.target.value)}
+                className="h-8 text-body-small"
+              />
+            </div>
+            <div>
+              <label htmlFor="deprecation-sunset" className="text-caption text-muted-foreground mb-1 block">Sunset date (optional)</label>
+              <Input
+                id="deprecation-sunset"
+                type="date"
+                data-testid="deprecation-sunset"
+                value={depSunset}
+                onChange={(e) => setDepSunset(e.target.value)}
                 className="h-8 text-body-small"
               />
             </div>

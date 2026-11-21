@@ -5,6 +5,7 @@ import { GitCompare, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
 import { formatDateTime } from "@/lib/date-format";
 import type { EntityVersionComparison, EntityVersionSummary } from "@/lib/entity-versioning/types";
 import { CompatibilityBadge, CompatibilityReportView, rowsOf } from "@/components/custom/compatibility/CompatibilityReportView";
@@ -15,6 +16,38 @@ interface EntityVersionListProps {
   versions: EntityVersionSummary[];
   /** Compares two versions (from → to). Absent: no compare control. */
   onCompare?: (from: string, to: string) => Promise<{ success: true; comparison: EntityVersionComparison } | { error: string }>;
+  /** Deprecates a released version, or withdraws it (`input` null). Absent: no deprecation control (read-only viewers). */
+  onDeprecate?: (label: string, input: { sunset?: string; reason?: string } | null) => Promise<{ success: true } | { error: string }>;
+}
+
+/** Deprecate one released version: an optional sunset date and reason. */
+function DeprecateVersion({ label, onDeprecate, onDone }: { label: string; onDeprecate: NonNullable<EntityVersionListProps["onDeprecate"]>; onDone: () => void }) {
+  const [sunset, setSunset] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    setSaving(true);
+    const answer = await onDeprecate(label, { ...(sunset ? { sunset } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) });
+    setSaving(false);
+    if ("error" in answer) { setError(answer.error); return; }
+    onDone();
+  }
+  return (
+    <div className="mt-space-2 flex flex-wrap items-end gap-space-2" data-testid="version-deprecate-form">
+      <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+        Sunset date (optional)
+        <Input id={`version-sunset-${label}`} type="date" value={sunset} onChange={(e) => setSunset(e.target.value)} className="h-8 w-40" data-testid="version-sunset" />
+      </label>
+      <label className="flex min-w-0 flex-1 flex-col gap-1 text-caption text-muted-foreground">
+        Reason (optional)
+        <Input id={`version-reason-${label}`} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} className="h-8" data-testid="version-deprecate-reason" />
+      </label>
+      <Button type="button" size="sm" onClick={() => void save()} disabled={saving} data-testid="version-deprecate-save">Deprecate v{label}</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onDone} disabled={saving}>Cancel</Button>
+      {error && <p role="alert" className="w-full text-caption text-destructive">{error}</p>}
+    </div>
+  );
 }
 
 /** Compare any two versions: what changed field by field, and the bump that change carries. */
@@ -72,8 +105,9 @@ function CompareVersions({ versions, onCompare }: { versions: EntityVersionSumma
   );
 }
 
-export function EntityVersionList({ versions, onCompare }: EntityVersionListProps) {
+export function EntityVersionList({ versions, onCompare, onDeprecate }: EntityVersionListProps) {
   const [open, setOpen] = useState<string | null>(null);
+  const [deprecating, setDeprecating] = useState<string | null>(null);
   if (versions.length === 0) {
     return (
       <p className="text-body-small text-muted-foreground" data-testid="entity-version-list-empty">
@@ -105,12 +139,29 @@ export function EntityVersionList({ versions, onCompare }: EntityVersionListProp
                       {incompatible ? <CompatibilityBadge report={rows.find((r) => !r.report.compatible)!.report} /> : <CompatibilityBadge report={rows[0].report} />}
                     </button>
                   )}
+                  {v.deprecation && (
+                    <Badge variant="outline" data-testid="entity-version-deprecated" className="border-warning/40 text-warning" title={v.deprecation.reason}>
+                      Deprecated{v.deprecation.sunset ? ` · sunset ${v.deprecation.sunset}` : ""}
+                    </Badge>
+                  )}
                   {v.changeSummary && <span data-testid="entity-version-summary" className="truncate text-caption text-muted-foreground">{v.changeSummary}</span>}
+                  {onDeprecate && v.stage === "RELEASED" && (
+                    v.deprecation ? (
+                      <Button type="button" size="sm" variant="ghost" className="h-6 text-caption" data-testid="version-undeprecate" onClick={() => void onDeprecate(v.label, null)}>
+                        Withdraw deprecation
+                      </Button>
+                    ) : deprecating !== v.id && (
+                      <Button type="button" size="sm" variant="ghost" className="h-6 text-caption" data-testid="version-deprecate" onClick={() => setDeprecating(v.id)}>
+                        Deprecate
+                      </Button>
+                    )
+                  )}
                 </div>
                 <span className="shrink-0 text-caption text-muted-foreground">
                   {v.publishedByName ?? "Unknown"} · {formatDateTime(v.publishedAt)}
                 </span>
               </div>
+              {onDeprecate && deprecating === v.id && <DeprecateVersion label={v.label} onDeprecate={onDeprecate} onDone={() => setDeprecating(null)} />}
               {open === v.id && (
                 <div className="mt-space-2" data-testid="entity-version-compatibility">
                   <CompatibilityReportView policy={v.compatibility?.policy} rows={rows} />

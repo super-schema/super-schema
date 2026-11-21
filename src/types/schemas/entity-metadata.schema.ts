@@ -40,8 +40,16 @@ export const EntityMetadataSchema = z
         replacementEntityId: z.string().nullable().optional(),
         reason: z.string().optional(),
         migrationNotes: z.string().optional(),
+        /** The date (YYYY-MM-DD) after which the entity is retired: consumers must have moved by then. */
+        sunset: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       })
       .optional(),
+    /** Deprecated released versions, by label: written by the version lifecycle actions only (src/services/version-lifecycle.service.ts). */
+    versionDeprecations: z.record(z.string(), z.object({
+      deprecatedAt: z.string(),
+      sunset: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      reason: z.string().max(500).optional(),
+    })).optional(),
     custom: z.record(z.string(), z.unknown()).optional(),
     importedFrom: ImportedFromSchema.optional(),
     /**

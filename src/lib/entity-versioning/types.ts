@@ -44,6 +44,8 @@ export interface EntityVersionSummary {
   releasedAt: string | null;
   /** The format-native verdict the version was saved with (per target) and the policy; absent for versions saved before it was stored. */
   compatibility?: { formats: Record<string, CompatibilityReport>; policy?: EffectiveCompatibility };
+  /** Set when this released version is deprecated (entity metadata `versionDeprecations`). */
+  deprecation?: import("./version-lifecycle").VersionDeprecation;
 }
 
 /** Two stored versions of an entity compared field by field, with the bump the change between them carries. */

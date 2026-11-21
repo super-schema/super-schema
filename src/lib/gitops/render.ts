@@ -1,4 +1,6 @@
 import { internalKeySet } from "@/lib/metadata-attributes/emission";
+import { protobufReserved } from "@/lib/entity-versioning/field-numbers";
+import { compareVersions, parseVersionLabel } from "@/lib/entity-versioning/version-math";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
 import { readEntitySnapshot } from "@/lib/entity-versioning/entity-snapshot";
 import type { CanonicalDocument } from "./contracts";
@@ -175,6 +177,20 @@ export function frozenClosure(
   visit(root);
   const nodes = [...selected.values()].map((d) => member(d, all)),
     byId = new Map(nodes.map((n) => [n.entityId, n]));
+  // Field numbers and names an earlier version used stay reserved in Protobuf (as in database mode): every canonical version of the
+  // entity up to the one used.
+  for (const node of nodes) {
+    const doc = selected.get(node.entityId);
+    const used = doc?.version ? parseVersionLabel(doc.version) : undefined;
+    const earlier = all.flatMap((x) => {
+      if (x.kind !== "Entity" || x.id !== node.entityId || !x.version) return [];
+      const v = parseVersionLabel(x.version);
+      if (!v.success || (used?.success && compareVersions(v.data, used.data) > 0)) return [];
+      return [{ major: v.data.major, minor: v.data.minor, patch: v.data.patch, fieldSnapshot: x.spec.children.fields ?? [] }];
+    });
+    const reserved = protobufReserved(earlier, node.fields as ReadonlyArray<{ name: string; fieldNumber?: number | null }>);
+    if (reserved.numbers.length > 0 || reserved.names.length > 0) node.protobufReserved = reserved;
+  }
   const cycles: string[][] = [];
   let index = 0;
   const indexes = new Map<string, number>(),

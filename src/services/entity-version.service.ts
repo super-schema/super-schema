@@ -19,6 +19,7 @@
  * EntityVersionArtifact (14.5).
  */
 
+import { deprecatedPinNotice, readVersionDeprecations } from "@/lib/entity-versioning/version-lifecycle";
 import type { CompatibilityReport } from "@/lib/compatibility/types";
 import type { EntityVersionComparison } from "@/lib/entity-versioning/types";
 import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
@@ -287,7 +288,20 @@ async function loadPublishState(db: Db, entityId: string, reader: ClosureReader)
   // What the open snapshot references that was saved again since it was: something to save even with a clean draft.
   const changedReferences = openSnapshot ? (await snapshotReferences(db, openSnapshot.id, entity.tenantId)).changed : [];
 
+  // Pins of deprecated or retired entities, or of a deprecated version: shown in the publish dialog, never refused.
+  const pinnedIds = [...new Set(referencedVersions.map((r) => r.ref.entityId).filter((id): id is string => typeof id === "string"))];
+  const pinned = pinnedIds.length
+    ? await db.entity.findMany({ where: { id: { in: pinnedIds }, tenantId: entity.tenantId }, select: { id: true, name: true, status: true, metadata: true } })
+    : [];
+  const today = new Date().toISOString().slice(0, 10);
+  const pinNotices = referencedVersions.flatMap((r) => {
+    const target = pinned.find((p) => p.id === r.ref.entityId);
+    const notice = target ? deprecatedPinNotice({ entityName: target.name, version: r.version, status: target.status, metadata: target.metadata }, today) : null;
+    return notice ? [notice] : [];
+  });
+
   return ok({
+    pinNotices,
     closure: published.success ? published.data.closure : null,
     closureBlocker: published.success ? undefined : published.error,
     referencedVersions,
@@ -697,8 +711,9 @@ export async function listEntityVersions(
   entityId: string,
   ctx: ServiceContext
 ): Promise<Result<EntityVersionSummary[]>> {
-  const exists = await ctx.prisma.entity.findUnique({ where: { id: entityId }, select: { id: true } });
+  const exists = await ctx.prisma.entity.findUnique({ where: { id: entityId }, select: { id: true, metadata: true } });
   if (!exists) return entityNotFound(entityId);
+  const deprecations = readVersionDeprecations(exists.metadata);
   const rows = await ctx.prisma.entityVersion.findMany({
     where: { entityId },
     orderBy: { sequence: "desc" },
@@ -706,7 +721,11 @@ export async function listEntityVersions(
   });
   // Stable: releases keep their newest-first order behind the snapshot.
   const ordered = [...rows.filter((v) => v.stage === "SNAPSHOT"), ...rows.filter((v) => v.stage !== "SNAPSHOT")];
-  return ok(ordered.map(toSummary));
+  return ok(ordered.map((v) => {
+    const summary = toSummary(v);
+    const deprecation = v.stage === "RELEASED" ? deprecations[summary.label] : undefined;
+    return deprecation ? { ...summary, deprecation } : summary;
+  }));
 }
 
 /**

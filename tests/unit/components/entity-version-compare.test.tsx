@@ -46,3 +46,29 @@ describe("version history: compatibility and compare", () => {
     expect(screen.queryByTestId("version-compare")).toBeNull();
   });
 });
+
+describe("version history: deprecating a released version", () => {
+  it("deprecates with a sunset date and reason, shows the badge, and offers withdrawal", async () => {
+    const onDeprecate = vi.fn(async () => ({ success: true as const }));
+    render(<EntityVersionList versions={[summary("1.1.0"), summary("1.0.0", { deprecation: { deprecatedAt: "x", sunset: "2027-01-31", reason: "Use 1.1" } })]} onDeprecate={onDeprecate} />);
+    const [latest, old] = screen.getAllByTestId("entity-version-item");
+    expect(within(old).getByTestId("entity-version-deprecated")).toHaveTextContent("Deprecated · sunset 2027-01-31");
+    fireEvent.click(within(old).getByTestId("version-undeprecate"));
+    expect(onDeprecate).toHaveBeenCalledWith("1.0.0", null);
+
+    fireEvent.click(within(latest).getByTestId("version-deprecate"));
+    fireEvent.change(within(latest).getByTestId("version-sunset"), { target: { value: "2027-06-30" } });
+    fireEvent.change(within(latest).getByTestId("version-deprecate-reason"), { target: { value: "Moving to 2.x" } });
+    fireEvent.click(within(latest).getByTestId("version-deprecate-save"));
+    await waitFor(() => expect(onDeprecate).toHaveBeenCalledWith("1.1.0", { sunset: "2027-06-30", reason: "Moving to 2.x" }));
+    await waitFor(() => expect(within(latest).queryByTestId("version-deprecate-form")).toBeNull());
+  });
+
+  it("offers no deprecation control without the handler, and none on a snapshot", () => {
+    render(<EntityVersionList versions={[summary("1.1.0", { stage: "SNAPSHOT", label: "1.1.0_snapshot" }), summary("1.0.0")]} onDeprecate={vi.fn()} />);
+    expect(within(screen.getAllByTestId("entity-version-item")[0]).queryByTestId("version-deprecate")).toBeNull();
+    cleanup();
+    render(<EntityVersionList versions={[summary("1.0.0")]} />);
+    expect(screen.queryByTestId("version-deprecate")).toBeNull();
+  });
+});

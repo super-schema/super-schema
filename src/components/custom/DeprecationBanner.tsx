@@ -24,6 +24,7 @@ export function DeprecationBanner({ metadata, replacementEntity }: DeprecationBa
     replacementEntityId?: string;
     migrationNotes?: string;
     replacement?: string;
+    sunset?: string;
   };
 
   const since = deprecation.since || "unknown date";
@@ -44,6 +45,12 @@ export function DeprecationBanner({ metadata, replacementEntity }: DeprecationBa
         <span className="text-foreground">
           This entity is deprecated since <strong>{since}</strong>.
         </span>
+        {deprecation.sunset && (
+          <span className="text-foreground" data-testid="deprecation-sunset-notice">
+            {" "}{deprecation.sunset < new Date().toISOString().slice(0, 10) ? "Its sunset date " : "Sunset: "}
+            <strong>{deprecation.sunset}</strong>{deprecation.sunset < new Date().toISOString().slice(0, 10) ? " has passed." : "."}
+          </span>
+        )}
         {replId && (
           <span className="text-foreground">
             {" "}Replacement:{" "}

@@ -51,6 +51,8 @@ export interface PublishState {
    * JSON Schema targets that have published versions). Computed before the plan (it needs the emitters); absent when not computed.
    */
   formatCompatibility?: Record<string, CompatibilityReport>;
+  /** Pins of deprecated or retired entities, or of deprecated versions (one sentence each). */
+  pinNotices?: string[];
 }
 
 export type PublishBlocker =
@@ -104,7 +106,9 @@ export type PublishWarning =
   /** An advisory format-native check (no mode set) found the draft incompatible: shown, never refused, never forces the bump. */
   | { kind: "INCOMPATIBLE_FORMAT"; target: string; message: string }
   /** A target whose draft could not be generated, so its compatibility was not checked. */
-  | { kind: "FORMAT_NOT_CHECKED"; message: string };
+  | { kind: "FORMAT_NOT_CHECKED"; message: string }
+  /** The entity pins a deprecated or retired entity, or a deprecated version of one. */
+  | { kind: "DEPRECATED_REFERENCE"; message: string };
 
 export interface ReferencePin {
   entityId: string;
@@ -216,11 +220,14 @@ export function analyzePublish(state: PublishState): PublishAnalysis {
     }
   }
 
-  const warnings: PublishWarning[] = (state.unresolvedReferenceNames ?? []).map((entityName) => ({
-    kind: "UNRESOLVED_REFERENCE",
-    entityName,
-    message: `Reference "${entityName}" does not match any entity in this line; it will not be pinned.`,
-  }));
+  const warnings: PublishWarning[] = [
+    ...(state.unresolvedReferenceNames ?? []).map((entityName): PublishWarning => ({
+      kind: "UNRESOLVED_REFERENCE",
+      entityName,
+      message: `Reference "${entityName}" does not match any entity in this line; it will not be pinned.`,
+    })),
+    ...(state.pinNotices ?? []).map((message): PublishWarning => ({ kind: "DEPRECATED_REFERENCE", message })),
+  ];
 
   // The first save's label, as the plan writes it: the first release comes from promoting it.
   const initialLabel = formatVersionLabel(INITIAL_VERSION, "SNAPSHOT");

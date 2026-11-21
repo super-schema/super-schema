@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { contextOf, failureOf, guardSubject, unexpectedFailure } from "@/lib/action-context";
 import { compareEntityVersions, listEntityVersions, previewPublish, publishEntity } from "@/services/entity-version.service";
+import { setVersionDeprecation } from "@/services/version-lifecycle.service";
 import { needsReferenceOf, type PublishAnalysis, type PublishBlocker, type PublishNeedsReference } from "@/lib/entity-versioning/publish-plan";
 import { isBumpKind, MAX_CHANGE_SUMMARY, type EntityVersionComparison, type EntityVersionSummary, type PublishInput } from "@/lib/entity-versioning/types";
 
@@ -91,5 +92,28 @@ export async function compareEntityVersionsAction(
     return { success: true, comparison: res.data };
   } catch (e: unknown) {
     return { ...unexpectedFailure("compareEntityVersionsAction", e) };
+  }
+}
+
+/** Deprecates a released version (optional sunset date YYYY-MM-DD and reason), or withdraws its deprecation (`input` null). */
+export async function deprecateEntityVersionAction(
+  entityId: string,
+  label: string,
+  input: { sunset?: string; reason?: string } | null
+): Promise<{ success: true } | { error: string; code?: string }> {
+  if (typeof label !== "string" || !label.trim()) return { error: "A version is required", code: "VALIDATION_ERROR" };
+  if (input !== null && (typeof input !== "object" || (input.sunset !== undefined && typeof input.sunset !== "string") || (input.reason !== undefined && typeof input.reason !== "string"))) {
+    return { error: "Invalid deprecation", code: "VALIDATION_ERROR" };
+  }
+  try {
+    // A lifecycle change, like deprecating the entity itself.
+    const access = await guardSubject("entity.lifecycle", { kind: "entity", id: entityId }, { label: "Entity" });
+    if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
+    const res = await setVersionDeprecation(entityId, label, input, contextOf(access.principal));
+    if (!res.success) return { ...failureOf(res.error, "deprecateEntityVersionAction") };
+    revalidatePath("/schemas");
+    return { success: true };
+  } catch (e: unknown) {
+    return { ...unexpectedFailure("deprecateEntityVersionAction", e) };
   }
 }
