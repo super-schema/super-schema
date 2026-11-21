@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
     user: { findUnique: vi.fn() },
     entity: { findMany: vi.fn(), findUnique: vi.fn() },
     field: { findMany: vi.fn() },
-    entityVersion: { findUnique: vi.fn() },
+    entityVersion: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
   },
 }));
 // The tenant has no metadata attribute dictionary (emission unchanged); the stubbed client has no table for it.

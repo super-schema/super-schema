@@ -31,6 +31,8 @@ vi.mock("@/lib/db", () => ({
       count: vi.fn().mockResolvedValue(0),
     },
     domain: { count: vi.fn().mockResolvedValue(0) },
+    // The Protobuf target reads the version history for reserved field numbers.
+    entityVersion: { findMany: vi.fn().mockResolvedValue([]) },
     user: { count: vi.fn().mockResolvedValue(0) },
     emissionTargetStatus: { count: vi.fn().mockResolvedValue(0) },
     auditLog: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0) },
