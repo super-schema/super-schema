@@ -6,6 +6,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { checkCompatibility, isCompatibilityFormat, type CompatibilityMode, type CompatibilityReport } from "@/lib/compatibility";
 import { previousInGroup, schemaVersionBundle } from "@/lib/compatibility/schema-versions";
 import { PolicyTemplateSchema } from "@/types/schemas/domain-policy";
+import { entityPolicy } from "@/services/compatibility-policy.service";
 import type { SchemaVersion } from "@/types/schema-version";
 
 type Db = Pick<PrismaClient, "entity" | "entityVersion">;
@@ -18,8 +19,8 @@ export function domainCompatibilityMode(policyTemplate: unknown): CompatibilityM
 
 /**
  * The report for publishing `candidate` among `versions` (all stored versions of `target`), or null when the target has no
- * format-native rules or the candidate has no checkable files. Without a domain mode the check is advisory (BACKWARD, never
- * enforced). An enforced, incompatible report means the publish must be refused.
+ * format-native rules or the candidate has no checkable files. Without an effective mode (entity, product, domain or tenant) the check
+ * is advisory (BACKWARD, never enforced). An enforced, incompatible report means the publish must be refused.
  */
 export async function evaluateSchemaVersionCompatibility(
   db: Db,
@@ -29,8 +30,8 @@ export async function evaluateSchemaVersionCompatibility(
   if (!isCompatibilityFormat(target)) return null;
   const bundle = schemaVersionBundle(candidate, entityId);
   if (!bundle) return null;
-  const entity = await db.entity.findUnique({ where: { id: entityId }, select: { domain: { select: { policyTemplate: true } } } });
-  const configured = domainCompatibilityMode(entity?.domain?.policyTemplate);
+  // The effective mode: the entity's own, else its product's, domain's or tenant's (src/lib/compatibility/policy.ts).
+  const configured = (await entityPolicy(db as PrismaClient, entityId))?.mode ?? null;
   const sequences = [...new Set([candidate.entityVersion, ...versions.map((v) => v.entityVersion)])].filter((n) => Number.isInteger(n));
   const rows = sequences.length
     ? await db.entityVersion.findMany({ where: { entityId, sequence: { in: sequences } }, select: { sequence: true, major: true } })

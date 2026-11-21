@@ -60,6 +60,7 @@ export const ROW_FIELDS: Record<ObjectKind, readonly string[]> = {
     "engineeringLead",
     "manager",
     "teamEmails",
+    "compatibilityMode",
   ],
   Entity: [
     "id",
@@ -86,6 +87,7 @@ export const ROW_FIELDS: Record<ObjectKind, readonly string[]> = {
     "tenantId",
     "domainId",
     "productId",
+    "compatibilityMode",
   ],
   Trait: [
     "id",

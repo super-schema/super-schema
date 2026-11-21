@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FieldCompletenessPolicySchema } from "./field-completeness-policy";
+import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
 
 export const PolicyTemplateSchema = z
   .object({
@@ -17,6 +18,9 @@ export const PolicyTemplateSchema = z
       .optional(),
     namingConventions: z.string().optional(),
     fieldCompleteness: FieldCompletenessPolicySchema.optional(),
+    // The schema policy keys the admin schema (domain-policy.ts) declares: a parse here must not drop them.
+    compatibility: z.enum(COMPATIBILITY_MODES).optional(),
+    requireMajorApproval: z.boolean().optional(),
   })
   .partial();
 

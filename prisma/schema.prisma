@@ -131,6 +131,8 @@ model Tenant {
   deploymentCodeGenerators Json @default("{}")
   /// Opt-in event builder editors: servers and channels are disabled unless explicitly enabled.
   eventAuthoring Json @default("{}")
+  /// Tenant default schema policy: { compatibility?: CompatibilityMode; requireMajorApproval?: boolean } (src/types/schemas/schema-policy.ts).
+  schemaPolicy Json @default("{}")
   deploymentConnections DeploymentConnection[]
   deploymentWorkflows DeploymentWorkflow[]
   deploymentRuns DeploymentRun[]
@@ -198,6 +200,8 @@ model Product {
   engineeringLead String?
   manager         String?
   teamEmails      String[]            @default([])
+  /// The product's schema compatibility mode (overrides the domain's; an entity or event may override it). Null: inherit.
+  compatibilityMode String?
   isSystem        Boolean             @default(false)
   domain          Domain              @relation(fields: [domainId], references: [id], onDelete: Cascade)
   tier            ProductTier?        @relation(fields: [tierId], references: [id])
@@ -498,6 +502,8 @@ model EventSpec {
   document              Json
   latestVersionId       String?            @unique
   hasUnpublishedChanges Boolean            @default(true)
+  /// The event's own payload compatibility mode (overrides product, domain and tenant). Null: inherit.
+  compatibilityMode     String?
   /// AsyncAPI import provenance (Epic 19) — unused in Phase 4b.
   importedSource        String?
   sourceVersion         String?

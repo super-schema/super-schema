@@ -1,3 +1,4 @@
+import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
 import { z } from "zod";
 import { RetentionPolicySchema } from "./retention-policy.schema";
 
@@ -50,6 +51,8 @@ export const EntityMetadataSchema = z
      */
     sourceFormat: z.string().optional(),
     retentionPolicy: RetentionPolicySchema.optional(),
+    /** The entity's own schema compatibility mode (overrides its product, domain and tenant). Absent: inherit. */
+    compatibility: z.enum(COMPATIBILITY_MODES).optional(),
   })
   .partial();
 
@@ -60,7 +63,7 @@ export type EntityMetadata = z.infer<typeof EntityMetadataSchema>;
  * `importedFrom` and `sourceFormat` (the import records them), `relationships` (updateEntityRelationshipsAction writes them) and `custom`, whose
  * `extensions` the TypeSpec sync records beside the custom properties (updateEntityMetadataAction writes the properties).
  */
-export const PATCHABLE_ENTITY_METADATA_KEYS = ["tags", "deprecation", "retentionPolicy"] as const satisfies readonly (keyof EntityMetadata)[];
+export const PATCHABLE_ENTITY_METADATA_KEYS = ["tags", "deprecation", "retentionPolicy", "compatibility"] as const satisfies readonly (keyof EntityMetadata)[];
 
 type PatchableEntityMetadataKey = (typeof PATCHABLE_ENTITY_METADATA_KEYS)[number];
 

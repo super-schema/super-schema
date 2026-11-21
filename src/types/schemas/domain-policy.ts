@@ -51,6 +51,8 @@ export const PolicyTemplateSchema = z
      * (Confluent semantics, checked within one entity MAJOR version). Absent = advisory: checked and recorded, never refused.
      */
     compatibility: z.enum(COMPATIBILITY_MODES).optional(),
+    /** A MAJOR release of this domain's entities and events needs an approved governance request first (overrides the tenant default). */
+    requireMajorApproval: z.boolean().optional(),
     /** Per attribute key: this domain's `requiredWhen` override and default value. */
     metadataAttributes: z
       .record(
