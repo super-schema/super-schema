@@ -76,6 +76,9 @@ export const GovernanceRequestSchema = z.object({
   id: z.string(),
   entityId: z.string(),
   entityName: z.string().optional(),
+  /** "EVENT" for a request about an event (its id is `entityId` and `eventSpecId`); absent on rows that predate event requests. */
+  subjectKind: z.enum(["ENTITY", "EVENT"]).optional(),
+  eventSpecId: z.string().nullable().optional(),
   domainId: z.string().optional(),
   versionId: z.number(),
   changeType: z.string(),

@@ -835,6 +835,8 @@ enum NotificationType {
   ANNOTATION_TAG
   ANNOTATION_REPLY
   COMPLIANCE_GAP
+  VERSION_RELEASED
+  DEPENDENCY_OUTDATED
 }
 
 model Notification {
@@ -912,22 +914,33 @@ enum GovernanceDecision {
   REJECT
 }
 
+enum GovernanceSubjectKind {
+  ENTITY
+  EVENT
+}
+
 model GovernanceRequest {
-  id           String               @id @default(cuid())
+  id           String                 @id @default(cuid())
+  /// The subject's id: the entity's, or for an EVENT the event spec's (`eventSpecId` names it too).
   entityId     String
   entityName   String
+  subjectKind  GovernanceSubjectKind  @default(ENTITY)
+  eventSpecId  String?
   domainId     String?
+  /// The version the request is about: the snapshot's sequence (stable across saves of the same snapshot row).
   versionId    String?
   changeType   String
   severity     String
-  status       GovernanceStatus     @default(PENDING)
+  status       GovernanceStatus      @default(PENDING)
   impactReport Json?
   requestedBy  String
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
   approvals    GovernanceApproval[]
 
   @@index([status])
+  @@index([eventSpecId])
+  @@index([subjectKind, entityId, versionId], map: "governance_requests_subject_idx")
   @@map("governance_requests")
 }
 

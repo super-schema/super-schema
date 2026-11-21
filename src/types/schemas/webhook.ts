@@ -7,6 +7,9 @@ export const WebhookEventType = z.enum([
   "emission.completed",
   "drift.detected",
   "compliance.gap.detected",
+  "schema.version.released",
+  "schema.breaking_change",
+  "schema.dependency.outdated",
 ]);
 
 export type WebhookEventType = z.infer<typeof WebhookEventType>;

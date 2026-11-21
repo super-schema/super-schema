@@ -31,12 +31,14 @@ function getTypeIcon(type: NotificationType) {
     case "APPROVAL_DECISION":
       return <Shield className="w-4 h-4 text-blue-400" />;
     case "CHANGE_COMPLETE":
+    case "VERSION_RELEASED":
       return <CheckCircle className="w-4 h-4 text-green-400" />;
     case "ANNOTATION_TAG":
     case "ANNOTATION_REPLY":
       return <AtSign className="w-4 h-4 text-purple-400" />;
     case "DRIFT_ALERT":
     case "COMPLIANCE_GAP":
+    case "DEPENDENCY_OUTDATED":
       return <AlertTriangle className="w-4 h-4 text-amber-400" />;
   }
 }

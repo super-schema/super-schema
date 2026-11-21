@@ -8,6 +8,8 @@ export const NotificationType = z.enum([
   "ANNOTATION_TAG",
   "ANNOTATION_REPLY",
   "COMPLIANCE_GAP",
+  "VERSION_RELEASED",
+  "DEPENDENCY_OUTDATED",
 ]);
 
 export type NotificationType = z.infer<typeof NotificationType>;

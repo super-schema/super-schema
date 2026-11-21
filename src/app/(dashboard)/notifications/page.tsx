@@ -22,6 +22,8 @@ function getTypeLabel(type: NotificationType): string {
     ANNOTATION_TAG: "Mention",
     ANNOTATION_REPLY: "Reply",
     COMPLIANCE_GAP: "Compliance Gap",
+    VERSION_RELEASED: "Version Released",
+    DEPENDENCY_OUTDATED: "Dependency Outdated",
   };
   return labels[type];
 }
@@ -32,12 +34,14 @@ function getTypeIcon(type: NotificationType) {
     case "APPROVAL_DECISION":
       return <Shield className="w-4 h-4 text-blue-400" />;
     case "CHANGE_COMPLETE":
+    case "VERSION_RELEASED":
       return <CheckCircle className="w-4 h-4 text-green-400" />;
     case "ANNOTATION_TAG":
     case "ANNOTATION_REPLY":
       return <AtSign className="w-4 h-4 text-purple-400" />;
     case "DRIFT_ALERT":
     case "COMPLIANCE_GAP":
+    case "DEPENDENCY_OUTDATED":
       return <AlertTriangle className="w-4 h-4 text-amber-400" />;
   }
 }
@@ -129,6 +133,8 @@ export default function NotificationsPage() {
           <option value="ANNOTATION_TAG">Mention</option>
           <option value="ANNOTATION_REPLY">Reply</option>
           <option value="COMPLIANCE_GAP">Compliance Gap</option>
+          <option value="VERSION_RELEASED">Version Released</option>
+          <option value="DEPENDENCY_OUTDATED">Dependency Outdated</option>
         </NativeSelect>
 
         <NativeSelect
