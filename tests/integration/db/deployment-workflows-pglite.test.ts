@@ -53,6 +53,30 @@ const AVRO_PAYLOAD = { type: "record", name: "AccountChanged", fields: [{ name: 
 /** The published `resolvedSpec` of a one-message Avro event (event Git PRs build their input files from it). */
 const avroResolvedSpec = (key: string) => ({ productSlug: "accounts", info: { title: key, version: "1.2.0" }, servers: [], operations: [], channels: [], traits: [], components: {}, messages: [{ id: key, name: key, productSlug: "accounts", traitRefs: [], payloads: [{ format: "avro", schema: AVRO_PAYLOAD }] }] });
 
+describe("registry subject compatibility mode", () => {
+  const registryWorkflow = async (settings: Record<string, unknown>) => {
+    const registry = await saveDeploymentConnection("root", { name: "Registry", method: "registry", config: { url: "https://registry.example" }, credentials: { authType: "none" } }, ctx());
+    return (await saveDeploymentWorkflow("root", { name: "Register", connectionId: registry.id, format: "avro", environment: "staging", settings: { subject: "account-value", ...settings } }, ctx())).id;
+  };
+  const previewWith = async (id: string) => (await previewDeployment("root", { workflowId: id, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).plan;
+
+  it("freezes the domain's compatibility policy into a registry plan", async () => {
+    await h.db.domain.update({ where: { id: "domain" }, data: { policyTemplate: { compatibility: "FULL_TRANSITIVE" } } });
+    expect((await previewWith(await registryWorkflow({}))).bundle.registryCompatibility).toBe("FULL_TRANSITIVE");
+  });
+  it("lets the workflow's mode win over the domain's", async () => {
+    await h.db.domain.update({ where: { id: "domain" }, data: { policyTemplate: { compatibility: "FULL" } } });
+    expect((await previewWith(await registryWorkflow({ registryCompatibility: "BACKWARD" }))).bundle.registryCompatibility).toBe("BACKWARD");
+  });
+  it("leaves the registry's own mode when neither sets one", async () => {
+    expect((await previewWith(await registryWorkflow({}))).bundle.registryCompatibility).toBeUndefined();
+  });
+  it("never sets a mode on a non-registry plan", async () => {
+    await h.db.domain.update({ where: { id: "domain" }, data: { policyTemplate: { compatibility: "FULL" } } });
+    expect((await preview()).plan.bundle.registryCompatibility).toBeUndefined();
+  });
+});
+
 describe("durable deployment workflow on migrated PostgreSQL/PGlite tables", () => {
   it("cascades entity-owned runs and attempts when the entity is deleted", async () => {
     const result = await preview(); await queue(result.run); await processDeploymentRun(result.run.id);

@@ -57,7 +57,7 @@ describe("registry registration", () => {
     expect(receipt.registrations).toEqual([{ path: "Address.json", subject: "address-value", id: 100, version: 7 }, { path: "Account.json", subject: "account-value", id: 200, version: 3 }]);
     expect(call.mock.calls.find(([url]) => url === "https://registry.example/subjects/account-value/versions")?.[3]).toMatchObject({ references: [{ name: "Address.json", subject: "address-value", version: 7 }] });
   });
-  it("reuses an existing registration and never changes compatibility policy", async () => {
+  it("reuses an existing registration and, without a frozen mode, never changes compatibility policy", async () => {
     call.mockResolvedValue({ id: 22, version: 8 });
     const receipt = await new RegistryClient("https://registry.example", { authType: "none" }).deliver(bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[]}' }]), settings());
     expect(receipt.registrations?.[0]).toMatchObject({ id: 22, version: 8 });
@@ -66,6 +66,36 @@ describe("registry registration", () => {
   it("blocks incompatible content before registration", async () => {
     call.mockImplementation(async (url: string) => url.includes("compatibility") ? { is_compatible: false } : { id: 1, version: 1 });
     await expect(new RegistryClient("https://registry.example", { authType: "none" }).preview(bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[]}' }]), settings())).rejects.toThrow(/incompatible/);
+  });
+  describe("subject compatibility mode (workflow or domain policy, frozen into the plan)", () => {
+    const avroBundle = () => ({ ...bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[]}' }]), registryCompatibility: "FULL" as const });
+    it("sets the mode on every subject before checking and registering", async () => {
+      call.mockImplementation(async (url: string, method: string) => {
+        if (method === "PUT") return { compatibility: "FULL" };
+        if (url.endsWith("/subjects/account-value") && method === "POST") return { id: 9, version: 2 };
+        throw new Error(`unexpected ${method} ${url}`);
+      });
+      await new RegistryClient("https://registry.example", { authType: "none" }).deliver(avroBundle(), settings());
+      expect(call.mock.calls[0].slice(0, 2)).toEqual(["https://registry.example/config/account-value", "PUT"]);
+      expect(call.mock.calls[0][3]).toEqual({ compatibility: "FULL" });
+    });
+    it("previews which subjects change mode and checks those under the new mode at delivery", async () => {
+      call.mockImplementation(async (url: string) => (url.endsWith("/config/account-value") ? { compatibilityLevel: "BACKWARD" } : null));
+      const notes = await new RegistryClient("https://registry.example", { authType: "none" }).preview(avroBundle(), settings());
+      expect(notes).toContain("Compatibility FULL will be set on: account-value (now BACKWARD); those subjects are checked under it before registration");
+      expect(call.mock.calls.some(([url]) => String(url).includes("/compatibility/"))).toBe(false);
+    });
+    it("checks a subject that already has the mode now", async () => {
+      call.mockImplementation(async (url: string) => (url.endsWith("/config/account-value") ? { compatibilityLevel: "FULL" } : url.endsWith("/versions/latest") ? { id: 1 } : { is_compatible: true }));
+      const notes = await new RegistryClient("https://registry.example", { authType: "none" }).preview(avroBundle(), settings());
+      expect(notes).toContain("Compatibility FULL is already set on every subject");
+      expect(call.mock.calls.some(([url]) => String(url).includes("/compatibility/subjects/account-value"))).toBe(true);
+    });
+    it("says when the registry's own setting applies", async () => {
+      call.mockResolvedValue(null);
+      const notes = await new RegistryClient("https://registry.example", { authType: "none" }).preview(bundle("avro", [{ path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[]}' }]), settings());
+      expect(notes).toContain("Compatibility mode: the registry's own setting (no workflow or domain policy)");
+    });
   });
   describe("Protobuf with the generated metadata options file", () => {
     const options = { path: "superschema/metadata_options.proto", content: 'syntax = "proto3";\npackage superschema.metadata;\nimport "google/protobuf/descriptor.proto";\n' };

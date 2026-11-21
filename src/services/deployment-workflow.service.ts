@@ -19,6 +19,7 @@ import { can } from "@/lib/access";
 import { ROLE_ROW_SELECT, assignmentsFromRows } from "@/lib/access/assignments";
 import { openSecret, sealSecret } from "@/lib/crypto/secret-box";
 import { freezeArtifact, digest } from "@/lib/deployments/artifact";
+import { domainCompatibilityMode } from "@/services/schema-compatibility.service";
 import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
@@ -496,6 +497,13 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
       bundle.registryNodes = derived.nodes;
       registryNotes = derived.notes;
     } catch (error) { return asError(error instanceof Error ? error.message : "The registry subjects could not be derived"); }
+  }
+  // The registry enforces the compatibility policy: the workflow's mode, else the domain's (Domain.policyTemplate.compatibility). Frozen into
+  // the plan, so delivery sets on every subject exactly what this preview showed.
+  if (methodOf(connection) === "registry") {
+    const domain = await prisma.domain.findUnique({ where: { id: entity.domain.id }, select: { policyTemplate: true } });
+    const mode = settings.registryCompatibility || domainCompatibilityMode(domain?.policyTemplate);
+    if (mode) bundle.registryCompatibility = mode;
   }
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;

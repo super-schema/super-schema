@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
 import { deploymentMethodsFor, registryCapable, type TargetMethodMappings } from "@/lib/deployments/target-methods";
 import { SUBJECT_STRATEGIES, type DeploymentMethod, type SubjectStrategy, type WorkflowSettings } from "@/lib/deployments/contracts";
+import { COMPATIBILITY_MODES, type CompatibilityMode } from "@/lib/compatibility/types";
 
 export const DEPLOYMENT_METHODS = [{ value: "git", label: "Git PR" }, { value: "http", label: "API endpoint" }, { value: "registry", label: "Schema registry" }] as const;
 export const NO_RELEASED_EVENT_VERSIONS = "No event versions are available. Publish a snapshot or release from the event header before deploying.";
@@ -42,6 +43,8 @@ export const SUBJECT_STRATEGY_OPTIONS: { value: SubjectStrategy; label: string; 
   { value: "record", label: "Record name", example: "com.acme.OrderCreated" },
   { value: "topic-record", label: "Topic and record name", example: "orders-com.acme.OrderCreated" },
 ];
+const DOMAIN_POLICY = "domain";
+const REGISTRY_COMPATIBILITY_OPTIONS = [{ value: DOMAIN_POLICY, label: "Domain policy" }, ...COMPATIBILITY_MODES.map((m) => ({ value: m, label: m }))];
 const strategyLabel = (s: SubjectStrategy) => SUBJECT_STRATEGY_OPTIONS.find((o) => o.value === s)?.label ?? s;
 export function WorkflowVariablesFields({ method, settings, onChange, referenceJson, onReferenceChange, generatedTitle, onResetTitle, subjectKind, editStrategy = false }: {
   generatedTitle?: string; onResetTitle?: () => void;
@@ -67,6 +70,12 @@ export function WorkflowVariablesFields({ method, settings, onChange, referenceJ
             <p className="text-xs text-muted-foreground">Match the producers&apos; and consumers&apos; subject name strategy. Events derive every subject from their channels; schemas use it when the subject is left blank (record name only).</p>
           </DeploymentField>
         : <p className="text-sm text-muted-foreground" data-testid="subject-strategy-summary">Subject naming: {strategyLabel(settings.subjectStrategy)} (set on the workflow).</p>}
+      {editStrategy
+        ? <DeploymentField id="workflow-registry-compatibility" label="Subject compatibility">
+            <DeploymentChoice id="workflow-registry-compatibility" value={settings.registryCompatibility || DOMAIN_POLICY} options={REGISTRY_COMPATIBILITY_OPTIONS} onChange={(v) => set("registryCompatibility", v === DOMAIN_POLICY ? "" : (COMPATIBILITY_MODES as readonly string[]).includes(v) ? v as CompatibilityMode : "")} />
+            <p className="text-xs text-muted-foreground">Set on every subject this workflow registers to, so the registry refuses an incompatible schema. Domain policy uses the domain&apos;s compatibility setting; without one the registry keeps its own.</p>
+          </DeploymentField>
+        : <p className="text-sm text-muted-foreground" data-testid="registry-compatibility-summary">Subject compatibility: {settings.registryCompatibility || "domain policy"} (set on the workflow).</p>}
       {subjectKind === "event"
         ? <p className="text-sm text-muted-foreground" data-testid="event-subjects-derived">Each message&apos;s value and key schema is registered under a subject derived from the event&apos;s channel and record names. The preview lists every subject.</p>
         : <>

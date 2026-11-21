@@ -1,3 +1,4 @@
+import { COMPATIBILITY_MODES, type CompatibilityMode } from "@/lib/compatibility/types";
 import { z } from "zod";
 import type { TargetMethodMappings } from "./target-methods";
 import { branch as gitBranch } from "@/lib/gitops/contracts";
@@ -64,6 +65,11 @@ export const WorkflowSettingsSchema = z.object({
   referenceSubjects: z.record(z.string(), z.string().min(1).max(250)).default({}),
   /** How registry subjects are derived: every subject of an event, an entity's root subject when `subject` is blank (record only). */
   subjectStrategy: z.enum(SUBJECT_STRATEGIES).default("topic"),
+  /**
+   * The compatibility mode delivery sets on every registry subject it registers to (Confluent semantics). Blank: the domain's compatibility
+   * policy, and the registry's own default when the domain has none.
+   */
+  registryCompatibility: z.enum(["", ...COMPATIBILITY_MODES]).default(""),
   title: z.string().max(250).default(""),
   /** Code generators whose output joins an AsyncAPI Git PR (events only). */
   codegen: CodegenSelectionSchema.default([]),
@@ -127,6 +133,8 @@ export interface ArtifactBundle {
   layout?: import("@/lib/repository-layout/render").LayoutContext;
   /** Schema registry nodes derived at preview (events: one per message value and key), registered instead of the bundle's files. */
   registryNodes?: RegistryNode[];
+  /** The compatibility mode delivery sets on each registry subject, resolved at preview (workflow, else domain policy). Absent: left as the registry has it. */
+  registryCompatibility?: CompatibilityMode;
 }
 export interface DeliveryReceipt {
   outcome: "pr-opened" | "delivered" | "accepted" | "registered";

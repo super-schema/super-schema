@@ -206,7 +206,7 @@ export function postWebhook(target: string, request: WebhookRequest): Promise<We
 
 /** Bounded, DNS-pinned outbound requests for explicit deployment adapters. Redirects are never followed. */
 export function requestExternal(target: string, request: {
-  method: "GET" | "POST" | "PATCH"; headers?: Record<string, string>; body?: string;
+  method: "GET" | "POST" | "PATCH" | "PUT"; headers?: Record<string, string>; body?: string;
   timeoutMs?: number; maxBytes?: number;
 }): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {

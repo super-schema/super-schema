@@ -3,6 +3,7 @@ import { DeliveryError, type ArtifactBundle, type Credentials, type DeliveryRece
 import { authHeaders, externalJson } from "./http";
 import { recordName } from "./subject-naming";
 import { METADATA_OPTIONS_PROTO_PATH } from "@/lib/metadata-attributes/protobuf-options";
+import type { CompatibilityMode } from "@/lib/compatibility/types";
 
 interface Registration { id: number; version: number; subject?: string; }
 export type { RegistryNode } from "./contracts";
@@ -124,7 +125,7 @@ function nodesOf(bundle: ArtifactBundle, settings: WorkflowSettings): RegistryNo
 export class RegistryClient {
   private readonly url: string;
   constructor(url: string, private readonly credentials: Credentials) { this.url = url.replace(/\/$/, ""); }
-  private call<T>(suffix: string, method: "GET" | "POST", body?: unknown, allow404 = false) {
+  private call<T>(suffix: string, method: "GET" | "POST" | "PUT", body?: unknown, allow404 = false) {
     return externalJson<T>(`${this.url}${suffix}`, method, { ...authHeaders(this.credentials), Accept: "application/vnd.schemaregistry.v1+json" }, body, allow404);
   }
   async verify(): Promise<void> { await this.call("/subjects", "GET"); }
@@ -135,18 +136,40 @@ export class RegistryClient {
     const verdict = await this.call<{ is_compatible: boolean }>(`/compatibility/subjects/${subject}/versions?verbose=true`, "POST", { schemaType: node.schemaType, schema: node.schema, references });
     if (verdict?.is_compatible !== true) throw new DeliveryError(`The schema is incompatible with registry subject ${node.subject}`);
   }
+  /** The mode a subject resolves to now (its own, else the registry's global one), or null when the registry answers neither. */
+  async subjectMode(subject: string): Promise<string | null> {
+    const own = await this.call<{ compatibilityLevel?: string }>(`/config/${encodeURIComponent(subject)}`, "GET", undefined, true);
+    if (own?.compatibilityLevel) return own.compatibilityLevel;
+    const global = await this.call<{ compatibilityLevel?: string }>("/config", "GET", undefined, true);
+    return global?.compatibilityLevel ?? null;
+  }
+  /** Sets the subject's own compatibility mode (idempotent), so the registry enforces the policy the plan froze. */
+  async setSubjectMode(subject: string, mode: CompatibilityMode): Promise<void> {
+    await this.call(`/config/${encodeURIComponent(subject)}`, "PUT", { compatibility: mode });
+  }
   async preview(bundle: ArtifactBundle, settings: WorkflowSettings): Promise<string[]> {
     const nodes = nodesOf(bundle, settings);
-    for (const node of nodes) if (!node.dependencies.length) await this.compatibility(node, []);
+    const mode = bundle.registryCompatibility;
+    // A subject whose mode delivery changes is checked under the new mode at delivery (the registry checks with the subject's own mode).
+    const changes: string[] = [];
+    if (mode) for (const node of nodes) {
+      const now = await this.subjectMode(node.subject);
+      if (now !== mode) changes.push(`${node.subject} (now ${now ?? "unknown"})`);
+    }
+    for (const node of nodes) if (!node.dependencies.length && !(mode && changes.some((c) => c.startsWith(`${node.subject} `)))) await this.compatibility(node, []);
     return [
       "Schema files and reference order validated",
       `Subjects: ${nodes.map((n) => n.subject).join(", ")}`,
+      ...(mode
+        ? [changes.length > 0 ? `Compatibility ${mode} will be set on: ${changes.join(", ")}; those subjects are checked under it before registration` : `Compatibility ${mode} is already set on every subject`]
+        : ["Compatibility mode: the registry's own setting (no workflow or domain policy)"]),
       ...(nodes.some((n) => n.dependencies.length) ? ["Dependent subjects are checked again before registration using exact dependency versions"] : ["Destination compatibility checked where the subject exists"]),
     ];
   }
   async deliver(bundle: ArtifactBundle, settings: WorkflowSettings): Promise<DeliveryReceipt> {
     const registrations: NonNullable<DeliveryReceipt["registrations"]> = [];
     for (const node of nodesOf(bundle, settings)) {
+      if (bundle.registryCompatibility) await this.setSubjectMode(node.subject, bundle.registryCompatibility);
       const references = node.dependencies.map((d) => { const result = registrations.find((r) => r.path === d.path)!; return { name: d.name, subject: result.subject, version: result.version }; });
       const request = { schemaType: node.schemaType, schema: node.schema, references };
       const subject = encodeURIComponent(node.subject);

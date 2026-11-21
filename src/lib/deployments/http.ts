@@ -16,7 +16,7 @@ export function authHeaders(credentials: Credentials): Record<string, string> {
   return {};
 }
 
-export async function externalJson<T>(url: string, method: "GET" | "POST" | "PATCH", headers: Record<string, string>, payload?: unknown, allow404 = false): Promise<T | null> {
+export async function externalJson<T>(url: string, method: "GET" | "POST" | "PATCH" | "PUT", headers: Record<string, string>, payload?: unknown, allow404 = false): Promise<T | null> {
   let response: Awaited<ReturnType<typeof requestExternal>>;
   try {
     response = await requestExternal(url, { method, headers: { Accept: "application/json", ...headers, ...(payload === undefined ? {} : { "Content-Type": "application/json" }) }, body: payload === undefined ? undefined : JSON.stringify(payload) });
