@@ -120,8 +120,14 @@ async function readableEntity(id: string): Promise<boolean> {
 
 /** What the older asset actions answer: `{ success: true }`, or a failure `{ error }` with its code where there is one. */
 type AssetOutcome =
-  | { success: true; error?: undefined; code?: undefined; /** Fields re-derived from an edited shared enum / scalar. */ updatedFields?: number }
-  | { success?: undefined; error: string; code?: string; updatedFields?: undefined };
+  | {
+      success: true; error?: undefined; code?: undefined; /** Fields re-derived from an edited shared enum / scalar. */ updatedFields?: number;
+      /** Symbols an enum edit removed: a breaking change for every entity whose fields use the enum (their next publish needs a MAJOR). */
+      removedValues?: string[];
+      /** Entities whose fields an enum edit changed. */
+      affectedEntities?: number;
+    }
+  | { success?: undefined; error: string; code?: string; updatedFields?: undefined; removedValues?: undefined; affectedEntities?: undefined };
 
 /** The wire shape of the older (non-Result) actions: `{ error }` plus the failure code where there is one. */
 const failure = (error: ServiceError) => ({ error: error.message, code: error.code });
@@ -598,7 +604,10 @@ export async function updateSharedEnumAction(
     if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
     const { valueDescriptions, ...rest } = picked.data as Record<string, unknown>;
     // The enum is the one place its symbols and their descriptions are edited: every field that uses it (`decorators.enumName`) follows.
+    const touched = new Set<string>();
+    let removedValues: string[] = [];
     const updatedFields = await prisma.$transaction(async (tx) => {
+      const before = await tx.sharedEnum.findUnique({ where: { id: id.data }, select: { values: true } });
       const row = await tx.sharedEnum.update({
         where: { id: id.data },
         data: {
@@ -606,12 +615,13 @@ export async function updateSharedEnumAction(
           ...(valueDescriptions !== undefined ? { valueDescriptions: valueDescriptions === null ? Prisma.DbNull : (valueDescriptions as Prisma.InputJsonObject) } : {}),
         } as Prisma.SharedEnumUpdateInput,
       });
+      removedValues = (before?.values ?? []).filter((value) => !row.values.includes(value));
       return row.domainId
-        ? cascadeEnumToFields(tx, { domainId: row.domainId, productId: row.productId, enum: { name: row.name, values: row.values, valueDescriptions: readValueDescriptions(row.valueDescriptions) } })
+        ? cascadeEnumToFields(tx, { domainId: row.domainId, productId: row.productId, enum: { name: row.name, values: row.values, valueDescriptions: readValueDescriptions(row.valueDescriptions) } }, touched)
         : 0;
     }, IMPORT_TRANSACTION_OPTIONS);
     revalidatePath("/schemas");
-    return { success: true, updatedFields };
+    return { success: true, updatedFields, ...(removedValues.length > 0 ? { removedValues, affectedEntities: touched.size } : {}) };
   } catch (e: unknown) {
     return { ...unexpectedFailure("updateSharedEnumAction", e) };
   }

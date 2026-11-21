@@ -29,6 +29,7 @@ import {
   boundApplies,
   CONSTRAINT_LABELS,
   enumUpdateFrom,
+  removedValuesMessage,
   savedMessage,
   scalarFormFrom,
   scalarUpdateFrom,
@@ -530,6 +531,8 @@ function EnumCard({ e, onDelete }: { e: SharedEnumData; onDelete: (name: string)
     setEditing(false);
     void invalidateDomainsTree();
     toast.success(savedMessage("Enum", e.name, result.updatedFields));
+    const breaking = removedValuesMessage(e.name, result.removedValues, result.affectedEntities);
+    if (breaking) toast.warning(breaking);
   }
 
   async function addValue() {
@@ -543,11 +546,18 @@ function EnumCard({ e, onDelete }: { e: SharedEnumData; onDelete: (name: string)
     if (result.error) { toast.error(result.error); setValues(e.values); } else { void invalidateDomainsTree(); if (result.updatedFields) toast.success(savedMessage("Enum", e.name, result.updatedFields)); }
   }
 
+  // Removing a symbol is a breaking change for every entity that uses the enum: it is confirmed first.
+  const [removing, setRemoving] = useState<string | null>(null);
   async function removeValue(val: string) {
+    setRemoving(null);
     const updated = values.filter((v) => v !== val);
     setValues(updated);
     const result = await updateSharedEnumAction(e.id, { values: updated });
-    if (result.error) { toast.error(result.error); setValues(e.values); } else { void invalidateDomainsTree(); if (result.updatedFields) toast.success(savedMessage("Enum", e.name, result.updatedFields)); }
+    if (result.error) { toast.error(result.error); setValues(e.values); return; }
+    void invalidateDomainsTree();
+    const breaking = removedValuesMessage(e.name, result.removedValues, result.affectedEntities);
+    if (breaking) toast.warning(breaking);
+    else if (result.updatedFields) toast.success(savedMessage("Enum", e.name, result.updatedFields));
   }
 
   return (
@@ -616,7 +626,7 @@ function EnumCard({ e, onDelete }: { e: SharedEnumData; onDelete: (name: string)
               <dt data-testid="data-type-member" data-member={v} className="min-w-0 font-mono text-[11px] text-foreground [overflow-wrap:anywhere]">{v}</dt>
               <dd className="flex min-w-0 items-start gap-space-2">
                 <span className="min-w-0 flex-1 text-caption text-muted-foreground [overflow-wrap:anywhere]">{saved.valueDescriptions[v] || "No description"}</span>
-                <Button type="button" variant="ghost" size="icon-xs" onClick={() => removeValue(v)} aria-label={`Remove ${v}`} className="shrink-0 text-muted-foreground hover:text-destructive">
+                <Button type="button" variant="ghost" size="icon-xs" onClick={() => setRemoving(v)} aria-label={`Remove ${v}`} className="shrink-0 text-muted-foreground hover:text-destructive">
                   <X className="size-3" />
                 </Button>
               </dd>
@@ -636,6 +646,20 @@ function EnumCard({ e, onDelete }: { e: SharedEnumData; onDelete: (name: string)
           </button>
         )}
       </div>
+      <AlertDialog open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
+        <AlertDialogContent data-testid="enum-value-remove-dialog" className="sm:max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove &quot;{removing}&quot; from {e.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Every field that uses this enum stops accepting &quot;{removing}&quot;. Data and consumers that use it are rejected, so each entity using the enum needs a MAJOR version on its next publish.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" data-testid="enum-value-remove-cancel" />}>Keep value</AlertDialogClose>
+            <Button variant="destructive" data-testid="enum-value-remove-confirm" onClick={() => { if (removing !== null) void removeValue(removing); }}>Remove value</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

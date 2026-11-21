@@ -8,7 +8,7 @@ vi.mock("@/hooks/useDomainsTree", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useDomainsTree")>()),
   useInvalidateDomainsTree: () => vi.fn(),
 }));
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const actions = vi.hoisted(() => ({
   createSharedEnumAction: vi.fn(),
@@ -49,11 +49,33 @@ describe("enum edit form", () => {
     expect(within(mapping).getByText("LOGIN_FAILURE").parentElement?.textContent).toContain("No description");
   });
 
+  it("keeps a value when the removal is not confirmed", async () => {
+    renderTab("enums");
+    fireEvent.click(within(screen.getByTestId("data-type-card")).getByRole("button", { name: "Remove LOGIN_FAILURE" }));
+    expect((await screen.findByTestId("enum-value-remove-dialog")).textContent).toMatch(/needs a MAJOR version on its next publish/);
+    fireEvent.click(screen.getByTestId("enum-value-remove-cancel"));
+    expect(actions.updateSharedEnumAction).not.toHaveBeenCalled();
+    expect(within(screen.getByTestId("data-type-card")).getByText("LOGIN_FAILURE")).toBeDefined();
+  });
+
+  it("warns that a removed value is a breaking change for the entities using the enum", async () => {
+    actions.updateSharedEnumAction.mockResolvedValue({ success: true, updatedFields: 3, removedValues: ["LOGIN_FAILURE"], affectedEntities: 2 });
+    renderTab("enums");
+    fireEvent.click(within(screen.getByTestId("data-type-card")).getByRole("button", { name: "Remove LOGIN_FAILURE" }));
+    fireEvent.click(await screen.findByTestId("enum-value-remove-confirm"));
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith('Removed "LOGIN_FAILURE" from "LoginIntent": a breaking change for 2 entities using it. Their next publish needs a MAJOR version.')
+    );
+  });
+
   it("keeps add and remove controls working in the visible mapping", async () => {
     actions.updateSharedEnumAction.mockResolvedValue({ success: true });
     renderTab("enums");
     const card = screen.getByTestId("data-type-card");
     fireEvent.click(within(card).getByRole("button", { name: "Remove LOGIN_FAILURE" }));
+    // Removing a value is a breaking change for the entities using the enum: it is confirmed first.
+    expect(actions.updateSharedEnumAction).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("enum-value-remove-confirm"));
     await waitFor(() => expect(actions.updateSharedEnumAction).toHaveBeenCalledWith("en1", { values: ["LOGIN_SUCCESS"] }));
     expect(within(card).queryByText("LOGIN_FAILURE")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Add value" }));

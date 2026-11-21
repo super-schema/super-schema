@@ -128,3 +128,11 @@ export function savedMessage(kind: "Enum" | "Scalar", name: string, updatedField
   const n = updatedFields ?? 0;
   return n > 0 ? `${kind} "${name}" saved · ${n} field${n === 1 ? "" : "s"} updated` : `${kind} "${name}" saved`;
 }
+
+/** Warning toast text after an enum edit removed symbols that fields use: their entities' next publish is a breaking (MAJOR) change. */
+export function removedValuesMessage(name: string, removed: readonly string[] | undefined, affectedEntities: number | undefined): string | null {
+  const n = affectedEntities ?? 0;
+  if (!removed?.length || n === 0) return null;
+  const values = removed.map((v) => `"${v}"`).join(", ");
+  return `Removed ${values} from "${name}": a breaking change for ${n} entit${n === 1 ? "y" : "ies"} using it. Their next publish needs a MAJOR version.`;
+}

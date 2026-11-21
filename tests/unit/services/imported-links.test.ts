@@ -308,8 +308,10 @@ describe("cascadeEnumToFields", () => {
       entity: { updateMany },
       $executeRawUnsafe: vi.fn(),
     };
-    const n = await cascadeEnumToFields(db as never, { domainId: "d1", enum: { name: "E", values: ["A", "B"], valueDescriptions: { A: "a", Z: "not a symbol" } } });
+    const touched = new Set<string>();
+    const n = await cascadeEnumToFields(db as never, { domainId: "d1", enum: { name: "E", values: ["A", "B"], valueDescriptions: { A: "a", Z: "not a symbol" } } }, touched);
     expect(n).toBe(2); // f3 already matches
+    expect([...touched].sort()).toEqual(["e1", "e2"]); // the entities whose fields changed, for the caller's breaking-change notice
     expect(update.mock.calls[0][0]).toMatchObject({ where: { id: "f1" }, data: { aliases: ["A", "B"], decorators: { enumValueDescriptions: { A: "a" }, typespec: { validation: { pattern: "A|B" } } } } });
     expect(update.mock.calls[1][0]).toMatchObject({ where: { id: "f2" }, data: { decorators: { enumValues: ["A", "B"], enumValueDescriptions: { A: "a" } } } });
     expect(db.$executeRawUnsafe.mock.calls).toEqual([[MARK_DRAFT_CHANGED_SQL, "e1"], [MARK_DRAFT_CHANGED_SQL, "e2"]]);

@@ -372,6 +372,8 @@ export async function cascadeScalarToFields(tx: Prisma.TransactionClient, args: 
 export async function cascadeEnumToFields(
   tx: Prisma.TransactionClient,
   args: { domainId: string; productId?: string | null; enum: { name: string; values: string[]; valueDescriptions?: Record<string, string> | null } },
+  /** Filled with the ids of the entities whose fields changed (the caller reports them). */
+  touchedEntities?: Set<string>,
 ): Promise<number> {
   const rows = await tx.field.findMany({
     where: { entity: { domainId: args.domainId, ...(args.productId ? { productId: args.productId } : {}) }, decorators: { path: ["enumName"], equals: args.enum.name } },
@@ -405,5 +407,6 @@ export async function cascadeEnumToFields(
     updated += 1;
   }
   for (const entityId of [...touched].sort()) await tx.$executeRawUnsafe(MARK_DRAFT_CHANGED_SQL, entityId);
+  for (const entityId of touched) touchedEntities?.add(entityId);
   return updated;
 }
