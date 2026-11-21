@@ -10,6 +10,7 @@ import type {
   ChangeType,
   Severity,
 } from "@/types/schemas/classification";
+import { decoratorReasons, enumReasons } from "./decorator-rules";
 
 export interface ClassificationReason {
   changeType: ChangeType;
@@ -103,6 +104,9 @@ function evaluateModifiedField(field: DiffField): ClassificationReason[] {
   const after = field.versionB;
 
   if (!before || !after) return reasons;
+  // An enum field keeps its symbols in `aliases` (and older rows in a validation pattern): the enum rule reads them, not the alias rule.
+  const enumField = before.type === "enum" && after.type === "enum";
+  const enumChanges = enumReasons(field);
 
   for (const prop of changedProps) {
     switch (prop.property) {
@@ -212,16 +216,42 @@ function evaluateModifiedField(field: DiffField): ClassificationReason[] {
         });
         break;
 
-      case "decorators":
+      case "decorators": {
+        const specific = decoratorReasons(field, evaluateFieldChange);
+        reasons.push(...specific);
+        if (specific.length === 0 && enumChanges.length === 0) {
+          reasons.push({
+            changeType: "non-breaking",
+            severity: "low",
+            reason: `Modified decorators on field "${field.fieldName}"`,
+            fieldName: field.fieldName,
+          });
+        }
+        break;
+      }
+
+      case "fieldNumber":
+        // Protobuf identifies a field by its number: a new number makes old data decode into another field (or none).
         reasons.push({
-          changeType: "non-breaking",
-          severity: "low",
-          reason: `Modified decorators on field "${field.fieldName}"`,
+          changeType: "breaking",
+          severity: "critical",
+          reason: `Changed the Protobuf field number of "${field.fieldName}" from ${prop.before ?? "none"} to ${prop.after ?? "none"} — data written with the old number decodes into another field`,
+          fieldName: field.fieldName,
+        });
+        break;
+
+      case "isKey":
+        // The key decides the table's primary key and the message key a topic partitions by.
+        reasons.push({
+          changeType: "breaking",
+          severity: "high",
+          reason: `${prop.after ? "Made" : "Removed"} "${field.fieldName}" ${prop.after ? "part of" : "from"} the key — primary keys and message keys change`,
           fieldName: field.fieldName,
         });
         break;
 
       case "aliases":
+        if (enumField) break;
         reasons.push({
           changeType: "non-breaking",
           severity: "low",
@@ -242,6 +272,7 @@ function evaluateModifiedField(field: DiffField): ClassificationReason[] {
     }
   }
 
+  reasons.push(...enumChanges);
   return reasons;
 }
 
