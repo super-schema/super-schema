@@ -41,6 +41,7 @@ import { projectTypeSpecSourceForProtobuf } from "./protobuf-source";
 import { withUnionFieldsAsString } from "@/lib/compiler/union-fields";
 import { sanitizeIdentifier } from "@/lib/compiler/typespec-identifiers";
 import {
+  addAvroFieldAliases,
   addAvroProperties,
   attributeKeysIn,
   internalKeySet,
@@ -286,9 +287,13 @@ async function emitClosureUnguarded(input: Closure, targetKey: TargetId, run: Em
     for (const f of finalFiles) if (f.entityId !== undefined) served.get(f.entityId)?.add(f.path);
   }
   const entityFiles = Object.fromEntries(entities.map((e) => [e.entityId, [...(served.get(e.entityId) ?? [])].sort(compareCodeUnits)]));
-  if (!run.metadata) return ok({ files: finalFiles, warnings: plan.warnings, entityFiles });
   const members = entities.map((e, i) => ({ entityId: e.entityId, model: models[i], avroRecord: plan.avroRecords?.get(e.entityId) }));
-  const projected = projectMetadataAttributes(key, finalFiles, members, run.metadata, entityFiles);
+  // Avro field aliases (a renamed field keeps the name its readers use): the emitter writes record aliases only, so this pass adds
+  // them on every plan, stand-alone and combined alike.
+  const withFieldAliases =
+    key === "avro" ? finalFiles.map((f) => members.reduce((file, m) => addAvroFieldAliases(file, m.model, m.avroRecord), f)) : finalFiles;
+  if (!run.metadata) return ok({ files: withFieldAliases, warnings: plan.warnings, entityFiles });
+  const projected = projectMetadataAttributes(key, withFieldAliases, members, run.metadata, entityFiles);
   // R10: the defensive last pass. An `internal` key the input projection could not see (nested in another attribute's value) never reaches
   // an emitted JSON / YAML document. Byte-identical files when nothing matched.
   const stripped = deepStripInternalFromFiles(projected.files, internalKeySet(run.metadata.definitions));

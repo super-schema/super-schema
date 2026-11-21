@@ -17,6 +17,7 @@ import { parseDocument, isMap, isScalar, isSeq, type Document, type YAMLMap, typ
 import { abcPlacement } from "@/lib/metadata-attributes/placement";
 import { readEntityAttributes, readFieldAttributes, writeEntityAttribute, writeFieldAttribute } from "@/lib/metadata-attributes/values";
 import { toAvroSymbol } from "@/lib/typespec-official/avro-source";
+import { renamedFromOldName } from "@/lib/field-renames";
 import { getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import type { SuperSchemaField, SuperSchemaModel } from "@/types/super-schema-model";
@@ -411,6 +412,69 @@ export function addAvroProperties<F extends { path: string; content: string }>(
           return next;
         });
       }
+    }
+    return out;
+  };
+  const result = visit(parsed, undefined);
+  if (!changed) return file;
+  return { ...file, content: reformatJson(file.content, result) };
+}
+
+/**
+ * The Avro `aliases` of a field: the names it kept through a rename (its `aliases`, and the `renamedFrom` hint), as Avro names, deduplicated,
+ * without the field's own name. An enum field has none: its `aliases` hold its symbols, not names.
+ */
+export function avroFieldAliases(field: Pick<SuperSchemaField, "name" | "type" | "aliases" | "decorators">): string[] {
+  if (field.type === "enum") return [];
+  const own = avroName(field.name);
+  const previous = [...field.aliases, renamedFromOldName(field.decorators)];
+  const names = previous.flatMap((n) => (n === undefined || n.trim() === "" ? [] : [avroName(n)]));
+  return [...new Set(names)].filter((n) => n !== own);
+}
+
+/**
+ * Adds the Avro `aliases` of `model`'s fields (see `avroFieldAliases`) to the fields of its record. The emitter writes record aliases
+ * only, so a renamed field would otherwise lose the name its readers use. The record is matched as in `addAvroProperties`. The same file
+ * (same content string) when no field has an alias to add.
+ */
+export function addAvroFieldAliases<F extends { path: string; content: string }>(file: F, model: SuperSchemaModel, record?: AvroRecordName): F {
+  if (!file.path.endsWith(".avsc") && !file.path.endsWith(".json")) return file;
+  const aliasesByName = new Map<string, string[]>();
+  for (const f of model.fields) {
+    const aliases = avroFieldAliases(f);
+    if (aliases.length === 0) continue;
+    aliasesByName.set(f.name, aliases);
+    aliasesByName.set(avroName(f.name), aliases);
+  }
+  if (aliasesByName.size === 0) return file;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(file.content);
+  } catch {
+    return file;
+  }
+  let target = record ? fullName(record) : undefined;
+  if (target === undefined && isObj(parsed) && parsed.type === "record" && typeof parsed.name === "string") {
+    const short = parsed.name.split(".").pop() as string;
+    if (short === model.entity.name || short === avroName(model.entity.name)) target = avroFullName(parsed, undefined)?.full;
+  }
+  if (target === undefined) return file;
+  let changed = false;
+  const visit = (node: unknown, enclosing: string | undefined): unknown => {
+    if (Array.isArray(node)) return node.map((child) => visit(child, enclosing));
+    if (!isObj(node)) return node;
+    const named = typeof node.type === "string" && NAMED_AVRO_TYPES.has(node.type) ? avroFullName(node, enclosing) : undefined;
+    const inner = named ? named.namespace : enclosing;
+    const out: Obj = {};
+    for (const [k, v] of Object.entries(node)) out[k] = visit(v, inner);
+    if (out.type === "record" && named?.full === target && Array.isArray(out.fields)) {
+      out.fields = out.fields.map((f) => {
+        if (!isObj(f) || typeof f.name !== "string") return f;
+        const aliases = aliasesByName.get(f.name);
+        if (!aliases || "aliases" in f) return f;
+        changed = true;
+        return { ...f, aliases };
+      });
     }
     return out;
   };
