@@ -113,11 +113,36 @@ export function compareProtobuf(candidate: SchemaBundle, previous: SchemaBundle)
       continue;
     }
     for (const field of before.fieldsArray) {
+      // A field kept under its name but given another number: old bytes of that number decode into whatever field holds it now
+      // (positional numbering after a reorder or a deletion does exactly this, and same-type swaps decode without an error).
+      const moved = after.fieldsArray.find((f) => f.name === field.name && f.id !== field.id);
+      if (moved) {
+        findings.push({
+          path: `${name}.${field.name}`,
+          severity: "breaking",
+          message: `Field ${field.name} moved from number ${field.id} to ${moved.id}: data written with one version decodes into the wrong field of the other. Keep the number, or reserve the old one and treat this as a new field.`,
+        });
+      }
       const match = after.fieldsArray.find((f) => f.id === field.id);
       if (match) {
         compareFields(name, field, match, findings);
       } else if (!after.isReservedId(field.id)) {
         findings.push({ path: `${name}.${field.name}`, severity: "warning", message: `Field ${field.id} (${field.name}) was removed without reserving its number; reusing the number later would break old data.` });
+      }
+    }
+  }
+  for (const [name, after] of next.messages) {
+    const before = prior.messages.get(name);
+    if (!before) continue;
+    for (const field of after.fieldsArray) {
+      if (before.isReservedId(field.id)) {
+        findings.push({
+          path: `${name}.${field.name}`,
+          severity: "breaking",
+          message: `Field ${field.name} uses number ${field.id}, which the previous version reserved: old data written with that number decodes into it.`,
+        });
+      } else if (before.isReservedName(field.name)) {
+        findings.push({ path: `${name}.${field.name}`, severity: "warning", message: `Field name ${field.name} was reserved by the previous version; the JSON mapping of old data may collide with it.` });
       }
     }
   }

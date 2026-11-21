@@ -53,9 +53,11 @@ describe("Protobuf", () => {
   });
   it("catches a field number change that a logical diff cannot see", () => {
     const found = compareProtobuf(proto("message A { string email = 2; }"), proto("message A { string email = 1; }"));
-    expect(found.map((f) => f.severity)).toEqual(["warning"]);
-    expect(found[0].message).toMatch(/without reserving its number/);
-    expect(compareProtobuf(proto("message A { reserved 1; string email = 2; }"), proto("message A { string email = 1; }"))).toEqual([]);
+    expect(found.map((f) => f.severity).sort()).toEqual(["breaking", "warning"]);
+    expect(found.find((f) => f.severity === "breaking")?.message).toMatch(/email moved from number 1 to 2/);
+    expect(found.find((f) => f.severity === "warning")?.message).toMatch(/without reserving its number/);
+    // Reserving the old number keeps old bytes from decoding into a new field, but the value written as 1 is still lost to readers.
+    expect(breaking(compareProtobuf(proto("message A { reserved 1; string email = 2; }"), proto("message A { string email = 1; }")))).toHaveLength(1);
   });
   it("treats message type changes as breaking", () => {
     const before = proto("message X {} message Y {} message A { X v = 1; }");
