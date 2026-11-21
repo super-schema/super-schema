@@ -6,12 +6,19 @@
  * Avro alias list reads the aliases of an enum field.
  */
 
-/** The `oldName` of a field's `renamedFrom` hint (`typespec.versioning.renamedFrom`), or undefined when there is none. */
+/**
+ * The `oldName` of a field's `renamedFrom` hint, or undefined when there is none. The field panel writes it under
+ * `typespec.versioning.renamedFrom`; the TypeSpec parser (an applied `@renamedFrom`) under `versioning.renamedFrom`.
+ */
 export function renamedFromOldName(decorators: unknown): string | undefined {
   const asRecord = (value: unknown): Record<string, unknown> =>
     value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const oldName = asRecord(asRecord(asRecord(asRecord(decorators).typespec).versioning).renamedFrom).oldName;
-  return typeof oldName === "string" && oldName.trim() !== "" ? oldName : undefined;
+  const d = asRecord(decorators);
+  for (const versioning of [asRecord(asRecord(d.typespec).versioning), asRecord(d.versioning)]) {
+    const oldName = asRecord(versioning.renamedFrom).oldName;
+    if (typeof oldName === "string" && oldName.trim() !== "") return oldName;
+  }
+  return undefined;
 }
 
 /**

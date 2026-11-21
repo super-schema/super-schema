@@ -518,7 +518,8 @@ export function FieldQuickEditPanel({
           classification: c.localClassification,
           fieldNumber: c.localFieldNumber,
           decorators: normalized.decorators,
-          ...(keepOldName ? { keepOldNameAsAlias: true } : {}),
+          // An explicit choice on every rename of a non-enum field (unticked is false): the server defaults to keeping it otherwise.
+          ...(renamedHere && keepOldNameFor(field.type, c.localType) ? { keepOldNameAsAlias: keepOldName } : {}),
         });
         if (mountGeneration.current !== generation) return false;
         const allEditsSaved = editRevision.current === submittedRevision;

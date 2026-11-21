@@ -70,3 +70,21 @@ describe("updateFieldAction", () => {
     expect(await updateFieldAction("fld-email", { name: "mail", fieldNumber: 2 })).toEqual({ success: true });
   });
 });
+
+describe("updateFieldAction: a rename of a released entity's field keeps the old name by default", () => {
+  const updatedData = () => (mockPrisma.field.update.mock.calls[0]?.[0] as { data: Record<string, unknown> } | undefined)?.data;
+  it("adds the old name as an alias when the caller does not choose and the entity has a released version", async () => {
+    mockPrisma.field.findUnique.mockResolvedValue({ ...EMAIL, aliases: [], entity: { ...EMAIL.entity, versions: [{ id: "v1" }] } });
+    expect(await updateFieldAction("fld-email", { name: "mail" })).toEqual({ success: true });
+    expect(updatedData()?.aliases).toEqual(["email"]);
+  });
+  it("respects an explicit no, and adds nothing for an entity never released", async () => {
+    mockPrisma.field.findUnique.mockResolvedValue({ ...EMAIL, aliases: [], entity: { ...EMAIL.entity, versions: [{ id: "v1" }] } });
+    await updateFieldAction("fld-email", { name: "mail", keepOldNameAsAlias: false });
+    expect(updatedData()?.aliases).toBeUndefined();
+    mockPrisma.field.update.mockClear();
+    mockPrisma.field.findUnique.mockResolvedValue({ ...EMAIL, aliases: [], entity: { ...EMAIL.entity, versions: [] } });
+    await updateFieldAction("fld-email", { name: "mail" });
+    expect(updatedData()?.aliases).toBeUndefined();
+  });
+});

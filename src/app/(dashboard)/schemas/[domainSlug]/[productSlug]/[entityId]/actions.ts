@@ -340,7 +340,8 @@ export async function updateFieldAction(
   const fieldIdCheck = requireId(fieldId, "Field id");
   if (!fieldIdCheck.success) return { error: fieldIdCheck.error.message, code: fieldIdCheck.error.code };
   // The flag is not a field column: it is taken out before the payload is checked against the editable columns.
-  const keepOldNameAsAlias = isPlainObject(data) && data.keepOldNameAsAlias === true;
+  // true / false: the caller's choice. Absent (the field studio, an inline rename): decided below from whether the entity was released.
+  const keepOldNameChoice = isPlainObject(data) && typeof data.keepOldNameAsAlias === "boolean" ? data.keepOldNameAsAlias : undefined;
   const editable = isPlainObject(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => key !== "keepOldNameAsAlias")) : data;
   const picked = pickEditable(editable, FIELD_EDITABLE, "a field");
   if (!picked.success) return { error: picked.error.message, code: picked.error.code };
@@ -358,7 +359,11 @@ export async function updateFieldAction(
     // The field's place (its entity's tenant, domain and product) is judged BEFORE anything of it is read: the active tenant AND a covering role.
     const access = await guardSubject("entity.write", { kind: "field", id: fieldId }, { label: "Field" });
     if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
-    const existing = await prisma.field.findUnique({ where: { id: fieldId }, include: { entity: { select: { status: true } } } });
+    // `versions`: one released version at most, which says whether a rename breaks published consumers (see keepOldNameAsAlias below).
+    const existing = await prisma.field.findUnique({
+      where: { id: fieldId },
+      include: { entity: { select: { status: true, versions: { where: { stage: "RELEASED" }, take: 1, select: { id: true } } } } },
+    });
     if (!existing) return { ...notFoundFailure("Field") };
     if (existing.entity?.status === "RETIRED") return { error: "Retired entities are read-only.", code: "FORBIDDEN" as const };
     entityOfField = existing.entityId;
@@ -371,9 +376,15 @@ export async function updateFieldAction(
     }
 
     // A compatible rename: the old name stays readable as an alias, written with the rename. An enum's aliases are its symbols, so it cannot.
-    if (keepOldNameAsAlias === true && typeof rest.name === "string" && rest.name !== existing.name) {
-      const typeAfter = typeof rest.type === "string" ? rest.type : existing.type;
-      if (existing.type === "enum" || typeAfter === "enum") {
+    // Without an explicit choice, a field of an entity that has a released version keeps it: a rename without it is a breaking change
+    // for every consumer of that version, and the caller did not ask for one.
+    const renaming = typeof rest.name === "string" && rest.name !== existing.name;
+    const typeAfterRename = typeof rest.type === "string" ? rest.type : existing.type;
+    const enumRename = existing.type === "enum" || typeAfterRename === "enum";
+    const released = (existing.entity?.versions?.length ?? 0) > 0;
+    const keepOldNameAsAlias = renaming && (keepOldNameChoice ?? (!enumRename && released));
+    if (keepOldNameAsAlias && typeof rest.name === "string") {
+      if (enumRename) {
         return { error: "An enum field's aliases hold its symbols, so a rename cannot keep the old name as an alias.", code: "VALIDATION_ERROR" as const };
       }
       const aliasesBefore = Array.isArray(rest.aliases) ? (rest.aliases as string[]) : existing.aliases;
