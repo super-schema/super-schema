@@ -1,4 +1,5 @@
 import type { BumpKind } from "@/lib/entity-versioning/types";
+import { compareVersions, parseVersionLabel } from "@/lib/entity-versioning/version-math";
 import type { ResolvedPin } from "./types";
 
 export interface BumpDecision {
@@ -44,7 +45,23 @@ export function comparePin(role: string, prev: ResolvedPin | null, next: Resolve
   const n = next as ResolvedPin;
   if (p.entityId !== n.entityId) major.push(`${role} now references ${n.entityName} instead of ${p.entityName}`);
   else if (p.major !== n.major) major.push(`${role} pin moved from ${p.entityName} v${p.label} to v${n.label} (new major)`);
-  else if (p.entityVersionId !== n.entityVersionId) minor.push(`${role} pin moved from v${p.label} to v${n.label}`);
+  else if (p.entityVersionId !== n.entityVersionId) {
+    if (movedBack(p.label, n.label)) major.push(`${role} pin moved back from ${p.entityName} v${p.label} to v${n.label} (${OLDER})`);
+    else minor.push(`${role} pin moved from v${p.label} to v${n.label}`);
+  }
+}
+
+const OLDER = "an older version may lack what consumers read";
+
+/**
+ * Whether a pin within one MAJOR now names an older version: a newer one evolved compatibly (its own bump says so), an older one can
+ * drop fields or values consumers already read. Labels that do not parse are not provably older.
+ */
+function movedBack(prevLabel: string | null, nextLabel: string | null): boolean {
+  if (!prevLabel || !nextLabel) return false;
+  const p = parseVersionLabel(prevLabel);
+  const n = parseVersionLabel(nextLabel);
+  return p.success && n.success && compareVersions(n.data, p.data) < 0;
 }
 
 /**
@@ -79,8 +96,10 @@ export function compareTraitHeaders(trait: string, prev: BumpTraitHeadersPin | n
     major.push(`Trait ${trait}: headers now reference ${n.entityName ?? n.entityId} instead of ${p.entityName ?? p.entityId}`);
   } else if (p.major !== null && n.major !== null && p.major !== n.major) {
     major.push(`Trait ${trait}: headers pin moved from ${pinText(p)} to ${versionText(n.label)} (new major)`);
+  } else if (p.entityVersionId !== n.entityVersionId && movedBack(p.label, n.label)) {
+    major.push(`Trait ${trait}: headers pin moved back from ${pinText(p)} to ${versionText(n.label)} (${OLDER})`);
   } else if (p.entityVersionId !== n.entityVersionId) {
-    // Same major, or a side whose major is unknown: not provably breaking.
+    // Same major (newer), or a side whose major is unknown: not provably breaking.
     minor.push(`Trait ${trait}: headers pin moved from ${versionText(p.label)} to ${versionText(n.label)}`);
   }
 }
