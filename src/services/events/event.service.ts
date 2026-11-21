@@ -14,6 +14,7 @@ import { emptyEventDocument, isLibraryTrait, type DocumentProblem, type EventDoc
 import { propertiesNoun, propertiesSet } from "@/lib/events/document/wording";
 import { referenceableItems } from "@/lib/events/external-refs";
 import { normalizeCatalogName } from "@/lib/events/inputs";
+import { parseDeprecation, type EventDeprecation, type EventLifecycleStatus } from "@/lib/events/lifecycle";
 import type { LevelScope } from "@/lib/levels";
 import { createInScope, ServiceErrorRejection, writeWithUniqueName } from "@/services/scoped-create.service";
 import { auditedWrite } from "@/services/events/audited";
@@ -33,6 +34,9 @@ export interface EventDetail {
   document: EventDocument;
   latestVersionLabel: string | null;
   hasUnpublishedChanges: boolean;
+  /** The lifecycle (G11): ACTIVE unless deprecated or retired; `deprecation` is set while it is not ACTIVE. */
+  status: EventLifecycleStatus;
+  deprecation: EventDeprecation | null;
   tenantId: string;
   domainId: string | null;
   productId: string | null;
@@ -45,7 +49,7 @@ export interface CreateEventInput {
 }
 
 export const EVENT_SELECT = {
-  id: true, name: true, specType: true, document: true, hasUnpublishedChanges: true,
+  id: true, name: true, specType: true, document: true, hasUnpublishedChanges: true, status: true, deprecation: true,
   tenantId: true, domainId: true, productId: true, latestVersion: { select: { major: true, minor: true, patch: true, stage: true } },
 } satisfies Prisma.EventSpecSelect;
 type EventRow = Prisma.EventSpecGetPayload<{ select: typeof EVENT_SELECT }>;
@@ -63,6 +67,8 @@ function toDetail(row: EventRow): Result<EventDetail> {
     id: row.id, name: row.name, specType: row.specType, document: document.data,
     latestVersionLabel: row.latestVersion ? formatVersionLabel(row.latestVersion, row.latestVersion.stage) : null,
     hasUnpublishedChanges: row.hasUnpublishedChanges,
+    status: row.status,
+    deprecation: parseDeprecation(row.deprecation),
     tenantId: row.tenantId, domainId: row.domainId, productId: row.productId,
   });
 }

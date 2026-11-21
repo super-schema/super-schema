@@ -24,12 +24,13 @@ import { useRightPanelContent } from "@/hooks/useRightPanelContent";
 import type { PublishInput } from "@/lib/entity-versioning/types";
 import { assetHref, EVENT_TABS, type BuilderSection, type EventTab } from "@/lib/navigation/asset-href";
 import { instantLibraryTraits } from "@/lib/events/document/instant-asyncapi";
-import { foldPublishBlockers } from "@/lib/events/publish-blockers";
+import { eventPublishPreview } from "@/features/events/shared/event-publish-preview";
 import { EventBuilder } from "@/features/events/builder/EventBuilder";
 import { UnsavedChangesDialog } from "@/features/events/builder/UnsavedChangesDialog";
 import { useEventDraft } from "@/features/events/builder/use-event-draft";
 import { useLeaveGuard } from "@/features/events/builder/use-leave-guard";
 import { EventBreadcrumb } from "@/features/events/shared/EventBreadcrumb";
+import { EventLifecycleBanner, EventLifecycleControl } from "@/features/events/shared/EventLifecycle";
 import { PublishVersionButton } from "@/features/events/shared/PublishVersionButton";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
@@ -133,7 +134,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
     : draft.saving ? "Saving your changes…" : draft.dirty ? "Save your changes first" : null;
   async function loadPublishPreview() {
     const result = await previewEventPublishAction(event.id, productId);
-    return result.success ? { success: true as const, data: foldPublishBlockers(result.data) } : result;
+    return result.success ? { success: true as const, data: eventPublishPreview(result.data) } : result;
   }
   async function publishDraft(input: PublishInput) {
     const result = await publishEventAction(event.id, productId, input);
@@ -280,6 +281,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
           )}
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
+          <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} />
           <PublishVersionButton
             subjectName={name} description="Publishing freezes the saved draft as an immutable version that other events can reference."
             loadPreview={loadPublishPreview} publish={publishDraft} disabled={publishBlockedReason !== null}
@@ -310,6 +312,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
       {deleteError && (
         <p data-testid="event-delete-error" role="alert" className="text-body-small text-destructive">{deleteError}</p>
       )}
+      <EventLifecycleBanner status={event.status} deprecation={event.deprecation} />
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as EventTab)} className="gap-4">
         <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`} className="w-full justify-start border-b border-border">

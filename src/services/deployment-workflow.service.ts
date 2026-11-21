@@ -23,6 +23,7 @@ import { entityPolicy, eventPolicy } from "@/services/compatibility-policy.servi
 import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
+import { deploymentLifecycleNote, parseDeprecation } from "@/lib/events/lifecycle";
 import { RegistryClient } from "@/lib/deployments/registry";
 import { deploymentMethodsFor, TargetMethodMappingsSchema, registryCapable } from "@/lib/deployments/target-methods";
 import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-targets/catalog";
@@ -431,6 +432,15 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     await readableBundle(plan.bundle, ctx, entity.tenantId);
     return { run: runView(old), plan };
   }
+  // G11: a RETIRED event is never deployed; a DEPRECATED one deploys with a warning in the plan's validation notes.
+  let lifecycleWarning: string | null = null;
+  if (entity.subjectKind === "event") {
+    const lifecycle = await prisma.eventSpec.findUnique({ where: { id: entity.id }, select: { status: true, deprecation: true } });
+    if (!lifecycle) return asError("Event not found");
+    const note = deploymentLifecycleNote(lifecycle.status, parseDeprecation(lifecycle.deprecation));
+    if (note.refuse) return asError(note.message);
+    lifecycleWarning = note.warning;
+  }
   const workflow = await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, active: true, ...workflowWhere(entity) }, include: { connection: true } });
   if (!workflow || !workflow.connection.active || workflow.connection.tenantId !== entity.tenantId) return asError("Workflow or connection not found");
   if (!entity.domain || !entity.product) return asError("Git deployment uses a tenant/domain/product/schema hierarchy; assign this entity to a product first");
@@ -508,6 +518,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.validation.push(...registryNotes);
+  if (lifecycleWarning) plan.validation.push(lifecycleWarning);
   plan.requestHash = requestHash;
   const row = await prisma.$transaction(async (tx) => {
     // The plan froze paths, packages and namespaces from the tenant slug. A slug change (tenant-details.service) locks the tenant row

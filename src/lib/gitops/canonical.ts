@@ -88,6 +88,8 @@ export const ROW_FIELDS: Record<ObjectKind, readonly string[]> = {
     "domainId",
     "productId",
     "compatibilityMode",
+    "status",
+    "deprecation",
   ],
   Trait: [
     "id",

@@ -94,6 +94,13 @@ enum EntityStatus {
   RETIRED
 }
 
+/// An event's lifecycle (gap report G11): ACTIVE publishes and deploys; DEPRECATED still deploys, with a warning; RETIRED is refused.
+enum EventStatus {
+  ACTIVE
+  DEPRECATED
+  RETIRED
+}
+
 enum ApiScope {
   DOMAIN
   ENTITY
@@ -504,6 +511,10 @@ model EventSpec {
   hasUnpublishedChanges Boolean            @default(true)
   /// The event's own payload compatibility mode (overrides product, domain and tenant). Null: inherit.
   compatibilityMode     String?
+  /// Lifecycle (G11). Only the event's own row: an entity's status is its own.
+  status                EventStatus        @default(ACTIVE)
+  /// { since, sunset, replacementEventId?, reason? } while DEPRECATED or RETIRED (src/lib/events/lifecycle.ts). Null while ACTIVE.
+  deprecation           Json?
   /// AsyncAPI import provenance (Epic 19) — unused in Phase 4b.
   importedSource        String?
   sourceVersion         String?

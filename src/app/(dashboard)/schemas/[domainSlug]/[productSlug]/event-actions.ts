@@ -8,6 +8,7 @@ import type { ExternalEventCandidate, ExternalRefInput, ExternalRefStatus, Exter
 import type { EventPublishAnalysis } from "@/lib/events/publish-plan";
 import type { EntityPin, EventVersionSummary } from "@/lib/events/types";
 import { importAsyncApi, previewAsyncApiImport, type AsyncApiImportInput, type AsyncApiImportPreview } from "@/services/events/asyncapi-import.service";
+import { setEventLifecycle, type EventLifecycleView } from "@/services/events/event-lifecycle.service";
 import { emitEventDocumentPreview, emitEventDraft, emitEventStoredVersion, type EventEmission } from "@/services/events/event-emit.service";
 import { listEventVersions, previewEventPublish, publishEvent } from "@/services/events/event-publish.service";
 import { createEvent, deleteEvent, renameEvent, updateEventCompatibility, updateEventDocument, type EventDetail } from "@/services/events/event.service";
@@ -170,6 +171,14 @@ export async function previewEventPublishAction(eventId: string, productId: stri
  */
 export async function publishEventAction(eventId: string, productId: string, input: PublishInput): Promise<ActionResult<EventVersionSummary>> {
   return mutation("publishEventAction", "event.publish", productId, (ctx) => publishEvent(eventId, productId, input, ctx));
+}
+
+/**
+ * Deprecates, retires or reactivates the event (gap report G11). `input` is untrusted: the service validates the status, the sunset date and
+ * the replacement. Governs what consumers may still deploy, so it takes the publish permission, not the edit one.
+ */
+export async function setEventLifecycleAction(eventId: string, productId: string, input: unknown): Promise<ActionResult<EventLifecycleView>> {
+  return mutation("setEventLifecycleAction", "event.publish", productId, (ctx) => setEventLifecycle(eventId, productId, input, ctx));
 }
 
 /** The published versions of the event, newest first. */
