@@ -12,6 +12,8 @@ vi.mock("@/lib/db", () => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: "audit-1" }),
     },
+    // Retiring asks whether production uses the entity (nothing here: no production environment).
+    tenant: { findUnique: vi.fn().mockResolvedValue({ deploymentEnvironments: ["development"], deploymentEnvironmentDetails: {} }) },
     // An update takes the entity row lock first (`SELECT ... FOR UPDATE`) and runs in a transaction whose callback gets this same client.
     $queryRaw: vi.fn(async () => [{ id: "ent-1" }]),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
