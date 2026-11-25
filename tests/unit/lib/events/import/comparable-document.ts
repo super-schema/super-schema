@@ -9,8 +9,8 @@
 //  - the content type the assembler DERIVES from the payload format (avro/binary, application/json, application/x-protobuf)
 //  - a library trait: it is emitted as a local trait with the library's spec, so the original is expanded the same way (`libraryTraits`),
 //    and a trait's `headers` (a pinned entity before, an inline schema after) are not compared
-//  - a message's headers pin when it has traits: the assembler emits the EFFECTIVE headers (trait headers flattened onto the message),
-//    which the importer reads back as the message's own pin
+//  - a headers pin the round trip adds to a message that had none: the assembler emits the EFFECTIVE headers (trait headers flattened
+//    onto the message), which the importer reads back as the message's own pin
 //  - a server's `externalRef`: emitted as `externalDocs: { url }`
 //  - a message emitted in several formats: the assembler writes one message per format (`Name_avro`, `Name_json`); they are folded back into one
 //  - ordering of every list that has no meaning in its order
@@ -26,6 +26,8 @@ export interface ComparableOptions {
   serverLinks?: boolean;
   reachableOnly?: boolean;
   libraryTraits?: ReadonlyMap<string, FrozenTrait>;
+  /** The document before the round trip: a headers pin on a message that had none there is ignored (effective headers, see above). */
+  original?: EventDocument;
 }
 
 const FORMAT_SUFFIXES = ["avro", "proto", "json", "json2020"];
@@ -105,6 +107,10 @@ export function comparableDocument(source: EventDocument, options: ComparableOpt
   let doc = structuredClone(source);
   if (options.reachableOnly) doc = reachable(doc);
   doc = foldFormatVariants(doc);
+  // Temporary until the importer de-flattens effective headers (Task 8 of docs/superpowers/plans/2026-11-20-header-value-sources.md).
+  const originalMessages = options.original ? foldFormatVariants(structuredClone(options.original)).messages : undefined;
+  const flattened = (key: string, hasHeaders: boolean): boolean =>
+    hasHeaders && originalMessages !== undefined && originalMessages.some((o) => o.key === key && !o.headers);
   return {
     info: doc.info,
     defaultContentType: doc.defaultContentType,
@@ -121,7 +127,7 @@ export function comparableDocument(source: EventDocument, options: ComparableOpt
       ...omit(m, "payload", "headers", "keyPin", "representation", "contentType", "bindings"),
       contentType: m.contentType !== undefined && DERIVED_CONTENT_TYPES.has(m.contentType) ? undefined : m.contentType,
       bindings: withoutKafkaKey(m.bindings),
-      payload: "pinned", headers: m.headers && m.traitKeys.length === 0 ? "pinned" : undefined,
+      payload: "pinned", headers: m.headers && !flattened(m.key, true) ? "pinned" : undefined,
     })),
     traits: [...doc.traits].sort(byKey).map((t) => comparableTrait(t, options.libraryTraits)),
     operations: [...doc.operations].sort(byKey),

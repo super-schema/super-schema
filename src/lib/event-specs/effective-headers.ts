@@ -27,6 +27,14 @@ export function cloudEventsPrefix(protocol: string): string {
 const KNOWN_PREFIXES = ["ce_", "ce-", "cloudEvents_"];
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Structural equality: object key order does not matter, array order does. */
+function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  if (!isObject(a) || !isObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]));
+}
 const isCloudEvents = (s: HeaderSource | undefined): s is Extract<HeaderSource, { kind: "cloudevents" }> => s?.kind === "cloudevents";
 
 /** The emission table (design §3): what a source adds to one header property. A caller-supplied value always wins at send time. */
@@ -76,7 +84,7 @@ export function effectiveHeaders(input: {
     if (isObject(c.schema.properties)) hadProperties = true;
     const props = isObject(c.schema.properties) ? c.schema.properties : {};
     for (const [name, def] of Object.entries(props)) {
-      if (Object.prototype.hasOwnProperty.call(properties, name) && JSON.stringify(properties[name]) !== JSON.stringify(def)) {
+      if (Object.prototype.hasOwnProperty.call(properties, name) && !sameJson(properties[name], def)) {
         diagnostics.push(diagnostic("warning", "HEADER_REDEFINED",
           `Header "${name}" is defined differently by "${owner.get(name)}" and "${c.name}"; "${c.name}" is used`,
           `${input.pointer}${jsonPointer("properties", name)}`));

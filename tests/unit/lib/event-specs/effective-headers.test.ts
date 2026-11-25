@@ -78,6 +78,14 @@ describe("effectiveHeaders", () => {
     expect(props(r).tenantId.type).toBe("integer");
   });
 
+  it("does not warn when definitions are equal with a different key order", () => {
+    const r = run([
+      { name: "A", schema: { type: "object", properties: { t: { type: "string", format: "uuid", enum: ["a"] } } } },
+      { name: "B", schema: { type: "object", properties: { t: { enum: ["a"], format: "uuid", type: "string" } } } },
+    ]);
+    expect(r.diagnostics).toEqual([]);
+  });
+
   it("errors on an override for an unknown header", () => {
     const r = run([{ name: "A", schema: obj([], "a") }], { overrides: { nope: { kind: "supplier", name: "x" } } });
     expect(r.diagnostics.map((d) => [d.severity, d.code])).toEqual([["error", "HEADER_SOURCE_UNKNOWN_HEADER"]]);
