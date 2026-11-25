@@ -21,6 +21,12 @@ describe("readHeaderSources", () => {
     expect(r.problems).toEqual([]);
   });
 
+  it("keeps caller entries for a message's overrides, where caller clears a trait's source", () => {
+    const r = readHeaderSources({ id: { kind: "caller" } }, "/x", { keepCaller: true });
+    expect(r.sources).toEqual({ id: { kind: "caller" } });
+    expect(r.problems).toEqual([]);
+  });
+
   it.each([
     ["an array", []],
     ["an unknown kind", { a: { kind: "nope" } }],

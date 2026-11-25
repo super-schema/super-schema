@@ -276,8 +276,8 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
   });
 
   /** Reports the problems of a header-sources value; returns the valid entries. */
-  const readSources = (v: unknown, at: string) => {
-    const { sources, problems: found } = readHeaderSources(v, at);
+  const readSources = (v: unknown, at: string, keepCaller = false) => {
+    const { sources, problems: found } = readHeaderSources(v, at, { keepCaller });
     found.forEach((f) => bad(f.pointer, f.message));
     return sources;
   };
@@ -306,7 +306,7 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
         headers: r.pin(m, "headers", p, false),
         keyPin: r.pin(m, "keyPin", p, false),
         traitKeys: r.list(m, "traitKeys", p),
-        headerSources: m.headerSources === undefined || m.headerSources === null ? undefined : readSources(m.headerSources, `${p}/headerSources`),
+        headerSources: m.headerSources === undefined || m.headerSources === null ? undefined : readSources(m.headerSources, `${p}/headerSources`, true),
         extensions: r.extensions(m, p),
       }),
     };

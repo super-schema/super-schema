@@ -210,8 +210,37 @@ function typeSignature(side: EventBumpSide, m: MessageDoc): string | undefined {
   return undefined;
 }
 
+/** What a message's traits alone give `header` (the last trait that sets a source), ignoring the message's own overrides. */
+function inheritedSource(side: EventBumpSide, m: MessageDoc, header: string): HeaderSource | undefined {
+  const traits = byKey(side.doc.traits);
+  let source: HeaderSource | undefined;
+  for (const key of m.traitKeys) {
+    const trait = traits.get(key);
+    const set = trait && own(traitSources(side, trait), header);
+    if (set) source = set;
+  }
+  return source;
+}
+
 function compareMessageSources(c: Ctx, p: MessageDoc, n: MessageDoc): void {
-  compareSources(c, `Message "${p.key}"`, p.headerSources ?? {}, n.headerSources ?? {});
+  // A message's `caller` override clears a trait's source: against no override it differs only where a trait sets one, and then the
+  // reason names what the header was and becomes (`payload /x → caller`).
+  const prevSources: HeaderSources = {};
+  const nextSources: HeaderSources = {};
+  const names = new Set([...Object.keys(p.headerSources ?? {}), ...Object.keys(n.headerSources ?? {})]);
+  for (const name of names) {
+    const before = p.headerSources && own(p.headerSources, name);
+    const after = n.headerSources && own(n.headerSources, name);
+    const effBefore = before?.kind === "caller" ? undefined : before ?? inheritedSource(c.prev, p, name);
+    const effAfter = after?.kind === "caller" ? undefined : after ?? inheritedSource(c.next, n, name);
+    if (before?.kind === "caller" || after?.kind === "caller") {
+      if (!same(effBefore, effAfter)) c.patch.push(`Message "${p.key}": header "${name}" source ${sourceText(effBefore)} → ${sourceText(effAfter)}`);
+      continue;
+    }
+    if (before) Object.defineProperty(prevSources, name, { value: before, enumerable: true, writable: true, configurable: true });
+    if (after) Object.defineProperty(nextSources, name, { value: after, enumerable: true, writable: true, configurable: true });
+  }
+  compareSources(c, `Message "${p.key}"`, prevSources, nextSources);
   const before = typeSignature(c.prev, p);
   const after = typeSignature(c.next, n);
   if (before !== undefined && after !== undefined && before !== after) c.major.push(`Message "${p.key}": CloudEvents type changes`);

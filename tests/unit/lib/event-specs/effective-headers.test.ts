@@ -137,3 +137,54 @@ describe("sourceFromExpression", () => {
     expect(sourceFromExpression(expr)).toBeUndefined();
   });
 });
+
+describe("effectiveHeaders: a message's caller override", () => {
+  const trait: HeaderContributor = {
+    name: "Tenant", schema: obj(["tenant"], "tenant", "region"),
+    sources: { tenant: { kind: "supplier", name: "tenantSupplier" }, region: { kind: "constant", value: "eu" } },
+  };
+
+  it("clears the trait's source: nothing is emitted for that header and it stays required", () => {
+    const r = run([trait], { overrides: { tenant: { kind: "caller" } } });
+    expect(props(r).tenant).toEqual({ type: "string" });
+    expect(r.schema?.required).toEqual(["tenant"]);
+    expect(r.sources).not.toHaveProperty("tenant");
+    expect(props(r).region.default).toBe("eu");
+    expect(r.diagnostics).toEqual([]);
+  });
+
+  it("still reports an override for a header the message does not have", () => {
+    const r = run([trait], { overrides: { nope: { kind: "caller" } } });
+    expect(r.diagnostics.map((d) => d.code)).toEqual(["HEADER_SOURCE_UNKNOWN_HEADER"]);
+  });
+});
+
+describe("effectiveHeaders: rows", () => {
+  const ce: HeaderContributor = { name: "CloudEvents", schema: obj(["id"], "id", "type"), sources: { id: { kind: "cloudevents", attribute: "id" } } };
+  const tenant: HeaderContributor = { name: "Tenant", schema: obj(["tenant"], "tenant"), sources: { tenant: { kind: "supplier", name: "s" } } };
+  const row = (r: ReturnType<typeof run>, h: string) => r.rows.find((x) => x.header === h);
+
+  it("lists authored and emitted names, required, definer and where each source comes from", () => {
+    const r = run([ce, tenant]);
+    expect(r.rows.map((x) => [x.header, x.emitted, x.required, x.definedBy, x.sourceOrigin])).toEqual([
+      ["id", "ce_id", true, "CloudEvents", "CloudEvents"],
+      ["type", "type", false, "CloudEvents", "caller"],
+      ["tenant", "tenant", true, "Tenant", "Tenant"],
+    ]);
+    expect(run([ce], { protocol: "http" }).rows[0].emitted).toBe("ce-id");
+  });
+
+  it("the last trait that sets a source wins, then the message", () => {
+    const later: HeaderContributor = { name: "Later", schema: {}, sources: { tenant: { kind: "constant", value: "x" } } };
+    expect(row(run([tenant, later]), "tenant")?.sourceOrigin).toBe("Later");
+    const r = run([tenant, later], { overrides: { tenant: { kind: "payload", pointer: "/t" } } });
+    expect(row(r, "tenant")).toMatchObject({ source: { kind: "payload", pointer: "/t" }, sourceOrigin: "message", inherited: { kind: "constant", value: "x" } });
+  });
+
+  it("a caller override leaves no source but keeps what the traits would give", () => {
+    const r = row(run([tenant], { overrides: { tenant: { kind: "caller" } } }), "tenant");
+    expect(r?.source).toBeUndefined();
+    expect(r?.sourceOrigin).toBe("message");
+    expect(r?.inherited).toEqual({ kind: "supplier", name: "s" });
+  });
+});

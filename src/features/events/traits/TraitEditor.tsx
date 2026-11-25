@@ -31,6 +31,7 @@ import {
   BUILT_IN_BADGE, BUILT_IN_NOTE, builtInExplanation, propertiesName, propertiesNameLower, propertiesTitle, propertyCountText, TRAIT_BADGE,
 } from "@/features/events/builder/labels";
 import { bindingCount, cardTemplate, pickValue, setFieldCount } from "@/features/events/builder/sections/form-cards";
+import { withHeaders } from "@/features/events/builder/header-source-rows";
 import { HeaderSourcesEditor } from "@/features/events/builder/sections/HeaderSourcesEditor";
 import { LockedNote, PropertiesTable } from "@/features/events/builder/sections/PropertiesTable";
 import { HEADER_SOURCES_KEY } from "@/lib/events/header-sources";
@@ -173,7 +174,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
               <h2 id="trait-editor-properties-heading" className="text-heading-3 text-foreground">Properties</h2>
               <PropertiesTable
                 idPrefix="trait-editor-props" headers={spec.headers} pinned={pinned}
-                onChange={(headers) => setSpec((s) => (headers === undefined ? omit(s, "headers") : { ...s, headers }))}
+                onChange={(headers) => setSpec((s) => withHeaders(s, headers, !!trait.headers))}
               />
               <HeaderSourcesEditor idPrefix="trait-editor-props" spec={spec} onChange={setSpec} />
             </section>

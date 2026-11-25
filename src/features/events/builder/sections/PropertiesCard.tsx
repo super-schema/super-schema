@@ -18,6 +18,7 @@ import type { JsonObject, TraitKind } from "@/lib/event-specs/types";
 import { isLibraryTrait, type DocTrait, type DocumentProblem } from "@/lib/events/document/types";
 import { TEMPLATES } from "@/lib/events/templates";
 import { bundledMarker } from "@/lib/events/bundled-traits";
+import { withHeaders } from "../header-source-rows";
 import { cloudEventsValues } from "../cloudevents-values";
 import { CLOUDEVENTS_MARKER } from "../traits";
 import { leftForm } from "../auto-key";
@@ -127,7 +128,7 @@ function LocalPanel({ draft, options, kind, trait, idPrefix, focusName, onFocuse
       {kind === "MESSAGE" && (
         <PropertiesTable
           idPrefix={idPrefix} headers={trait.spec.headers} pinned={pinned}
-          onChange={(headers) => patchSpec((spec) => (headers === undefined ? omit(spec, "headers") : { ...spec, headers }))}
+          onChange={(headers) => patchSpec((spec) => withHeaders(spec, headers, !!trait.headers))}
         />
       )}
       {kind === "MESSAGE" && <HeaderSourcesEditor idPrefix={idPrefix} spec={trait.spec} onChange={(next) => patchSpec(() => next)} />}
@@ -142,12 +143,6 @@ function LocalPanel({ draft, options, kind, trait, idPrefix, focusName, onFocuse
     </div>
   );
 }
-
-const omit = (spec: JsonObject, key: string): JsonObject => {
-  const next = { ...spec };
-  delete next[key];
-  return next;
-};
 
 export function PropertiesCard({ kind, draft, options, target, traitKeys, problems, errorPointer, onSectionChange, onSelectItem }: PropertiesCardProps) {
   const { doc, update } = draft;

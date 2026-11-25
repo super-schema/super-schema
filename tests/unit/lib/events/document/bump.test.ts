@@ -536,6 +536,22 @@ describe("classifyEventBump: header value sources", () => {
       .toEqual(patchOf('Message "OrderCreated": header "id" source caller → cloudevents id'));
   });
 
+  it("a message caller override over a trait source is PATCH and names the source it clears", () => {
+    const sup = withSources({ id: { kind: "supplier", name: "idSupplier" } });
+    const decision = classify((d) => { sup(d); message(d, "OrderCreated").headerSources = { id: { kind: "caller" } }; }, { prev: sup });
+    expect(decision).toEqual(patchOf('Message "OrderCreated": header "id" source supplier idSupplier → caller'));
+    // and back: the override removed brings the trait's source into effect again
+    const back = classify(sup, { prev: (d) => { sup(d); message(d, "OrderCreated").headerSources = { id: { kind: "caller" } }; } });
+    expect(back).toEqual(patchOf('Message "OrderCreated": header "id" source caller → supplier idSupplier'));
+  });
+
+  it("a caller override replaced by a source, and a caller override where no trait sets one", () => {
+    expect(classify((d) => { message(d, "OrderCreated").headerSources = { id: { kind: "cloudevents", attribute: "id" } }; }, {
+      prev: (d) => { message(d, "OrderCreated").headerSources = { id: { kind: "caller" } }; },
+    })).toEqual(patchOf('Message "OrderCreated": header "id" source caller → cloudevents id'));
+    expect(classify((d) => { message(d, "OrderCreated").headerSources = { id: { kind: "caller" } }; })).toEqual(patch);
+  });
+
   it("an empty override map equals none", () => {
     expect(classify((d) => { message(d, "OrderCreated").headerSources = {}; })).toEqual(patch);
   });

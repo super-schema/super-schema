@@ -47,8 +47,11 @@ function readOne(v: unknown): HeaderSource | string {
   }
 }
 
-/** Validates a header-name → source map found at `pointer`. Never throws; invalid entries are reported and dropped, `caller` entries are dropped. */
-export function readHeaderSources(value: unknown, pointer: string): { sources: HeaderSources; problems: DocumentProblem[] } {
+/**
+ * Validates a header-name → source map found at `pointer`. Never throws; invalid entries are reported and dropped. `caller` entries are
+ * dropped (absent = caller), except with `keepCaller`, which a MESSAGE's overrides use: there `{kind:"caller"}` clears a source a trait sets.
+ */
+export function readHeaderSources(value: unknown, pointer: string, options: { keepCaller?: boolean } = {}): { sources: HeaderSources; problems: DocumentProblem[] } {
   const sources: HeaderSources = {};
   const problems: DocumentProblem[] = [];
   if (!isObject(value)) {
@@ -58,7 +61,7 @@ export function readHeaderSources(value: unknown, pointer: string): { sources: H
   for (const [name, raw] of Object.entries(value)) {
     const read = readOne(raw);
     if (typeof read === "string") problems.push({ pointer: `${pointer}/${escapeToken(name)}`, message: read });
-    else if (read.kind !== "caller") Object.defineProperty(sources, name, { value: read, enumerable: true, writable: true, configurable: true });
+    else if (read.kind !== "caller" || options.keepCaller) Object.defineProperty(sources, name, { value: read, enumerable: true, writable: true, configurable: true });
   }
   return { sources, problems };
 }

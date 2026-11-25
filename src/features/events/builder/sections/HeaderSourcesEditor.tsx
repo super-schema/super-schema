@@ -7,12 +7,7 @@
 import type { JsonObject } from "@/lib/event-specs/types";
 import { HEADER_SOURCES_KEY, readHeaderSources, type HeaderSource } from "@/lib/events/header-sources";
 import { HeaderSourceSelect } from "@/features/events/shared/HeaderSourceSelect";
-import { withHeaderSource } from "../header-source-rows";
-
-const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** The header names a trait's `headers` schema defines. */
-export const traitHeaderNames = (headers: unknown): string[] => (isObject(headers) && isObject(headers.properties) ? Object.keys(headers.properties) : []);
+import { headerNames, withHeaderSource } from "../header-source-rows";
 
 export function HeaderSourcesEditor({ idPrefix, spec, onChange, disabled }: {
   idPrefix: string;
@@ -21,7 +16,7 @@ export function HeaderSourcesEditor({ idPrefix, spec, onChange, disabled }: {
   onChange?: (next: JsonObject) => void;
   disabled?: boolean;
 }) {
-  const names = traitHeaderNames(spec.headers);
+  const names = headerNames(spec.headers);
   if (names.length === 0) return null;
   const sources = readHeaderSources(spec[HEADER_SOURCES_KEY] ?? {}, "").sources;
   const set = (header: string, source: HeaderSource | undefined) => {

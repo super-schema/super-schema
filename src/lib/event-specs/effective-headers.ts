@@ -75,15 +75,34 @@ export function applySourceToProperty(property: JsonObject, source: HeaderSource
   return out;
 }
 
+/** One effective header, for the authoring UI (the assembler reads `schema` and `sources`). */
+export interface EffectiveHeaderRow {
+  /** The name it is authored under: the key of every `headerSources` map. */
+  header: string;
+  /** The name on the wire (a CloudEvents header carries the protocol prefix). */
+  emitted: string;
+  /** Type keyword of the header's schema, "any" without one. */
+  type: string;
+  required: boolean;
+  /** The contributor that defines the header (the last one that does). */
+  definedBy: string;
+  /** The source in effect; absent = set by the caller. */
+  source?: HeaderSource;
+  /** Who decides it: the message (an override, `{kind:"caller"}` included), the trait whose source wins, or the caller (nothing sets one). */
+  sourceOrigin: string;
+  /** What the traits alone would give the header (ignoring the message's override). */
+  inherited?: HeaderSource;
+}
+
 export function effectiveHeaders(input: {
   contributors: HeaderContributor[];
   overrides?: HeaderSources;
   protocol: string;
   cloudEventsDefaults?: CloudEventsDefaults;
   pointer: string;
-}): { schema?: JsonObject; sources: HeaderSources; diagnostics: Diagnostic[] } {
+}): { schema?: JsonObject; sources: HeaderSources; rows: EffectiveHeaderRow[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
-  if (input.contributors.length === 0) return { sources: {}, diagnostics };
+  if (input.contributors.length === 0) return { sources: {}, rows: [], diagnostics };
 
   // 1. Merge schemas: properties by name (later wins), required unioned, other keywords last wins.
   const merged: JsonObject = {};
@@ -109,15 +128,25 @@ export function effectiveHeaders(input: {
 
   // 2. Effective source per header: message override > last contributor that sets one.
   const effective: HeaderSources = {};
-  const set = (name: string, source: HeaderSource, where: string) => {
+  const origin = new Map<string, string>();
+  const inherited = new Map<string, HeaderSource>();
+  const set = (name: string, source: HeaderSource, where: string, from: string) => {
     if (!Object.prototype.hasOwnProperty.call(properties, name)) {
       diagnostics.push(diagnostic("error", "HEADER_SOURCE_UNKNOWN_HEADER", `${where} sets a source for header "${name}", which the message does not have`, input.pointer));
       return;
     }
+    origin.set(name, from);
+    // The message's `caller` clears whatever its traits set: the header is left to the caller.
+    if (source.kind === "caller") { delete effective[name]; return; }
     Object.defineProperty(effective, name, { value: source, enumerable: true, writable: true, configurable: true });
   };
-  for (const c of input.contributors) for (const [n, s] of Object.entries(c.sources ?? {})) set(n, s, `"${c.name}"`);
-  for (const [n, s] of Object.entries(input.overrides ?? {})) set(n, s, "The message");
+  for (const c of input.contributors) {
+    for (const [n, s] of Object.entries(c.sources ?? {})) {
+      set(n, s, `"${c.name}"`, c.name);
+      if (s.kind !== "caller" && Object.prototype.hasOwnProperty.call(properties, n)) inherited.set(n, s);
+    }
+  }
+  for (const [n, s] of Object.entries(input.overrides ?? {})) set(n, s, "The message", "message");
 
   // 3. Rename CloudEvents headers to the protocol prefix, then apply sources.
   const prefix = cloudEventsPrefix(input.protocol);
@@ -133,6 +162,7 @@ export function effectiveHeaders(input: {
   const outProps: JsonObject = {};
   const sources: HeaderSources = {};
   const names = new Map<string, string>();
+  const rows: EffectiveHeaderRow[] = [];
   for (const [name, def] of Object.entries(properties)) {
     const emitted = rename(name);
     names.set(name, emitted);
@@ -140,10 +170,15 @@ export function effectiveHeaders(input: {
     const value = source && isObject(def) ? applySourceToProperty(def, source, input.cloudEventsDefaults) : def;
     Object.defineProperty(outProps, emitted, { value, enumerable: true, writable: true, configurable: true });
     if (source) Object.defineProperty(sources, emitted, { value: source, enumerable: true, writable: true, configurable: true });
+    const type = isObject(def) ? (typeof def.type === "string" ? def.type : Array.isArray(def.type) ? def.type.join(" | ") : "any") : "any";
+    rows.push({
+      header: name, emitted, type, required: required.includes(name), definedBy: owner.get(name) ?? "",
+      ...(source && { source }), sourceOrigin: origin.get(name) ?? "caller", ...(inherited.has(name) && { inherited: inherited.get(name) }),
+    });
   }
 
   const schema: JsonObject = { ...merged };
   if (hadProperties) schema.properties = outProps;
   if (required.length > 0) schema.required = required.map((r) => names.get(r) ?? r);
-  return { schema, sources, diagnostics };
+  return { schema, sources, rows, diagnostics };
 }

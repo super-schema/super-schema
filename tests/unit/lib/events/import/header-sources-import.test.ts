@@ -119,6 +119,11 @@ describe("de-flattening effective headers", () => {
     const eff = { type: "object", required: headers.required.map((n) => `ce_${n}`), properties: Object.fromEntries(Object.entries(headers.properties).map(([n, d]) => [`ce_${n}`, d])) } as { properties: Record<string, Record<string, unknown>> };
     eff.properties.ce_id["x-runtime-expression"] = "$cloudEventsIdSupplier";
     eff.properties.ce_type.default = "t.e.p.m";
+    // the other attributes the emitter fills carry their values too; one left bare would be the message choosing "caller"
+    eff.properties.ce_time["x-runtime-expression"] = "$cloudEventsTimeSupplier";
+    eff.properties.ce_source.default = "/acme";
+    eff.properties.ce_datacontenttype.default = "application/json";
+    eff.properties.ce_dataschema.default = "https://example.test/s";
     const r = run(doc({ traits: { cloudevents: { headers } }, message: { traits: [{ $ref: "#/components/messageTraits/cloudevents" }], headers: eff } }), { cloudEvents: "lib-ce" });
     expect(r.document.messages[0].headers).toBeUndefined();
     expect(r.document.messages[0].headerSources).toBeUndefined();
@@ -177,5 +182,21 @@ describe("non-string defaults are part of a header's definition", () => {
   it("the same non-string defaults are the trait's: removed", () => {
     const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { n: { type: "integer", default: 1 }, f: { type: "boolean", default: false } } } } }));
     expect(r.extracted.some((p) => p.role === "headers")).toBe(false);
+  });
+});
+
+describe("a message that leaves a trait-sourced header to the caller", () => {
+  const traits = { tenant: { headers: { type: "object", properties: { tenantId: { ...str, "x-runtime-expression": "$message.payload#/tenantId" }, region: str } } } };
+  const use = [{ $ref: "#/components/messageTraits/tenant" }];
+  it("becomes a caller override, so it round-trips", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { tenantId: str, region: str } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({ tenantId: { kind: "caller" } });
+  });
+  it("is found under its prefixed CloudEvents name too, but not for attributes the emitter never fills", () => {
+    const ce = { ce: { headers: { type: "object", properties: { id: str, subject: str } } } };
+    const sourced = { ...ce, ce: { headers: { type: "object", properties: { id: { ...str, "x-runtime-expression": "$cloudEventsIdSupplier" }, subject: str } } } };
+    const r = run(doc({ traits: sourced, message: { traits: [{ $ref: "#/components/messageTraits/ce" }], headers: { type: "object", properties: { ce_id: str, ce_subject: str } } } }));
+    // `ce_subject` carries no source in the trait, so only `id` is an override
+    expect(r.document.messages[0].headerSources).toEqual({ id: { kind: "caller" } });
   });
 });

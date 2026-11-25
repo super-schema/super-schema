@@ -630,6 +630,14 @@ describe("header sources", () => {
     const d = parsed(mutate((x) => { x.messages[0].headerSources = { tenantId: { kind: "payload", pointer: "/tenantId" } }; }));
     expect(d.messages[0].headerSources).toEqual({ tenantId: { kind: "payload", pointer: "/tenantId" } });
   });
+  it("keeps a message's caller override but drops a trait's caller entry", () => {
+    const d = parsed(mutate((x) => {
+      x.messages[0].headerSources = { id: { kind: "caller" } };
+      x.traits.push({ key: "Sourced", kind: "MESSAGE", spec: { "x-header-sources": { id: { kind: "caller" } } } });
+    }));
+    expect(d.messages[0].headerSources).toEqual({ id: { kind: "caller" } });
+    expect(pointersOf(mutate((x) => { x.messages[0].headerSources = { id: { kind: "caller" } }; }))).toEqual([]);
+  });
   it("reports an invalid message source at its pointer", () => {
     expect(pointersOf(mutate((x) => { loose(x.messages[0]).headerSources = { tenantId: { kind: "payload", pointer: "" } }; })))
       .toEqual(["/messages/0/headerSources/tenantId"]);

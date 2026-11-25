@@ -11,7 +11,8 @@ import { isLibraryTrait, type DocMessage, type EventDocument } from "@/lib/event
 import { describeHeaderSource, HEADER_SOURCES_KEY, readHeaderSources, type HeaderSource } from "@/lib/events/header-sources";
 import { HeaderSourceSelect } from "@/features/events/shared/HeaderSourceSelect";
 import type { LibraryTraitOption } from "../EventBuilder";
-import { headerRows, payloadPointers, withHeaderSource, type ContributorInput } from "../header-source-rows";
+import { effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
+import { payloadPointers, pruneSources, withHeaderSource } from "../header-source-rows";
 import { optionOf, traitLabel } from "../traits";
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -19,8 +20,8 @@ const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !==
 /** The header schemas the message's traits contribute, in `traitKeys` order, then its own pinned headers (when loaded). */
 export function messageContributors(
   doc: EventDocument, message: DocMessage, library: LibraryTraitOption[], ownHeaders: JsonObject | null,
-): ContributorInput[] {
-  const out: ContributorInput[] = [];
+): HeaderContributor[] {
+  const out: HeaderContributor[] = [];
   for (const key of message.traitKeys) {
     const trait = doc.traits.find((t) => t.key === key);
     if (!trait || trait.kind !== "MESSAGE") continue;
@@ -46,15 +47,22 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
   protocol: string;
   onChange: (sources: Record<string, HeaderSource> | undefined) => void;
 }) {
+  // One precedence for the card and the assembler: the card reads the rows `effectiveHeaders` returns.
   const rows = useMemo(
-    () => headerRows({ contributors: messageContributors(doc, message, library, headersSchema), overrides: message.headerSources, protocol }),
+    () => effectiveHeaders({ contributors: messageContributors(doc, message, library, headersSchema), overrides: message.headerSources, protocol, pointer: "" }).rows,
     [doc, message, library, headersSchema, protocol],
   );
   const fields = useMemo(() => payloadPointers(payloadSchema), [payloadSchema]);
   if (rows.length === 0) return null;
   const overrides = message.headerSources ?? {};
+  // A pinned headers entity whose schema has not loaded yet hides some header names: nothing is pruned until it has.
+  const canPrune = !message.headers || headersSchema !== null;
   const set = (header: string, source: HeaderSource | undefined) => {
-    const next = withHeaderSource(overrides, header, source);
+    // "Set by caller": over a trait's source it is an override of its own (`caller`); otherwise it just removes the override.
+    const stored = source === undefined && rows.find((r) => r.header === header)?.inherited ? ({ kind: "caller" } as const) : source;
+    let next = withHeaderSource(overrides, header, stored);
+    // A header the message no longer has leaves no orphan override behind.
+    if (canPrune) next = pruneSources(next, rows.map((r) => r.header));
     onChange(Object.keys(next).length === 0 ? undefined : next);
   };
   return (
@@ -71,7 +79,9 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
               {r.required && <Badge variant="outline">required</Badge>}
               <span className="text-caption text-muted-foreground">from {r.definedBy}</span>
               <span data-testid={`message-header-source-${r.header}`} className="ml-auto text-caption text-muted-foreground">
-                {r.source ? `${describeHeaderSource(r.source)} (${r.sourceFrom === "message" ? "this message" : r.sourceFrom})` : "set by caller"}
+                {r.source
+                  ? `${describeHeaderSource(r.source)} (${r.sourceOrigin === "message" ? "this message" : r.sourceOrigin})`
+                  : r.sourceOrigin === "message" ? "set by caller (this message)" : "set by caller"}
               </span>
             </div>
             <HeaderSourceSelect header={r.header} value={r.source} payloadFields={fields} onChange={(s) => set(r.header, s)} />

@@ -21,8 +21,8 @@ import {
 import { ANY_PROPERTIES, propertiesSet } from "@/lib/events/document/wording";
 import type { EntityPin } from "@/lib/events/types";
 import { boundChain, boundPointer, boundText, CHAIN_ENTRY_LENGTH, createWarningSink, MAX_CHAIN_ENTRIES } from "./bound";
-import { sameJson } from "@/lib/event-specs/effective-headers";
-import { HEADER_SOURCES_KEY, type HeaderSources } from "@/lib/events/header-sources";
+import { KNOWN_PREFIXES, sameJson } from "@/lib/event-specs/effective-headers";
+import { HEADER_SOURCES_KEY, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
 import { builtInSources, detectBuiltInTrait } from "./builtin-traits";
 import { liftHeaderSources, type LiftedHeaders } from "./header-lift";
 import { assignKeys, suggestTraitKey, uniqueIn, type KeyRequest } from "./keys";
@@ -375,7 +375,7 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
   const headerOverrides = (lifted: LiftedHeaders | undefined, traitKeys: string[]): HeaderSources => {
     const out: HeaderSources = {};
     if (!lifted) return out;
-    const used = Object.keys(lifted.sources).length > 0 ? traitKeys.flatMap((k) => { const d = traitDefOf(k); return d ? [traitSources(d)] : []; }) : [];
+    const used = traitKeys.flatMap((k) => { const d = traitDefOf(k); return d ? [traitSources(d)] : []; });
     for (const [name, source] of Object.entries(lifted.sources)) {
       const fromTraits = used.filter((t) => Object.hasOwn(t.sources, name)).map((t) => t.sources[name]);
       const inherited = fromTraits[fromTraits.length - 1];
@@ -385,6 +385,20 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
         if (traitDefault.some((d) => d !== undefined && sameJson(d as JsonValue, lifted.fromDefault[name]))) continue;
       }
       setOwn(out, name, source);
+    }
+    // A header the message has with no source of its own, where a trait would give it one, is the message choosing "caller": without an
+    // override it would re-import with the trait's source. CloudEvents `subject` / `partitionkey` emit nothing, so they say nothing here.
+    const emitsNothing = (src: HeaderSource) => src.kind === "cloudevents" && (src.attribute === "subject" || src.attribute === "partitionkey");
+    const props = isBag(lifted.schema.properties) ? Object.keys(lifted.schema.properties) : [];
+    for (const name of props) {
+      if (Object.hasOwn(lifted.sources, name)) continue;
+      const prefix = KNOWN_PREFIXES.find((x) => name.startsWith(x) && name.length > x.length);
+      for (const authored of prefix ? [name, name.slice(prefix.length)] : [name]) {
+        const inherited = used.filter((t) => Object.hasOwn(t.sources, authored)).map((t) => t.sources[authored]).pop();
+        if (!inherited) continue;
+        if (!emitsNothing(inherited)) setOwn(out, authored, { kind: "caller" });
+        break;
+      }
     }
     return out;
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headerRows, payloadPointers } from "@/features/events/builder/header-source-rows";
+import { headerNames, payloadPointers, pruneSources, withHeaders } from "@/features/events/builder/header-source-rows";
 
 describe("payloadPointers", () => {
   it("lists top-level and nested object fields, escaping tokens, and does not enter arrays", () => {
@@ -24,25 +24,20 @@ describe("payloadPointers", () => {
   });
 });
 
-describe("headerRows", () => {
-  const ce = { name: "CloudEvents", schema: { properties: { id: { type: "string" }, type: { type: "string" } }, required: ["id"] }, sources: { id: { kind: "cloudevents", attribute: "id" } as const } };
-  const own = { name: "Tenant", schema: { properties: { tenant: { type: "string" } }, required: ["tenant"] }, sources: { tenant: { kind: "supplier", name: "tenantSupplier" } as const } };
-
-  it("merges traits, unions required and prefixes CloudEvents names by protocol", () => {
-    const rows = headerRows({ contributors: [ce, own], protocol: "kafka" });
-    expect(rows.map((r) => [r.header, r.emitted, r.required, r.definedBy, r.sourceFrom])).toEqual([
-      ["id", "ce_id", true, "CloudEvents", "CloudEvents"],
-      ["type", "type", false, "CloudEvents", undefined],
-      ["tenant", "tenant", true, "Tenant", "Tenant"],
-    ]);
-    expect(headerRows({ contributors: [ce], protocol: "http" })[0].emitted).toBe("ce-id");
+describe("pruning orphan sources", () => {
+  const sup = { kind: "supplier", name: "s" } as const;
+  it("pruneSources keeps only the named headers", () => {
+    expect(pruneSources({ a: sup, b: sup }, ["b"])).toEqual({ b: sup });
   });
-
-  it("lets the last trait and then the message override the source", () => {
-    const later = { name: "Later", schema: { properties: {} }, sources: { tenant: { kind: "constant", value: "x" } as const } };
-    expect(headerRows({ contributors: [own, later], protocol: "kafka" })[0].sourceFrom).toBe("Later");
-    const rows = headerRows({ contributors: [own, later], overrides: { tenant: { kind: "payload", pointer: "/t" } }, protocol: "kafka" });
-    expect(rows[0].source).toEqual({ kind: "payload", pointer: "/t" });
-    expect(rows[0].sourceFrom).toBe("message");
+  it("withHeaders drops the sources of a removed header and the key when none is left", () => {
+    const spec = { headers: { type: "object", properties: { a: {}, b: {} } }, "x-header-sources": { a: sup, b: sup } };
+    const next = withHeaders(spec, { type: "object", properties: { b: {} } });
+    expect(next["x-header-sources"]).toEqual({ b: sup });
+    expect(withHeaders(spec, undefined)).toEqual({});
+    expect(headerNames(next.headers)).toEqual(["b"]);
+  });
+  it("keeps every source when the headers also come from a pinned entity", () => {
+    const spec = { "x-header-sources": { a: sup } };
+    expect(withHeaders(spec, undefined, true)).toEqual(spec);
   });
 });
