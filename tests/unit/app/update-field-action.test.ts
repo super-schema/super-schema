@@ -7,6 +7,7 @@ const { mockPrisma, mockGetActiveTenantId } = vi.hoisted(() => ({
   mockPrisma: {
     entity: { findUnique: vi.fn(), update: vi.fn() },
     field: { findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    entityVersion: { findMany: vi.fn() },
     auditLog: { create: vi.fn() },
     $executeRawUnsafe: vi.fn(),
     $transaction: vi.fn(),
@@ -32,6 +33,9 @@ import {
 const asAny = (v: unknown) => v as never;
 const update = (id: unknown, data: unknown) => updateFieldAction(asAny(id), asAny(data));
 
+// The write itself refuses a field whose entity was retired meanwhile (the read above only sees it at one moment).
+const WHERE_NOT_RETIRED = { id: "fld-1", entity: { status: { not: "RETIRED" } } };
+
 const OWN_FIELD = { id: "fld-1", entityId: "ent-1", name: "email", slug: "email", type: "string", entity: { tenantId: "tenant-1" } };
 
 beforeEach(() => {
@@ -42,6 +46,8 @@ beforeEach(() => {
   const OWN_FIELD_ROW = Object.fromEntries(Object.entries(OWN_FIELD).filter(([key]) => key !== "entity"));
   mockPrisma.field.findUnique.mockImplementation(async (args: { select?: { entity?: unknown } }) => (args.select?.entity ? OWN_FIELD : OWN_FIELD_ROW));
   mockPrisma.field.findFirst.mockResolvedValue(null);
+  // An explicit field number is checked against the numbers frozen versions gave to other fields: none here.
+  mockPrisma.entityVersion.findMany.mockResolvedValue([]);
   mockPrisma.field.update.mockResolvedValue({ id: "fld-1" });
   mockPrisma.$transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
 });
@@ -55,7 +61,7 @@ describe("updateFieldAction whitelist", () => {
   it("writes exactly the editable columns (every key the UI sends, incl. sortOrder for reorder) plus the server-derived slug", async () => {
     expect(await update("fld-1", LEGIT)).toEqual({ success: true });
     expect(mockPrisma.field.update).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { ...LEGIT, slug: "email-address" } });
+    expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: WHERE_NOT_RETIRED, data: { ...LEGIT, slug: "email-address" } });
   });
 
   it("a rename with keepOldNameAsAlias appends the old name to the aliases in the same write; the flag is not a column", async () => {
@@ -75,7 +81,7 @@ describe("updateFieldAction whitelist", () => {
 
   it("the drag-reorder payload ({ sortOrder }) alone is accepted", async () => {
     expect(await update("fld-1", { sortOrder: 2 })).toEqual({ success: true });
-    expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { sortOrder: 2 } });
+    expect(mockPrisma.field.update).toHaveBeenCalledWith({ where: WHERE_NOT_RETIRED, data: { sortOrder: 2 } });
   });
 
   it.each([
