@@ -3,7 +3,7 @@
 // src/features/events/builder/sections/MessagesSection.tsx
 // Messages start with Info, Payload and Message traits. Optional sections are added on demand.
 // Populated sections and sections with problems stay visible; pane selection survives message switches.
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { JsonObject, PayloadFormat } from "@/lib/event-specs/types";
@@ -25,7 +25,7 @@ import {
   allMessageKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
-import { pruneMessageOverrides } from "../header-source-rows";
+import { pruneMessageOverrides, traitsResolve } from "../header-source-rows";
 import { MessageHeadersCard } from "./MessageHeadersCard";
 import { MessagePropertiesCard } from "./MessagePropertiesCard";
 import { ItemTabs } from "./ItemTabs";
@@ -237,15 +237,25 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
     onSelectItem(preview.messages[index].key);
   }
 
-  // Overrides of headers the message no longer has (a trait or the headers pin was changed) go with them: they would fail at assembly.
-  // Skipped while a trait does not resolve or a pinned headers schema is unknown (see `pruneMessageOverrides`); the Headers pane lists any left.
+  // Overrides of headers the message no longer has (a trait was taken off, or the headers pin changed) go with them: they would fail at
+  // assembly. Only on such a change, never on load (`update` dirties the draft). A change made while a trait or the pinned headers
+  // schema is unresolved stays pending until it resolves (`pruneMessageOverrides` never guesses). The Headers pane lists any left.
+  const seen = useRef({ traitKeys: message.traitKeys, headers: message.headers, pending: false });
+  const headersKnown = headersSchema.schema as JsonObject | null;
   useEffect(() => {
-    if (pruneMessageOverrides(doc, message, options.libraryTraits, headersSchema.schema as JsonObject | null) === message) return;
+    const was = seen.current;
+    if (was.traitKeys.join("\n") !== message.traitKeys.join("\n") || JSON.stringify(was.headers ?? null) !== JSON.stringify(message.headers ?? null)) {
+      seen.current = { traitKeys: message.traitKeys, headers: message.headers, pending: true };
+    }
+    if (!seen.current.pending) return;
+    if (!traitsResolve(doc, message, options.libraryTraits) || (message.headers && !headersKnown)) return;
+    seen.current.pending = false;
+    if (pruneMessageOverrides(doc, message, options.libraryTraits, headersKnown) === message) return;
     update((d) => ({
       ...d,
-      messages: d.messages.map((m) => (m.key === message.key ? pruneMessageOverrides(d, m, options.libraryTraits, headersSchema.schema as JsonObject | null) : m)),
+      messages: d.messages.map((m) => (m.key === message.key ? pruneMessageOverrides(d, m, options.libraryTraits, headersKnown) : m)),
     }));
-  }, [doc, message, options.libraryTraits, headersSchema.schema, update]);
+  }, [doc, message, options.libraryTraits, headersKnown, update]);
 
   function setOptionalPin(field: "headers" | "keyPin", pin: EntityPin | null) {
     patch((m) => {
