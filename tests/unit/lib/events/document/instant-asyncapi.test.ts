@@ -447,10 +447,16 @@ describe("buildInstantAsyncApi: payload header sources", () => {
     const doc = checkoutService();
     const withSource: EventDocument = {
       ...doc,
-      messages: doc.messages.map((m) => (m.key === "OrderCreated" ? { ...m, headerSources: { id: { kind: "payload" as const, pointer: "/orderId" } } } : m)),
+      traits: [...doc.traits, {
+        key: "Tenanted", kind: "MESSAGE",
+        spec: { headers: { type: "object", properties: { tenant: { type: "string" } } }, "x-header-sources": { tenant: { kind: "payload", pointer: "/tenantId" } } },
+      }],
+      messages: doc.messages.map((m) => (m.key === "OrderCreated" ? { ...m, traitKeys: [...m.traitKeys, "Tenanted"] } : m)),
     };
     const out = buildInstantAsyncApi(withSource, OPTS);
     expect(out.document).not.toBeNull();
+    const props = at(out.document, "components", "messages", "OrderCreated", "headers", "properties") as Record<string, JsonObject>;
+    expect(props.tenant["x-runtime-expression"]).toBe("$message.payload#/tenantId");
     expect(out.diagnostics.filter((d) => d.code.startsWith("HEADER_SOURCE_POINTER_"))).toEqual([]);
   });
 });
