@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 // ---------------------------------------------------------------------------
 // Mock: Prisma client
@@ -38,6 +39,8 @@ const { mockPrisma } = vi.hoisted(() => {
       typeMappingOverride: {
         findMany: vi.fn().mockResolvedValue([]),
       },
+      schemaVersionRecord: {} as Record<string, unknown>,
+      $transaction: vi.fn(),
     },
   };
 });
@@ -135,8 +138,17 @@ import {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** The schema_versions table the actions read and write (seeded per test with what the entity's versions were). */
+let svStore = schemaVersionStore();
+const seed = (versions: Record<string, unknown[]>) => svStore.reset({ "ent-1": versions as never });
+/** For the entity row a test builds: seeds the table with the versions and answers the (now versionless) metadata. */
+const withVersions = (versions: Record<string, unknown[]>) => (seed(versions), {});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  svStore = schemaVersionStore();
+  mockPrisma.schemaVersionRecord = svStore.delegate;
+  mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockPrisma));
   offering.clear();
   mockPrisma.auditLog.create.mockResolvedValue({ id: "audit-1" });
   // A BigQuery target needs a primary key (an entity without one is asked for it, not emitted): the default entity has one.
@@ -154,10 +166,10 @@ beforeEach(() => {
 
 describe("SchemasTab Workflow", () => {
   // -------------------------------------------------------------------------
-  // 1. generateSchemaAction creates a draft version in metadata
+  // 1. generateSchemaAction stores a draft version
   // -------------------------------------------------------------------------
   describe("generateSchemaAction", () => {
-    it("creates a draft version in entity metadata", async () => {
+    it("creates a draft version in the schema_versions table", async () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
@@ -178,12 +190,11 @@ describe("SchemasTab Workflow", () => {
       expect(result.schemaVersion!.entityVersion).toBe(1);
       expect(result.schemaVersion!.generatedAt).toBeDefined();
 
-      // Verify metadata was updated with schemaVersions
-      const updateCall = mockPrisma.entity.update.mock.calls[0][0];
-      const meta = updateCall.data.metadata as Record<string, unknown>;
-      const versions = (meta.schemaVersions as Record<string, unknown[]>).bigquery;
+      // The draft is a row of the schema_versions table
+      const versions = svStore.versions("ent-1").bigquery;
       expect(versions).toHaveLength(1);
-      expect((versions[0] as { status: string }).status).toBe("draft");
+      expect(versions[0].status).toBe("draft");
+      expect(versions[0].output).toContain("CREATE TABLE");
     });
 
     it("stores precision-aware field type mapping snapshots (for a target that applies overrides)", async () => {
@@ -244,6 +255,7 @@ describe("SchemasTab Workflow", () => {
 
       expect(result).toEqual({ error: reason });
       expect(mockPrisma.entity.update).not.toHaveBeenCalled();
+      expect(svStore.rows).toHaveLength(0);
     });
 
     describe("a WARNING result (generated, with warnings)", () => {
@@ -279,7 +291,7 @@ describe("SchemasTab Workflow", () => {
         expect(result.validationStatus).toBe("WARNING");
         expect(result.warnings).toEqual(warnings);
         expect(result.schemaVersion!.status).toBe("draft");
-        expect(mockPrisma.entity.update).toHaveBeenCalledTimes(1);
+        expect(svStore.versions("ent-1").bigquery).toHaveLength(1);
       });
 
       it("passes at most 20 warnings of at most 300 characters each to the client", async () => {
@@ -311,8 +323,7 @@ describe("SchemasTab Workflow", () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 1,
@@ -322,8 +333,7 @@ describe("SchemasTab Workflow", () => {
                 entityVersion: 1,
               },
             ],
-          },
-        },
+          }),
       });
       mockPrisma.entity.update.mockResolvedValue({ id: "ent-1" });
 
@@ -331,9 +341,7 @@ describe("SchemasTab Workflow", () => {
 
       expect(result.success).toBe(true);
 
-      const updateCall = mockPrisma.entity.update.mock.calls[0][0];
-      const meta = updateCall.data.metadata as Record<string, unknown>;
-      const versions = (meta.schemaVersions as Record<string, unknown[]>).bigquery as Array<{ status: string; publishedAt?: string }>;
+      const versions = svStore.versions("ent-1").bigquery;
       expect(versions[0].status).toBe("published");
       expect(versions[0].publishedAt).toBeDefined();
     });
@@ -343,8 +351,7 @@ describe("SchemasTab Workflow", () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 1,
@@ -355,21 +362,21 @@ describe("SchemasTab Workflow", () => {
                 publishedAt: "2026-04-05T11:00:00.000Z",
               },
             ],
-          },
-        },
+          }),
       });
 
       const result = await publishSchemaAction("ent-1", "bigquery", 1);
 
       expect(result).toEqual({ success: true, alreadyPublished: true, version: 1, status: "published", message: "Version 1 is already published." });
       expect(mockPrisma.entity.update).not.toHaveBeenCalled();
+      expect(svStore.delegate.updateMany).not.toHaveBeenCalled();
     });
 
     it("reports a deployed version as already published too, and a version that does not exist or a draft keep their own answers", async () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: { schemaVersions: { bigquery: [{ version: 2, status: "deployed", output: "x", generatedAt: "2026-04-05T10:00:00.000Z", entityVersion: 1 }] } },
+        metadata: withVersions({ bigquery: [{ version: 2, status: "deployed", output: "x", generatedAt: "2026-04-05T10:00:00.000Z", entityVersion: 1 }] }),
       });
       expect(await publishSchemaAction("ent-1", "bigquery", 2)).toEqual({ success: true, alreadyPublished: true, version: 2, status: "deployed", message: "Version 2 is already published (it is deployed)." });
       expect(await publishSchemaAction("ent-1", "bigquery", 9)).toEqual({ error: "Version 9 not found" });
@@ -385,8 +392,7 @@ describe("SchemasTab Workflow", () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 1,
@@ -397,8 +403,7 @@ describe("SchemasTab Workflow", () => {
                 publishedAt: "2026-04-05T11:00:00.000Z",
               },
             ],
-          },
-        },
+          }),
       });
       mockPrisma.entity.update.mockResolvedValue({ id: "ent-1" });
 
@@ -406,9 +411,7 @@ describe("SchemasTab Workflow", () => {
 
       expect(result.success).toBe(true);
 
-      const updateCall = mockPrisma.entity.update.mock.calls[0][0];
-      const meta = updateCall.data.metadata as Record<string, unknown>;
-      const versions = (meta.schemaVersions as Record<string, unknown[]>).bigquery as Array<{ status: string; deployedAt?: string }>;
+      const versions = svStore.versions("ent-1").bigquery;
       expect(versions[0].status).toBe("deployed");
       expect(versions[0].deployedAt).toBeDefined();
     });
@@ -417,8 +420,7 @@ describe("SchemasTab Workflow", () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 1,
@@ -428,14 +430,14 @@ describe("SchemasTab Workflow", () => {
                 entityVersion: 1,
               },
             ],
-          },
-        },
+          }),
       });
 
       const result = await deploySchemaAction("ent-1", "bigquery", 1);
 
       expect(result.error).toContain("not published");
       expect(mockPrisma.entity.update).not.toHaveBeenCalled();
+      expect(svStore.versions("ent-1").bigquery[0].status).toBe("draft");
     });
   });
 
@@ -476,7 +478,7 @@ describe("SchemasTab Workflow", () => {
       mockPrisma.entity.findUnique.mockResolvedValue({
         id: "ent-1",
         tenantId: "tenant-1",
-        metadata: { schemaVersions },
+        metadata: withVersions(schemaVersions),
       });
 
       const result = await getSchemaVersionsAction("ent-1");
@@ -568,8 +570,7 @@ describe("SchemasTab Workflow", () => {
         tenantId: "tenant-1",
         name: "TestEntity",
         version: 3,
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 2,
@@ -589,8 +590,7 @@ describe("SchemasTab Workflow", () => {
                 deployedAt: "2026-04-05T11:00:00.000Z",
               },
             ],
-          },
-        },
+          }),
         fields: [],
       });
       mockPrisma.entity.update.mockResolvedValue({ id: "ent-1" });
@@ -608,8 +608,7 @@ describe("SchemasTab Workflow", () => {
         tenantId: "tenant-1",
         name: "TestEntity",
         version: 1,
-        metadata: {
-          schemaVersions: {
+        metadata: withVersions({
             bigquery: [
               {
                 version: 1,
@@ -619,8 +618,7 @@ describe("SchemasTab Workflow", () => {
                 entityVersion: 1,
               },
             ],
-          },
-        },
+          }),
         fields: [],
       });
       mockPrisma.entity.update.mockResolvedValue({ id: "ent-1" });

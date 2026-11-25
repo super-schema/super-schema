@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 // Tenant scoping + generic failures of EVERY by-id action in schemas/[domainSlug]/[productSlug]/[entityId]/actions.ts
 // (F2 guarded updateFieldAction only). Each action is checked three ways: an entity (or field) of ANOTHER tenant gets the
@@ -29,6 +30,7 @@ const h = vi.hoisted(() => ({
     entity: { findUnique: vi.fn(), update: vi.fn() },
     field: { findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     auditLog: { create: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
     $executeRawUnsafe: vi.fn(),
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
@@ -94,10 +96,12 @@ const LEAKS = /prisma|Users\/dev|actions\.ts|invocation|Argument|undefined|Canno
 
 const version = (status: string) => ({ version: 1, status, output: "DDL", generatedAt: "2026-01-01T00:00:00.000Z", entityVersion: 1 });
 /** An entity row as every entity lookup of these actions can read it (a superset of each action's `select`). */
-const entityRow = (tenantId: string, versionStatus = "draft") => ({
+let svStore = schemaVersionStore();
+/** Building the row also seeds the schema_versions table with the one bigquery version of the given status. */
+const entityRow = (tenantId: string, versionStatus = "draft") => (svStore.reset({ "ent-1": { bigquery: [version(versionStatus) as never] } }), {
   id: "ent-1", tenantId, name: "Order", description: "d", status: "DRAFT", version: 1, domainId: null, productId: null, domain: null,
   tenant: { deploymentEnvironments: ["production"] },
-  typespecSource: "model Order {}", metadata: { schemaVersions: { bigquery: [version(versionStatus)] } },
+  typespecSource: "model Order {}", metadata: {},
 });
 const fieldRow = (tenantId: string) => ({ id: "fld-1", entityId: "ent-1", name: "email", slug: "email", type: "string", entity: { tenantId } });
 const FIELD_ROW_FOR_MAPPING = {
@@ -107,6 +111,8 @@ const FIELD_ROW_FOR_MAPPING = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  svStore = schemaVersionStore();
+  p.schemaVersionRecord = svStore.delegate;
   h.auth.mockResolvedValue({ user: { id: "user-1" } });
   h.getActiveTenantId.mockResolvedValue(T);
   h.getEffectiveRole.mockResolvedValue({ success: true, data: "AUTHOR" });
@@ -163,7 +169,8 @@ interface Case {
 }
 
 const entityLookup = () => mk(p.entity.findUnique);
-const WRITES = () => [mk(p.field.create), mk(p.field.update), mk(p.field.delete), mk(p.entity.update), mk(p.$transaction), mk(p.$executeRawUnsafe), mk(p.auditLog.create)];
+const WRITES = () => [mk(p.field.create), mk(p.field.update), mk(p.field.delete), mk(p.entity.update), mk(p.$transaction), mk(p.$executeRawUnsafe), mk(p.auditLog.create),
+  ...["create", "update", "updateMany", "deleteMany"].map((m) => mk((p.schemaVersionRecord as Record<string, unknown>)[m]))];
 const SERVICES = () => [
   mk(h.updateEntity), mk(h.createEntityOverride), mk(h.acknowledgeLossyMapping), mk(h.getVersionHistory), mk(h.compareVersionsStructured),
   mk(h.getChangeHistory), mk(h.emitEntity), mk(h.emitOfficial), mk(h.getDeploymentStatus), mk(h.markAsDeployed), mk(h.updateDriftStatus), mk(h.compile),
@@ -245,11 +252,11 @@ const CASES: Case[] = [
   },
   {
     label: "publishSchemaAction", call: () => actions.publishSchemaAction("ent-1", "bigquery", 1),
-    lookup: entityLookup, row: (t) => entityRow(t, "draft"), mustNotRun: ALL_EFFECTS, main: () => mk(p.entity.update), failing: () => [mk(p.entity.update)],
+    lookup: entityLookup, row: (t) => entityRow(t, "draft"), mustNotRun: ALL_EFFECTS, main: () => mk((p.schemaVersionRecord as Record<string, unknown>).updateMany), failing: () => [mk((p.schemaVersionRecord as Record<string, unknown>).updateMany)],
   },
   {
     label: "deploySchemaAction", call: () => actions.deploySchemaAction("ent-1", "bigquery", 1),
-    lookup: entityLookup, row: (t) => entityRow(t, "published"), mustNotRun: ALL_EFFECTS, main: () => mk(p.entity.update), failing: () => [mk(p.entity.update)],
+    lookup: entityLookup, row: (t) => entityRow(t, "published"), mustNotRun: ALL_EFFECTS, main: () => mk((p.schemaVersionRecord as Record<string, unknown>).update), failing: () => [mk((p.schemaVersionRecord as Record<string, unknown>).update)],
   },
   {
     label: "updateEntityMetadataAction", call: () => actions.updateEntityMetadataAction("ent-1", { tags: ["a"] }),

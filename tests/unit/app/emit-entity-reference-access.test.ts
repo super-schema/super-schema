@@ -7,6 +7,7 @@
  * closure targets for the preview), before any row of the other entity is read or any file built; the same domain and the wider roles are unaffected.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 import { assign, resetSessionPrincipal, setSessionPrincipal } from "../../helpers/access-mocks";
 import type { Assignment } from "@/lib/access";
 
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => ({
   emitStandalone: vi.fn(),
   prisma: {
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
     field: { findMany: vi.fn() },
     entityVersion: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
   },
@@ -71,6 +73,7 @@ const touched = { fieldsOf: [] as string[], metadataOf: [] as string[] };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.prisma.schemaVersionRecord = schemaVersionStore().delegate;
   resetSessionPrincipal();
   touched.fieldsOf = [];
   touched.metadataOf = [];

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 // Task 8 (carried over from Task 7): publishSchemaAction must not publish a stored schema version whose referenced entities were
 // resolved at DRAFT state (a page-generated closure version is a preview). It refuses, naming them and saying how to fix it; a version
@@ -34,6 +35,7 @@ const h = vi.hoisted(() => ({
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     field: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     entityVersion: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    schemaVersionRecord: {} as Record<string, unknown>,
     auditLog: { create: vi.fn() },
     $executeRawUnsafe: vi.fn(),
     $transaction: vi.fn(),
@@ -63,10 +65,11 @@ import * as actions from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[
 import type { SchemaVersion } from "@/types/schema-version";
 
 const p = h.prisma;
+let svStore = schemaVersionStore();
 const entities = () => h.store.entities as EntityRow[];
 const versions = () => h.store.versions as VersionRow[];
 const entityOf = (id: string) => entities().find((e) => e.id === id);
-const stored = (id: string, target: string) => (entityOf(id)?.metadata.schemaVersions as Record<string, SchemaVersion[]>)[target];
+const stored = (id: string, target: string) => svStore.versions(id)[target] ?? [];
 
 const qualified = (id: string, q: string, pin?: string): Decorators => ({
   referencedEntityId: id,
@@ -111,13 +114,15 @@ const FILES = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  svStore = schemaVersionStore();
+  p.schemaVersionRecord = svStore.delegate;
   h.store.entities = [];
   h.store.versions = [];
   h.auth.mockResolvedValue({ user: { id: "user-1" } });
   h.getActiveTenantId.mockResolvedValue("tenant-1");
   h.getEffectiveRole.mockResolvedValue({ success: true, data: "AUTHOR" });
   p.auditLog.create.mockResolvedValue({ id: "audit-1" });
-  p.$transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  p.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(p) : Promise.all(arg as unknown[])));
   p.entity.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
     const e = entityOf(where.id);
     return e
@@ -232,7 +237,7 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
 
   it("a DB / native version (no resolution) publishes as before", async () => {
     h.store.entities = [entity("a", "Order")];
-    entityOf("a")!.metadata = { schemaVersions: { bigquery: [{ version: 1, status: "draft", output: "DDL", generatedAt: "t", entityVersion: 1 }] } };
+    svStore.reset({ a: { bigquery: [{ version: 1, status: "draft", output: "DDL", generatedAt: "2026-01-01T00:00:00.000Z", entityVersion: 1 }] } });
     expect(stored("a", "bigquery")[0].resolution).toBeUndefined();
     expect(await actions.publishSchemaAction("a", "bigquery", 1)).toMatchObject({ success: true });
     expect(statusOf("a", "bigquery", 1)).toBe("published");
@@ -240,18 +245,18 @@ describe("publishSchemaAction refuses a preview that resolved referenced entitie
 
   it("a stored version with malformed resolution data publishes (nothing to refuse) instead of failing", async () => {
     h.store.entities = [entity("a", "Order")];
-    entityOf("a")!.metadata = {
-      schemaVersions: { "json-schema": [{ version: 1, status: "draft", output: "x", generatedAt: "t", entityVersion: 1, resolution: { mode: "draft", preview: true, entities: "junk" } }] },
-    };
+    svStore.reset({
+      a: { "json-schema": [{ version: 1, status: "draft", output: "x", generatedAt: "2026-01-01T00:00:00.000Z", entityVersion: 1, resolution: { mode: "draft", preview: true, entities: "junk" } as never }] },
+    });
     expect(await actions.publishSchemaAction("a", "json-schema", 1)).toMatchObject({ success: true });
   });
 
   it("the refusal does not touch the other versions or the stored version it refused", async () => {
     world();
     await actions.generateSchemaAction("a", "json-schema");
-    const before = JSON.stringify(entityOf("a")!.metadata);
+    const before = JSON.stringify(svStore.versions("a"));
     await actions.publishSchemaAction("a", "json-schema", 1);
-    expect(JSON.stringify(entityOf("a")!.metadata)).toBe(before);
+    expect(JSON.stringify(svStore.versions("a"))).toBe(before);
   });
 
   it("an unknown version and a version that is not a draft keep their own errors (checked before the preview rule)", async () => {

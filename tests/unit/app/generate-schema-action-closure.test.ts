@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assign, resetSessionPrincipal, setSessionPrincipal, userRow } from "../../helpers/access-mocks";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 // Task 7: generateSchemaAction for a closure target (JSON Schema, OpenAPI, Protobuf, Avro, Java) loads the entity's reference
 // closure (draft or published mode), emits it as one file per entity, stores `files` + `resolution` on the schema version and, after
@@ -34,6 +35,7 @@ const h = vi.hoisted(() => ({
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
     field: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     entityVersion: { findUnique: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
     auditLog: { create: vi.fn() },
     $executeRawUnsafe: vi.fn(),
     $transaction: vi.fn(),
@@ -88,6 +90,7 @@ import { MARK_DRAFT_CHANGED_SQL } from "@/lib/entity-versioning/draft-state";
 import type { SchemaVersion } from "@/types/schema-version";
 
 const p = h.prisma;
+let svStore = schemaVersionStore();
 const entities = () => h.store.entities as EntityRow[];
 const versions = () => h.store.versions as VersionRow[];
 const entityOf = (id: string) => entities().find((e) => e.id === id);
@@ -141,11 +144,13 @@ beforeEach(() => {
   h.store.entities = [];
   h.store.versions = [];
   resetSessionPrincipal();
+  svStore = schemaVersionStore();
+  p.schemaVersionRecord = svStore.delegate;
   h.auth.mockResolvedValue({ user: { id: "user-1" } });
   h.getActiveTenantId.mockResolvedValue("tenant-1");
   h.getEffectiveRole.mockResolvedValue({ success: true, data: "AUTHOR" });
   p.auditLog.create.mockResolvedValue({ id: "audit-1" });
-  p.$transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  p.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(p) : Promise.all(arg as unknown[])));
   p.entity.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
     const e = entityOf(where.id);
     return e
@@ -195,7 +200,7 @@ beforeEach(() => {
 });
 
 const closureGiven = () => h.emitClosure.mock.calls[0][0] as { entities: Array<{ entityId: string; source: string; version?: string; fields: Array<{ name: string }> }> };
-const storedVersion = (id: string, target: string) => ((entityOf(id)?.metadata.schemaVersions as Record<string, SchemaVersion[]>)[target] ?? [])[0];
+const storedVersion = (id: string, target: string) => (svStore.versions(id)[target] ?? [])[0];
 const decoratorWrites = () => p.field.update.mock.calls.map((c) => c[0] as { where: { id: string }; data: { decorators: Decorators } });
 
 describe("generateSchemaAction: ambiguous references", () => {

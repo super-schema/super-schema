@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 // Task 12: generation asks for a missing primary key instead of failing, and setEntityPrimaryKeyAction saves the answer.
 // Prisma is mocked (the repo's pattern for the entity actions, see by-id-entity-actions-tenant.test.ts): no database is touched.
@@ -12,6 +13,7 @@ const h = vi.hoisted(() => ({
   emitClosure: vi.fn(),
   prisma: {
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
     field: { findMany: vi.fn(), updateMany: vi.fn() },
     auditLog: { create: vi.fn() },
     $executeRawUnsafe: vi.fn(),
@@ -51,6 +53,7 @@ const MISSING_KEY_DIAGNOSTIC = "@typespec/bigquery/missing-primary-key: Table 'I
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.prisma.schemaVersionRecord = schemaVersionStore().delegate;
   h.auth.mockResolvedValue({ user: { id: "user-1" } });
   h.getActiveTenantId.mockResolvedValue("tenant-1");
   h.getEffectiveRole.mockResolvedValue({ success: true, data: "AUTHOR" });
@@ -59,7 +62,7 @@ beforeEach(() => {
   p.entity.update.mockResolvedValue({ id: "ent-1" });
   p.field.findMany.mockResolvedValue(FIELDS);
   p.field.updateMany.mockResolvedValue({ count: 1 });
-  p.$transaction.mockImplementation(async (ops: unknown[]) => Promise.all(ops));
+  p.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(p) : Promise.all(arg as unknown[])));
   p.entity.findMany.mockResolvedValue([
     { id: "ent-1", name: "ImportedEntity", description: "", status: "DRAFT", version: 1, domainId: null, metadata: {}, latestVersionId: null, domain: null, product: null },
   ]);

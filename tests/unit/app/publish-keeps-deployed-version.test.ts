@@ -3,17 +3,20 @@
  * version is deployed), a published version is never turned back into a draft, and only the new version changes. Deploying a version
  * un-deploys the one that was deployed before it, back to `published` (it was published before it was deployed, so it keeps that identity),
  * so a rollback to an older published version leaves exactly one deployed version. The publish, the deploy and the environments' drift checks
- * run through the real actions over one stored `schemaVersions` list and an in-memory deployment-record table, so the sequences are the ones a
+ * run through the real actions over one stored `schema_versions` table and an in-memory deployment-record table, so the sequences are the ones a
  * user goes through. Prisma is a stateful in-memory fake (the repo's pattern for the entity actions).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SchemaVersion } from "@/types/schema-version";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 const h = vi.hoisted(() => ({
   prisma: {
     entity: { findUnique: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn() },
     deploymentRecord: { upsert: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
+    $transaction: vi.fn(),
   },
 }));
 
@@ -42,8 +45,9 @@ const T0 = "2026-04-05T10:00:00.000Z";
 const T1 = "2026-04-05T11:00:00.000Z";
 const T2 = "2026-04-05T12:00:00.000Z";
 
-/** The stored entity: its metadata is what the actions read and write. */
+/** The stored entity's metadata (the versions live in the schema_versions table, `svStore`). */
 let stored: Record<string, unknown> = {};
+let svStore = schemaVersionStore();
 
 /** The deployment records of the entity's targets, one per environment, as the Prisma model holds them. */
 type RecordRow = {
@@ -67,10 +71,11 @@ function versionRow(version: number, status: SchemaVersion["status"], extra: Par
 
 /** Seeds the versions of `TARGET`, newest first (the order the generation writes them in). */
 function seed(versions: SchemaVersion[]) {
-  stored = { name: "Order", schemaVersions: { [TARGET]: versions } };
+  stored = { name: "Order" };
+  svStore.reset({ "ent-1": { [TARGET]: versions } });
 }
 
-const versionsNow = (): SchemaVersion[] => (stored.schemaVersions as Record<string, SchemaVersion[]>)[TARGET];
+const versionsNow = (): SchemaVersion[] => svStore.versions("ent-1")[TARGET] ?? [];
 const byNumber = (version: number): SchemaVersion => versionsNow().find((v) => v.version === version)!;
 const statusOf = (version: number) => byNumber(version).status;
 
@@ -78,7 +83,7 @@ const statusOf = (version: number) => byNumber(version).status;
 function generate(output: string) {
   const list = versionsNow();
   const next = Math.max(...list.map((v) => v.version)) + 1;
-  stored = { ...stored, schemaVersions: { [TARGET]: [versionRow(next, "draft", { output, generatedAt: T2 }), ...list] } };
+  svStore.reset({ "ent-1": { [TARGET]: [versionRow(next, "draft", { output, generatedAt: T2 }), ...list] } });
 }
 
 /** The records the deployment service's queries match: by target (one, or several with `in`), optionally by environment. */
@@ -93,6 +98,9 @@ function recordsWhere(where: { target?: string | { in: string[] }; environment?:
 beforeEach(() => {
   vi.clearAllMocks();
   records = [];
+  svStore = schemaVersionStore();
+  h.prisma.schemaVersionRecord = svStore.delegate;
+  h.prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(h.prisma));
   h.prisma.auditLog.create.mockResolvedValue({ id: "audit-1" });
   h.prisma.entity.findUnique.mockImplementation(async () => ({ id: "ent-1", tenantId: "tenant-1", metadata: stored, tenant: { deploymentEnvironments: ["development", "staging", "production"] } }));
   h.prisma.entity.update.mockImplementation(async ({ data }: { data: { metadata: Record<string, unknown> } }) => {

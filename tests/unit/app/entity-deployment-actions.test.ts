@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 
 const h = vi.hoisted(() => {
   type Row = {
@@ -62,7 +63,7 @@ const h = vi.hoisted(() => {
   };
 
   return {
-    prisma: { entity, deploymentRecord },
+    prisma: { entity, deploymentRecord, schemaVersionRecord: {} as Record<string, unknown> },
     entity,
     reset: () => {
       rows.length = 0;
@@ -89,8 +90,11 @@ import {
 
 const ENTITY_ID = "entity-1";
 
+const svStore = schemaVersionStore();
+/** The entity row, and (as the versions live in the schema_versions table) the versions the store holds from now on. */
 function metadataWith(schemaVersions: Record<string, unknown>) {
-  return { metadata: { schemaVersions }, tenantId: "tenant-1", tenant: { deploymentEnvironments: ["development", "staging", "production"] } };
+  svStore.reset({ [ENTITY_ID]: schemaVersions as never });
+  return { metadata: {}, tenantId: "tenant-1", tenant: { deploymentEnvironments: ["development", "staging", "production"] } };
 }
 function version(v: number, status: string, output: string) {
   return { version: v, status, output, generatedAt: "2026-01-01T00:00:00.000Z", entityVersion: 1 };
@@ -99,6 +103,8 @@ function version(v: number, status: string, output: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.reset();
+  svStore.reset();
+  h.prisma.schemaVersionRecord = svStore.delegate;
 });
 
 describe("getEntityDeploymentStatusAction", () => {

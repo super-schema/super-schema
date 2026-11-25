@@ -6,6 +6,7 @@
  * emitters, the session and the webhook receiver are stand-ins.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { schemaVersionStore } from "../../helpers/schema-version-store";
 import { assign, resetSessionPrincipal, userRow } from "../../helpers/access-mocks";
 
 const h = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const h = vi.hoisted(() => ({
   endpoints: [] as Array<Record<string, unknown>>,
   prisma: {
     entity: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    schemaVersionRecord: {} as Record<string, unknown>,
     field: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn() },
     typeMappingOverride: { findMany: vi.fn() },
@@ -87,6 +89,7 @@ const runScheduled = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.prisma.schemaVersionRecord = schemaVersionStore().delegate;
   resetSessionPrincipal();
   h.scheduled.splice(0);
   h.notifications.splice(0);

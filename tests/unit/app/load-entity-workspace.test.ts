@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { assign, globalAdmin, principalOf, roleless, signInAs, tenantMember } from "../../helpers/access-mocks";
 
-const { mockEntityFindFirst, mockEntityFindUnique, mockEntityFindMany, mockListAttributes } = vi.hoisted(() => ({
+const { mockEntityFindFirst, mockEntityFindUnique, mockEntityFindMany, mockListAttributes, mockSchemaVersionFindMany } = vi.hoisted(() => ({
+  mockSchemaVersionFindMany: vi.fn(),
   mockListAttributes: vi.fn(),
   mockEntityFindFirst: vi.fn(),
   mockEntityFindUnique: vi.fn(),
@@ -12,7 +13,10 @@ vi.mock("@/lib/access/principal", async () => (await import("../../helpers/acces
 vi.mock("@/services/events/event-authoring.service", () => ({ loadEventAuthoringConfiguration: async () => ({ apis: true, servers: false, channels: false }) }));
 vi.mock("@/services/metadata-attribute.service", () => ({ listMetadataAttributes: mockListAttributes }));
 vi.mock("@/lib/db", () => ({
-  prisma: { entity: { findFirst: mockEntityFindFirst, findUnique: mockEntityFindUnique, findMany: mockEntityFindMany } },
+  prisma: {
+    entity: { findFirst: mockEntityFindFirst, findUnique: mockEntityFindUnique, findMany: mockEntityFindMany },
+    schemaVersionRecord: { findMany: mockSchemaVersionFindMany },
+  },
 }));
 
 import { loadEntityWorkspace } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/load-entity-workspace";
@@ -71,6 +75,8 @@ function entityRow(over: Record<string, unknown> = {}) {
 
 describe("loadEntityWorkspace", () => {
   beforeEach(() => {
+    mockSchemaVersionFindMany.mockReset();
+    mockSchemaVersionFindMany.mockResolvedValue([]);
     mockListAttributes.mockReset();
     mockListAttributes.mockResolvedValue({ success: true, data: [] });
   });
@@ -86,6 +92,7 @@ describe("loadEntityWorkspace", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSchemaVersionFindMany.mockResolvedValue([]);
     signInAs(globalAdmin());
     // The reference picker's entity list (and, where a test queues its own value first, the staleness lookup) read `entity.findMany`.
     mockEntityFindMany.mockResolvedValue([]);
@@ -129,6 +136,20 @@ describe("loadEntityWorkspace", () => {
 
     expect(data?.props.entity.metadata).toEqual({ owner: "x" });
     expect(JSON.stringify(data?.props)).not.toContain("iban");
+  });
+
+  it("reads the entity version each target was last generated from out of the schema_versions table, newest version first", async () => {
+    mockEntityFindFirst.mockResolvedValueOnce(entityRow());
+    mockSchemaVersionFindMany.mockResolvedValue([
+      { target: "avro", entityVersion: 3 },
+      { target: "bigquery", entityVersion: 2 },
+      { target: "avro", entityVersion: 1 },
+    ]);
+
+    const data = await loadEntityWorkspace({ slugOrId: "order", productId: "prod-1", tenantId: "tenant-1" });
+
+    expect(mockSchemaVersionFindMany).toHaveBeenCalledWith({ where: { entityId: "ent-1" }, select: { target: true, entityVersion: true }, orderBy: { version: "desc" } });
+    expect(data?.props.latestGenerated).toEqual({ avro: 3, bigquery: 2 });
   });
 
   it("resolves by slug first, scoped by product and tenant", async () => {
