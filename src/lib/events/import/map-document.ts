@@ -27,7 +27,7 @@ import { builtInSources, detectBuiltInTrait } from "./builtin-traits";
 import { liftHeaderSources, type LiftedHeaders } from "./header-lift";
 import { assignKeys, suggestTraitKey, uniqueIn, type KeyRequest } from "./keys";
 import { entriesOf, indexMessages, isBag, type IndexedMessage, type MessageIndex } from "./message-index";
-import { describeMessageSchemas, type PayloadDescription } from "./payloads";
+import { describeMessageSchemas, messageProtocols, type PayloadDescription } from "./payloads";
 import { createRefResolver, isRef, refTargetPointer, refTargetSegments } from "./refs";
 import { createSanitizer } from "./sanitize";
 import { assertDocumentBounds } from "./source";
@@ -544,10 +544,11 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
   }
 
   // ── messages ──
+  const protocolOfMessage = messageProtocols(raw, refs, messageIndex);
   const messages = messageIndex.messages.map((message) => {
     const { node, pointer, key } = message;
     noteUnknown(node, MESSAGE_KEYS, pointer, "a message", true);
-    const schemas = must(describeMessageSchemas(refs, message));
+    const schemas = must(describeMessageSchemas(refs, message, protocolOfMessage.get(message.key)));
     const noteSchema = (role: "payload" | "headers", description: PayloadDescription): void => {
       const place = at(pointer, role);
       if (description.recursive) {

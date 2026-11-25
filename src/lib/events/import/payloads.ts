@@ -2,9 +2,9 @@
 // Every payload and headers schema of every message of an AsyncAPI 3.0 document, ready to become an entity. Pure — client-safe.
 import { err, ok, type Result } from "@/types/result";
 import { boundText } from "./bound";
-import { createRefResolver, type RefResolver } from "./refs";
+import { createRefResolver, refTargetSegments, type RefResolver } from "./refs";
 import { assertDocumentBounds } from "./source";
-import { indexMessages, isBag, type IndexedMessage } from "./message-index";
+import { indexMessages, isBag, type IndexedMessage, type MessageIndex } from "./message-index";
 import type { JsonObject } from "@/lib/event-specs/types";
 import { liftHeaderSources, removeTraitHeaders, type LiftedHeaders } from "./header-lift";
 import type { ExtractedPayload, RawAsyncApi3 } from "./types";
@@ -111,6 +111,49 @@ export function describeSchemaField(refs: RefResolver, value: unknown, at: strin
   return ok({ format, ...written, raw: inlined.data.value });
 }
 
+const PROTOCOL_SPELLINGS: Readonly<Record<string, string>> = { mqtts: "mqtt", "secure-mqtt": "mqtt", amqps: "amqp", websocket: "ws", websockets: "ws" };
+const protocolName = (p: unknown): string | undefined => {
+  if (typeof p !== "string" || p.trim() === "") return undefined;
+  const name = p.trim().toLowerCase();
+  return Object.hasOwn(PROTOCOL_SPELLINGS, name) ? PROTOCOL_SPELLINGS[name] : name;
+};
+
+/**
+ * The protocol of one channel each message is on, by message key (a message on several channels is emitted once per prefix, so any one will
+ * do): the channel's own servers, else its bindings, else the document's first server. A message on no channel has none (any prefix is read).
+ */
+export function messageProtocols(raw: RawAsyncApi3, refs: RefResolver, index: MessageIndex): Map<string, string> {
+  const serverProtocol = (ref: unknown, at: string): string | undefined => {
+    const t = refs.deref(ref, at);
+    return t.success && isBag(t.data.value) ? protocolName(t.data.value.protocol) : undefined;
+  };
+  const documentProtocol = (): string | undefined => {
+    for (const [k, v] of Object.entries(isBag(raw.servers) ? raw.servers : {})) {
+      const p = serverProtocol(v, `/servers/${k}`);
+      if (p) return p;
+    }
+    return undefined;
+  };
+  let fallback: string | undefined | null = null;
+  const out = new Map<string, string>();
+  for (const [channelKey, messages] of index.channels) {
+    const channel = refs.deref(isBag(raw.channels) ? raw.channels[channelKey] : undefined, `/channels/${channelKey}`);
+    const node = channel.success && isBag(channel.data.value) ? channel.data.value : {};
+    let protocol: string | undefined;
+    for (const entry of Array.isArray(node.servers) ? node.servers : []) {
+      const seg = refTargetSegments(entry);
+      const server = seg && seg.length === 2 && seg[0] === "servers" && isBag(raw.servers) ? raw.servers[seg[1]] : undefined;
+      protocol = serverProtocol(server, `/servers/${seg?.[1] ?? ""}`);
+      if (protocol) break;
+    }
+    protocol ??= isBag(node.bindings) ? protocolName(Object.keys(node.bindings)[0]) : undefined;
+    if (!protocol) { if (fallback === null) fallback = documentProtocol(); protocol = fallback; }
+    if (!protocol) continue;
+    for (const m of messages.values()) if (!out.has(m.key)) out.set(m.key, protocol);
+  }
+  return out;
+}
+
 /** The inlined `headers` of each message trait of `message` that has JSON Schema headers (unreadable traits are the mapper's to report). */
 function traitHeaderSchemas(refs: RefResolver, message: IndexedMessage): JsonObject[] {
   const traits = message.node.traits;
@@ -129,21 +172,21 @@ function traitHeaderSchemas(refs: RefResolver, message: IndexedMessage): JsonObj
  * Headers are the message's EFFECTIVE headers (traits flattened onto it, sources written as expressions): read the sources out, and take away
  * what the message's traits contribute. A message whose headers are all the traits' has none of its own (`format: "none"`; `lifted` stays).
  */
-function ownHeaders(refs: RefResolver, message: IndexedMessage, description: PayloadDescription): PayloadDescription {
+function ownHeaders(refs: RefResolver, message: IndexedMessage, description: PayloadDescription, protocol: string | undefined): PayloadDescription {
   if (description.format !== "json-schema" || !isBag(description.raw)) return description;
-  const lifted = liftHeaderSources(description.raw as JsonObject, { defaults: true });
-  const traits = traitHeaderSchemas(refs, message).map((t) => liftHeaderSources(t, { defaults: false }).schema);
-  const own = traits.length > 0 ? removeTraitHeaders(lifted.schema, traits) : lifted.schema;
+  const lifted = liftHeaderSources(description.raw as JsonObject, { defaults: true, protocol });
+  const traits = traitHeaderSchemas(refs, message).map((t) => liftHeaderSources(t, { defaults: false, protocol }).schema);
+  const own = traits.length > 0 ? removeTraitHeaders(lifted.schema, traits, protocol) : lifted.schema;
   return own ? { ...description, raw: own, lifted } : { format: "none", lifted };
 }
 
 /** The payload and the headers of one message, in that order; `headers` is absent when the message has none. */
-export function describeMessageSchemas(refs: RefResolver, message: IndexedMessage): Result<{ payload: PayloadDescription; headers: PayloadDescription | null }> {
+export function describeMessageSchemas(refs: RefResolver, message: IndexedMessage, protocol?: string): Result<{ payload: PayloadDescription; headers: PayloadDescription | null }> {
   const payload = describeSchemaField(refs, message.node.payload, `${message.pointer}/payload`, "payload");
   if (!payload.success) return payload;
   const headers = describeSchemaField(refs, message.node.headers, `${message.pointer}/headers`, "headers");
   if (!headers.success) return headers;
-  return ok({ payload: payload.data ?? { format: "none" }, headers: headers.data ? ownHeaders(refs, message, headers.data) : null });
+  return ok({ payload: payload.data ?? { format: "none" }, headers: headers.data ? ownHeaders(refs, message, headers.data, protocol) : null });
 }
 
 /**
@@ -164,8 +207,9 @@ export function extractPayloads(raw: RawAsyncApi3): Result<ExtractedPayload[]> {
     const index = indexMessages(raw, refs);
     if (!index.success) return index;
     const out: ExtractedPayload[] = [];
+    const protocols = messageProtocols(raw, refs, index.data);
     for (const message of index.data.messages) {
-      const described = describeMessageSchemas(refs, message);
+      const described = describeMessageSchemas(refs, message, protocols.get(message.key));
       if (!described.success) return described;
       const roles: Array<["payload" | "headers", PayloadDescription | null]> = [["payload", described.data.payload], ["headers", described.data.headers]];
       for (const [role, description] of roles) {

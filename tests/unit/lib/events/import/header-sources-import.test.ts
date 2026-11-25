@@ -125,3 +125,44 @@ describe("de-flattening effective headers", () => {
     expect(r.document.traits[0]).toEqual({ key: "cloudevents", kind: "MESSAGE", libraryTraitId: "lib-ce" });
   });
 });
+
+describe("protocol-aware CloudEvents names", () => {
+  it("mqtt (no prefix): a bare type default and specversion const are cloudevents", () => {
+    const r = run(doc({ protocol: "mqtt", message: { headers: { type: "object", properties: {
+      type: { ...str, default: "a.b" }, specversion: { ...str, const: "1.0" }, other: { ...str, default: "x" },
+    } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({
+      type: { kind: "cloudevents", attribute: "type" }, specversion: { kind: "cloudevents", attribute: "specversion" }, other: { kind: "constant", value: "x" },
+    });
+  });
+  it("on kafka a bare type default is a plain constant, not a CloudEvents attribute", () => {
+    const r = run(doc({ message: { headers: { type: "object", properties: { type: { ...str, default: "a" } } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({ type: { kind: "constant", value: "a" } });
+  });
+  it("a ce_foo header with no expression or default stays ce_foo and has no source", () => {
+    const r = run(doc({ message: { headers: { type: "object", properties: { ce_foo: str } } } }));
+    expect(r.document.messages[0].headerSources).toBeUndefined();
+    expect(Object.keys((headersEntity(r) as { properties: object }).properties)).toEqual(["ce_foo"]);
+  });
+  it("only the channel's prefix counts: ce_ on an http channel is not stripped", () => {
+    const r = run(doc({ protocol: "http", message: { headers: { type: "object", properties: { ce_type: { ...str, default: "a" } } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({ ce_type: { kind: "constant", value: "a" } });
+  });
+});
+
+describe("message redefinitions of trait headers are kept", () => {
+  const traits = { t: { headers: { type: "object", properties: { a: str, b: { ...str, description: "trait b" } } } } };
+  const use = [{ $ref: "#/components/messageTraits/t" }];
+  it("differing in type", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { a: { type: "integer" }, b: { ...str, description: "trait b" } } } } }));
+    expect(headersEntity(r)).toEqual({ type: "object", properties: { a: { type: "integer" } } });
+  });
+  it("differing in description", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { a: str, b: { ...str, description: "mine" } } } } }));
+    expect(headersEntity(r)).toEqual({ type: "object", properties: { b: { ...str, description: "mine" } } });
+  });
+  it("making an optional trait header required keeps that required entry", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", required: ["a"], properties: { a: str, b: { ...str, description: "trait b" } } } } }));
+    expect(headersEntity(r)).toEqual({ type: "object", required: ["a"] });
+  });
+});
