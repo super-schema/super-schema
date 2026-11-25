@@ -17,6 +17,8 @@ vitest.config.ts
 # `next build` writes its own.
 next-env.d.ts
 coverage
+# Scratch of the in-process TypeSpec compiler (src/lib/compiler/typespec-compiler.ts; gitignored): local compile jobs, not source.
+.typespec-work
 .docker
 _bmad
 _bmad-output

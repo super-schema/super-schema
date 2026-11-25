@@ -59,7 +59,10 @@ function contextFiles(): string[] {
     for (const name of readdirSync(path.join(REPO, relative))) {
       const entry = relative === "" ? name : `${relative}/${name}`;
       if (excludedByDockerignore(entry)) continue;
-      if (lstatSync(path.join(REPO, entry)).isDirectory()) walk(entry);
+      // An entry another test's scratch removed between readdir and lstat is not in the context.
+      const stat = lstatSync(path.join(REPO, entry), { throwIfNoEntry: false });
+      if (!stat) continue;
+      if (stat.isDirectory()) walk(entry);
       else files.push(entry);
     }
   };
