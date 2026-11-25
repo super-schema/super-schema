@@ -93,8 +93,8 @@ export function liftHeaderSources(schema: JsonObject, options: { defaults: boole
 }
 
 const sameValue = (a: JsonValue | undefined, b: JsonValue | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
-/** A header definition as compared with a trait's: a `default` is a source here (see `liftHeaderSources`), so it does not count. */
-const comparable = (def: JsonValue | undefined): string => JSON.stringify(isObject(def) ? omitKey(def, "default") : def, (_, v) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) : v));
+/** A header definition as compared with a trait's: a STRING `default` is a source here (see `liftHeaderSources`), so it does not count; any other stays. */
+const comparable = (def: JsonValue | undefined): string => JSON.stringify(isObject(def) && typeof def.default === "string" ? omitKey(def, "default") : def, (_, v) => (isObject(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) : v));
 
 /**
  * `schema` (a message's lifted headers) without every property and `required` entry its `traits` contribute (keywords they share stay while

@@ -166,3 +166,16 @@ describe("message redefinitions of trait headers are kept", () => {
     expect(headersEntity(r)).toEqual({ type: "object", required: ["a"] });
   });
 });
+
+describe("non-string defaults are part of a header's definition", () => {
+  const traits = { t: { headers: { type: "object", properties: { n: { type: "integer", default: 1 }, f: { type: "boolean", default: false } } } } };
+  const use = [{ $ref: "#/components/messageTraits/t" }];
+  it("a differing numeric or boolean default keeps the message's header", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { n: { type: "integer", default: 2 }, f: { type: "boolean", default: true } } } } }));
+    expect(headersEntity(r)).toEqual({ type: "object", properties: { n: { type: "integer", default: 2 }, f: { type: "boolean", default: true } } });
+  });
+  it("the same non-string defaults are the trait's: removed", () => {
+    const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { n: { type: "integer", default: 1 }, f: { type: "boolean", default: false } } } } }));
+    expect(r.extracted.some((p) => p.role === "headers")).toBe(false);
+  });
+});
