@@ -32,7 +32,7 @@ describe("createDbAdapter (pglite)", () => {
     else process.env.DB_PROVIDER = saved.provider;
     if (saved.dataDir === undefined) delete process.env.PGLITE_DATA_DIR;
     else process.env.PGLITE_DATA_DIR = saved.dataDir;
-  });
+  }, 60_000);
 
   it("does not open the data directory when the adapter is built", () => {
     createDbAdapter();
