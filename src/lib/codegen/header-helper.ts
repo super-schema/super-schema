@@ -180,7 +180,7 @@ function fillCode(h: HeaderRule): string {
 }
 
 /** Text for a Javadoc comment: no comment terminator, unicode escape (processed before lexing) or line break can end or reshape it. */
-const javadocSafe = (text: string) => text.replace(/\*\//g, "* /").replace(/\\/g, "/").replace(/[\r\n\u2028\u2029]+/g, " ");
+const javadocSafe = (text: string) => text.replace(/\\/g, "/").replace(/\*\//g, "* /").replace(/[\r\n\u2028\u2029]+/g, " ");
 
 /** One Spring ChannelInterceptor for a message: keeps a caller's header, fills an absent one from its source, rejects a send missing a required header. */
 export function renderInterceptor(input: { pkg: string; rule: MessageRule; bindings: string[] }): { className: string; source: string } {

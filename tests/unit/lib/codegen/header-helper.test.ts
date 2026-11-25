@@ -65,6 +65,31 @@ describe("renderInterceptor and headerHelperFiles", () => {
     const { source } = renderInterceptor({ pkg: "p", bindings: ["b"], rule: { message: "M", operations: [], headers: [{ name: 'x"y', required: false, fill: { kind: "value", java: '"a\\"b"', constant: false } }] } });
     expect(source).toContain('"x\\"y"');
   });
+  describe("Javadoc of the message key", () => {
+    const javadoc = (message: string) => {
+      const { source } = renderInterceptor({ pkg: "p", bindings: ["b"], rule: { message, operations: [], headers: [] } });
+      const start = source.indexOf("/**");
+      const end = source.indexOf("*/", start + 3);
+      return { block: source.slice(start, end + 2), after: source.slice(end + 2) };
+    };
+    it("a backslash before a closing sequence cannot close the comment early", () => {
+      const { block, after } = javadoc("x*\\/ y");
+      expect(block).not.toContain("\\");
+      expect(block).toContain("Header value sources of x");
+      expect(block).toContain("A header the caller supplied");
+      expect(after.startsWith("\n@Component")).toBe(true);
+    });
+    it("a closing sequence is broken up and no backslash survives", () => {
+      const { block, after } = javadoc("a*/b");
+      expect(block).not.toContain("\\");
+      expect(block).toContain("a* /b");
+      expect(after.startsWith("\n@Component")).toBe(true);
+    });
+    it("line terminators collapse onto one line", () => {
+      const { block } = javadoc("a\r\nb\u2028c\u2029d");
+      expect(block.split("\n").find((l) => l.includes("Header value sources of"))).toContain("a b c d");
+    });
+  });
 });
 
 describe("commandsFor messagingInput", () => {
