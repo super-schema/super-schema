@@ -182,6 +182,8 @@ function fakePrisma() {
     field: fieldApi,
     entityVersion: versionApi,
     schemaReference: { createMany: vi.fn(), findMany: vi.fn(async () => []), deleteMany: vi.fn() },
+    // The pre-publish compatibility check reads the generated schema versions (none here).
+    schemaVersionRecord: { findMany: vi.fn(async () => []) },
   };
   return { prisma: { ...tx, $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) }, tx };
 }

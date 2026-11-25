@@ -50,6 +50,8 @@ function fakeDb(referencedEntityId: string) {
       create: vi.fn(async () => ({ id: "vNew", entityId: "eA", major: 1, minor: 0, patch: 0, stage: "SNAPSHOT", sequence: 1, changeKind: "INITIAL", changeSummary: null, publishedById: "u1", publishedAt: new Date(0), publishedBy: { name: "U" } })),
     },
     schemaReference: { createMany: vi.fn(async () => ({ count: 1 })) },
+    // The pre-publish compatibility check reads the generated schema versions (none here).
+    schemaVersionRecord: { findMany: vi.fn(async () => []) },
     $queryRaw: vi.fn(async () => []),
     $executeRawUnsafe: vi.fn(async () => 1),
     $transaction: vi.fn(),

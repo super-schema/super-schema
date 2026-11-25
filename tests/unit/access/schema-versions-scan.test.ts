@@ -20,7 +20,11 @@ import { describe, expect, it } from "vitest";
 import { listSourceFiles } from "../../helpers/access-scan";
 
 const REDACTION = new Set(["redactSchemaVersions", "redactSchemaVersionsMap", "redactEntityMetadata", "omitSchemaVersions", "withoutStoredSchemaVersions"]);
-const NAME = "schemaVersions";
+/**
+ * The stored versions are read through these names: the old metadata key (and the in-memory map it named), and the `schema_versions` accessors
+ * (src/services/schema-versions.store.ts, the store module itself is a boundary like the redaction module).
+ */
+const NAME = new Set(["schemaVersions", "schemaVersionRecord", "loadSchemaVersions", "loadTargetVersions", "loadSchemaVersionsOf"]);
 const A = "src/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/actions.ts";
 
 /** Places that return the stored versions to a reader: each calls a redaction function. */
@@ -30,8 +34,10 @@ const REDACTED = new Set<string>([`${A}#getSchemaVersionsAction`]);
 const STORED = new Map<string, string>([
   ["src/services/deployment-workflow.service.ts#getDeploymentWorkspace", "Returns only published version numbers and legacy markers, never artifact content; authorizes deploy.read on the entity"],
   ["src/services/deployment-workflow.service.ts#previewDeployment", "Pins a published artifact after deploy.run and verifies entity.read access to every reference through readableBundle before returning any full content; processing rechecks current permissions"],
-  ["src/services/entity-compat-preview.service.ts#schemaVersionsOf", "reads the published versions INSIDE the pre-publish compatibility check (server side, under the publish closure the caller may read); returns only verdicts, never a file or output"],
-  [`${A}#generateSchema`, "WRITER: adds a version to the stored list and writes the whole list back; the caller's own generation is what it returns (KD-045 closed it). The exported generateSchemaAction is its wrapper and names no key"],
+  ["src/services/entity-version.service.ts#draftVerdict", "reads the published versions INSIDE the pre-publish compatibility check (server side); returns only verdicts, never a file or output"],
+  ["src/services/gitops/artifact-cache.ts#cacheGitArtifact", "WRITER: stores a version built from the Git canonical source (projection, no caller); returns nothing"],
+  ["src/lib/gitops/canonical.ts#pickRecord", "REMOVES the old metadata key from a canonical document (a key name, no data)"],
+  ["src/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/load-entity-workspace.ts#loadEntityWorkspace", "reads target names and entity version NUMBERS of the stored versions for the regeneration alert (select target, entityVersion); no file or output reaches the page"],
   [`${A}#publishSchemaAction`, "WRITER: flips a version's status in the stored list; returns a status and a message, never a file or an output"],
   [`${A}#deploySchemaAction`, "WRITER: flips a version's status in the stored list; returns a status, never a file or an output"],
   [`${A}#buildEmissionTargets`, "reads which targets have a version and the latest version NUMBER for the Deployments tab; nothing of a file or an output"],
@@ -41,7 +47,6 @@ const STORED = new Map<string, string>([
   ["src/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/components/SchemasTab.tsx#SchemasTab", "CLIENT: holds what getSchemaVersionsAction returned, which is already the reader's redacted copy"],
   ["src/lib/entity-versioning/entity-snapshot.ts#withoutSchemaVersions", "REMOVES the key from what a published version freezes (a published snapshot never carries the stored schemas)"],
   ["src/lib/entity-versioning/draft-state.ts#<module>", "lists the metadata keys that are not part of an entity's draft (a key name, no data)"],
-  ["src/lib/validation/entity-alerts.ts#generateTargetDriftAlerts", "reads `entityVersion` of the latest version per target to raise an alert; the alert carries target names and numbers, never a file"],
   ...["selectedVersions", "exportedTargetSummary", "planEntity", "generateExportFiles", "toExportEntityInput"].map(
     (name): [string, string] => [
       `src/services/git.service.ts#${name}`,
@@ -72,7 +77,8 @@ function statementName(statement: ts.Statement): string {
 }
 
 /** Every function (by name) of a module with whether it mentions `name` and which functions it calls, from the syntax tree. */
-function analyze(text: string, file: string, name: string): { mentions: Mention[]; calls: Map<string, Set<string>> } {
+function analyze(text: string, file: string, names: string | ReadonlySet<string>): { mentions: Mention[]; calls: Map<string, Set<string>> } {
+  const isName = (text: string) => (typeof names === "string" ? text === names : names.has(text));
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const mentions = new Map<string, Mention>();
   const calls = new Map<string, Set<string>>();
@@ -88,8 +94,8 @@ function analyze(text: string, file: string, name: string): { mentions: Mention[
         if (callee) called.add(callee);
       }
       const named =
-        (ts.isIdentifier(node) && node.text === name) ||
-        ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text === name && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent));
+        (ts.isIdentifier(node) && isName(node.text)) ||
+        ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && isName(node.text) && !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent));
       if (named) mentions.set(key, mentions.get(key) ?? { key, calls: called });
       ts.forEachChild(node, visit);
     };
@@ -98,10 +104,12 @@ function analyze(text: string, file: string, name: string): { mentions: Mention[
   return { mentions: [...mentions.values()], calls };
 }
 
-const files = listSourceFiles("src", /\.(ts|tsx)$/);
+const files = listSourceFiles("src", /\.(ts|tsx)$/).filter((file) => !file.startsWith("src/generated/"));
 /** The redaction module is the boundary itself: it names the key because it is what removes the files from it. */
 const BOUNDARY = "src/lib/access/schema-version-redaction.ts";
-const analyses = files.filter((file) => file !== BOUNDARY).map((file) => ({ file, ...analyze(readFileSync(file, "utf8"), file, NAME) }));
+/** The store reads and writes the table: it is the accessor every reader below goes through. */
+const STORE = "src/services/schema-versions.store.ts";
+const analyses = files.filter((file) => file !== BOUNDARY && file !== STORE).map((file) => ({ file, ...analyze(readFileSync(file, "utf8"), file, NAME) }));
 const found = analyses.flatMap((a) => a.mentions);
 const callsOf = (key: string): Set<string> => {
   const file = key.slice(0, key.indexOf("#"));

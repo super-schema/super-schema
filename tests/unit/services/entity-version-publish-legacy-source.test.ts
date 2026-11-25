@@ -70,11 +70,14 @@ function fakePrisma(typespecSource: string) {
       }),
     },
     schemaReference: { createMany: vi.fn() },
+    // The pre-publish compatibility check reads the generated schema versions (none here).
+    schemaVersionRecord: { findMany: vi.fn(async () => []) },
   };
   const prisma = {
     entity: tx.entity,
     field: tx.field,
     entityVersion: tx.entityVersion,
+    schemaVersionRecord: tx.schemaVersionRecord,
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
   };
   return { prisma, created, executed };
