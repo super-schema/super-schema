@@ -5,6 +5,8 @@ import { boundText } from "./bound";
 import { createRefResolver, type RefResolver } from "./refs";
 import { assertDocumentBounds } from "./source";
 import { indexMessages, isBag, type IndexedMessage } from "./message-index";
+import type { JsonObject } from "@/lib/event-specs/types";
+import { liftHeaderSources, removeTraitHeaders, type LiftedHeaders } from "./header-lift";
 import type { ExtractedPayload, RawAsyncApi3 } from "./types";
 
 type Format = ExtractedPayload["format"];
@@ -20,6 +22,8 @@ export interface PayloadDescription {
   assumedJsonSchema?: boolean;
   /** Set when the schema refers to itself (a recursive type): the chain of references that closes the loop. The format is then `unsupported`. */
   recursive?: string[];
+  /** Headers only: the header value sources read from the schema (see `header-lift.ts`); the `raw` is then the message's OWN headers, without them. */
+  lifted?: LiftedHeaders;
 }
 
 /** MIME types of the schema formats the importer reads, without parameters (`;version=…`) and with or without the `+json` / `+yaml` suffix. */
@@ -107,13 +111,39 @@ export function describeSchemaField(refs: RefResolver, value: unknown, at: strin
   return ok({ format, ...written, raw: inlined.data.value });
 }
 
+/** The inlined `headers` of each message trait of `message` that has JSON Schema headers (unreadable traits are the mapper's to report). */
+function traitHeaderSchemas(refs: RefResolver, message: IndexedMessage): JsonObject[] {
+  const traits = message.node.traits;
+  if (!Array.isArray(traits)) return [];
+  const out: JsonObject[] = [];
+  traits.forEach((entry, i) => {
+    const trait = refs.deref(entry, `${message.pointer}/traits/${i}`);
+    if (!trait.success || !isBag(trait.data.value)) return;
+    const headers = describeSchemaField(refs, trait.data.value.headers, `${trait.data.pointer}/headers`, "headers");
+    if (headers.success && headers.data?.format === "json-schema" && isBag(headers.data.raw)) out.push(headers.data.raw as JsonObject);
+  });
+  return out;
+}
+
+/**
+ * Headers are the message's EFFECTIVE headers (traits flattened onto it, sources written as expressions): read the sources out, and take away
+ * what the message's traits contribute. A message whose headers are all the traits' has none of its own (`format: "none"`; `lifted` stays).
+ */
+function ownHeaders(refs: RefResolver, message: IndexedMessage, description: PayloadDescription): PayloadDescription {
+  if (description.format !== "json-schema" || !isBag(description.raw)) return description;
+  const lifted = liftHeaderSources(description.raw as JsonObject, { defaults: true });
+  const traits = traitHeaderSchemas(refs, message).map((t) => liftHeaderSources(t, { defaults: false }).schema);
+  const own = traits.length > 0 ? removeTraitHeaders(lifted.schema, traits) : lifted.schema;
+  return own ? { ...description, raw: own, lifted } : { format: "none", lifted };
+}
+
 /** The payload and the headers of one message, in that order; `headers` is absent when the message has none. */
 export function describeMessageSchemas(refs: RefResolver, message: IndexedMessage): Result<{ payload: PayloadDescription; headers: PayloadDescription | null }> {
   const payload = describeSchemaField(refs, message.node.payload, `${message.pointer}/payload`, "payload");
   if (!payload.success) return payload;
   const headers = describeSchemaField(refs, message.node.headers, `${message.pointer}/headers`, "headers");
   if (!headers.success) return headers;
-  return ok({ payload: payload.data ?? { format: "none" }, headers: headers.data });
+  return ok({ payload: payload.data ?? { format: "none" }, headers: headers.data ? ownHeaders(refs, message, headers.data) : null });
 }
 
 /**

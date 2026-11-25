@@ -21,7 +21,10 @@ import {
 import { ANY_PROPERTIES, propertiesSet } from "@/lib/events/document/wording";
 import type { EntityPin } from "@/lib/events/types";
 import { boundChain, boundPointer, boundText, CHAIN_ENTRY_LENGTH, createWarningSink, MAX_CHAIN_ENTRIES } from "./bound";
-import { detectBuiltInTrait } from "./builtin-traits";
+import { sameJson } from "@/lib/event-specs/effective-headers";
+import { HEADER_SOURCES_KEY, type HeaderSources } from "@/lib/events/header-sources";
+import { builtInSources, detectBuiltInTrait } from "./builtin-traits";
+import { liftHeaderSources, type LiftedHeaders } from "./header-lift";
 import { assignKeys, suggestTraitKey, uniqueIn, type KeyRequest } from "./keys";
 import { entriesOf, indexMessages, isBag, type IndexedMessage, type MessageIndex } from "./message-index";
 import { describeMessageSchemas, type PayloadDescription } from "./payloads";
@@ -340,8 +343,53 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
     });
     return out;
   };
+  /** A message trait's headers with the sources read out of them (expressions only: that is all a trait component carries). */
+  const traitHeaders = new Map<TraitDef, { node: Record<string, unknown>; lifted?: LiftedHeaders }>();
+  const traitHeadersOf = (def: TraitDef): { node: Record<string, unknown>; lifted?: LiftedHeaders } => {
+    let known = traitHeaders.get(def);
+    if (!known) {
+      const node: Record<string, unknown> = { ...(inline(def.node, def.pointer) as Record<string, unknown>) };
+      const lifted = def.kind === "MESSAGE" && isBag(node.headers) ? liftHeaderSources(node.headers as JsonObject, { defaults: false }) : undefined;
+      if (lifted) node.headers = lifted.schema;
+      known = { node, lifted };
+      traitHeaders.set(def, known);
+    }
+    return known;
+  };
+  const traitDefByKey = new Map<string, TraitDef>();
+  const traitDefOf = (key: string): TraitDef | undefined => {
+    if (!traitDefByKey.has(key)) for (const d of traitDefs) traitDefByKey.set(d.key, d);
+    return traitDefByKey.get(key);
+  };
+  /** The sources a message gets from one of its traits: the built-in's own, or those read from the trait's headers. */
+  const traitSources = (def: TraitDef): { sources: HeaderSources; headers?: JsonObject } => {
+    const { lifted } = traitHeadersOf(def);
+    const match = def.kind === "MESSAGE" && lifted ? detectBuiltInTrait({ headers: lifted.schema }) : null;
+    const library = match?.kind === "cloudEvents" ? ctx.builtInTraitIds.cloudEvents : match?.kind === "traceContext" ? ctx.builtInTraitIds.traceContext : undefined;
+    return { sources: match && library ? builtInSources(match.kind) : lifted?.sources ?? {}, headers: lifted?.schema };
+  };
+  /**
+   * The sources a message sets itself: those read from its headers that its traits do not already give the header. The effective headers
+   * repeat what the traits set, so a source equal to the trait's (or a `default` equal to the trait's own) is not an override.
+   */
+  const headerOverrides = (lifted: LiftedHeaders | undefined, traitKeys: string[]): HeaderSources => {
+    const out: HeaderSources = {};
+    if (!lifted) return out;
+    const used = Object.keys(lifted.sources).length > 0 ? traitKeys.flatMap((k) => { const d = traitDefOf(k); return d ? [traitSources(d)] : []; }) : [];
+    for (const [name, source] of Object.entries(lifted.sources)) {
+      const fromTraits = used.filter((t) => Object.hasOwn(t.sources, name)).map((t) => t.sources[name]);
+      const inherited = fromTraits[fromTraits.length - 1];
+      if (inherited && sameJson(inherited as unknown as JsonObject, source as unknown as JsonObject)) continue;
+      if (!inherited && Object.hasOwn(lifted.fromDefault, name)) {
+        const traitDefault = used.map((t) => (isBag(t.headers?.properties) && isBag((t.headers.properties as Record<string, unknown>)[name]) ? ((t.headers.properties as Record<string, Record<string, unknown>>)[name].default) : undefined));
+        if (traitDefault.some((d) => d !== undefined && sameJson(d as JsonValue, lifted.fromDefault[name]))) continue;
+      }
+      setOwn(out, name, source);
+    }
+    return out;
+  };
   const buildTrait = (def: TraitDef): DocTrait => {
-    const node: Record<string, unknown> = { ...(inline(def.node, def.pointer) as Record<string, unknown>) };
+    const node: Record<string, unknown> = { ...traitHeadersOf(def).node };
     if (def.kind === "OPERATION" && Object.hasOwn(def.node, "security")) {
       const keys = securityKeys(def.node.security, at(def.pointer, "security"));
       if (keys) node.security = keys;
@@ -356,6 +404,8 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
       warn(def.pointer, "BUILTIN_TRAIT_MAPPED", `The ${propertiesSet("MESSAGE")} "${def.key}" match the built-in "${match.name}" and were replaced by it${lost}`);
       return { key: def.key, kind: "MESSAGE", libraryTraitId };
     }
+    const sourcesRead = traitHeadersOf(def).lifted?.sources ?? {};
+    if (Object.keys(sourcesRead).length > 0) setOwn(spec as JsonObject, HEADER_SOURCES_KEY, sourcesRead as unknown as JsonObject);
     return { key: def.key, kind: def.kind, spec: spec as JsonObject };
   };
 
@@ -524,13 +574,15 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
       if (!headers) warn(at(pointer, "headers"), "DROPPED_CONSTRUCT", `No entity was given for the headers of "${key}", so they were left out of the import`);
     }
     sources.messages.push(pointer);
+    const traitKeys = traitKeysOf(node.traits, at(pointer, "traits"), "MESSAGE");
+    const headerSources = nonEmptyRecord(headerOverrides(schemas.headers?.lifted, traitKeys));
     return {
       key, name: field(node, "name", pointer, ax.str), title: field(node, "title", pointer, ax.str), summary: field(node, "summary", pointer, ax.str),
       description: field(node, "description", pointer, ax.str), contentType: field(node, "contentType", pointer, ax.str),
       correlationId: field(node, "correlationId", pointer, ax.correlationId), tags: listField(node, "tags", pointer, ax.tag),
       externalDocs: field(node, "externalDocs", pointer, ax.externalDocs), deprecated: field(node, "deprecated", pointer, ax.bool),
       bindings: field(node, "bindings", pointer, ax.jsonObject), examples: listField(node, "examples", pointer, ax.example),
-      payload: { ...payload }, headers: headers ? { ...headers } : undefined, traitKeys: traitKeysOf(node.traits, at(pointer, "traits"), "MESSAGE"),
+      payload: { ...payload }, headers: headers ? { ...headers } : undefined, traitKeys, ...(headerSources && { headerSources }),
       extensions: extensionsOf(node, pointer, "a message"),
     };
   });

@@ -24,7 +24,7 @@ export function cloudEventsPrefix(protocol: string): string {
     default: return "ce_";
   }
 }
-const KNOWN_PREFIXES = ["ce_", "ce-", "cloudEvents_"];
+export const KNOWN_PREFIXES = ["ce_", "ce-", "cloudEvents_"];
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
 /** Structural equality: object key order does not matter, array order does. */

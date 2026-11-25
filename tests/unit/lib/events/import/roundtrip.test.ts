@@ -58,7 +58,7 @@ describe("round trip: our own slice-1 golden files", () => {
       const imported = importText(text);
       // those goldens were emitted without `channels.<c>.servers`, so the links and the protocol are not in the file
       const options = { serverLinks: false, reachableOnly: true, libraryTraits: libraryTraits() };
-      expect(comparableDocument(imported.document, { ...options, original: original() })).toEqual(comparableDocument(original(), options));
+      expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(original(), options));
       return imported;
     };
 
@@ -189,6 +189,6 @@ describe("the imported documents are usable downstream", () => {
     const again = runPipeline(first.document, { artifacts, emitChannelServers: true, emitAll: true });
     expect(again.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     const second = importText(toYaml(again.document));
-    expect(comparableDocument(second.document, { original: first.document })).toEqual(comparableDocument(first.document));
+    expect(comparableDocument(second.document)).toEqual(comparableDocument(first.document));
   });
 });

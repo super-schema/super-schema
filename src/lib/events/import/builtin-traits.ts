@@ -6,6 +6,7 @@
 // (2) itself marks every one of those properties as required, and (3) does not pin `specversion` (CloudEvents) to another version than the
 // built-in's. A trait with extra headers, weaker requirements or another spec version is the user's own trait and stays a local copy.
 import { BUNDLED_MARKER_KEY, BUNDLED_TRAITS } from "@/lib/events/bundled-traits";
+import { splitHeaderSources, type HeaderSources } from "@/lib/events/header-sources";
 
 export type BuiltInTraitKind = "cloudEvents" | "traceContext";
 /** `name` is the library trait's name (what the user sees in the trait list). */
@@ -24,7 +25,7 @@ export function builtInKindOfMarker(marker: string): BuiltInTraitKind | null {
   return FAMILIES.find((family) => marker.startsWith(family.markerPrefix))?.kind ?? null;
 }
 
-interface Definition { kind: BuiltInTraitKind; name: string; required: string[]; allowed: Set<string>; constants: Map<string, unknown> }
+interface Definition { kind: BuiltInTraitKind; name: string; required: string[]; allowed: Set<string>; constants: Map<string, unknown>; sources: HeaderSources }
 
 /** The built-in definitions, read once from `BUNDLED_TRAITS`. `constants`: properties the built-in pins with a `const` (`specversion: "1.0"`). */
 const DEFINITIONS: Definition[] = FAMILIES.flatMap(({ kind, markerPrefix }): Definition[] => {
@@ -34,8 +35,13 @@ const DEFINITIONS: Definition[] = FAMILIES.flatMap(({ kind, markerPrefix }): Def
   const required = Array.isArray(headers.required) ? headers.required.filter((r): r is string => typeof r === "string") : [];
   const constants = new Map<string, unknown>();
   for (const [name, schema] of Object.entries(headers.properties)) if (isObject(schema) && schema.const !== undefined) constants.set(name, schema.const);
-  return [{ kind, name: trait.name, required, allowed: new Set(Object.keys(headers.properties)), constants }];
+  return [{ kind, name: trait.name, required, allowed: new Set(Object.keys(headers.properties)), constants, sources: splitHeaderSources(trait.spec, "").sources }];
 });
+
+/** The header sources the built-in carries (by unprefixed header name): what a message that uses it gets without saying so. */
+export function builtInSources(kind: BuiltInTraitKind): HeaderSources {
+  return DEFINITIONS.find((d) => d.kind === kind)?.sources ?? {};
+}
 
 /**
  * Which built-in a message trait's `spec` is, judged by its inline `headers` schema alone (summary, description, tags and the other
