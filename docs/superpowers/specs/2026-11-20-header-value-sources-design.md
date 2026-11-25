@@ -101,7 +101,7 @@ survives the trait merge unchanged.
 // src/lib/events/document/types.ts (shared with event-specs)
 // Every kind except `caller` is a DEFAULT: a value the caller passes always wins.
 export type HeaderSource =
-  | { kind: "caller" }                                   // the caller must supply it when required (default; never stored)
+  | { kind: "caller" }                                   // the caller must supply it when required (default; stored only on a MESSAGE override, to clear a trait's source; never on a trait)
   | { kind: "cloudevents"; attribute: CloudEventsAttribute } // generated or derived (table in §3)
   | { kind: "payload"; pointer: string }                 // RFC 6901 pointer into the payload, e.g. "/tenantId", "/customer/id"
   | { kind: "supplier"; name: string }                   // runtime bean, e.g. "tracingIdSupplier"
@@ -110,7 +110,11 @@ export type HeaderSource =
 export type CloudEventsAttribute =
   | "id" | "source" | "specversion" | "type" | "time" | "datacontenttype" | "dataschema" | "subject" | "partitionkey";
 
-/** Header name (as it appears in the headers schema) → source. Absent = caller. */
+/**
+ * Header name (as it appears in the headers schema) → source. Absent = caller.
+ * A `cloudevents` source's attribute MUST equal the header's (unprefixed) name: `id` takes `attribute: "id"`, never another attribute.
+ * The value and the name cannot disagree; the parser reports a mismatch and the assembler's `HEADER_SOURCE_ATTRIBUTE_MISMATCH` refuses it.
+ */
 export type HeaderSources = Record<string, HeaderSource>;
 ```
 
@@ -124,6 +128,9 @@ Storage:
 
 Because sources live in `spec`, every place that already serializes a trait's spec carries them unchanged.
 
+`caller` is stored only on a message override: there it clears a source a trait sets (the header is left to the caller). A trait never
+stores `caller` (absent already means it). A `cloudevents` source's attribute must equal the header's unprefixed name (§2).
+
 ### 2. Resolution (per message)
 
 1. Effective headers schema = merge, in order: each MESSAGE trait's headers (trait order), then the message's own headers.
@@ -131,7 +138,9 @@ Because sources live in `spec`, every place that already serializes a trait's sp
      warning `HEADER_REDEFINED` (trait names in the message).
    - `required`: **union** of all contributors.
    - other keywords (`additionalProperties`, `description`): last contributor wins.
-2. Effective source per header = message override › the last trait (in order) that sets one › `caller`.
+2. Effective source per header = message override › the last trait (in order) that sets one › `caller`. A `cloudevents` source whose
+   attribute differs from the header's unprefixed name is an error `HEADER_SOURCE_ATTRIBUTE_MISMATCH` and is not applied (the
+   attribute must equal the header name).
 3. CloudEvents header names are rewritten to the channel's protocol prefix (Kafka `ce_`, HTTP/WS `ce-`, AMQP `cloudEvents_`,
    MQTT none) for every header with a `cloudevents` source. Traits author CloudEvents names unprefixed (`id`, `type`). A trait
    header written with a protocol prefix (`ce_id`) is an error `CLOUDEVENTS_PREFIXED_NAME`; the built-in is fixed to match and
