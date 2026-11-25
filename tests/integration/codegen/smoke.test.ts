@@ -92,7 +92,7 @@ describe.skipIf(!availability["code"]?.available)("header value sources (code ge
     expect(interceptor).toContain('fillAbsent(builder, headers, "tenantId", () -> fromPayload(message.getPayload(), "tenantId"));');
     expect(interceptor).toContain('"ce_id", () -> java.util.UUID.randomUUID().toString()');
     expect(interceptor).toContain("java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)");
-    expect(interceptor).toContain('fromSupplier("tracingIdSupplier")');
+    expect(interceptor).toContain('fromSupplier("tracingIdSupplier", "');
     expect(interceptor).toContain('"ce_type", () -> "com.acme.order-placed"');
     // A required header with no source is enforced.
     expect(interceptor).toContain('REQUIRED = { "tenantId", "ce_id", "caller" }');
