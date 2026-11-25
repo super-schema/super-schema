@@ -2,7 +2,9 @@
 // Event-level bump rules (spec 2026-10-15-events-self-contained-design §5). Pure — client-safe.
 // Reuses the Message / Event Spec building blocks (`comparePin`, `compareTraitHeaders`, `decide`) from `../bump-rules`.
 import { comparePin, compareTraitHeaders, decide, stableStringify, type BumpDecision, type BumpTraitHeadersPin } from "@/lib/events/bump-rules";
-import type { PayloadFormat } from "@/lib/event-specs/types";
+import type { JsonObject, PayloadFormat } from "@/lib/event-specs/types";
+import { cloudEventsSegment } from "@/lib/event-specs/cloudevents";
+import { describeHeaderSource, splitHeaderSources, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
 import type { EntityPin, ResolvedPin } from "@/lib/events/types";
 import { describeRepresentation } from "./representation";
 import { isLibraryTrait, type DocComponents, type DocOperation, type DocTrait, type EventDocument } from "./types";
@@ -18,6 +20,8 @@ export interface EventBumpSide {
   libraryHeaders: Readonly<Record<string, BumpTraitHeadersPin | null>>;
   /** per external-ref eventVersionId: the referenced version's major number */
   externalMajors: Readonly<Record<string, number>>;
+  /** per library trait id: its header value sources (from the frozen trait's `x-header-sources`); absent = none */
+  librarySources?: Readonly<Record<string, HeaderSources>>;
   /**
    * The EFFECTIVE representation of each message, by message key (`effectiveRepresentationFormats`: the message's own choice, else
    * the channel's explicit format, else its entity's recorded format, else the protocol default). A message present on both sides
@@ -170,6 +174,49 @@ function compareRepresentation(c: Ctx, p: MessageDoc, n: MessageDoc): void {
   if (p.representation !== n.representation) c.major.push(`Message "${p.key}": representation changed (effective formats unavailable, treated as breaking)`);
 }
 
+const sourceText = (s: HeaderSource | undefined) => (s ? describeHeaderSource(s) : "caller");
+/** One patch reason per header whose source differs; `label` completes e.g. `Trait "T"`. */
+function compareSources(c: Ctx, label: string, prev: HeaderSources, next: HeaderSources): void {
+  for (const name of [...new Set([...Object.keys(prev), ...Object.keys(next)])]) {
+    const before = own(prev, name);
+    const after = own(next, name);
+    if (same(before, after)) continue;
+    c.patch.push(`${label}: header "${name}" source ${sourceText(before)} → ${sourceText(after)}`);
+  }
+}
+
+/** A trait's header sources: a library trait's from the side's facts, an inline trait's from its spec. */
+function traitSources(side: EventBumpSide, trait: DocTrait): HeaderSources {
+  if (isLibraryTrait(trait)) return (side.librarySources && own(side.librarySources, trait.libraryTraitId)) || {};
+  return splitHeaderSources(trait.spec as JsonObject, "").sources;
+}
+
+/**
+ * What the CloudEvents `type` value of a message is determined by, or undefined when no default sets it: the effective source of
+ * the header `type` (message override, else the last trait in `traitKeys` order that sets one). Derived = the message name's slug.
+ */
+function typeSignature(side: EventBumpSide, m: MessageDoc): string | undefined {
+  let source: HeaderSource | undefined = m.headerSources && own(m.headerSources, "type");
+  if (!source) {
+    const traits = byKey(side.doc.traits);
+    for (const key of m.traitKeys) {
+      const trait = traits.get(key);
+      const set = trait && own(traitSources(side, trait), "type");
+      if (set) source = set;
+    }
+  }
+  if (source?.kind === "cloudevents" && source.attribute === "type") return `derived:${cloudEventsSegment(m.name?.trim() || m.key)}`;
+  if (source?.kind === "constant") return `constant:${source.value}`;
+  return undefined;
+}
+
+function compareMessageSources(c: Ctx, p: MessageDoc, n: MessageDoc): void {
+  compareSources(c, `Message "${p.key}"`, p.headerSources ?? {}, n.headerSources ?? {});
+  const before = typeSignature(c.prev, p);
+  const after = typeSignature(c.next, n);
+  if (before !== undefined && after !== undefined && before !== after) c.major.push(`Message "${p.key}": CloudEvents type changes`);
+}
+
 function compareMessages(c: Ctx): void {
   const nextMessages = byKey(c.next.doc.messages);
   const prevMessages = byKey(c.prev.doc.messages);
@@ -196,6 +243,7 @@ function compareMessages(c: Ctx): void {
     if (!same(p.deprecated, n.deprecated)) c.minor.push(`Message "${p.key}" deprecation changed`);
     if (!same(p.examples, n.examples)) c.patch.push(`Message "${p.key}" examples changed`);
     if (!same(p.bindings, n.bindings)) c.minor.push(`Message "${p.key}" bindings changed`);
+    compareMessageSources(c, p, n);
   }
   for (const n of c.next.doc.messages) if (!prevMessages.has(n.key)) c.minor.push(`Message "${n.key}" added`);
 }
@@ -212,7 +260,7 @@ function traitHeaders(side: EventBumpSide, trait: DocTrait): BumpTraitHeadersPin
 /** Identity of what a trait's headers come from, to tell "unchanged" from "changed, facts missing". */
 const traitHeadersRef = (t: DocTrait): string =>
   isLibraryTrait(t) ? `library:${t.libraryTraitId}` : t.headers ? `${t.headers.entityId}@${t.headers.entityVersionId}` : "none";
-const traitContent = (t: DocTrait) => (isLibraryTrait(t) ? { kind: t.kind, libraryTraitId: t.libraryTraitId } : { kind: t.kind, spec: t.spec });
+const traitContent = (t: DocTrait) => (isLibraryTrait(t) ? { kind: t.kind, libraryTraitId: t.libraryTraitId } : { kind: t.kind, spec: splitHeaderSources(t.spec as JsonObject, "").spec });
 
 function compareTraits(c: Ctx): void {
   const nextTraits = byKey(c.next.doc.traits);
@@ -228,6 +276,7 @@ function compareTraits(c: Ctx): void {
     if (before !== undefined && after !== undefined) compareTraitHeaders(`"${p.key}"`, before, after, c.major, c.minor);
     else if (traitHeadersRef(p) !== traitHeadersRef(n)) c.major.push(`Trait "${p.key}": headers entity version facts unavailable (treated as breaking)`);
     if (!same(traitContent(p), traitContent(n))) c.minor.push(`Trait "${p.key}" changed`);
+    compareSources(c, `Trait "${p.key}"`, traitSources(c.prev, p), traitSources(c.next, n));
   }
   for (const n of c.next.doc.traits) if (!prevTraits.has(n.key)) c.minor.push(`Trait "${n.key}" added`);
 }

@@ -12,6 +12,7 @@ import { collectDocumentRefs, collectPinSites, type PinSite } from "@/lib/events
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { effectiveRepresentationFormats } from "@/lib/events/document/representation";
 import { isLibraryTrait, type EventDocument } from "@/lib/events/document/types";
+import { splitHeaderSources } from "@/lib/events/header-sources";
 import { isJsonObject, PAYLOAD_FORMATS } from "@/lib/events/inputs";
 import type { EventPublishBlocker, EventPublishWarning, LatestVersion } from "@/lib/events/publish-plan";
 import type { FrozenTrait } from "@/lib/events/types";
@@ -247,6 +248,7 @@ export async function gatherPublishFacts(db: Db, snapshot: EventSnapshot): Promi
     doc,
     pins: pinsOf(sites),
     libraryHeaders: Object.fromEntries(library.map(([id, trait]) => [id, headersPin(trait)])),
+    librarySources: Object.fromEntries(library.map(([id, trait]) => [id, splitHeaderSources(trait.spec, "").sources])),
     externalMajors,
     representations,
   });

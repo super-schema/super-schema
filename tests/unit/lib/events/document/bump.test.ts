@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BumpDecision, BumpTraitHeadersPin } from "@/lib/events/bump-rules";
 import { classifyEventBump, type EventBumpPinFact, type EventBumpSide } from "@/lib/events/document/bump";
 import { renameKey, type KeyKind } from "@/lib/events/document/keys";
+import type { JsonValue } from "@/lib/event-specs/types";
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { emptyEventDocument, type DocChannel, type EventDocument } from "@/lib/events/document/types";
 
@@ -501,5 +502,55 @@ describe("classifyEventBump: missing facts fail closed, unchanged pins never do"
       major('External reference "PaymentSettled": referenced version major unavailable (treated as breaking)')
     );
     expect(classify(undefined, { nextSide: { externalMajors: {} }, prevSide: { externalMajors: {} } })).toEqual(patch);
+  });
+});
+
+describe("classifyEventBump: header value sources", () => {
+  const trait = (d: EventDocument, key: string) => d.traits.find((t) => t.key === key) as Extract<EventDocument["traits"][number], { spec: object }>;
+  const message = (d: EventDocument, key: string) => d.messages.find((m) => m.key === key)!;
+  const withSources = (sources: Record<string, JsonValue>): Mut => (d) => { trait(d, "Envelope").spec = { description: "Standard envelope", "x-header-sources": sources }; };
+
+  it("an inline trait source change is PATCH, one reason per header", () => {
+    const decision = classify(withSources({ tenantId: { kind: "payload", pointer: "/account/tenantId" } }), {
+      prev: withSources({ tenantId: { kind: "payload", pointer: "/tenantId" } }),
+    });
+    expect(decision).toEqual(patchOf('Trait "Envelope": header "tenantId" source payload /tenantId → payload /account/tenantId'));
+  });
+
+  it("a library trait source change is PATCH and never the inline 'changed' minor", () => {
+    const decision = classify(undefined, {
+      prevSide: { librarySources: { "lib-ce": { id: { kind: "cloudevents", attribute: "id" } } } },
+      nextSide: { librarySources: { "lib-ce": { id: { kind: "supplier", name: "idSupplier" } } } },
+    });
+    expect(decision).toEqual(patchOf('Trait "CloudEvents": header "id" source cloudevents id → supplier idSupplier'));
+  });
+
+  it("a source-only edit of an inline trait does not trigger 'Trait changed'", () => {
+    const decision = classify(withSources({ a: { kind: "constant", value: "x" } }));
+    expect(decision.bump).toBe("PATCH");
+    expect(decision.reasons.join()).not.toContain("changed");
+  });
+
+  it("message override added is PATCH; caller to cloudevents:id is PATCH", () => {
+    expect(classify((d) => { message(d, "OrderCreated").headerSources = { id: { kind: "cloudevents", attribute: "id" } }; }))
+      .toEqual(patchOf('Message "OrderCreated": header "id" source caller → cloudevents id'));
+  });
+
+  it("an empty override map equals none", () => {
+    expect(classify((d) => { message(d, "OrderCreated").headerSources = {}; })).toEqual(patch);
+  });
+
+  it("a changed derived CloudEvents type (message name) is MAJOR", () => {
+    const set: Mut = (d) => { message(d, "OrderCreated").headerSources = { type: { kind: "cloudevents", attribute: "type" } }; };
+    const decision = classify((d) => { set(d); message(d, "OrderCreated").name = "OrderPlaced"; }, { prev: (d) => { set(d); message(d, "OrderCreated").name = "OrderCreated"; } });
+    expect(decision.bump).toBe("MAJOR");
+    expect(decision.reasons).toContain('Message "OrderCreated": CloudEvents type changes');
+  });
+
+  it("a changed constant source on header 'type' (via a trait) is MAJOR", () => {
+    const constType = (value: string) => withSources({ type: { kind: "constant", value } });
+    const decision = classify(constType("b.v2"), { prev: constType("b.v1") });
+    expect(decision.bump).toBe("MAJOR");
+    expect(decision.reasons).toContain('Message "OrderCreated": CloudEvents type changes');
   });
 });
