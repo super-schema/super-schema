@@ -56,7 +56,7 @@ export interface EventPageData {
 function libraryOption(option: LibraryTraitSource, kind: LibraryTraitOption["kind"]): LibraryTraitOption {
   return {
     id: option.id, name: option.name, kind, level: option.ownerLabel === "Enterprise" ? "Enterprise" : `Domain · ${option.ownerLabel}`,
-    spec: option.spec, bundled: option.bundled, properties: option.properties,
+    spec: option.spec, bundled: option.bundled, properties: option.properties, headersPinned: option.headersPinned,
   };
 }
 

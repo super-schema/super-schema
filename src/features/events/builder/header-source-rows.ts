@@ -94,13 +94,28 @@ export function messageContributors(
   return out;
 }
 
-/** Whether every message trait of the message resolves to a definition: a library miss (not offered, not loaded) must never lead to pruning. */
+/**
+ * Whether every message trait of the message resolves to its COMPLETE headers: a library miss (not offered, not loaded) and a trait that
+ * pins a headers entity (`DocTrait.headers`, or a library trait's `headersPinned`; the pin wins over the inline `headers` and its schema
+ * is not loaded here) both leave header names unknown, so nothing may be pruned or called an orphan.
+ */
 export function traitsResolve(doc: EventDocument, message: DocMessage, library: LibraryTraitOption[]): boolean {
   return message.traitKeys.every((key) => {
     const trait = doc.traits.find((t) => t.key === key);
     if (!trait) return false;
     if (trait.kind !== "MESSAGE") return true;
-    return isLibraryTrait(trait) ? optionOf(trait, library)?.spec !== undefined : true;
+    if (!isLibraryTrait(trait)) return !trait.headers;
+    const option = optionOf(trait, library);
+    return option?.spec !== undefined && !option.headersPinned;
+  });
+}
+
+/** Whether a message trait pins a headers entity: some of its headers are not known here, so an override of an unlisted header may be valid. */
+export function traitsPinHeaders(doc: EventDocument, message: DocMessage, library: LibraryTraitOption[]): boolean {
+  return message.traitKeys.some((key) => {
+    const trait = doc.traits.find((t) => t.key === key);
+    if (!trait || trait.kind !== "MESSAGE") return false;
+    return isLibraryTrait(trait) ? optionOf(trait, library)?.headersPinned === true : !!trait.headers;
   });
 }
 

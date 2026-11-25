@@ -35,6 +35,8 @@ import type { DraftState } from "./use-event-draft";
 export interface LibraryTraitOption {
   id: string; name: string; kind: "MESSAGE" | "OPERATION"; level?: string;
   spec?: JsonObject; bundled?: boolean; properties?: PropertySummaryRow[];
+  /** The trait pins a headers entity: its headers are not (all) in `spec`. */
+  headersPinned?: boolean;
 }
 
 /** Icons of the outline in its compact (icons only) form. */

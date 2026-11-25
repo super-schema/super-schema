@@ -80,4 +80,15 @@ describe("pruneMessageOverrides", () => {
     expect(pruneMessageOverrides(d, m, [])).toBe(m);
     expect(pruneMessageOverrides(d, m, [], { properties: { gone: {} } }).headerSources).toEqual({ a: sup, gone: sup });
   });
+  it("never prunes with a trait that pins a headers entity (its schema is not loaded here)", () => {
+    const pinned = { ...doc(false), traits: [{ key: "Lib", kind: "MESSAGE", spec: { headers: { type: "object", properties: { a: {} } } }, headers: { entityId: "h", entityVersionId: null } }] } as unknown as EventDocument;
+    expect(traitsResolve(pinned, pinned.messages[0], [])).toBe(false);
+    expect(pruneMessageOverrides(pinned, pinned.messages[0], [])).toBe(pinned.messages[0]);
+  });
+  it("never prunes with a library trait that pins a headers entity, even when its spec is loaded", () => {
+    const d = doc(true);
+    const pinnedOption = [{ id: "lib-1", name: "Lib", kind: "MESSAGE" as const, spec: { headers: { properties: { a: {} } } }, headersPinned: true }];
+    expect(traitsResolve(d, d.messages[0], pinnedOption)).toBe(false);
+    expect(pruneMessageOverrides(d, d.messages[0], pinnedOption)).toBe(d.messages[0]);
+  });
 });

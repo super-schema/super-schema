@@ -12,7 +12,7 @@ import { describeHeaderSource, type HeaderSource } from "@/lib/events/header-sou
 import { HeaderSourceSelect } from "@/features/events/shared/HeaderSourceSelect";
 import type { LibraryTraitOption } from "../EventBuilder";
 import { effectiveHeaders } from "@/lib/event-specs/effective-headers";
-import { messageContributors, orphanOverrides, payloadPointers, pruneSources, traitsResolve, withHeaderSource } from "../header-source-rows";
+import { messageContributors, orphanOverrides, payloadPointers, pruneSources, traitsPinHeaders, traitsResolve, withHeaderSource } from "../header-source-rows";
 import { Button } from "@/components/ui/button";
 
 export function MessageHeadersCard({ doc, message, library, payloadSchema, headersSchema, protocol, onChange }: {
@@ -33,11 +33,14 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
     [doc, message, library, headersSchema, protocol],
   );
   const fields = useMemo(() => payloadPointers(payloadSchema), [payloadSchema]);
-  const orphans = orphanOverrides(message.headerSources, rows.map((r) => r.header));
-  if (rows.length === 0 && orphans.length === 0) return null;
-  const overrides = message.headerSources ?? {};
-  // A pinned headers entity whose schema has not loaded yet hides some header names: nothing is pruned until it has.
+  // A pinned headers entity whose schema has not loaded (the message's own, or a trait's) hides some header names: nothing is pruned
+  // and no override is called an orphan until the names are known.
   const canPrune = traitsResolve(doc, message, library) && (!message.headers || headersSchema !== null);
+  const missing = orphanOverrides(message.headerSources, rows.map((r) => r.header));
+  const unknownNames = traitsPinHeaders(doc, message, library);
+  const orphans = unknownNames ? [] : missing;
+  if (rows.length === 0 && missing.length === 0) return null;
+  const overrides = message.headerSources ?? {};
   const set = (header: string, source: HeaderSource | undefined) => {
     // "Set by caller": over a trait's source it is an override of its own (`caller`); otherwise it just removes the override.
     const stored = source === undefined && rows.find((r) => r.header === header)?.inherited ? ({ kind: "caller" } as const) : source;
@@ -73,6 +76,11 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
           </li>
         ))}
       </ul>
+      {unknownNames && missing.length > 0 && (
+        <p data-testid="message-headers-unresolved" className="text-caption text-muted-foreground">
+          Some headers come from a pinned headers entity that is not loaded here, so {missing.join(", ")} cannot be checked. Overrides are kept.
+        </p>
+      )}
       {orphans.length > 0 && (
         <ul aria-label="Overrides without a header" className="space-y-space-1">
           {orphans.map((name) => (

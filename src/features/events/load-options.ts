@@ -79,6 +79,8 @@ export interface LibraryTraitSource extends TraitOption {
   bundled: boolean;
   /** The trait's inline headers as table rows (`propertySummary`); empty for a trait without inline properties. */
   properties: PropertySummaryRow[];
+  /** The trait pins a headers entity (`headersEntityVersionId`): its headers are not (all) in `spec`. */
+  headersPinned: boolean;
 }
 
 /**
@@ -99,10 +101,10 @@ export async function loadTraitOptions(scope: LevelScope, kind: TraitKind, read:
       OR: levels,
     },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, spec: true, ...OWNER_SELECT },
+    select: { id: true, name: true, spec: true, headersEntityVersionId: true, ...OWNER_SELECT },
   });
   return rows.map((r) => {
     const spec = isJsonObject(r.spec) ? r.spec : {};
-    return { id: r.id, name: r.name, ownerLabel: ownerLabel(r), spec, bundled: isBundledTrait(spec), properties: propertySummary(spec) };
+    return { id: r.id, name: r.name, ownerLabel: ownerLabel(r), spec, bundled: isBundledTrait(spec), properties: propertySummary(spec), headersPinned: r.headersEntityVersionId !== null };
   });
 }

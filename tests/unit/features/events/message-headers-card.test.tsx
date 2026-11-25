@@ -79,3 +79,11 @@ it("does not prune stale overrides while a library trait is unresolved", () => {
   fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
   expect(onChange).toHaveBeenCalledWith({ other: { kind: "constant", value: "z" } }); // only the removed one: no other pruning
 });
+
+it("does not list an override as an orphan while a trait's pinned headers entity is not loaded, and says why", () => {
+  const pinned = { ...doc, traits: [{ key: "tenant", kind: "MESSAGE", spec: { headers: { type: "object", properties: { other: { type: "string" } } } }, headers: { entityId: "h", entityVersionId: null } }] } as unknown as EventDocument;
+  const message = { ...pinned.messages[0], headerSources: { tenant: { kind: "constant" as const, value: "x" } } };
+  render(<MessageHeadersCard doc={pinned} message={message} library={[]} payloadSchema={null} headersSchema={null} protocol="kafka" onChange={vi.fn()} />);
+  expect(screen.queryByTestId("message-header-orphan-tenant")).not.toBeInTheDocument();
+  expect(screen.getByTestId("message-headers-unresolved")).toHaveTextContent("pinned headers entity");
+});
