@@ -138,6 +138,7 @@ describe("playwright.config.ts refuses what the scripts would", () => {
   });
 
   it("starts its own server and never reuses one unless E2E_ALLOW_REUSE_SERVER=1 says so (E2E_BASE_URL unset, nothing listening is not asserted here)", async () => {
+    stubNode("22.22.2"); // the config under test is not the Node guard: pin a supported Node so the host Node cannot refuse it
     delete process.env.E2E_BASE_URL;
     process.env.E2E_ALLOW_REUSE_SERVER = "1"; // the probe is skipped: the verdict is about the config's own decision
     expect((await load()).webServer?.reuseExistingServer).toBe(true);
