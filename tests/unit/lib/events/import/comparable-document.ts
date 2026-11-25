@@ -24,6 +24,13 @@ export interface ComparableOptions {
   serverLinks?: boolean;
   reachableOnly?: boolean;
   libraryTraits?: ReadonlyMap<string, FrozenTrait>;
+  /**
+   * Compare each message's EFFECTIVE header sources (its traits', in order, then its own overrides; a `caller` override clears one) and
+   * leave `x-header-sources` out of the traits. A trait's CloudEvents and constant sources are per message and protocol in the emitted file
+   * (only payload and supplier expressions are trait defaults), so they come back as message overrides: the same effective sources, not
+   * the same split between trait and message.
+   */
+  effectiveHeaderSources?: boolean;
 }
 
 const FORMAT_SUFFIXES = ["avro", "proto", "json", "json2020"];
@@ -88,14 +95,32 @@ const withoutKafkaKey = (bindings: DocMessage["bindings"]): DocMessage["bindings
   return Object.keys(next).length > 0 ? (next as DocMessage["bindings"]) : undefined;
 };
 
-function comparableTrait(t: DocTrait, libraryTraits: ComparableOptions["libraryTraits"]): unknown {
+const SOURCES_KEY = "x-header-sources";
+
+/** A message's effective header sources: traits in `traitKeys` order, then its overrides; `caller` clears. */
+function effectiveSources(doc: EventDocument, m: DocMessage): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  const merge = (from: unknown) => {
+    for (const [name, source] of Object.entries((from ?? {}) as Record<string, { kind: string }>)) {
+      if (source.kind === "caller") delete out[name]; else out[name] = source;
+    }
+  };
+  for (const key of m.traitKeys) {
+    const t = doc.traits.find((x) => x.key === key);
+    if (t && "spec" in t) merge(t.spec[SOURCES_KEY]);
+  }
+  merge(m.headerSources);
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function comparableTrait(t: DocTrait, libraryTraits: ComparableOptions["libraryTraits"], dropSources = false): unknown {
   let spec = "spec" in t ? t.spec : undefined;
   if ("libraryTraitId" in t) {
     const library = libraryTraits?.get(t.libraryTraitId);
     if (!library) throw new Error(`the test needs the library trait ${t.libraryTraitId}`);
     spec = library.spec;
   }
-  return { key: t.key, kind: t.kind, spec: omit(spec ?? {}, "headers") };
+  return { key: t.key, kind: t.kind, spec: omit(spec ?? {}, "headers", ...(dropSources ? [SOURCES_KEY] : [])) };
 }
 
 export function comparableDocument(source: EventDocument, options: ComparableOptions = {}): unknown {
@@ -103,6 +128,7 @@ export function comparableDocument(source: EventDocument, options: ComparableOpt
   let doc = structuredClone(source);
   if (options.reachableOnly) doc = reachable(doc);
   doc = foldFormatVariants(doc);
+  const effective = options.effectiveHeaderSources === true;
   return {
     info: doc.info,
     defaultContentType: doc.defaultContentType,
@@ -116,12 +142,13 @@ export function comparableDocument(source: EventDocument, options: ComparableOpt
       ...(serverLinks ? { serverKeys: [...c.serverKeys].sort(), protocol: c.protocol } : {}),
     })),
     messages: [...doc.messages].sort(byKey).map((m) => defined({
-      ...omit(m, "payload", "headers", "keyPin", "representation", "contentType", "bindings"),
+      ...omit(m, "payload", "headers", "keyPin", "representation", "contentType", "bindings", ...(effective ? ["headerSources"] : [])),
+      headerSources: effective ? effectiveSources(doc, m) : m.headerSources,
       contentType: m.contentType !== undefined && DERIVED_CONTENT_TYPES.has(m.contentType) ? undefined : m.contentType,
       bindings: withoutKafkaKey(m.bindings),
       payload: "pinned", headers: m.headers ? "pinned" : undefined,
     })),
-    traits: [...doc.traits].sort(byKey).map((t) => comparableTrait(t, options.libraryTraits)),
+    traits: [...doc.traits].sort(byKey).map((t) => comparableTrait(t, options.libraryTraits, effective)),
     operations: [...doc.operations].sort(byKey),
     components: doc.components,
   };

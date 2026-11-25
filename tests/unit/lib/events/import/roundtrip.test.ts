@@ -192,3 +192,77 @@ describe("the imported documents are usable downstream", () => {
     expect(comparableDocument(second.document)).toEqual(comparableDocument(first.document));
   });
 });
+
+describe("round trip: header value sources, author -> assemble -> import", () => {
+  const pin = (id: string) => ({ entityId: id, entityVersionId: "ev1" });
+  const sources = (): EventDocument => ({
+    documentVersion: 2, info: { title: "header-sources" }, externalRefs: [], defaultContentType: "application/json",
+    servers: [
+      { key: "kafka-prod", protocol: "kafka", host: "kafka.internal:9092" },
+      { key: "mqtt-prod", protocol: "mqtt", host: "mqtt.internal:1883" },
+    ],
+    channels: [
+      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "telemetry", address: "telemetry/orders", protocol: "mqtt", serverKeys: ["mqtt-prod"], format: "avro", messageKeys: ["OrderSeen"] },
+    ],
+    messages: [
+      { key: "OrderCreated", payload: pin("ent-a"), traitKeys: ["Routing"], headerSources: { region: { kind: "constant", value: "eu" }, shard: { kind: "constant", value: "s2" } } },
+      { key: "OrderSeen", payload: pin("ent-b"), traitKeys: ["Routing"], headerSources: { traceparent: { kind: "caller" } } },
+    ],
+    traits: [{
+      key: "Routing", kind: "MESSAGE",
+      spec: {
+        name: "Routing",
+        headers: {
+          type: "object",
+          required: ["id", "traceparent"],
+          properties: {
+            id: { type: "string", description: "CloudEvents id." },
+            tenantId: { type: "string" },
+            region: { type: "string" },
+            traceparent: { type: "string" },
+            shard: { type: "string" },
+          },
+        },
+        "x-header-sources": {
+          id: { kind: "cloudevents", attribute: "id" },
+          tenantId: { kind: "payload", pointer: "/id" },
+          traceparent: { kind: "supplier", name: "traceSupplier" },
+          shard: { kind: "constant", value: "s1" },
+        },
+      },
+    }],
+    operations: [
+      { key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] },
+      { key: "publishOrderSeen", action: "send", channelKey: "telemetry", messageKeys: ["OrderSeen"], traitKeys: [] },
+    ],
+  });
+  const emitted = () => runPipeline(sources(), { emitChannelServers: true }).document;
+
+  it("assembles without a header-source error", () => {
+    const { diagnostics } = runPipeline(sources());
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+
+  it("imports back into an equivalent event document: trait sources on the trait, overrides on the messages, kafka and mqtt alike", () => {
+    const imported = importText(toYaml(emitted()));
+    expect(imported.warnings.filter((w) => w.code !== "KEY_ADJUSTED")).toEqual([]);
+    const options = { effectiveHeaderSources: true };
+    expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(sources(), options));
+    expect(parseEventDocument(imported.document).success).toBe(true);
+  });
+
+  it("the trait component carries the payload and supplier sources, so they come back on the trait and not as message overrides", () => {
+    const { document } = importText(toYaml(emitted()));
+    const trait = document.traits.find((t) => t.key === "Routing") as { spec: JsonObject };
+    expect(trait.spec["x-header-sources"]).toMatchObject({
+      tenantId: { kind: "payload", pointer: "/id" },
+      traceparent: { kind: "supplier", name: "traceSupplier" },
+    });
+    const created = document.messages.find((m) => m.key === "OrderCreated")?.headerSources ?? {};
+    expect(created).toMatchObject({ region: { kind: "constant", value: "eu" }, shard: { kind: "constant", value: "s2" } });
+    expect(created).not.toHaveProperty("tenantId");
+    expect(created).not.toHaveProperty("traceparent");
+    expect(document.messages.find((m) => m.key === "OrderSeen")?.headerSources).toMatchObject({ traceparent: { kind: "caller" } });
+  });
+});
