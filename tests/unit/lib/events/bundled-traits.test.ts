@@ -10,6 +10,21 @@ const byName = (name: string) => {
   return found;
 };
 
+describe("BUNDLED_TRAITS header sources", () => {
+  it("CloudEvents maps each context attribute except subject to its own cloudevents source", () => {
+    const sources = byName("CloudEvents").spec["x-header-sources"] as Record<string, unknown>;
+    const attrs = ["specversion", "id", "source", "type", "time", "datacontenttype", "dataschema"];
+    expect(Object.keys(sources).sort()).toEqual([...attrs].sort());
+    for (const a of attrs) expect(sources[a]).toEqual({ kind: "cloudevents", attribute: a });
+    expect(sources).not.toHaveProperty("subject");
+  });
+
+  it("TraceContext fills traceparent from the tracing supplier", () => {
+    const sources = byName("TraceContext").spec["x-header-sources"] as Record<string, unknown>;
+    expect(sources.traceparent).toEqual({ kind: "supplier", name: "tracingIdSupplier" });
+  });
+});
+
 describe("BUNDLED_TRAITS", () => {
   it("lists CloudEvents 1.0 and W3C Trace Context, both MESSAGE traits with unique ids and names", () => {
     expect(BUNDLED_TRAITS.map((t) => [t.name, t.kind, t.id])).toEqual([

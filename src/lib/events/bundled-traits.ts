@@ -7,10 +7,11 @@
 // a trait that carries the marker and refuses to create one that claims it (`isBundledTrait`), so a built-in definition cannot be changed
 // or forged through the API; `ensureBundledTraits` (services/events/bundled-traits.service.ts) is the only writer.
 //
-// Changing a definition = a NEW id (`cloudevents@1.1`) and a new name, never an edit: events pin trait rows by id and published versions
-// freeze what they used, and `ensureBundledTraits` never edits a row it already created.
+// A built-in changes in place: same id, same name. `ensureBundledTraits` rewrites a tenant's bundled row whenever its stored spec
+// differs from the definition here (structural equality), so the definition in this file is always what every tenant has.
 import type { JsonObject } from "@/lib/event-specs/types";
 import { isJsonObject } from "@/lib/events/inputs";
+import { HEADER_SOURCES_KEY } from "@/lib/events/header-sources";
 
 /** The `spec` key that marks a trait as built in. The value is the definition's `id` (`cloudevents@1.0`). */
 export const BUNDLED_MARKER_KEY = "x-bundled";
@@ -102,6 +103,15 @@ const cloudEvents: BundledTrait = {
         },
       },
     },
+    [HEADER_SOURCES_KEY]: {
+      specversion: { kind: "cloudevents", attribute: "specversion" },
+      id: { kind: "cloudevents", attribute: "id" },
+      source: { kind: "cloudevents", attribute: "source" },
+      type: { kind: "cloudevents", attribute: "type" },
+      time: { kind: "cloudevents", attribute: "time" },
+      datacontenttype: { kind: "cloudevents", attribute: "datacontenttype" },
+      dataschema: { kind: "cloudevents", attribute: "dataschema" },
+    },
     [BUNDLED_MARKER_KEY]: CLOUDEVENTS_ID,
   },
 };
@@ -129,6 +139,9 @@ const traceContext: BundledTrait = {
           description: "Vendor-specific trace information, a comma-separated list of key=value members.",
         },
       },
+    },
+    [HEADER_SOURCES_KEY]: {
+      traceparent: { kind: "supplier", name: "tracingIdSupplier" },
     },
     [BUNDLED_MARKER_KEY]: TRACE_CONTEXT_ID,
   },

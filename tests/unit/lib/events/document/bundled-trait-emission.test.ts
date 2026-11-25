@@ -62,6 +62,14 @@ describe("a library trait with inline headers, through resolve -> assemble", () 
     expect(properties.source).toMatchObject({ format: "uri-reference" });
   });
 
+  it("emits CloudEvents headers with the Kafka prefix and runtime expression, and no x-header-sources anywhere", () => {
+    const messages = (out.document.components as JsonObject).messages as Record<string, JsonObject>;
+    const properties = (messages.OrderCreated.headers as { properties: Record<string, JsonObject> }).properties;
+    expect(properties).toHaveProperty("ce_id");
+    expect(properties.ce_id["x-runtime-expression"]).toBe("$cloudEventsIdSupplier");
+    expect(JSON.stringify(out.document)).not.toContain("x-header-sources");
+  });
+
   it("emits the Trace Context headers too, and the message points at both traits", () => {
     expect(messageTraits(out.document).TraceContext.headers).toEqual(def("TraceContext").spec.headers);
     const messages = (out.document.components as JsonObject).messages as Record<string, JsonObject>;
@@ -112,7 +120,7 @@ describe("a library trait with inline headers, through resolve -> assemble", () 
 
   it("does not leak the definition into the document it was resolved for: the resolved spec is a copy without the marker", () => {
     const spec = def("CloudEvents").spec;
-    const { "x-bundled": _marker, ...withoutMarker } = spec;
+    const { "x-bundled": _marker, "x-header-sources": _sources, ...withoutMarker } = spec;
     const resolvedTrait = out.resolved.traits.find((t) => t.name === "CloudEvents");
     expect(resolvedTrait?.spec).toEqual(withoutMarker);
     expect(resolvedTrait?.spec).not.toBe(spec);

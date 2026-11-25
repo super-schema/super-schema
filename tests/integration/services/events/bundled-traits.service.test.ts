@@ -43,7 +43,7 @@ describe("ensureBundledTraits", () => {
     expect(await tenantTraits(tenant.id)).toEqual([]);
 
     const result = unwrap(await ensureBundledTraits(prisma, tenant.id));
-    expect(result).toEqual({ created: NAMES, skipped: [] });
+    expect(result).toEqual({ created: NAMES, updated: [], skipped: [] });
 
     const rows = await tenantTraits(tenant.id);
     expect(rows.map((r) => r.name).sort()).toEqual([...NAMES].sort());
@@ -63,10 +63,27 @@ describe("ensureBundledTraits", () => {
     unwrap(await ensureBundledTraits(prisma, tenant.id));
     const before = await tenantTraits(tenant.id);
 
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], skipped: [] });
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], skipped: [] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], updated: [], skipped: [] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], updated: [], skipped: [] });
 
     expect(await tenantTraits(tenant.id)).toEqual(before); // same ids, names, specs and updatedAt
+  });
+
+  it("rewrites a bundled row that differs from the definition in place, and leaves an identical one alone", async () => {
+    const tenant = await freshTenant();
+    unwrap(await ensureBundledTraits(prisma, tenant.id));
+    const ce = await prisma.trait.findFirstOrThrow({ where: { tenantId: tenant.id, name: "CloudEvents" } });
+    const tc = await prisma.trait.findFirstOrThrow({ where: { tenantId: tenant.id, name: "TraceContext" } });
+    const { ["x-header-sources"]: _s, ...old } = ce.spec as Record<string, unknown>; // an older definition without sources
+    await prisma.trait.update({ where: { id: ce.id }, data: { spec: old as never } });
+
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], updated: ["CloudEvents"], skipped: [] });
+    const rows = await tenantTraits(tenant.id);
+    const after = rows.find((r) => r.name === "CloudEvents")!;
+    expect(after.id).toBe(ce.id);
+    expect(after.spec).toEqual(BUNDLED_TRAITS.find((t) => t.name === "CloudEvents")!.spec);
+    expect(rows.find((r) => r.id === tc.id)!.updatedAt).toEqual(tc.updatedAt); // identical row untouched
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], updated: [], skipped: [] });
   });
 
   it("creates only what is missing and leaves the tenant's own traits alone", async () => {
@@ -76,7 +93,7 @@ describe("ensureBundledTraits", () => {
     const ce = await prisma.trait.findFirstOrThrow({ where: { tenantId: tenant.id, name: "CloudEvents" } });
     await prisma.trait.delete({ where: { id: ce.id } }); // someone removed one directly in the database
 
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["CloudEvents"], skipped: [] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["CloudEvents"], updated: [], skipped: [] });
     const rows = await tenantTraits(tenant.id);
     expect(rows.map((r) => r.name).sort()).toEqual(["Audited", "CloudEvents", "TraceContext"]);
     expect(rows.find((r) => r.id === mine.id)).toMatchObject({ name: "Audited", spec: { summary: "mine" } });
@@ -90,9 +107,9 @@ describe("ensureBundledTraits", () => {
     );
     const before = (await tenantTraits(tenant.id)).find((r) => r.id === custom.id)!;
 
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["TraceContext"], skipped: ["CloudEvents"] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["TraceContext"], updated: [], skipped: ["CloudEvents"] });
     // asking again reports the clash again and still creates nothing
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], skipped: ["CloudEvents"] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: [], updated: [], skipped: ["CloudEvents"] });
 
     const rows = await tenantTraits(tenant.id);
     expect(rows.map((r) => r.name).sort()).toEqual(["CloudEvents", "TraceContext"]);
@@ -103,7 +120,7 @@ describe("ensureBundledTraits", () => {
   it("a name clash is case-insensitive, like every line-unique name", async () => {
     const tenant = await freshTenant();
     await prisma.trait.create({ data: { name: "traceCONTEXT", kind: "MESSAGE", tenantId: tenant.id, spec: {} } });
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["CloudEvents"], skipped: ["TraceContext"] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["CloudEvents"], updated: [], skipped: ["TraceContext"] });
     expect((await tenantTraits(tenant.id)).map((r) => r.name).sort()).toEqual(["CloudEvents", "traceCONTEXT"]);
   });
 
@@ -112,7 +129,7 @@ describe("ensureBundledTraits", () => {
     const entity = await prisma.entity.create({
       data: { name: "CloudEvents", slug: "cloudevents", tenantId: tenant.id, ownerId: ctx.userId, typespecSource: "model CloudEvents {\n  id: string;\n}\n" },
     });
-    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["TraceContext"], skipped: ["CloudEvents"] });
+    expect(unwrap(await ensureBundledTraits(prisma, tenant.id))).toEqual({ created: ["TraceContext"], updated: [], skipped: ["CloudEvents"] });
     expect(await prisma.entity.findUniqueOrThrow({ where: { id: entity.id }, select: { name: true } })).toEqual({ name: "CloudEvents" });
     expect((await tenantTraits(tenant.id)).map((r) => r.name)).toEqual(["TraceContext"]);
   });
@@ -130,7 +147,7 @@ describe("ensureBundledTraits", () => {
     const b = await freshTenant();
     unwrap(await ensureBundledTraits(prisma, a.id));
     expect(await tenantTraits(b.id)).toEqual([]);
-    expect(unwrap(await ensureBundledTraits(prisma, b.id))).toEqual({ created: NAMES, skipped: [] });
+    expect(unwrap(await ensureBundledTraits(prisma, b.id))).toEqual({ created: NAMES, updated: [], skipped: [] });
     expect((await tenantTraits(a.id)).length).toBe(NAMES.length);
   });
 

@@ -9,6 +9,8 @@
 import { tenantContentStorage } from "@/lib/gitops/tenant-mode";
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { BUNDLED_TRAITS, bundledMarker, type BundledTrait } from "@/lib/events/bundled-traits";
+import { sameJson } from "@/lib/event-specs/effective-headers";
+import type { JsonValue } from "@/lib/event-specs/types";
 import { createInScope } from "@/services/scoped-create.service";
 import { guardRead } from "@/services/events/service-guards";
 import { ok, type Result } from "@/types/result";
@@ -16,6 +18,8 @@ import { ok, type Result } from "@/types/result";
 export interface EnsureBundledTraitsResult {
   /** Names of the built-in traits this call created (empty on every run after the first). */
   created: string[];
+  /** Names of built-in traits whose stored row differed from the definition and was rewritten in place (same id, same name). */
+  updated: string[];
   /**
    * Names of built-in traits that could NOT be created because the name is already taken in the tenant's line by something that is
    * not that built-in (a trait a user made called "CloudEvents", an entity of that name, ...). That asset is left exactly as it is.
@@ -27,6 +31,7 @@ export interface EnsureBundledTraitsAllResult {
   /** Tenants visited. */
   tenants: number;
   created: Array<{ tenantId: string; names: string[] }>;
+  updated: Array<{ tenantId: string; names: string[] }>;
   skipped: Array<{ tenantId: string; names: string[] }>;
   /** Tenants whose ensure failed (the others were still done): the tenant id and the failure's code. */
   failed: Array<{ tenantId: string; code: string }>;
@@ -44,19 +49,28 @@ async function holderIsBuiltIn(prisma: PrismaClient, tenantId: string, def: Bund
 
 /**
  * Makes sure the tenant has every built-in trait, at tenant level. Idempotent: a built-in is recognised by its `x-bundled` marker,
- * so a second run creates nothing; an existing row is never renamed, edited or replaced (a definition changes by getting a new id).
+ * so a second run creates nothing; a bundled row whose spec differs from the definition is rewritten in place (same id, same name) and listed
+ * under `updated`. A row that does not carry the marker (a user's copy) is never touched.
  * A name that something else already holds is reported under `skipped` and left alone. Never throws: an unknown tenant is
  * `NOT_FOUND`, a database failure `DB_ERROR`.
  */
 export async function ensureBundledTraits(prisma: PrismaClient, tenantId: string): Promise<Result<EnsureBundledTraitsResult>> {
   return guardRead(async () => {
-    if(await tenantContentStorage(prisma,tenantId)==="git")return ok({created:[],skipped:[]});
-    const levelTraits = await prisma.trait.findMany({ where: { tenantId, domainId: null, productId: null }, select: { spec: true } });
-    const present = new Set(levelTraits.flatMap((t) => bundledMarker(t.spec) ?? []));
+    if(await tenantContentStorage(prisma,tenantId)==="git")return ok({created:[],updated:[],skipped:[]});
+    const levelTraits = await prisma.trait.findMany({ where: { tenantId, domainId: null, productId: null }, select: { id: true, spec: true } });
+    const present = new Map(levelTraits.flatMap((t) => { const m = bundledMarker(t.spec); return m === null ? [] : [[m, t] as const]; }));
     const created: string[] = [];
+    const updated: string[] = [];
     const skipped: string[] = [];
     for (const def of BUNDLED_TRAITS) {
-      if (present.has(def.id)) continue;
+      const row = present.get(def.id);
+      if (row !== undefined) {
+        if (!sameJson(row.spec as JsonValue, def.spec as JsonValue)) {
+          await prisma.trait.update({ where: { id: row.id }, data: { spec: structuredClone(def.spec) as Prisma.InputJsonValue } });
+          updated.push(def.name);
+        }
+        continue;
+      }
       const result = await createInScope(prisma, {
         kind: "trait",
         target: { level: "TENANT", tenantId },
@@ -71,7 +85,7 @@ export async function ensureBundledTraits(prisma: PrismaClient, tenantId: string
       else if (result.error.code !== "NAME_CONFLICT") return result;
       else if (!(await holderIsBuiltIn(prisma, tenantId, def, result.error.details))) skipped.push(def.name);
     }
-    return ok({ created, skipped });
+    return ok({ created, updated, skipped });
   });
 }
 
@@ -82,12 +96,13 @@ export async function ensureBundledTraits(prisma: PrismaClient, tenantId: string
 export async function ensureBundledTraitsForAllTenants(prisma: PrismaClient, tenantIds?: string[]): Promise<Result<EnsureBundledTraitsAllResult>> {
   return guardRead(async () => {
     const ids = tenantIds ?? (await prisma.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } })).map((t) => t.id);
-    const out: EnsureBundledTraitsAllResult = { tenants: ids.length, created: [], skipped: [], failed: [] };
+    const out: EnsureBundledTraitsAllResult = { tenants: ids.length, created: [], updated: [], skipped: [], failed: [] };
     for (const tenantId of ids) {
       const r = await ensureBundledTraits(prisma, tenantId);
       if (!r.success) out.failed.push({ tenantId, code: r.error.code });
       else {
         if (r.data.created.length > 0) out.created.push({ tenantId, names: r.data.created });
+        if (r.data.updated.length > 0) out.updated.push({ tenantId, names: r.data.updated });
         if (r.data.skipped.length > 0) out.skipped.push({ tenantId, names: r.data.skipped });
       }
     }
