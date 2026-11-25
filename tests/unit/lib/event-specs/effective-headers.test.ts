@@ -64,6 +64,18 @@ describe("effectiveHeaders", () => {
     expect(Object.keys(props(run(contributors, { protocol: "mqtt" })))).toContain("id");
   });
 
+  it("errors on a CloudEvents source whose attribute differs from the header name, and does not rename or apply it", () => {
+    const trait = run([{ name: "T", schema: obj([], "tenantId"), sources: { tenantId: { kind: "cloudevents", attribute: "id" } } }]);
+    expect(trait.diagnostics.map((d) => [d.severity, d.code])).toContainEqual(["error", "HEADER_SOURCE_ATTRIBUTE_MISMATCH"]);
+    expect(Object.keys(props(trait))).toEqual(["tenantId"]);
+    expect(props(trait).tenantId).toEqual({ type: "string" });
+    expect(trait.sources).toEqual({});
+    const override = run([{ name: "T", schema: obj([], "tenantId") }], { overrides: { tenantId: { kind: "cloudevents", attribute: "time" } } });
+    expect(override.diagnostics.map((d) => d.code)).toContain("HEADER_SOURCE_ATTRIBUTE_MISMATCH");
+    expect(Object.keys(props(override))).toEqual(["tenantId"]);
+    expect(override.rows[0].source).toBeUndefined();
+  });
+
   it("reports an already-prefixed CloudEvents name", () => {
     const r = run([{ name: "T", schema: obj([], "ce_id"), sources: { ce_id: { kind: "cloudevents", attribute: "id" } } }]);
     expect(r.diagnostics.map((d) => [d.severity, d.code])).toContainEqual(["error", "CLOUDEVENTS_PREFIXED_NAME"]);

@@ -27,14 +27,15 @@ export const POINTER = /^(\/([^/~]|~[01])*)+$/;
 const escapeToken = (t: string) => t.replace(/~/g, "~0").replace(/\//g, "~1");
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Reads one source; `string` is the problem message when it is invalid. */
-function readOne(v: unknown): HeaderSource | string {
+/** Reads one source; `string` is the problem message when it is invalid. `header`: the key it is stored under (a CloudEvents source must carry that attribute). */
+function readOne(v: unknown, header: string): HeaderSource | string {
   if (!isObject(v)) return "a header source must be an object";
   switch (v.kind) {
     case "caller": return { kind: "caller" };
     case "cloudevents": {
       const a = CLOUDEVENTS_ATTRIBUTES.find((x) => x === v.attribute);
-      return a ? { kind: "cloudevents", attribute: a } : `attribute must be one of ${CLOUDEVENTS_ATTRIBUTES.join(", ")}`;
+      if (!a) return `attribute must be one of ${CLOUDEVENTS_ATTRIBUTES.join(", ")}`;
+      return a === header ? { kind: "cloudevents", attribute: a } : `a CloudEvents source's attribute must equal the header name ("${header}"), not "${a}"`;
     }
     case "payload":
       return typeof v.pointer === "string" && POINTER.test(v.pointer) ? { kind: "payload", pointer: v.pointer } : "pointer must be a JSON Pointer to a payload field, such as /tenantId";
@@ -59,7 +60,7 @@ export function readHeaderSources(value: unknown, pointer: string, options: { ke
     return { sources, problems };
   }
   for (const [name, raw] of Object.entries(value)) {
-    const read = readOne(raw);
+    const read = readOne(raw, name);
     if (typeof read === "string") problems.push({ pointer: `${pointer}/${escapeToken(name)}`, message: read });
     else if (read.kind !== "caller" || options.keepCaller) Object.defineProperty(sources, name, { value: read, enumerable: true, writable: true, configurable: true });
   }

@@ -71,7 +71,10 @@ describe("a library trait with inline headers, through resolve -> assemble", () 
   });
 
   it("emits the Trace Context headers too, and the message points at both traits", () => {
-    expect(messageTraits(out.document).TraceContext.headers).toEqual(def("TraceContext").spec.headers);
+    // The trait's own source (the traceparent supplier) is stamped on its component; everything else is the definition as authored.
+    const expected = structuredClone(def("TraceContext").spec.headers) as { properties: Record<string, JsonObject> };
+    expected.properties.traceparent["x-runtime-expression"] = "$tracingIdSupplier";
+    expect(messageTraits(out.document).TraceContext.headers).toEqual(expected);
     const messages = (out.document.components as JsonObject).messages as Record<string, JsonObject>;
     expect(messages.OrderCreated.traits).toEqual([
       { $ref: "#/components/messageTraits/CloudEvents" },

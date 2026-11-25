@@ -46,7 +46,10 @@ describe("buildInstantAsyncApi: library traits with their real definition", () =
   it("emits the real CloudEvents and Trace Context properties, not a stub", () => {
     const traits = components(out.document).messageTraits;
     expect(traits.CloudEvents.headers).toEqual(spec("CloudEvents").headers);
-    expect(traits.TraceContext.headers).toEqual(spec("TraceContext").headers);
+    // The trait's own supplier source is stamped on its component; the rest is the definition as authored.
+    const trace = structuredClone(spec("TraceContext").headers) as { properties: Record<string, Record<string, unknown>> };
+    trace.properties.traceparent["x-runtime-expression"] = "$tracingIdSupplier";
+    expect(traits.TraceContext.headers).toEqual(trace);
     expect(traits.CloudEvents.summary).toBe(spec("CloudEvents").summary);
     expect(JSON.stringify(out.document)).not.toContain(PLACEHOLDER_LIBRARY_TRAIT_KEY);
     expect(out.yaml).toContain("specversion:");

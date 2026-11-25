@@ -33,6 +33,7 @@ describe("readHeaderSources", () => {
     ["an empty pointer", { a: { kind: "payload", pointer: "" } }],
     ["a pointer without a leading slash", { a: { kind: "payload", pointer: "tenantId" } }],
     ["an unknown CloudEvents attribute", { a: { kind: "cloudevents", attribute: "bogus" } }],
+    ["a CloudEvents attribute that differs from the header name", { tenantId: { kind: "cloudevents", attribute: "id" } }],
     ["a supplier name starting with a digit", { a: { kind: "supplier", name: "1x" } }],
     ["a non-string constant", { a: { kind: "constant", value: 1 } }],
     ["a source that is not an object", { a: "payload" }],

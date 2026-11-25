@@ -130,20 +130,27 @@ export function effectiveHeaders(input: {
   const effective: HeaderSources = {};
   const origin = new Map<string, string>();
   const inherited = new Map<string, HeaderSource>();
-  const set = (name: string, source: HeaderSource, where: string, from: string) => {
+  const set = (name: string, source: HeaderSource, where: string, from: string): boolean => {
     if (!Object.prototype.hasOwnProperty.call(properties, name)) {
       diagnostics.push(diagnostic("error", "HEADER_SOURCE_UNKNOWN_HEADER", `${where} sets a source for header "${name}", which the message does not have`, input.pointer));
-      return;
+      return false;
+    }
+    // A CloudEvents source's attribute IS the header's name (before any protocol prefix): the value and the name cannot disagree.
+    const knownPrefix = KNOWN_PREFIXES.find((p) => name.startsWith(p)) ?? "";
+    if (source.kind === "cloudevents" && source.attribute !== name.slice(knownPrefix.length)) {
+      diagnostics.push(diagnostic("error", "HEADER_SOURCE_ATTRIBUTE_MISMATCH",
+        `${where} gives header "${name}" the CloudEvents attribute "${source.attribute}"; a CloudEvents source's attribute must equal the header name`, input.pointer));
+      return false;
     }
     origin.set(name, from);
     // The message's `caller` clears whatever its traits set: the header is left to the caller.
-    if (source.kind === "caller") { delete effective[name]; return; }
+    if (source.kind === "caller") { delete effective[name]; return true; }
     Object.defineProperty(effective, name, { value: source, enumerable: true, writable: true, configurable: true });
+    return true;
   };
   for (const c of input.contributors) {
     for (const [n, s] of Object.entries(c.sources ?? {})) {
-      set(n, s, `"${c.name}"`, c.name);
-      if (s.kind !== "caller" && Object.prototype.hasOwnProperty.call(properties, n)) inherited.set(n, s);
+      if (set(n, s, `"${c.name}"`, c.name) && s.kind !== "caller") inherited.set(n, s);
     }
   }
   for (const [n, s] of Object.entries(input.overrides ?? {})) set(n, s, "The message", "message");
