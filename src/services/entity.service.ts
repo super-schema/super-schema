@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { loadSchemaVersions } from "@/services/schema-versions.store";
 import { entityProductionUses } from "@/services/production-use.service";
 import { AuditUserMissingError, withAudit } from "@/lib/audit";
 import { ok, err } from "@/types/result";
@@ -201,7 +202,13 @@ export async function getEntityById(
   const { product: _product, ...entity } = found;
   // The stored generated schemas in the metadata carry the files of every entity of the closure they were made from, a wider role's included: the
   // caller gets the copy their own roles cover (KD-046). The caller may read this entity (checked above), which is what the redaction needs of the root.
-  const metadata = await redactEntityMetadata(prisma, entity.metadata, { root: { entityId: entity.id, place }, assignments: ctx.assignments });
+  // The answer keeps carrying the entity's generated schema versions under `metadata.schemaVersions` (they live in `schema_versions` now), redacted
+  // for the caller like before.
+  const versions = await loadSchemaVersions(prisma, entity.id);
+  const withVersions = (Object.keys(versions).length > 0
+    ? { ...((entity.metadata as Record<string, unknown> | null) ?? {}), schemaVersions: versions }
+    : entity.metadata) as typeof entity.metadata;
+  const metadata = await redactEntityMetadata(prisma, withVersions, { root: { entityId: entity.id, place }, assignments: ctx.assignments });
   return ok({ ...entity, metadata });
 }
 

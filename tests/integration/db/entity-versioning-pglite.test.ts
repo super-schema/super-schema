@@ -485,7 +485,8 @@ describe("entity snapshots and promotion (service, PGlite)", () => {
     const { emitClosureTarget } = await import("@/lib/emission/closure-generation");
     const closure = unwrap(await loadReferenceClosure(prisma(), TENANT, e.id, "published") as Result<Parameters<typeof emitClosureTarget>[0]>);
     const emitted = await emitClosureTarget(closure, "json-schema");
-    await prisma().entity.update({ where: { id: e.id }, data: { metadata: { schemaVersions: { "json-schema": [{ version: 1, status: "published", entityVersion: v1.sequence, output: emitted.output, generatedAt: "", files: emitted.files, primaryFile: emitted.primaryFile }] } } } });
+    const { insertVersion } = await import("@/services/schema-versions.store");
+    await insertVersion(prisma(), e.id, "json-schema", { version: 1, status: "published", entityVersion: v1.sequence, output: emitted.output, generatedAt: new Date().toISOString(), files: emitted.files, primaryFile: emitted.primaryFile });
     const row = await prisma().entity.findUniqueOrThrow({ where: { id: e.id }, select: { domainId: true } });
     await prisma().domain.update({ where: { id: row.domainId! }, data: { policyTemplate: { compatibility: "BACKWARD" } } });
 

@@ -9,6 +9,7 @@
  * referenced entity was deleted after the version was made. Readers: a tenant administrator, a platform administrator, a steward of domain A, a viewer of A and B,
  * a viewer of B only, an author of A, and a user with no role.
  */
+import { insertVersion, loadSchemaVersions } from "@/services/schema-versions.store";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TestDb } from "../../helpers/pglite-db";
 
@@ -96,12 +97,14 @@ async function makeWorld() {
   ];
   const protoFiles: F[] = [{ path: "order.proto", content: "message Order {}\nmessage SecretLedger { string iban = 1; }", target: "protobuf", entityId: root.id }];
   stored = {
-    "json-schema": [closureVersion(jsonFiles, members, "json-schema", 2), closureVersion([jsonFiles[0]], [members[0]], "json-schema", 1)],
+    // One draft per target (the table's rule): the older version is published.
+    "json-schema": [closureVersion(jsonFiles, members, "json-schema", 2), { ...closureVersion([jsonFiles[0]], [members[0]], "json-schema", 1), status: "published" }],
     openapi3: [closureVersion(openapiFiles, [members[0], members[2]], "openapi3")],
     protobuf: [closureVersion(protoFiles, [members[0], members[2]], "protobuf")],
-    bigquery: [{ version: 1, status: "draft", output: "CREATE TABLE orders (id INT64);", generatedAt: "x", entityVersion: 1 }],
+    bigquery: [{ version: 1, status: "draft", output: "CREATE TABLE orders (id INT64);", generatedAt: "2026-01-01T00:00:00.000Z", entityVersion: 1 }],
   };
-  await db().entity.update({ where: { id: root.id }, data: { metadata: { tags: ["a"], schemaVersions: stored } as never } });
+  await db().entity.update({ where: { id: root.id }, data: { metadata: { tags: ["a"] } as never } });
+  for (const [target, list] of Object.entries(stored)) for (const v of list) await insertVersion(db(), root.id, target, v);
 
   const user = async (label: string, grants: Array<{ role: string; key: string; tenantId?: string; domainId?: string }>) => {
     const u = await db().user.create({ data: { email: `${fresh(label)}@example.test` } });
@@ -202,8 +205,7 @@ describe("getSchemaVersionsAction (the Schemas tab)", () => {
 
   it("redaction never changes what is stored (the writers go on from the whole list)", async () => {
     await versionsFor(world.users.stewardA);
-    const row = await db().entity.findUniqueOrThrow({ where: { id: world.root.id } });
-    expect((row.metadata as { schemaVersions: unknown }).schemaVersions).toEqual(JSON.parse(JSON.stringify(stored)));
+    expect(await loadSchemaVersions(db(), world.root.id)).toEqual(JSON.parse(JSON.stringify(stored)));
   });
 });
 

@@ -13,10 +13,16 @@ vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliv
 import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
 import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
 import { renderSchemaLayout } from "@/lib/repository-layout";
+import { insertVersion, loadSchemaVersions } from "@/services/schema-versions.store";
 
 let pg: PGlite;
 const originalSecretKey = process.env.SECRETS_ENCRYPTION_KEY;
 const ctx = (): ServiceContext => ({ userId: "actor", userRole: "VIEWER", assignments: [{ role: "ADMIN", scope: { kind: "TENANT", tenantId: "tenant" } }], tenantId: "tenant", prisma: h.db });
+/** The entity's generated schema versions (the `schema_versions` rows), replaced with `map` (target -> versions). */
+async function seedVersions(entityId: string, map: Record<string, Array<Record<string, unknown>>>): Promise<void> {
+  await h.db.schemaVersionRecord.deleteMany({ where: { entityId } });
+  for (const [target, list] of Object.entries(map)) for (const v of list) await insertVersion(h.db, entityId, target, v as never);
+}
 const artifact = (version = 1, status = "published", output = '{"type":"record","name":"Account","fields":[]}') => ({ version, status, output, generatedAt: "2026-11-07", entityVersion: 1 });
 let connectionId: string, workflowId: string;
 
@@ -37,7 +43,8 @@ beforeEach(async () => {
   await h.db.tenant.create({ data: { id: "tenant", name: "Acme", slug: "acme", deploymentTargetMethods: { avro: ["git", "http", "registry"] } } });
   await h.db.domain.create({ data: { id: "domain", tenantId: "tenant", name: "Identity", slug: "identity" } });
   await h.db.product.create({ data: { id: "product", domainId: "domain", name: "Accounts", slug: "accounts" } });
-  await h.db.entity.create({ data: { id: "root", name: "Account", slug: "account", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor", metadata: { schemaVersions: { avro: [artifact()] } } } });
+  await h.db.entity.create({ data: { id: "root", name: "Account", slug: "account", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
+  await seedVersions("root", { avro: [artifact()] });
   await h.db.userRole.create({ data: { userId: "actor", role: "ADMIN", scopeKey: "T:tenant", tenantId: "tenant" } });
   const connection = await saveDeploymentConnection("root", { name: "Staging API", method: "http", config: { url: "https://receiver.example/schema", supportsIdempotency: false }, credentials: { authType: "bearer", token: "very-secret-token" } }, ctx());
   connectionId = connection.id;
@@ -130,14 +137,14 @@ describe("durable deployment workflow on migrated PostgreSQL/PGlite tables", () 
   });
   it("pins an older published version through generation of a newer draft and a JSONB round trip", async () => {
     const result = await preview();
-    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [artifact(2, "draft", "NEW DRAFT"), artifact()] } } } });
+    await seedVersions("root", { avro: [artifact(2, "draft", "NEW DRAFT"), artifact()] });
     expect((await queue(result.run)).status).toBe("QUEUED");
     await processDeploymentRun(result.run.id);
     const row = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } });
     expect(row.status).toBe("SUCCEEDED");
     expect(h.deliver.mock.calls[0][2].bundle).toMatchObject({ version: 1, files: [{ content: artifact().output }] });
     expect(await h.db.deploymentRecord.count()).toBe(0);
-    expect((await h.db.entity.findUniqueOrThrow({ where: { id: "root" } })).metadata).toMatchObject({ schemaVersions: { avro: [{ status: "draft" }, { status: "published" }] } });
+    expect((await loadSchemaVersions(h.db, "root")).avro.map((v) => v.status)).toEqual(["draft", "published"]);
   });
   it("uses one durable intent and claims a concurrently executed job exactly once", async () => {
     const key = crypto.randomUUID();
@@ -201,12 +208,12 @@ describe("durable deployment workflow on migrated PostgreSQL/PGlite tables", () 
     const foreign = await h.db.deploymentConnection.create({ data: { tenantId: "other", name: "Other API", method: "http", config: {}, credentials: "secret", createdBy: "actor" } });
     await expect(saveDeploymentWorkflow("root", { name: "Foreign", connectionId: foreign.id, format: "avro", environment: "staging", settings: {} }, ctx())).rejects.toThrow(/Connection not found/);
     await h.db.entity.create({ data: { id: "hidden", tenantId: "other", ownerId: "actor", name: "Hidden", slug: "hidden" } });
-    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [{ ...artifact(), files: [{ path: "Account.avsc", content: "root", target: "avro", entityId: "root" }, { path: "Hidden.avsc", content: "private", target: "avro", entityId: "hidden" }] }] } } } });
+    await seedVersions("root", { avro: [{ ...artifact(), files: [{ path: "Account.avsc", content: "root", target: "avro", entityId: "root" }, { path: "Hidden.avsc", content: "private", target: "avro", entityId: "hidden" }] }] });
     await expect(preview()).rejects.toThrow(/every referenced artifact/);
     expect(h.prepare).not.toHaveBeenCalled();
   });
   it("blocks drafts server-side even when the UI request is forged", async () => {
-    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [artifact(1, "draft")] } } } });
+    await seedVersions("root", { avro: [artifact(1, "draft")] });
     await expect(preview()).rejects.toThrow(/Publish this schema/);
     expect(h.prepare).not.toHaveBeenCalled();
   });
@@ -217,7 +224,8 @@ describe("shared deployment configuration", () => {
   const define = async () => (await saveProductDeploymentWorkflow("product", { name: "Reusable API", connectionId, format: "avro", environment: "staging", settings: {} }, ctx())).id;
   it("reuses one product workflow for multiple schemas and freezes variables without changing its definition", async () => {
     const shared = await define();
-    await h.db.entity.create({ data: { id: "second", name: "Second", slug: "second", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor", metadata: { schemaVersions: { avro: [artifact()] } } } });
+    await h.db.entity.create({ data: { id: "second", name: "Second", slug: "second", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
+    await seedVersions("second", { avro: [artifact()] });
     expect((await getDeploymentWorkspace("second", ctx())).workflows.map((w) => w.id)).toEqual([shared]);
     const result = await previewDeployment("second", { workflowId: shared, version: 1, environment: "production", variables: { title: "Second schema" }, idempotencyKey: crypto.randomUUID() }, ctx());
     expect(result.plan).toMatchObject({ environment: "production", settings: { title: "Second schema" } });
@@ -317,7 +325,7 @@ describe("multi-target workflows and inherited Git destinations", () => {
   it("uses one workflow for Avro and JSON Schema while each run pins its exact target and version", async () => {
     const connection = await gitConnection();
     const shared = await saveProductDeploymentWorkflow("product", { name: "Multi target", connectionId: connection.id, supportedTargets: ["avro", "json-schema"], environment: "staging", settings: {} }, ctx());
-    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [artifact()], "json-schema": [artifact(2, "published", '{"type":"object","properties":{}}')] } } } });
+    await seedVersions("root", { avro: [artifact()], "json-schema": [artifact(2, "published", '{"type":"object","properties":{}}')] });
     const workspace = await getDeploymentWorkspace("root", ctx());
     expect(workspace.workflows.find((w) => w.id === shared.id)?.supportedTargets).toEqual(["avro", "json-schema"]);
     const first = await previewDeployment("root", { workflowId: shared.id, format: "avro", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
@@ -682,9 +690,9 @@ describe("Git previews carry the repository layout context", () => {
   it("loads level config, the TypeSpec source and referenced contracts for an entity", async () => {
     const workflow = await gitWorkflow("avro");
     const ref = (entityId: string, entity: string, product: string) => ({ ref: { entityId, domain: "identity", product, entity }, version: "1.0.0", source: "published" });
-    await h.db.entity.update({ where: { id: "root" }, data: { metadata: { schemaVersions: { avro: [{ ...artifact(), primaryFile: "Account.avsc",
+    await seedVersions("root", { avro: [{ ...artifact(), primaryFile: "Account.avsc",
       files: [{ path: "Account.avsc", content: '{"type":"record","name":"Account"}', target: "avro", entityId: "root" }, { path: "Address.avsc", content: '{"type":"record","name":"Address"}', target: "avro", entityId: "addr" }],
-      resolution: { mode: "published", preview: false, entities: [ref("root", "Account", "accounts"), ref("addr", "Address", "profile")] } }] } } } });
+      resolution: { mode: "published", preview: false, entities: [ref("root", "Account", "accounts"), ref("addr", "Address", "profile")] } }] });
     await previewDeployment("root", { workflowId: workflow, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
     const bundle = h.prepare.mock.calls[0][0].bundle;
     expect(bundle.layout.levels).toMatchObject({ tenant: { name: "Acme", description: "Payments" }, domain: { name: "Identity" }, product: { name: "Accounts", owners: { team: "accounts-team" }, tier: "TIER_1" }, schema: { kind: "Entity" } });

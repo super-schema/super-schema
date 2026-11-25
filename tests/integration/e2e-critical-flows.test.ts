@@ -13,10 +13,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // Mock: Prisma client
 // ---------------------------------------------------------------------------
 
-const { mockPrisma } = await vi.hoisted(async () => {
+const { mockPrisma, versionStore } = await vi.hoisted(async () => {
   const { emptyRegistryDelegates } = await import("../helpers/registry-mocks");
+  const versionStore = (await import("../helpers/schema-version-store")).schemaVersionStore();
   return {
     mockPrisma: {
+      // The generated schema versions (`schema_versions`), an in-memory table: seeded per test with `versionStore.reset`.
+      schemaVersionRecord: versionStore.delegate,
       // Name-registry finders for every kind (real registry runs against this mock; no rows = no conflicts).
       // Spread first: the explicit `entity` mock below overrides the registry's entity delegate.
       ...emptyRegistryDelegates(),
@@ -62,6 +65,7 @@ const { mockPrisma } = await vi.hoisted(async () => {
         findMany: vi.fn().mockResolvedValue([]),
       },
     },
+    versionStore,
   };
 });
 
@@ -126,6 +130,7 @@ import { noDictionaryTables } from "../helpers/no-dictionary";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  versionStore.reset();
   // The tenant has no dictionary (attribute definitions, levels, counters), and no dangling field waits to be relinked.
   Object.assign(mockPrisma, noDictionaryTables());
   mockPrisma.field.findMany.mockResolvedValue([]);
@@ -292,29 +297,17 @@ describe("E2E Critical Flows", () => {
         entityVersion: 1,
       };
 
-      mockPrisma.entity.findUnique.mockResolvedValue({
-        id: "ent-e2e-1",
-        tenantId: "tenant-1",
-        metadata: {
-          schemaVersions: {
-            bigquery: [draftVersion],
-          },
-        },
-      });
-      mockPrisma.entity.update.mockImplementation(async ({ data }) => {
-        return { id: "ent-e2e-1", metadata: data.metadata };
-      });
+      mockPrisma.entity.findUnique.mockResolvedValue({ id: "ent-e2e-1", tenantId: "tenant-1", metadata: {} });
+      versionStore.reset({ "ent-e2e-1": { bigquery: [draftVersion] } });
 
       const result = await publishSchemaAction("ent-e2e-1", "bigquery", 1);
 
       expect(result.success).toBe(true);
 
-      // Verify the metadata update contains published status
-      const updateCall = mockPrisma.entity.update.mock.calls[0][0];
-      const updatedMeta = updateCall.data.metadata as Record<string, unknown>;
-      const versions = (updatedMeta.schemaVersions as Record<string, unknown[]>).bigquery as Array<{ status: string; publishedAt?: string }>;
-      expect(versions[0].status).toBe("published");
-      expect(versions[0].publishedAt).toBeDefined();
+      // The stored version is published
+      const [published] = versionStore.versions("ent-e2e-1").bigquery;
+      expect(published.status).toBe("published");
+      expect(published.publishedAt).toBeDefined();
     });
   });
 
