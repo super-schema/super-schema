@@ -602,7 +602,7 @@ describe("assembleAsyncApi3 - inline trait header sources", () => {
       headerSources: {
         id: { kind: "cloudevents" as const, attribute: "id" as const },
         tenantId: { kind: "payload" as const, pointer: "/tenantId" },
-        traceparent: { kind: "supplier" as const },
+        traceparent: { kind: "supplier" as const, name: "traceSupplier" },
       },
     } as ResolvedTrait;
     const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
@@ -611,9 +611,26 @@ describe("assembleAsyncApi3 - inline trait header sources", () => {
     const { document } = assembleAsyncApi3(spec({ channels: [kafka], messages: [m], traits: [inline], operations: [operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] })] }));
     const tp = (at(document, "components", "messageTraits", "Inline", "headers") as JsonObject).properties as Record<string, JsonObject>;
     expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
-    expect(tp.traceparent["x-runtime-expression"]).toMatch(/^\$/);
+    expect(tp.traceparent["x-runtime-expression"]).toBe("$traceSupplier");
     expect(tp.id).toEqual({ type: "string" });
     expect(inline.spec).toEqual(original);
+  });
+});
+
+describe("assembleAsyncApi3 - header named __proto__", () => {
+  it("keeps a __proto__ source entry when merging trait and message sources", () => {
+    const headerSources = {};
+    Object.defineProperty(headerSources, "__proto__", { value: { kind: "cloudevents", attribute: "id" }, enumerable: true, configurable: true, writable: true });
+    const trait = { id: "t-p", name: "P", kind: "MESSAGE" as const, ownerSlug: "checkout", spec: {}, headerSources } as ResolvedTrait;
+    const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
+    const http = channel({ id: "ch-h", name: "orders-h", protocol: "http", profile: { format: "json-schema" } });
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: [trait.id], profile: { format: "json-schema" } });
+    const { document } = assembleAsyncApi3(spec({
+      channels: [kafka, http], messages: [m], traits: [trait],
+      operations: [operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] }), operation({ key: "h", channelRef: http.id, messageRefs: [m.id] })],
+    }));
+    // A CloudEvents source makes the message one variant per header prefix (ce_ vs ce-).
+    expect(Object.keys((at(document, "components", "messages") ?? {}) as object)).toHaveLength(2);
   });
 });
 

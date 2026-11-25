@@ -182,9 +182,12 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
 
   /** Effective sources of a message (traits in order, then its overrides), before any existence check. */
   const messageSources = (message: ResolvedMessage): HeaderSources => {
+    // `setOwn`, not `Object.assign`: a header named `__proto__` must stay an entry.
     const out: HeaderSources = {};
-    for (const id of message.traitRefs) Object.assign(out, traitOfKind(id, "MESSAGE")?.headerSources);
-    return Object.assign(out, message.headerSources);
+    for (const from of [...message.traitRefs.map((id) => traitOfKind(id, "MESSAGE")?.headerSources), message.headerSources]) {
+      for (const [name, source] of Object.entries(from ?? {})) setOwn(out, name, source);
+    }
+    return out;
   };
   const hasCloudEventsSource = (message: ResolvedMessage): boolean =>
     Object.values(messageSources(message)).some((src) => src.kind === "cloudevents");

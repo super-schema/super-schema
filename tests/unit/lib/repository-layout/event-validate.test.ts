@@ -68,7 +68,7 @@ describe("validateEventVersions", () => {
     const trait = {
       id: "t-in", name: "Tracing", kind: "MESSAGE" as const, ownerSlug: "acme",
       spec: { headers: { type: "object", properties: { traceparent: { type: "string" }, tenantId: { type: "string" } } } },
-      headerSources: { traceparent: { kind: "supplier" as const }, tenantId: { kind: "payload" as const, pointer: "/id" } },
+      headerSources: { traceparent: { kind: "supplier" as const, name: "traceSupplier" }, tenantId: { kind: "payload" as const, pointer: "/id" } },
     };
     const channel = { id: "c1", name: "c", productSlug: "accounts", address: "accounts.v1", protocol: "kafka", profile: { format: "json-schema" as const, dialect: "2020-12" as const } };
     const payload = { format: "json-schema" as const, dialect: "2020-12" as const, schema: { type: "object", properties: { id: { type: "string" } } } };

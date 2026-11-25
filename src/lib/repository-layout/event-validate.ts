@@ -163,7 +163,7 @@ function emittedSources(trait: unknown): HeaderSources {
   for (const [name, def] of Object.entries(props)) {
     const expr = isObject(def) ? def["x-runtime-expression"] : undefined;
     const source = typeof expr === "string" ? sourceFromExpression(expr) : undefined;
-    if (source) out[name] = source;
+    if (source) Object.defineProperty(out, name, { value: source, enumerable: true, writable: true, configurable: true });
   }
   return out;
 }
