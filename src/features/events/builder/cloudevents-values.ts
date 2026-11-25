@@ -27,7 +27,7 @@ export function cloudEventsValues(input: {
   const formats = new Map(entityOptions.map((e) => [e.id, e.sourceFormat]));
   const payload = message.payload.entityId ? entityOptions.find((e) => e.id === message.payload.entityId) : undefined;
   const pinned = message.payload.entityVersionId;
-  const label = pinned && payload && pinned === payload.latestVersionId ? payload.latestVersionLabel : null;
+  const label = (pinned && payload && (payload.versionLabels?.[pinned] ?? (pinned === payload.latestVersionId ? payload.latestVersionLabel : null))) || null;
   const context: CloudEventsContext = {
     tenantSlug: scope?.tenantSlug ?? "", domainSlug: scope?.domainSlug ?? "", productSlug: scope?.productSlug ?? "", schemaBasePath: input.schemaBasePath,
     payloadLinks: new Map(payload?.href ? [[message.key, { href: payload.href, versionLabel: label }]] : []),

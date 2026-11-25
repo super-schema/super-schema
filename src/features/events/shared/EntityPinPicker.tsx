@@ -19,6 +19,8 @@ export interface EntityOption {
   productId?: string | null;
   latestVersionId: string | null;
   latestVersionLabel: string | null;
+  /** The label of every stored version of the entity, by version id: names the version a pin points at, latest or not. */
+  versionLabels?: Readonly<Record<string, string>>;
   /** Where the entity's own page is (`assetHref`); absent when the host does not know it. */
   href?: string;
   /**

@@ -144,7 +144,7 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
       : [],
     // The labels of the pinned payload versions (`dataschema` names the version), read through their entity's tenant.
     payloadVersionIds.length > 0
-      ? db.entityVersion.findMany({ where: { id: { in: payloadVersionIds }, entity: { tenantId: row.tenantId } }, select: { id: true, major: true, minor: true, patch: true, stage: true } })
+      ? db.entityVersion.findMany({ where: { id: { in: payloadVersionIds }, entity: { tenantId: row.tenantId } }, select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true } })
       : [],
   ]);
 
@@ -154,12 +154,14 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
     if (format) entityFormats.set(entity.id, format);
   }
 
-  const versionLabels = new Map(payloadVersionRows.map((v) => [v.id, formatVersionLabel(v, v.stage)]));
+  const versionLabels = new Map(payloadVersionRows.map((v) => [v.id, { entityId: v.entityId, label: formatVersionLabel(v, v.stage) }]));
   const entityHrefs = new Map(entityRows.map((e) => [e.id, assetHref({ kind: "entity", slug: e.slug, domainSlug: e.domain?.slug ?? null, productSlug: e.product?.slug ?? null })]));
   const payloadLinks = new Map<string, { href: string; versionLabel: string | null }>();
   for (const m of document.messages) {
     const href = entityHrefs.get(m.payload.entityId);
-    if (href) payloadLinks.set(m.key, { href, versionLabel: (m.payload.entityVersionId && versionLabels.get(m.payload.entityVersionId)) || null });
+    // The label only counts when the pinned version belongs to the pinned entity.
+    const label = m.payload.entityVersionId ? versionLabels.get(m.payload.entityVersionId) : undefined;
+    if (href) payloadLinks.set(m.key, { href, versionLabel: label?.entityId === m.payload.entityId ? label.label : null });
   }
   const cloudEvents: CloudEventsContext = {
     tenantSlug: row.tenant.slug, domainSlug: row.domain.slug, productSlug: row.product.slug,

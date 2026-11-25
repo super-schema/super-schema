@@ -38,4 +38,10 @@ describe("cloudEventsValues", () => {
     expect(cloudEventsValues({ ...input, schemaBasePath: "/platform/" }).dataschema.value).toBe("/platform/schema/payments/checkout/ordercreated?version=1.0");
     expect(cloudEventsValues({ ...input, schemaBasePath: "" }).dataschema.value).toBe("/schema/payments/checkout/ordercreated?version=1.0");
   });
+  it("labels the pinned version even when it is not the latest", () => {
+    const doc = sampleDocument();
+    const message = { ...doc.messages[0], payload: { entityId: "ent-1", entityVersionId: "ver-0" } };
+    const options = ENTITY_OPTIONS.map((e) => (e.id === "ent-1" ? { ...e, versionLabels: { "ver-0": "0.9", "ver-1": "1.0" } } : e));
+    expect(cloudEventsValues({ doc, message, entityOptions: options }).dataschema.value).toBe("/schema/payments/checkout/ordercreated?version=0.9");
+  });
 });

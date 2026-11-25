@@ -31,6 +31,7 @@ export async function loadEntityOptions(tenantId: string, readable: Prisma.Entit
     orderBy: { name: "asc" },
     select: {
       id: true, name: true, slug: true, latestVersionId: true, metadata: true, latestVersion: { select: { major: true, minor: true, patch: true, stage: true } },
+      versions: { select: { id: true, major: true, minor: true, patch: true, stage: true } },
       domainId: true, productId: true,
       domain: { select: { name: true, slug: true } }, product: { select: { name: true, slug: true } },
     },
@@ -40,6 +41,7 @@ export async function loadEntityOptions(tenantId: string, readable: Prisma.Entit
     return {
       id: r.id, name: r.name, ownerLabel: ownerLabel(r), latestVersionId: r.latestVersionId, domainId: r.domainId, productId: r.productId,
       latestVersionLabel: r.latestVersion ? formatVersionLabel(r.latestVersion, r.latestVersion.stage) : null,
+      versionLabels: Object.fromEntries(r.versions.map((v) => [v.id, formatVersionLabel(v, v.stage)])),
       href: assetHref({ kind: "entity", slug: r.slug, domainSlug: r.domain?.slug ?? null, productSlug: r.product?.slug ?? null }),
       ...(sourceFormat && { sourceFormat }),
     };
