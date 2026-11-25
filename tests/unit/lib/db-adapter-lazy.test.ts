@@ -23,12 +23,15 @@ describe("createDbAdapter (pglite)", () => {
     dir = path.join(mkdtempSync(path.join(tmpdir(), "db-adapter-lazy-")), "pglite");
     process.env.DB_PROVIDER = "pglite";
     process.env.PGLITE_DATA_DIR = dir;
-  });
+  }, 60_000);
 
   afterEach(async () => {
     await closeSharedPglite();
-    process.env.DB_PROVIDER = saved.provider;
-    process.env.PGLITE_DATA_DIR = saved.dataDir;
+    // assigning undefined to process.env stores the string "undefined" and leaks into later tests of the same worker
+    if (saved.provider === undefined) delete process.env.DB_PROVIDER;
+    else process.env.DB_PROVIDER = saved.provider;
+    if (saved.dataDir === undefined) delete process.env.PGLITE_DATA_DIR;
+    else process.env.PGLITE_DATA_DIR = saved.dataDir;
   });
 
   it("does not open the data directory when the adapter is built", () => {
@@ -41,5 +44,5 @@ describe("createDbAdapter (pglite)", () => {
     const connection = await adapter.connect();
     expect(openClients().has(dir)).toBe(true);
     await connection.dispose();
-  });
+  }, 60_000); // a cold WASM start of PGlite is slow when the whole suite runs in parallel
 });
