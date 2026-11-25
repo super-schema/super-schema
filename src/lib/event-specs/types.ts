@@ -219,6 +219,8 @@ export type ResolvedEventSpec = {
    * emits. Never part of a stored spec (a Set does not serialize): the caller of an emission passes it. Absent = nothing is dropped.
    */
   internalKeys?: ReadonlySet<string>;
+  /** Skip the payload-pointer checks of header value sources (the draft preview renders placeholder payload schemas). */
+  skipHeaderSourceChecks?: boolean;
 };
 
 // ── Diagnostics and adapter results ─────────────────────────────────────────

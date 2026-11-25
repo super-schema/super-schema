@@ -225,7 +225,7 @@ function build(raw: EventDocument, opts: InstantAsyncApiOptions): InstantAsyncAp
     return failed([...omitted, ...problemsOf(resolved.error.details).map((p) => diagnostic("error", "UNRESOLVED_REFERENCE", p.message, p.pointer))]);
   }
 
-  const assembled = assembleAsyncApi3(opts.internalKeys ? { ...resolved.data, internalKeys: opts.internalKeys } : resolved.data);
+  const assembled = assembleAsyncApi3({ ...resolved.data, skipHeaderSourceChecks: true, ...(opts.internalKeys && { internalKeys: opts.internalKeys }) });
   const diagnostics = normalizeDiagnostics([...omitted, ...assembled.diagnostics, ...validateAsyncApi3Structure(assembled.document)]);
   return { document: assembled.document, yaml: toYaml(assembled.document), json: toJson(assembled.document), diagnostics };
 }

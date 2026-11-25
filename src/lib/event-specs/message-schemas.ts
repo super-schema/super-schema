@@ -63,6 +63,16 @@ function downConverted(schema: JsonObject, pointer: string): { schema: JsonObjec
   };
 }
 
+/** The artifact `selectArtifact` picks for `profile`, as authored (not rebased or down-converted). */
+export function chosenArtifact(artifacts: SchemaArtifact[], profile: FormatProfile): SchemaArtifact | undefined {
+  const target = normalizeProfile(profile);
+  const exact = artifacts.find((a) => sameProfile(a, target));
+  if (exact) return exact;
+  return target.format === "json-schema" && target.dialect === "draft-07"
+    ? artifacts.find((a) => sameProfile(a, { format: "json-schema", dialect: "2020-12" }))
+    : undefined;
+}
+
 /**
  * Pick the artifact for `profile`. `pointer` is where the schema lands in the
  * document (`…/payload/schema`, `…/bindings/kafka/key`).

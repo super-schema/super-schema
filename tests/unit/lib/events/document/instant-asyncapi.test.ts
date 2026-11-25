@@ -441,3 +441,16 @@ describe("buildInstantAsyncApi: internal metadata attributes (R10, A4)", () => {
     expect(buildInstantAsyncApi(withInternal(), OPTS).json).toContain("secret-ch");
   });
 });
+
+describe("buildInstantAsyncApi: payload header sources", () => {
+  it("does not check payload pointers against the placeholder payload schemas", () => {
+    const doc = checkoutService();
+    const withSource: EventDocument = {
+      ...doc,
+      messages: doc.messages.map((m) => (m.key === "OrderCreated" ? { ...m, headerSources: { id: { kind: "payload" as const, pointer: "/orderId" } } } : m)),
+    };
+    const out = buildInstantAsyncApi(withSource, OPTS);
+    expect(out.document).not.toBeNull();
+    expect(out.diagnostics.filter((d) => d.code.startsWith("HEADER_SOURCE_POINTER_"))).toEqual([]);
+  });
+});

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parse } from "yaml";
 import { assembleAsyncApi3 } from "@/lib/event-specs/assemble";
-import type { JsonObject, ResolvedChannel, ResolvedEventSpec, SchemaArtifact } from "@/lib/event-specs/types";
+import type { JsonObject, ResolvedChannel, ResolvedEventSpec, ResolvedMessage, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
 import { channel, deepFreeze, jsonObject, message, operation, spec } from "./fixtures/builders";
 import { SPEC_6_2_CHECKOUT_YAML, checkoutServiceSpec, ordersChannel, orderCreatedV13 } from "./fixtures/worked-example";
 
@@ -591,5 +591,91 @@ describe("assembleAsyncApi3 — effective headers", () => {
     expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
     expect(tp.id).toEqual({ type: "string" });
     expect(JSON.stringify(traitHeaders)).not.toContain("x-header-sources");
+  });
+});
+
+describe("assembleAsyncApi3 - payload header source pointers", () => {
+  const jsonPayload = (properties: JsonObject, required: string[] = []): SchemaArtifact => ({
+    format: "json-schema", dialect: "draft-07", schema: { type: "object", properties, required },
+  });
+  const headerTrait = (headers: JsonObject, headerSources: ResolvedTrait["headerSources"], id = "t-h"): ResolvedTrait => ({
+    id, name: id, kind: "MESSAGE", ownerSlug: "checkout", spec: {},
+    headers: { format: "json-schema", dialect: "draft-07", schema: headers }, headerSources,
+  });
+  const http = channel({ id: "ch-h", name: "orders-h", protocol: "http", profile: { format: "json-schema" } });
+  const run = (messages: ResolvedMessage[], traits: ResolvedTrait[]) => assembleAsyncApi3(spec({
+    channels: [http], messages, traits,
+    operations: messages.map((m) => operation({ key: `op-${m.id}`, channelRef: http.id, messageRefs: [m.id] })),
+  })).diagnostics.filter((d) => d.code.startsWith("HEADER_SOURCE_"));
+  const source = { tenant: { kind: "payload" as const, pointer: "/tenant" } };
+  const strHeader = { type: "object", properties: { tenant: { type: "string" } } };
+
+  it("errors on a pointer missing from the payload, naming the message", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ other: { type: "string" } })] });
+    const d = run([m], [headerTrait(strHeader, source)]);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ severity: "error", code: "HEADER_SOURCE_POINTER_MISSING" });
+    expect(d[0].pointer.startsWith("/components/messages/OrderCreated")).toBe(true);
+  });
+
+  it("errors on a pointer that crosses an array", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ tenant: { type: "array", items: { type: "string" } } })] });
+    const d = run([m], [headerTrait(strHeader, { tenant: { kind: "payload", pointer: "/tenant/0" } })]);
+    expect(d).toMatchObject([{ severity: "error", code: "HEADER_SOURCE_POINTER_ARRAY" }]);
+  });
+
+  it("warns when a required header maps to an optional field", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ tenant: { type: "string" } })] });
+    const d = run([m], [headerTrait({ ...strHeader, required: ["tenant"] }, source)]);
+    expect(d).toMatchObject([{ severity: "warning", code: "HEADER_SOURCE_OPTIONAL_FIELD" }]);
+  });
+
+  it("warns when a non-string header differs from the field type, but not for a string header", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ tenant: { type: "string" } }, ["tenant"])] });
+    const intHeader = { type: "object", properties: { tenant: { type: "integer" } } };
+    expect(run([m], [headerTrait(intHeader, source)])).toMatchObject([{ severity: "warning", code: "HEADER_SOURCE_TYPE_MISMATCH" }]);
+    const numPayload = message({ id: "m2", name: "OrderPaid", traitRefs: ["t-h"], payloads: [jsonPayload({ tenant: { type: "integer" } }, ["tenant"])] });
+    expect(run([numPayload], [headerTrait(strHeader, source)])).toEqual([]);
+  });
+
+  it("validates an Avro payload with an optional union field", () => {
+    const m = message({
+      id: "m1", name: "OrderCreated", traitRefs: ["t-h"],
+      payloads: [{ format: "avro", schema: { type: "record", name: "Order", fields: [{ name: "tenant", type: ["null", "string"] }] } }],
+    });
+    const avroChannel = channel({ id: "ch-a", name: "orders-a", protocol: "kafka", profile: { format: "avro" } });
+    const d = assembleAsyncApi3(spec({
+      channels: [avroChannel], messages: [m], traits: [headerTrait({ ...strHeader, required: ["tenant"] }, source)],
+      operations: [operation({ key: "o", channelRef: avroChannel.id, messageRefs: [m.id] })],
+    })).diagnostics.filter((x) => x.code.startsWith("HEADER_SOURCE_"));
+    expect(d).toMatchObject([{ severity: "warning", code: "HEADER_SOURCE_OPTIONAL_FIELD" }]);
+  });
+
+  it("reports a trait-default pointer once, on the only message whose payload lacks it", () => {
+    const ok = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ tenant: { type: "string" } }, ["tenant"])] });
+    const bad = message({ id: "m2", name: "OrderPaid", traitRefs: ["t-h"], payloads: [jsonPayload({ other: { type: "string" } })] });
+    const d = run([ok, bad], [headerTrait(strHeader, source)]);
+    expect(d).toHaveLength(1);
+    expect(d[0].code).toBe("HEADER_SOURCE_POINTER_MISSING");
+    expect(d[0].pointer.startsWith("/components/messages/OrderPaid")).toBe(true);
+  });
+
+  it("reports once for a message emitted on two channels that share a payload", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ other: { type: "string" } })] });
+    const http2 = channel({ id: "ch-h2", name: "orders-h2", protocol: "http", profile: { format: "json-schema" } });
+    const d = assembleAsyncApi3(spec({
+      channels: [http, http2], messages: [m], traits: [headerTrait(strHeader, source)],
+      operations: [operation({ key: "a", channelRef: http.id, messageRefs: [m.id] }), operation({ key: "b", channelRef: http2.id, messageRefs: [m.id] })],
+    })).diagnostics.filter((x) => x.code.startsWith("HEADER_SOURCE_"));
+    expect(d).toHaveLength(1);
+  });
+
+  it("skips the pointer checks when skipHeaderSourceChecks is set", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: ["t-h"], payloads: [jsonPayload({ other: { type: "string" } })] });
+    const { diagnostics } = assembleAsyncApi3({
+      ...spec({ channels: [http], messages: [m], traits: [headerTrait(strHeader, source)], operations: [operation({ key: "a", channelRef: http.id, messageRefs: [m.id] })] }),
+      skipHeaderSourceChecks: true,
+    });
+    expect(diagnostics.filter((d) => d.code.startsWith("HEADER_SOURCE_POINTER"))).toEqual([]);
   });
 });

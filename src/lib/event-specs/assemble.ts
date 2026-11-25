@@ -14,7 +14,8 @@ import { compareStrings, diagnostic, normalizeDiagnostics } from "./diagnostics"
 import { jsonPointer, localRef } from "./json-pointer";
 import { contentTypeFor, formatSuffix, normalizeProfile, schemaFormatFor } from "./schema-format";
 import { qualifyNames, type NameCandidate } from "./qualify";
-import { headersSchema, kafkaKeyProfile, placeKafkaKey, rebaseLocalRefs, selectArtifact } from "./message-schemas";
+import { checkPayloadSources } from "./payload-pointer";
+import { chosenArtifact, headersSchema, kafkaKeyProfile, placeKafkaKey, rebaseLocalRefs, selectArtifact } from "./message-schemas";
 import { applySourceToProperty, cloudEventsPrefix, effectiveHeaders, type HeaderContributor } from "./effective-headers";
 import type { HeaderSources } from "@/lib/events/header-sources";
 import { RESERVED_KEYS, setOwn } from "./own-property";
@@ -364,6 +365,7 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
 
   // ── 3. components.messages ──
   const componentMessages: JsonObject = {};
+  const payloadSourceFindings = new Set<string>();
   for (const [name, variant] of byName(
     [...variants.values()].map((v): [string, MessageVariant] => [messageKey(v.key), v]),
   )) {
@@ -424,6 +426,19 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
       jsonPointer(...base, "payload", "schema"),
     );
     diagnostics.push(...payloadSelection.diagnostics);
+    if (!spec.skipHeaderSourceChecks) {
+      const artifact = chosenArtifact(msg.payloads, variant.profile);
+      if (artifact && payloadSelection.schema !== undefined) {
+        for (const d of checkPayloadSources({ artifact, sources: effective.sources, headers, pointer: headersPointer })) {
+          // The same finding on one message and payload, reached through several variants (channels), is reported once.
+          const id = `${msg.id}\u0000${d.code}\u0000${d.message}`;
+          if (!payloadSourceFindings.has(id)) {
+            payloadSourceFindings.add(id);
+            diagnostics.push(d);
+          }
+        }
+      }
+    }
     const payload =
       payloadSelection.schema === undefined
         ? undefined
