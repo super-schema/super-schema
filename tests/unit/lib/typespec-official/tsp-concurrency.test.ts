@@ -49,9 +49,14 @@ function holdEveryRun(): void {
   });
 }
 
-/** Waits, on real timers, until the fake `tsp` has been started `count` times. */
+/**
+ * Waits until the fake `tsp` has been started `count` times. The run writes its workspace (real file I/O) before it starts `tsp`, so the
+ * wait is bounded by the wall clock (`Date.now` and `setImmediate` are never faked here), not by a number of turns that a loaded machine
+ * can use up first.
+ */
 async function untilCalled(count: number): Promise<void> {
-  for (let i = 0; i < 2000 && execFileMock.mock.calls.length < count; i++) await new Promise((resolve) => setImmediate(resolve));
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline && execFileMock.mock.calls.length < count) await new Promise((resolve) => setImmediate(resolve));
   expect(execFileMock).toHaveBeenCalledTimes(count);
 }
 
@@ -204,7 +209,7 @@ describe("the limit of concurrent tsp runs", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 60_000);
 
   it("a run whose caller is already gone starts nothing, and never queues", async () => {
     const { runTypeSpecEmitterWithWarnings } = await loadEmitter("1");
