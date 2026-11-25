@@ -43,6 +43,7 @@ import { entityModelOf } from "@/lib/typespec-sync/entity-model";
 import { unwritableFieldTypes } from "@/lib/typespec-sync/field-types";
 import { draftReferencedEntities, draftReferenceRefusal } from "@/lib/entity-versioning/schema-version-publishability";
 import { retiredNumberHolder, retiredNumberMessage } from "@/lib/entity-versioning/field-numbers";
+import { deployPublished, loadSchemaVersions, loadTargetVersions, publishDraft, saveDraft } from "@/services/schema-versions.store";
 import { evaluateSchemaVersionCompatibility } from "@/services/schema-compatibility.service";
 import { incompatibilityMessage } from "@/lib/compatibility";
 import { getActiveTenantId } from "@/lib/active-tenant";
@@ -1404,20 +1405,16 @@ async function getSchemaTargetFieldMappingsInternal(
 }
 
 /**
- * Get all schema versions per target from entity metadata.
+ * Get all schema versions per target (newest first), as the caller's roles may read them.
  */
 export async function getSchemaVersionsAction(entityId: string) {
 
   try {
     const access = await guardSubject("entity.read", { kind: "entity", id: entityId }, { label: "Entity" });
     if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
-    const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { metadata: true } });
-    if (!entity) return { ...notFoundFailure("Entity") };
-
     // The stored versions carry the generated files of every entity of the closure they were made from (a wider role may have made them): the reader
     // gets the copy their own roles cover (KD-046), the stored value stays whole for the writers.
-    const meta = (entity.metadata as Record<string, unknown>) ?? {};
-    const schemaVersions = await redactSchemaVersions(prisma, meta.schemaVersions ?? {}, {
+    const schemaVersions = await redactSchemaVersions(prisma, await loadSchemaVersions(prisma, entityId), {
       root: { entityId, place: { tenantId: access.resource.tenantId, domainId: access.resource.domainId ?? null, productId: access.resource.productId ?? null } },
       assignments: access.principal.assignments,
     });
@@ -1982,23 +1979,8 @@ async function generateSchema(entityId: string, target: string, opts: { mode?: R
       }
     }
 
-    const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
-    const targetVersions = schemaVersions[target] ?? [];
-
-    // If latest version is draft, update it in-place; otherwise create new version
-    const latestVersion = targetVersions[0];
-    const isLatestDraft = latestVersion?.status === "draft";
-
-    const maxVersion = targetVersions.reduce(
-      (max, v) => Math.max(max, v.version),
-      0
-    );
-
-    const versionNumber = isLatestDraft ? latestVersion.version : maxVersion + 1;
-
-    const newVersion: SchemaVersion = {
-      version: versionNumber,
-      status: "draft",
+    // The target's draft: the head draft is rewritten in place, else the next number is added (saveDraft).
+    const newVersion: Omit<SchemaVersion, "version" | "status"> = {
       output: targetOutput.output,
       generatedAt: new Date().toISOString(),
       entityVersion: entity.version,
@@ -2013,28 +1995,18 @@ async function generateSchema(entityId: string, target: string, opts: { mode?: R
         : undefined,
     };
 
-    // If updating draft in-place, replace it; otherwise prepend new version
-    const updatedVersions = isLatestDraft
-      ? [newVersion, ...targetVersions.slice(1)]
-      : [newVersion, ...targetVersions];
-    const updatedMeta = {
-      ...meta,
-      schemaVersions: { ...schemaVersions, [target]: updatedVersions },
-    };
-
     // A generation is audited as GENERATE (not UPDATE): the Health cards count it as an emission and not as a change of the schema.
-    await withAudit({
+    const stored = await withAudit({
       action: "GENERATE",
       entityType: "Entity",
       entityId,
       userId: access.principal.userId,
       tenantId: access.resource.tenantId,
-      beforeState: { metadata: meta } as unknown as object,
-      fn: () =>
-        prisma.entity.update({
-          where: { id: entityId },
-          data: { metadata: updatedMeta as unknown as Prisma.InputJsonValue },
-        }),
+      beforeState: { schemaVersion: { target } },
+      fn: async () => {
+        const version = await saveDraft(prisma, entityId, target, newVersion);
+        return { target, version: version.version, status: version.status };
+      },
     });
 
     // Generation is done and stored; qualifying the references it resolved is a separate step that never fails it.
@@ -2048,7 +2020,7 @@ async function generateSchema(entityId: string, target: string, opts: { mode?: R
     }
     return {
       success: true,
-      schemaVersion: newVersion,
+      schemaVersion: { ...newVersion, version: stored.version, status: stored.status } as SchemaVersion,
       validationStatus: targetOutput.validationStatus,
       warnings: warningMessages(targetOutput.warnings),
       errors: targetOutput.errors,
@@ -2135,13 +2107,11 @@ export async function publishSchemaAction(
     let publishing = version;
     let regenerated = false;
     for (;;) {
-      const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { metadata: true } });
+      const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { id: true } });
       if (!entity) return { ...notFoundFailure("Entity") };
 
-      const meta = (entity.metadata as Record<string, unknown>) ?? {};
-      const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
-      const targetVersions = schemaVersions[target];
-      if (!targetVersions) return { error: `No versions found for target "${target}"` };
+      const targetVersions = await loadTargetVersions(prisma, entityId, target);
+      if (targetVersions.length === 0) return { error: `No versions found for target "${target}"` };
 
       const idx = targetVersions.findIndex((v) => v.version === publishing);
       if (idx === -1) return { error: `Version ${publishing} not found` };
@@ -2204,31 +2174,18 @@ export async function publishSchemaAction(
         return { error: incompatibilityMessage(compatibility), code: "INCOMPATIBLE_SCHEMA", compatibility };
       }
 
-      // Publishing changes only the version it publishes. A deployed version stays deployed until another version is deployed in its place
-      // (deploying un-deploys it), so the schema keeps recording which version is deployed. Which environment runs which version is the
-      // deployment records' answer, and publishing leaves those alone too.
-      const updated = targetVersions.map((v, i) =>
-        i === idx ? { ...v, status: "published" as const, publishedAt: new Date().toISOString(), ...(compatibility ? { compatibility } : {}) } : v
-      );
-
-      const updatedMeta = {
-        ...meta,
-        schemaVersions: { ...schemaVersions, [target]: updated },
-      };
-
-      await withAudit({
+      // Publishing changes only the version it publishes (a deployed version stays deployed until another is deployed in its place). The row
+      // becomes immutable; a concurrent publish of the same draft finds it no longer a draft (nothing written twice).
+      const published = await withAudit({
         action: "UPDATE",
         entityType: "Entity",
         entityId,
         userId: access.principal.userId,
         tenantId: access.resource.tenantId,
-        beforeState: { metadata: meta } as unknown as object,
-        fn: () =>
-          prisma.entity.update({
-            where: { id: entityId },
-            data: { metadata: updatedMeta as unknown as Prisma.InputJsonValue },
-          }),
+        beforeState: { schemaVersion: { target, version: publishing, status: "draft" } },
+        fn: async () => ({ target, version: publishing, published: await publishDraft(prisma, entityId, target, publishing, compatibility ?? undefined) }),
       });
+      if (!published.published) return { error: `Version ${publishing} is no longer a draft; reload and try again`, code: "CONFLICT" };
 
       revalidatePath("/schemas");
       // The advisory verdict goes back with the answer, so an incompatible (but not refused) publish is said, not only stored.
@@ -2251,13 +2208,11 @@ export async function deploySchemaAction(
   try {
     const access = await guardSubject("deploy.run", { kind: "entity", id: entityId }, { label: "Entity" });
     if (!access.allowed) return { error: access.refusal.error, code: access.refusal.code };
-    const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { metadata: true } });
+    const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { id: true } });
     if (!entity) return { ...notFoundFailure("Entity") };
 
-    const meta = (entity.metadata as Record<string, unknown>) ?? {};
-    const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
-    const targetVersions = schemaVersions[target];
-    if (!targetVersions) return { error: `No versions found for target "${target}"` };
+    const targetVersions = await loadTargetVersions(prisma, entityId, target);
+    if (targetVersions.length === 0) return { error: `No versions found for target "${target}"` };
 
     const idx = targetVersions.findIndex((v) => v.version === version);
     if (idx === -1) return { error: `Version ${version} not found` };
@@ -2266,30 +2221,17 @@ export async function deploySchemaAction(
     }
 
     // One deployed version at a time: deploying this one (a rollback to an older published version included) puts the version that was
-    // deployed back to published, the identity it had before it was deployed.
-    const updated = targetVersions.map((v, i) => {
-      if (i === idx) return { ...v, status: "deployed" as const, deployedAt: new Date().toISOString() };
-      return v.status === "deployed" ? { ...v, status: "published" as const } : v;
-    });
-
-    const updatedMeta = {
-      ...meta,
-      schemaVersions: { ...schemaVersions, [target]: updated },
-    };
-
-    await withAudit({
+    // deployed back to published, the identity it had before it was deployed. One transaction: never two deployed, never none in between.
+    const deployed = await withAudit({
       action: "UPDATE",
       entityType: "Entity",
       entityId,
       userId: access.principal.userId,
       tenantId: access.resource.tenantId,
-      beforeState: { metadata: meta } as unknown as object,
-      fn: () =>
-        prisma.entity.update({
-          where: { id: entityId },
-          data: { metadata: updatedMeta as unknown as Prisma.InputJsonValue },
-        }),
+      beforeState: { schemaVersion: { target, version, status: "published" } },
+      fn: async () => ({ target, version, deployed: await prisma.$transaction((tx) => deployPublished(tx, entityId, target, version)) }),
     });
+    if (!deployed.deployed) return { error: `Version ${version} is no longer published; reload and try again`, code: "CONFLICT" };
 
     revalidatePath("/schemas");
     return { success: true };
@@ -2528,8 +2470,7 @@ export async function getEntityDeploymentStatusAction(
     const entity = await prisma.entity.findUnique({ where: { id: entityId }, select: { metadata: true } });
     if (!entity) return { error: "Entity not found" };
 
-    const meta = (entity.metadata as Record<string, unknown>) ?? {};
-    const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
+    const schemaVersions = await loadSchemaVersions(prisma, entityId);
     const targets = buildEmissionTargets(entityId, schemaVersions);
 
     const res = await getDeploymentStatus(entityId, targets);
@@ -2561,8 +2502,7 @@ export async function markEntityDeployedAction(
     const targetKey = emissionTargetKey(entityId, targetId);
     if (targetKey === null) return { ...notFoundFailure("Emission target") };
 
-    const meta = (entity.metadata as Record<string, unknown>) ?? {};
-    const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
+    const schemaVersions = await loadSchemaVersions(prisma, entityId);
     const versions = schemaVersions[targetKey] ?? [];
     if (!versions.length) return { error: `No emitted version for target "${targetKey}"` };
     if (!Number.isInteger(version) || (version ?? 0) <= 0) return { error: "Select the exact published schema version to record" };
@@ -2598,8 +2538,7 @@ export async function checkTargetDriftAction(
     const targetKey = emissionTargetKey(entityId, targetId);
     if (targetKey === null) return { ...notFoundFailure("Emission target") };
 
-    const meta = (entity.metadata as Record<string, unknown>) ?? {};
-    const schemaVersions = (meta.schemaVersions as SchemaVersionsMap) ?? {};
+    const schemaVersions = await loadSchemaVersions(prisma, entityId);
     const versions = schemaVersions[targetKey] ?? [];
 
     const targets = buildEmissionTargets(entityId, schemaVersions);

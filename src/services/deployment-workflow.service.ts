@@ -20,6 +20,7 @@ import { ROLE_ROW_SELECT, assignmentsFromRows } from "@/lib/access/assignments";
 import { openSecret, sealSecret } from "@/lib/crypto/secret-box";
 import { freezeArtifact, digest } from "@/lib/deployments/artifact";
 import { entityPolicy, eventPolicy } from "@/services/compatibility-policy.service";
+import { loadSchemaVersions, loadTargetVersions } from "@/services/schema-versions.store";
 import { isProductionEnvironment, snapshotInProductionMessage } from "@/lib/deployments/environments";
 import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
@@ -124,7 +125,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     isEvent ? deployableEventVersions(entityId, ctx) : [],
     isEvent ? prisma.eventDeploymentRecord.findMany({ where: { eventSpecId: entityId }, include: { version: { select: { sequence: true } } } }) : [],
   ]);
-  const versions = ((entity.metadata as Record<string, unknown> | null)?.schemaVersions ?? {}) as SchemaVersionsMap;
+  const versions: SchemaVersionsMap = isEvent ? {} : await loadSchemaVersions(prisma, entityId);
   const legacyGit = ctxCan(ctx, "git.manage") ? (await prisma.gitConfig.findMany({ select: { id: true } })).map((c, i) => ({ id: c.id, name: `Legacy Git configuration ${i + 1}` })) : [];
   const gitConnections = new Map(connections.filter((c) => methodOf(c) === "git").map((c) => [c.id, ConnectionConfigSchema.parse(c.config)]));
   const gitWorkflows = workflows.filter((w) => gitConnections.has(w.connectionId));
@@ -451,8 +452,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   if (entity.subjectKind === "event" && format !== "asyncapi") return asError("Events deploy their published AsyncAPI contract");
   if (entity.subjectKind === "entity" && format === "asyncapi") return asError("AsyncAPI delivery requires an event");
   if (workflow.connection.method === "git" && input.connectionId && input.connectionId !== workflow.connectionId) return asError("The Git repository is defined by the saved workflow");
-  const versions = (entity.metadata as Record<string, unknown> | null)?.schemaVersions as SchemaVersionsMap | undefined;
-  const version = versions?.[format]?.find((v) => v.version === input.version);
+  const version = entity.subjectKind === "event" ? undefined : (await loadTargetVersions(prisma, entity.id, format)).find((v) => v.version === input.version);
   if (entity.subjectKind !== "event" && !version) return asError("The selected schema version was not found");
   let bundle: ArtifactBundle;
   try { bundle = entity.subjectKind === "event" ? await freezeEventArtifact(entity, input.version, ctx) : freezeArtifact({ id: entity.id, name: entity.name, tenant: entity.tenant.slug, domain: entity.domain.slug, product: entity.product.slug, schema: entity.slug }, format, version!); }

@@ -39,7 +39,7 @@ describe("checkDraftCompatibility (real emitters)", () => {
   it("finds an added optional property incompatible for JSON Schema under BACKWARD (open content model) and enforces a set mode", async () => {
     const metadata = await publishedMetadata("json-schema", [field("id", false, 0)]);
     const draft = closureEmit.standaloneClosure(entity, [field("id", false, 0), field("email", true, 1)]);
-    const result = await checkDraftCompatibility(db as never, { entityId: "e1", metadata, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: "BACKWARD", source: "domain" } });
+    const result = await checkDraftCompatibility(db as never, { entityId: "e1", versions: metadata.schemaVersions as never, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: "BACKWARD", source: "domain" } });
     expect(result.targets).toEqual(["json-schema"]);
     expect(result.reports["json-schema"]).toMatchObject({ mode: "BACKWARD", enforced: true, compatible: false, checkedAgainst: [1], group: 1 });
   }, 120_000);
@@ -47,15 +47,15 @@ describe("checkDraftCompatibility (real emitters)", () => {
   it("accepts the same change for Avro (nullable with a null default) and is advisory without a mode", async () => {
     const metadata = await publishedMetadata("avro", [field("id", false, 0)]);
     const draft = closureEmit.standaloneClosure(entity, [field("id", false, 0), field("email", true, 1)]);
-    const result = await checkDraftCompatibility(db as never, { entityId: "e1", metadata, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: null, source: null } });
+    const result = await checkDraftCompatibility(db as never, { entityId: "e1", versions: metadata.schemaVersions as never, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: null, source: null } });
     expect(result.reports.avro).toMatchObject({ mode: "BACKWARD", enforced: false, compatible: true });
   }, 120_000);
 
   it("checks nothing before a first release or for a target without a published version", async () => {
     const draft = closureEmit.standaloneClosure(entity, [field("id", false, 0)]);
     const metadata = { schemaVersions: { avro: [{ version: 1, status: "draft", entityVersion: 1, output: "{}", generatedAt: "" }] } };
-    expect((await checkDraftCompatibility(db as never, { entityId: "e1", metadata, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: "FULL", source: "tenant" } })).reports).toEqual({});
-    expect((await checkDraftCompatibility(db as never, { entityId: "e1", metadata, closure: draft, latestRelease: null, policy: { mode: "FULL", source: "tenant" } })).reports).toEqual({});
+    expect((await checkDraftCompatibility(db as never, { entityId: "e1", versions: metadata.schemaVersions as never, closure: draft, latestRelease: { major: 1, sequence: 1 }, policy: { mode: "FULL", source: "tenant" } })).reports).toEqual({});
+    expect((await checkDraftCompatibility(db as never, { entityId: "e1", versions: metadata.schemaVersions as never, closure: draft, latestRelease: null, policy: { mode: "FULL", source: "tenant" } })).reports).toEqual({});
   });
 });
 

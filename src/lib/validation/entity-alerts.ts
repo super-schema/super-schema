@@ -253,14 +253,17 @@ export function generateReferenceStalenessAlerts(staleness: ReadonlyArray<Refere
   ];
 }
 
+/**
+ * `latestGenerated`: per target, the entity version its newest generated schema was made from (no file content: the page loader reads it from
+ * `schema_versions`).
+ */
 export function generateTargetDriftAlerts(
   entity: AlertEntityInput,
-  fields: AlertFieldInput[]
+  fields: AlertFieldInput[],
+  latestGenerated: Readonly<Record<string, number>> = {}
 ): EntityAlert[] {
   const meta = (entity.metadata ?? {}) as Record<string, unknown>;
   const overrides = parseSchemaTargetTypeOverrides(meta.schemaTargetTypeOverrides);
-  const schemaVersions =
-    (meta.schemaVersions as Record<string, Array<{ entityVersion?: number }>>) ?? {};
 
   const alerts: EntityAlert[] = [];
   const normalizedFields = fields.map((field) => ({
@@ -322,19 +325,15 @@ export function generateTargetDriftAlerts(
       });
     }
 
-    const latestVersion = schemaVersions[target]?.[0];
-    if (
-      entity.version != null &&
-      latestVersion?.entityVersion != null &&
-      latestVersion.entityVersion < entity.version
-    ) {
+    const generatedFrom = latestGenerated[target];
+    if (entity.version != null && generatedFrom != null && generatedFrom < entity.version) {
       alerts.push({
         id: `target-${target}-behind`,
         severity: "warning",
         category: "target",
         targetKey: target,
         title: `${targetLabel} needs regeneration`,
-        description: `The latest generated ${targetLabel} version is based on entity v${latestVersion.entityVersion} while the entity is now at v${entity.version}. Persisted overrides will be kept, but the target is behind.`,
+        description: `The latest generated ${targetLabel} version is based on entity v${generatedFrom} while the entity is now at v${entity.version}. Persisted overrides will be kept, but the target is behind.`,
         action: "Review target",
       });
     }

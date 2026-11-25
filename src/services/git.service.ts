@@ -303,7 +303,7 @@ function storedFilesOfVersion(version: SchemaVersion, target: string, entitySlug
   return [];
 }
 
-/** What the export reads of one entity. `schemaVersions` and `emittedOutputs` are `entity.metadata`'s keys of those names. */
+/** What the export reads of one entity: its generated schema versions and the legacy `entity.metadata.emittedOutputs`. */
 export interface GitExportEntityInput {
   name: string;
   /** `null` / absent: a tenant-level entity (folder `_tenant`). */
@@ -481,7 +481,7 @@ export function planGitExport(basePath: string, entities: readonly GitExportEnti
 export interface GenerateExportFilesOptions {
   /** `null` / absent: a product-less (tenant-level) entity. */
   productName?: string | null;
-  /** `entity.metadata.schemaVersions`. Without it the entity exports through `emittedOutputs` only. */
+  /** The entity's generated schema versions (`loadSchemaVersions`). Without them the entity exports through `emittedOutputs` only. */
   schemaVersions?: unknown;
   /** Receives what was skipped (see {@link ExportPlan.warnings}). */
   warnings?: string[];
@@ -538,6 +538,8 @@ export interface ExportableEntity {
     decorators?: unknown;
   }>;
   metadata: unknown;
+  /** The entity's generated schema versions (`loadSchemaVersions` in src/services/schema-versions.store.ts); absent: it exports through `emittedOutputs` only. */
+  schemaVersions?: unknown;
 }
 
 /**
@@ -573,7 +575,7 @@ export function toExportEntityInput(entity: ExportableEntity, version: number): 
     productName: entity.product?.name ?? null,
     definition: buildExportEntityDefinition(entity, version),
     emittedOutputs: isRecord(metadata.emittedOutputs) ? (metadata.emittedOutputs as Record<string, TargetOutput>) : {},
-    schemaVersions: metadata.schemaVersions,
+    schemaVersions: entity.schemaVersions,
   };
 }
 

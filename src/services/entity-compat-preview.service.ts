@@ -16,8 +16,8 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 export interface DraftCompatibilityInput {
   entityId: string;
-  /** The entity's metadata (its stored `schemaVersions`). */
-  metadata: unknown;
+  /** The entity's stored schema versions, per target (newest first). */
+  versions: SchemaVersionsMap;
   /** The closure the publish freezes: the draft at its saved rows, references at their published versions or pins. */
   closure: Closure;
   /** The latest release: its MAJOR is the group the draft is checked in, its sequence identifies it among the schema versions. */
@@ -36,14 +36,8 @@ export interface DraftCompatibility {
 
 const published = (v: SchemaVersion) => v.status === "published" || v.status === "deployed";
 
-/** The schema versions stored on the entity, per target. */
-export function schemaVersionsOf(metadata: unknown): SchemaVersionsMap {
-  const map = metadata && typeof metadata === "object" ? (metadata as { schemaVersions?: unknown }).schemaVersions : undefined;
-  return map && typeof map === "object" ? (map as SchemaVersionsMap) : {};
-}
-
 export async function checkDraftCompatibility(db: Db, input: DraftCompatibilityInput): Promise<DraftCompatibility> {
-  const versions = schemaVersionsOf(input.metadata);
+  const versions = input.versions;
   const targets = Object.keys(versions).filter((t) => (versions[t] ?? []).length > 0);
   const reports: Record<string, CompatibilityReport> = {};
   const notes: string[] = [];

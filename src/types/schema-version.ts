@@ -3,7 +3,7 @@ import type { EntityRef } from "@/lib/references/entity-reference";
 import type { EmittedFile } from "@/lib/typespec-official/closure-emit";
 import type { CompatibilityReport } from "@/lib/compatibility/types";
 
-/** Pure types (nothing here is a runtime import): the shape stored in `entity.metadata.schemaVersions[target][]`. */
+/** Pure types (nothing here is a runtime import): a generated schema version as read from `schema_versions` (src/services/schema-versions.store.ts). */
 
 export interface FieldTypeMapping {
   fieldName: string;
@@ -56,6 +56,9 @@ export interface SchemaVersion {
   deployedAt?: string;
   /** Format-native compatibility checked when this version was published (Avro, Protobuf, JSON Schema targets only). */
   compatibility?: CompatibilityReport;
+  /** Built from the Git canonical source (Git-stored tenants): its commit and canonical version. */
+  gitCanonicalCommit?: string;
+  gitCanonicalVersion?: string;
   /**
    * Set ONLY on a copy handed to a reader (never stored): the files of entities that reader's roles do not cover were taken out of `files`, `output`
    * was rebuilt from what is left and the resolution lost those entities (KD-046, `redactSchemaVersionsMap`). Absent on a version shown whole.

@@ -189,6 +189,8 @@ export interface EntityWorkspaceProps {
    * loader from what the publish recorded. Optional so loaders and tests that predate it still compile; absent reads as none.
    */
   referenceStaleness?: ReferenceStaleness[];
+  /** Per target, the entity version its newest generated schema was made from (the "needs regeneration" alert). */
+  latestGenerated?: Record<string, number>;
   /**
    * The entities of the tenant a reference field can point at, with their domain and product, for the type picker's reference prompt.
    * Optional so loaders and tests that predate it still compile; absent leaves `reference` a plain type change.
@@ -201,7 +203,7 @@ export interface EntityWorkspaceProps {
   capabilities?: EntityCapabilities;
 }
 
-export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES, apisEnabled = false, compatibility }: EntityWorkspaceProps) {
+export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataAttributes, fieldDictionary, apiServiceId, apiService = null, apiOperations, replacementEntity, referenceStaleness, latestGenerated, referenceTargets, capabilities = NO_ENTITY_CAPABILITIES, apisEnabled = false, compatibility }: EntityWorkspaceProps) {
   const readOnly_ = isReadOnly(entity.status as EntityStatus);
 
   // Track recent entity access for command palette
@@ -515,9 +517,9 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
       ...generateEntityAlerts(entity, fields, completenessReqs, metadataAttributes),
       ...itemAttributeAlerts("operation", apiOperations.map((o) => ({ id: o.id, name: o.name, extensions: o.extensions })), metadataAttributes ?? []),
       ...generateReferenceStalenessAlerts(referenceStaleness ?? []),
-      ...generateTargetDriftAlerts(entity, fields),
+      ...generateTargetDriftAlerts(entity, fields, latestGenerated),
     ];
-  }, [entity, fields, domainPolicy, referenceStaleness, metadataAttributes, apiOperations]);
+  }, [entity, fields, domainPolicy, referenceStaleness, latestGenerated, metadataAttributes, apiOperations]);
 
   const alertCount = entityAlerts.length;
 

@@ -261,6 +261,7 @@ model Entity {
   parentEntity    Entity?         @relation("EntityInheritance", fields: [parentEntityId], references: [id])
   childEntities   Entity[]        @relation("EntityInheritance")
   versions        EntityVersion[] @relation("EntityVersions")
+  schemaVersions  SchemaVersionRecord[]
   latestVersion   EntityVersion?  @relation("EntityLatestVersion", fields: [latestVersionId], references: [id], onDelete: SetNull)
   traitHeaderPins Trait[]         @relation("TraitHeadersEntity")
 
@@ -417,6 +418,40 @@ model EntityVersion {
   @@unique([entityId, major, minor, patch])
   @@unique([entityId, sequence])
   @@map("entity_versions")
+}
+
+/// A generated schema of an entity for one target (Avro, Protobuf, JSON Schema, DDL, ...): draft, published or deployed. A published or
+/// deployed row is immutable except for moving between published and deployed (DB trigger). In-memory shape: `SchemaVersion`
+/// (src/types/schema-version.ts); store: src/services/schema-versions.store.ts.
+model SchemaVersionRecord {
+  id                   String    @id @default(cuid())
+  entityId             String
+  target               String
+  version              Int
+  /// draft | published | deployed (CHECK); at most one draft and one deployed per target (partial unique indexes).
+  status               String
+  /// The entity version sequence it was generated from.
+  entityVersion        Int
+  output               String
+  files                Json?
+  primaryFile          String?
+  resolution           Json?
+  fieldTypeMappings    Json?
+  typeOverrideSnapshot Json?
+  overrideDriftSummary Json?
+  /// CompatibilityReport, recorded at publish (Avro, Protobuf, JSON Schema targets).
+  compatibility        Json?
+  /// Built from the Git canonical source (Git-stored tenants): its commit and canonical version.
+  gitCanonicalCommit   String?
+  gitCanonicalVersion  String?
+  generatedAt          DateTime
+  publishedAt          DateTime?
+  deployedAt           DateTime?
+  entity               Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, target, version])
+  @@index([entityId, target, status])
+  @@map("schema_versions")
 }
 
 /// MESSAGE and MESSAGE_VERSION are legacy values no row uses any more (the Message tables were dropped by migration

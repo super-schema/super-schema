@@ -160,6 +160,11 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
   const readable = readableWhere(principal.assignments, "entity.read", where.tenantId);
   const replacementEntity = await loadReplacementEntity(entity, where.tenantId, readable);
   const referenceStaleness = await loadStaleReferences(entity.id);
+  // Per target, the entity version its newest generated schema was made from (numbers only: the files stay out of the page, KD-046).
+  const latestGenerated: Record<string, number> = {};
+  for (const row of await prisma.schemaVersionRecord.findMany({ where: { entityId: entity.id }, select: { target: true, entityVersion: true }, orderBy: { version: "desc" } })) {
+    latestGenerated[row.target] ??= row.entityVersion;
+  }
   // Definitions as this entity's domain resolves them (its `requiredWhen` overrides), so the alerts follow the domain policy.
   const metadataAttributes = resolveDefinitionsForDomain(await loadMetadataAttributes(where.tenantId), domainPolicy as PolicyTemplate | null);
   const [fieldDictionary, authoring, compatibilityPolicy] = await Promise.all([
@@ -181,6 +186,7 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
         effective: describeCompatibility(compatibilityPolicy ?? { mode: null, source: null }),
       },
       referenceStaleness,
+      latestGenerated,
       metadataAttributes,
       fieldDictionary,
       referenceTargets,

@@ -411,7 +411,7 @@ export async function rebuildProjection(
             !Array.isArray(before.metadata)
               ? (before.metadata as Record<string, unknown>)
               : {};
-          for (const key of ["schemaVersions", "schemaCache"])
+          for (const key of ["schemaCache"])
             if (key in previous) metadata[key] = previous[key];
           data.metadata = metadata;
           data.ownerId = (await tx.user.findUnique({

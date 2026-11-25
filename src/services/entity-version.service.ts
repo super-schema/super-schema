@@ -25,7 +25,8 @@ import type { EntityVersionComparison } from "@/lib/entity-versioning/types";
 import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
 import { suggestBump } from "@/lib/entity-versioning/bump-suggestion";
 import { entityPolicy } from "@/services/compatibility-policy.service";
-import { checkDraftCompatibility, schemaVersionsOf } from "@/services/entity-compat-preview.service";
+import { checkDraftCompatibility } from "@/services/entity-compat-preview.service";
+import { loadSchemaVersions } from "@/services/schema-versions.store";
 import type { EntityVersion, PrismaClient, Prisma } from "@/generated/prisma/client";
 import { withAudit, AuditUserMissingError } from "@/lib/audit";
 import { ok, err, type Result } from "@/types/result";
@@ -350,10 +351,11 @@ async function loadPublishState(db: Db, entityId: string, reader: ClosureReader)
 async function draftVerdict(db: Db, state: LoadedPublishState): Promise<Pick<PublishState, "policy" | "targets" | "formatCompatibility"> & { notes: string[] }> {
   const policy = (await entityPolicy(db, state.entity.id)) ?? { mode: null, source: null };
   const effective = { mode: policy.mode, source: policy.source };
-  if (!state.closure) return { policy: effective, targets: Object.keys(schemaVersionsOf(state.metadata)), formatCompatibility: {}, notes: [] };
+  const versions = await loadSchemaVersions(db, state.entity.id);
+  if (!state.closure) return { policy: effective, targets: Object.keys(versions), formatCompatibility: {}, notes: [] };
   const checked = await checkDraftCompatibility(db, {
     entityId: state.entity.id,
-    metadata: state.metadata,
+    versions,
     closure: state.closure,
     latestRelease: state.latestRelease ? { major: state.latestRelease.major, sequence: state.latestRelease.sequence } : null,
     policy: effective,
