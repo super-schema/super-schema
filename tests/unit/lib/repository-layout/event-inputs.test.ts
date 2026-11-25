@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { buildEventInputs } from "@/lib/repository-layout";
+import { headerExtensions } from "@/lib/repository-layout/event-inputs";
 import type { JsonObject, ResolvedEventSpec, ResolvedMessage, ResolvedTrait } from "@/lib/event-specs/types";
 
 const JSON2020 = "application/schema+json;version=2020-12";
@@ -86,5 +87,17 @@ describe("buildEventInputs", () => {
       spec([message("OrderPlaced", [{ format: "avro", schema: avro("A") }]), message("Order-Placed", [{ format: "avro", schema: avro("B") }])]), /same file name segment "order-placed"/],
   ])("refuses %s", (_, yaml, resolved, error) => {
     expect(() => buildEventInputs({ event: "e", yaml, resolved, entities: {} })).toThrow(error);
+  });
+
+  describe("headerExtensions with header sources", () => {
+    const headers = { type: "object", properties: { tenantId: { type: "string" } } } as JsonObject;
+    it("skips payload and supplier headers (no name-rule error)", () => {
+      expect(headerExtensions("T", headers, { tenantId: { kind: "payload", pointer: "/tenantId" } })).toEqual({});
+      expect(headerExtensions("T", headers, { tenantId: { kind: "supplier", name: "tenantSupplier" } })).toEqual({});
+    });
+    it("keeps the name rule without a source or for caller, constant and cloudevents sources", () => {
+      expect(() => headerExtensions("T", headers)).toThrow(/extension name/);
+      expect(() => headerExtensions("T", headers, { tenantId: { kind: "constant", value: "x" } })).toThrow(/extension name/);
+    });
   });
 });

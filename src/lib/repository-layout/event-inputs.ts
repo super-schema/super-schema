@@ -11,6 +11,7 @@ import { parseDocument, stringify } from "yaml";
 import { DeliveryError, type ArtifactFile } from "@/lib/deployments/contracts";
 import { SCHEMA_FORMATS, normalizeProfile } from "@/lib/event-specs/schema-format";
 import type { JsonObject, ResolvedEventSpec, SchemaArtifact } from "@/lib/event-specs/types";
+import type { HeaderSources } from "@/lib/events/header-sources";
 import { eventExampleFileName, eventFileName, eventHeadersFileName, eventKeyFileName, eventMetadataFileName, eventPayloadFileName, messageSegment } from "./paths";
 
 export const INPUT_EXTENSION = "x-superschema-input";
@@ -83,16 +84,19 @@ export function unrebase(value: unknown, pointer: string): unknown {
 type Extension = Record<string, unknown>;
 /** Non-core header properties of a message trait → CloudEvents extensions; refuses what ESC would reject (spec: trait header mapping). */
 function traitExtensions(trait: ResolvedEventSpec["traits"][number]): Record<string, Extension> {
-  return headerExtensions(trait.name, isObject(trait.headers?.schema) ? trait.headers.schema : isObject(trait.spec.headers) ? trait.spec.headers : undefined);
+  return headerExtensions(trait.name, isObject(trait.headers?.schema) ? trait.headers.schema : isObject(trait.spec.headers) ? trait.spec.headers : undefined, trait.headerSources);
 }
 
 /** The CloudEvents extensions a trait's headers schema maps to (`<event>.metadata.yaml`); throws on a header ESC would reject. */
-export function headerExtensions(traitName: string, headers: JsonObject | undefined): Record<string, Extension> {
+export function headerExtensions(traitName: string, headers: JsonObject | undefined, sources?: HeaderSources): Record<string, Extension> {
   const properties = isObject(headers?.properties) ? headers.properties : {};
   const required = new Set(Array.isArray(headers?.required) ? headers.required.filter((r): r is string => typeof r === "string") : []);
   const out: Record<string, Extension> = {};
   for (const [raw, value] of Object.entries(properties)) {
     const name = unprefixed(raw);
+    // Filled from the payload or a runtime supplier: a plain transport header, not a CloudEvents extension.
+    const kind = sources?.[raw]?.kind;
+    if (kind === "payload" || kind === "supplier") continue;
     if (CORE_ATTRIBUTES.has(name.toLowerCase())) continue;
     const where = `Trait ${traitName}, header ${raw}`;
     const p = isObject(value) ? value : {};
