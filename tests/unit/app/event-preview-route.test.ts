@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ pin: vi.fn(), document: vi.fn() }));
+const h = vi.hoisted(() => ({ pin: vi.fn(), document: vi.fn(), authorize: vi.fn() }));
 vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({
   pinJsonSchemaAction: h.pin, previewEventDocumentAction: h.document,
 }));
+// The route's own read check on the product (the actions check again).
+vi.mock("@/lib/action-context", () => ({ authorizeSubject: h.authorize }));
 import { POST } from "@/app/api/events/preview/route";
 
 const request = (body: unknown) => new Request("http://localhost/api/events/preview", { method: "POST", body: JSON.stringify(body) });
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  h.authorize.mockResolvedValue({ success: true, data: { principal: {}, resource: { tenantId: "t" } } });
+});
 
 describe("event preview HTTP route", () => {
   it("keeps the existing pin-schema guard and result", async () => {
@@ -22,6 +27,18 @@ describe("event preview HTTP route", () => {
     h.document.mockResolvedValue(result);
     expect(await (await POST(request({ kind: "document", eventId: "event", productId: "product", document: {} }))).json()).toEqual(result);
     expect(h.document).toHaveBeenCalledWith("event", "product", {});
+  });
+  it("asks event.read on the product first, and answers a refusal without compiling", async () => {
+    h.pin.mockResolvedValue({ success: true, data: {} });
+    await POST(request({ kind: "pin-schema", productId: "product", pin: {} }));
+    expect(h.authorize).toHaveBeenCalledWith("event.read", { kind: "product", id: "product" });
+    for (const [code, status] of [["UNAUTHORIZED", 401], ["FORBIDDEN", 403], ["NOT_FOUND", 404]] as const) {
+      h.authorize.mockResolvedValueOnce({ success: false, error: { code, message: "no" } });
+      const answer = await POST(request({ kind: "document", eventId: "event", productId: "product", document: {} }));
+      expect(answer.status).toBe(status);
+      expect(await answer.json()).toEqual({ success: false, error: "no", code });
+    }
+    expect(h.document).not.toHaveBeenCalled();
   });
   it("rejects invalid requests before calling the compiler", async () => {
     for (const body of [null, [], {}, { kind: "document", productId: "product" }, { kind: "unknown", productId: "product" }]) {
