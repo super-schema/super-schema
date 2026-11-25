@@ -20,7 +20,7 @@ Tiers (the tags on a test: `@smoke`, `@regression`, `@slow`, `@external`; `@visu
 | Area | Routes and features | Specs (distinct tests) | Tier tags | Known gaps |
 | --- | --- | --- | --- | --- |
 | Authentication | `/login` (success, failure, `callbackUrl`, a forged cookie, the lock after five wrong passwords, no identity-provider button by default, a provider's refusal worded like a wrong password), `/register` in `open` mode (a role-less account, the same answer for an existing address, `/no-access`), `/invite/<token>` and `/reset/<token>` (live, used, dead), the user menu and sign-out, the middleware's redirect and its 401s | `auth.spec.ts` (43), `sample.spec.ts` (1) | smoke 6, rest regression | A real sign-in through an identity provider is external and not tested (the decision, the callback, the adapter guard and the whole Auth.js flow against stubs are unit and PGlite tested: `docs/auth.md`). `invite` registration runs in a browser against the second app the runner starts (`access-matrix.spec.ts`, `@external`: the nightly tier, or `--second-app`); `closed` runs only at the unit level (the app under test is `open`: `tests/unit/app/register-actions.test.ts`), with no browser proof. The seeded development password is a real risk, not a test: KD-038 |
-| Page sweep and the shell | every page of `fixtures/routes.ts`: `/schemas`, `/glossary`, `/lineage`, `/governance`, `/compliance`, `/deployments`, `/admin`, `/admin/settings`, `/admin/domains`, `/admin/emitters`, `/admin/health`, `/admin/classifications`, `/governance/retention`, `/notifications`, `/schemas/type-mappings`, `/schemas/enterprise`; the layout at several widths; the not-found page inside the shell | `smoke-pages.spec.ts` (20), `layout.spec.ts` (5), `dashboard-not-found.spec.ts` (2) | smoke 7, rest regression | `/dev/design-system` is a development page and is not tested in the browser |
+| Page sweep and the shell | every page of `fixtures/routes.ts`: `/schemas`, `/glossary`, `/lineage`, `/governance`, `/compliance`, `/deployments`, `/admin`, `/admin/settings`, `/admin/domains`, `/admin/emitters`, `/admin/health`, `/admin/tenant`, `/admin/classifications`, `/governance/retention`, `/notifications`, `/schemas/type-mappings`, `/schemas/enterprise`; the layout at several widths; the not-found page inside the shell | `smoke-pages.spec.ts` (20), `layout.spec.ts` (5), `dashboard-not-found.spec.ts` (2) | smoke 7, rest regression | `/dev/design-system` is a development page and is not tested in the browser |
 | Hierarchy | domain, product and entity create, edit, delete (the deletion dialog and its impact counts), what the forms refuse, the tenant-level (Enterprise) entity, every explorer node and link | `hierarchy-crud.spec.ts` (12), `navigation.spec.ts` (5), `entity-field-edit.spec.ts` (3) | smoke 1, `navigation` 2 `@slow`, rest regression | The tenant is a cookie: KD-034 |
 | Entities and their tabs | Governance (retention), Alerts, API, Deployments, TypeSpec, the field studio, the right panel, the primary-key dialog, the staged emit dialog, the field edit panel, dirty-edit decisions for browser history and publishing, keyboard navigation at 900 px | `entity-tabs.spec.ts` (15), `entity-field-edit.spec.ts` (3), `entity-workspace-ux.spec.ts` (4) | regression | KD-001 and KD-004 (overrides that nothing applies, and the dialog that cannot open), KD-005 (unrendered components), KD-006, KD-010, KD-011 |
 | Publish, versions and life cycle | the Publish dialog (bumps, blockers), the Versions tab, deprecate and retire | `entity-publish-versions.spec.ts` (7) | smoke 1, rest regression | KD-003 (no diff between versions), KD-033 (generate and publish rewrite the whole `metadata`) |
@@ -52,7 +52,7 @@ when a test is added or removed: the unit test compares the two.
 <!-- counts:begin -->
 | Spec | Tests | Tags | smoke runs | regression runs | nightly runs | visual runs |
 | --- | --- | --- | --- | --- | --- | --- |
-| a11y.spec.ts | 36 | @regression 36 | 0 | 36 | 36 | 0 |
+| a11y.spec.ts | 35 | @regression 35 | 0 | 35 | 35 | 0 |
 | access-matrix.spec.ts | 11 | @external 1, @regression 11 | 0 | 10 | 11 | 0 |
 | admin.spec.ts | 23 | @regression 23 | 0 | 23 | 23 | 0 |
 | api-v1.spec.ts | 72 | @regression 72, @smoke 1 | 1 | 72 | 72 | 0 |
@@ -86,7 +86,7 @@ when a test is added or removed: the unit test compares the two.
 | reference-lifecycle.spec.ts | 9 | @regression 9, @smoke 1 | 1 | 9 | 9 | 0 |
 | sample.spec.ts | 1 | @regression 1, @smoke 1 | 1 | 1 | 1 | 0 |
 | schema-lifecycle.spec.ts | 1 | @regression 1, @smoke 1 | 1 | 1 | 1 | 0 |
-| smoke-pages.spec.ts | 20 | @regression 20, @smoke 5 | 5 | 20 | 20 | 0 |
+| smoke-pages.spec.ts | 19 | @regression 19, @smoke 5 | 5 | 19 | 19 | 0 |
 | type-mappings.spec.ts | 5 | @regression 5 | 0 | 5 | 5 | 0 |
 | user-management.spec.ts | 6 | @regression 6 | 0 | 6 | 6 | 0 |
 | visual.spec.ts | 9 | @regression 9, @visual 9 | 0 | 0 | 0 | 9 |
@@ -108,9 +108,9 @@ machine and could not be: their 40 smoke runs (20 tests x 2 browsers) were not r
 
 Expected failures that keep the run green (the `[KD-nnn ...]` tests of the guard): KD-014, KD-015, KD-017 and KD-019 each fail as stated (a fifth, the webhook creation by the API key, was fixed with the access-control work), and the run reports them as passed.
 
-Known defects at this release (`docs/testing/known-defects.md`): **4 open**, each pinned by a test that fails as stated (KD-014, KD-015, KD-017, KD-019), 28 `no-test` (a gap or a design limit that nothing in the suite pins: KD-034, KD-036 to KD-039 are new this wave, KD-043, KD-044 and KD-047 came with the access-control work) and 3 `dead-code` (KD-004, KD-005, KD-022).
+Known defects at this release (`docs/testing/known-defects.md`): **4 open**, each pinned by a test that fails as stated (KD-014, KD-015, KD-017, KD-019), 28 `no-test` (a gap or a design limit that nothing in the suite pins: KD-034, KD-036 to KD-039 are new this wave, KD-043 and KD-047 came with the access-control work) and 3 `dead-code` (KD-004, KD-005, KD-022).
 <!-- final-run:end -->
 
 Subsequent fixes: KD-014 is now `dead-code` because its page redirects to tenant attributes and its old browser pin is gone.
-KD-044 is closed: save, preview, saved-draft emission and publish enforce scoped reference reads, with regression coverage in
+A defect recorded during that work (event documents could name entities their author cannot read) is closed and its entry removed: save, preview, saved-draft emission and publish enforce scoped reference reads, with regression coverage in
 `tests/unit/services/events/event-preview-pins.test.ts`. The counts and results above describe the historical run, not a new browser run.
