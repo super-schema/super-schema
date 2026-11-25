@@ -46,7 +46,7 @@ export async function applyGitOpsConfiguration(
     );
   requireAccess(ctx, "deploy.configure", { tenantId });
   if (c.scope.contentStorage)
-    requireAccess(ctx, "tenant.storage.configure", { tenantId });
+    requireAccess(ctx, "storage.configure", { tenantId });
   const actor = await prisma.user.findUnique({ where: { id: ctx.userId } });
   if (
     !actor ||

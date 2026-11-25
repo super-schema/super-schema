@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { Assignment } from "@/types/schemas/rbac";
+import { contextRole } from "@/lib/access/policy";
 
 export type ServiceContext = {
   userId: string;
@@ -26,3 +27,17 @@ export type ServiceContext = {
   tenantId?: string;
   prisma: PrismaClient;
 };
+
+/**
+ * A service context for a caller that is not a signed-in request (a GitOps render, a worker): the assignments it acts with, the label derived
+ * from them the way `contextOf` derives it, and the database it works in.
+ */
+export function serviceContextFor(input: { userId: string; assignments: Assignment[]; prisma: PrismaClient; tenantId?: string }): ServiceContext {
+  return {
+    userId: input.userId,
+    userRole: contextRole(input.assignments),
+    assignments: input.assignments,
+    prisma: input.prisma,
+    ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+  };
+}

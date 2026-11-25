@@ -108,6 +108,7 @@ const EXPECTED_ACTIONS: ReadonlyArray<readonly [string, Role | null, Level]> = [
   ["glossary.read", "VIEWER", "anywhere"],
   ["reference.read", "VIEWER", "anywhere"],
   ["tenant.access", "VIEWER", "anywhere"],
+  ["storage.configure", "ADMIN", "tenant"],
   // Authoring: AUTHOR
   ["entity.write", "AUTHOR", "resource"],
   ["schema.generate", "AUTHOR", "resource"],

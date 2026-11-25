@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   prisma: {
     user: { findUnique: vi.fn() },
-    tenant: { findMany: vi.fn() },
+    // findUnique: the tree reads the tenant's own settings (event authoring) as well.
+    tenant: { findMany: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
     domain: { findMany: vi.fn() },
     product: { findMany: vi.fn() },
     entity: { findMany: vi.fn() },

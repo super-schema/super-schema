@@ -1,4 +1,5 @@
 import { internalKeySet } from "@/lib/metadata-attributes/emission";
+import { serviceContextFor } from "@/types/service-context";
 import { protobufReserved } from "@/lib/entity-versioning/field-numbers";
 import { compareVersions, parseVersionLabel } from "@/lib/entity-versioning/version-math";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
@@ -354,18 +355,12 @@ async function renderEvent(
       root.id,
       root.scope.productId!,
       root.spec.record.document,
-      {
+      serviceContextFor({
         userId: fallbackUserId,
-        userRole: "VIEWER",
         tenantId: root.scope.tenantId,
-        assignments: [
-          {
-            role: "ADMIN",
-            scope: { kind: "TENANT", tenantId: root.scope.tenantId },
-          },
-        ],
+        assignments: [{ role: "ADMIN", scope: { kind: "TENANT", tenantId: root.scope.tenantId } }],
         prisma: db,
-      },
+      }),
       // Its compiles share the process-wide limit: N GitOps renders never run more than it at once.
       {
         renderer: createArtifactRenderer({ db, loadMetadata: async () => metadata, queue: getSharedRenderQueue() }),

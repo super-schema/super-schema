@@ -8,7 +8,7 @@ import { TenantStorageSettings } from "@/components/custom/tenant-storage/Tenant
 export default async function TenantStoragePage() {
   const { principal, tenantId } = await requirePageAccess(),
     ctx = { ...contextOf(principal), tenantId };
-  if (!ctxCan(ctx, "tenant.storage.configure", { tenantId }))
+  if (!ctxCan(ctx, "storage.configure", { tenantId }))
     return <AdminNoPermission settingsHref="/admin/settings" />;
   const data = await getTenantStorageSettings(tenantId, ctx);
   return <TenantStorageSettings key={tenantId} initial={data} />;

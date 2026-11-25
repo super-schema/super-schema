@@ -28,6 +28,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = Object.freeze({
   "/api/gitops/process": "GitOps worker infrastructure: exact bearer token required before claiming work",
   "/api/gitops/webhook": "GitHub webhook infrastructure: raw body signature and delivery-id deduplication required",
   "/api/deployments/process": "worker infrastructure: requires an exact server-configured bearer token before claiming work; returns only a processed count, never tenant content",
+  "/api/gitops/connect": "starts linking the signed-in user's OWN GitHub account (OAuth): answers 401 without a session (getPrincipal); reads and returns no tenant content, only the GitHub authorize redirect",
+  "/api/gitops/callback": "finishes linking the signed-in user's OWN GitHub account: answers 401 without a session; the OAuth state is bound to that user; stores the link and redirects, no tenant content",
 });
 
 /** Is `routePath` (`/api/v1/schemas/[id]`) covered by an entry of `PUBLIC_ROUTES`? */

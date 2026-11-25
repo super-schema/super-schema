@@ -29,7 +29,7 @@ import type { ServiceContext } from "@/types/service-context";
 import type { Prisma, TenantGitBinding } from "@/generated/prisma/client";
 
 function requireStorage(ctx: ServiceContext, tenantId: string) {
-  requireAccess(ctx, "tenant.storage.configure", { tenantId });
+  requireAccess(ctx, "storage.configure", { tenantId });
 }
 function namedSlug(name: string) {
   const slug = generateSlug(name);
