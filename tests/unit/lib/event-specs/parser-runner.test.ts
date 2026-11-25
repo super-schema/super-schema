@@ -184,8 +184,11 @@ describe("a worker that is lost", () => {
     expect(parserPoolStatus()).toEqual({ workers: [], queued: 0 });
 
     vi.stubEnv("FAKE_WORKER_MODE", "never-ready");
-    vi.stubEnv("ASYNCAPI_PARSER_START_TIMEOUT_MS", "300");
+    // Long enough for the fake worker to start and log under a loaded full-suite run (at 300ms it was sometimes killed before it logged).
+    vi.stubEnv("ASYNCAPI_PARSER_START_TIMEOUT_MS", "2000");
     expect((await failureOf({ do: "echo" })).code).toBe("PARSER_CRASHED");
+    await vi.waitFor(() => expect(starts()).toBe(2), { timeout: 3000 });
+    // ...and it is not started again and again.
     await sleep(300);
     expect(starts()).toBe(2);
     expect(parserPoolStatus()).toEqual({ workers: [], queued: 0 });
