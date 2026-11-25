@@ -265,17 +265,10 @@ describe("generateTargetDriftAlerts", () => {
             },
           },
         },
-        schemaVersions: {
-          spanner: [
-            {
-              version: 1,
-              entityVersion: 2,
-            },
-          ],
-        },
       },
     });
 
+    // The newest generated Spanner schema was made from entity version 2 (the page loader reads it from `schema_versions`).
     const alerts = generateTargetDriftAlerts(entity, [
       makeField({
         id: "field-1",
@@ -283,7 +276,7 @@ describe("generateTargetDriftAlerts", () => {
         type: "string",
         nullable: false,
       }),
-    ]);
+    ], { spanner: 2 });
 
     expect(alerts.map((alert) => alert.id)).toContain("target-spanner-overrides");
     expect(alerts.map((alert) => alert.id)).toContain("target-spanner-behind");

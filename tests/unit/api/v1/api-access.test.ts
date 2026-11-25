@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   prisma: {
     user: { findUnique: vi.fn() },
     entity: { findMany: vi.fn(), findUnique: vi.fn() },
+    // The entity answer carries its generated schema versions (`schema_versions`; none here).
+    schemaVersionRecord: { findMany: vi.fn(async () => []) },
     field: { findMany: vi.fn() },
     webhookEndpoint: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
     webhookDelivery: { findMany: vi.fn() },

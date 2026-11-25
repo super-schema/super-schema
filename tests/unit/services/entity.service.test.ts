@@ -44,6 +44,8 @@ vi.mock("@/lib/db", () => {
     schemaReference: { findMany: vi.fn().mockResolvedValue([]) },
     // Event documents pin entities without foreign keys: the event guard reads them (A9).
     eventSpec: { findMany: vi.fn().mockResolvedValue([]) },
+    // The entity answer carries its generated schema versions (none stored here).
+    schemaVersionRecord: { findMany: vi.fn().mockResolvedValue([]) },
     // Retiring asks whether production uses the entity (production-use.service).
     tenant: { findUnique: vi.fn().mockResolvedValue({ deploymentEnvironments: ["development", "staging", "production"], deploymentEnvironmentDetails: {} }) },
     deploymentRun: { findMany: vi.fn().mockResolvedValue([]) },

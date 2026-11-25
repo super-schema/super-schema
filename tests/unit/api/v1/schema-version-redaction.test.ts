@@ -10,11 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assign, sessionOf, userRow } from "../../../helpers/access-mocks";
 import type { Assignment } from "@/lib/access";
 import type { SchemaVersionsMap } from "@/types/schema-version";
+import { schemaVersionStore } from "../../../helpers/schema-version-store";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   activeTenant: vi.fn(),
-  prisma: { user: { findUnique: vi.fn() }, entity: { findMany: vi.fn(), findUnique: vi.fn() } },
+  prisma: { user: { findUnique: vi.fn() }, entity: { findMany: vi.fn(), findUnique: vi.fn() } } as Record<string, unknown> & {
+    user: { findUnique: ReturnType<typeof vi.fn> };
+    entity: { findMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
+  },
 }));
 vi.mock("@/lib/auth", () => ({ auth: h.auth }));
 vi.mock("@/lib/db", () => ({ prisma: h.prisma }));
@@ -60,11 +64,13 @@ const STORED: SchemaVersionsMap = {
 const entityRow = (id: string) => ({
   id, tenantId: T, name: id, description: "", status: "DRAFT", version: 1, slug: id, ownerId: "o", typespecSource: null, parentEntityId: null, latestVersionId: null,
   hasUnpublishedChanges: false, createdAt: new Date(), updatedAt: new Date(), ...PLACES[id],
-  metadata: id === "order" ? { tags: ["t"], schemaVersions: STORED } : null,
+  metadata: id === "order" ? { tags: ["t"] } : null,
   domain: { id: PLACES[id].domainId, name: PLACES[id].domainId, slug: PLACES[id].domainId }, fields: [], product: { domainId: PLACES[id].domainId },
 });
 
 function signIn(assignments: Assignment[]) {
+  // The stored versions live in `schema_versions`: the order entity has STORED.
+  h.prisma.schemaVersionRecord = schemaVersionStore({ order: STORED }).delegate;
   h.auth.mockResolvedValue(sessionOf("user-1"));
   h.prisma.user.findUnique.mockResolvedValue(userRow(assignments, { id: "user-1" }));
 }

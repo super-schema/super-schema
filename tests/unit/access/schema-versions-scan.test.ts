@@ -28,7 +28,7 @@ const NAME = new Set(["schemaVersions", "schemaVersionRecord", "loadSchemaVersio
 const A = "src/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/actions.ts";
 
 /** Places that return the stored versions to a reader: each calls a redaction function. */
-const REDACTED = new Set<string>([`${A}#getSchemaVersionsAction`]);
+const REDACTED = new Set<string>([`${A}#getSchemaVersionsAction`, "src/services/entity.service.ts#getEntityById"]);
 
 /** Places that may see the stored value whole, and why. */
 const STORED = new Map<string, string>([

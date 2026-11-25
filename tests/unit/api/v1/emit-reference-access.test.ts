@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   prisma: {
     user: { findUnique: vi.fn() },
     entity: { findMany: vi.fn(), findUnique: vi.fn() },
+    // The entity answer carries its generated schema versions (`schema_versions`; none here).
+    schemaVersionRecord: { findMany: vi.fn(async () => []) },
     field: { findMany: vi.fn() },
     entityVersion: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
   },
