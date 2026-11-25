@@ -298,7 +298,7 @@ test.describe("login", () => {
   test("offers NO identity-provider button by default: the password form alone, and the app lists the credentials provider only", { tag: ["@regression"] }, async ({ page }) => {
     await openLogin(page);
     await expect(page.getByTestId(ID.providerButtons)).toHaveCount(0);
-    await expect(page.getByText(/or continue with email/i)).toHaveCount(0);
+    await expect(page.getByText(/or sign in with/i)).toHaveCount(0);
     await expect(page.getByTestId(ID.loginForm)).toBeVisible();
 
     // Auth.js lists what it is configured with (src/lib/auth/providers.ts: AUTH_PROVIDERS is blank in a run, scripts/e2e-env.mjs): nothing but the local accounts.

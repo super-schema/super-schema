@@ -144,9 +144,6 @@ export function LoginForm({
         </div>
       )}
 
-      {/* Identity providers: only the ones the server has enabled (none by default) */}
-      {signInWithProvider && <ProviderButtons providers={providers} signInWithProvider={signInWithProvider} getCallbackUrl={requestedDestination} disabled={!hydrated} />}
-
       {/* Error */}
       {failure && (
         <div
@@ -230,6 +227,9 @@ export function LoginForm({
           )}
         </Button>
       </form>
+
+      {/* Identity providers, under the password form: only the ones the server has enabled (none by default) */}
+      {signInWithProvider && <ProviderButtons providers={providers} signInWithProvider={signInWithProvider} getCallbackUrl={requestedDestination} disabled={!hydrated} />}
 
       {registrationOpen && (
         <p className="text-body text-muted-foreground mt-space-6 text-center">

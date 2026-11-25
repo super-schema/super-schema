@@ -37,7 +37,7 @@ describe("the login page (what the server tells the form)", () => {
 
   it("has NO provider button by default (AUTH_PROVIDERS is empty), and no divider that would introduce one", () => {
     render(<LoginPage />);
-    expect(screen.queryByText(/or continue with email/i)).toBeNull();
+    expect(screen.queryByText(/or sign in with/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /continue with/i })).toBeNull();
     expect(screen.getByTestId("login-form")).toBeTruthy();
   });
@@ -56,9 +56,13 @@ describe("the login page (what the server tells the form)", () => {
       ["provider-button-keycloak", "Acme staff sign-in"],
       ["provider-button-github", "GitHub"],
     ]);
-    expect(screen.getByText(/or continue with email/i)).toBeTruthy();
-    // the password form is still there, first-class
-    expect(screen.getByTestId("login-form")).toBeTruthy();
+    expect(screen.getByText(/or sign in with/i)).toBeTruthy();
+    // each button shows a mark next to its label: the brand's where there is one, a generic key otherwise; the mark is decorative
+    expect([...buttons].map((button) => button.querySelector("svg")?.getAttribute("data-provider-icon"))).toEqual(["generic", "github"]);
+    for (const button of buttons) expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    // the password form is still there, first-class: the providers come after it
+    const form = screen.getByTestId("login-form");
+    expect(form.compareDocumentPosition(screen.getByTestId("provider-buttons")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("has no button for a provider that is configured WRONG (it is not enabled: a missing setting, an unknown name), and logs it", () => {
