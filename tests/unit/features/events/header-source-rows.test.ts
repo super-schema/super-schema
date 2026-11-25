@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { headerNames, payloadPointers, pruneSources, withHeaders } from "@/features/events/builder/header-source-rows";
+import { headerNames, payloadPointers, pruneMessageOverrides, pruneSources, traitsResolve, withHeaders } from "@/features/events/builder/header-source-rows";
+import type { JsonObject } from "@/lib/event-specs/types";
+import type { EventDocument } from "@/lib/events/document/types";
 
 describe("payloadPointers", () => {
   it("lists top-level and nested object fields, escaping tokens, and does not enter arrays", () => {
@@ -39,5 +41,43 @@ describe("pruning orphan sources", () => {
   it("keeps every source when the headers also come from a pinned entity", () => {
     const spec = { "x-header-sources": { a: sup } };
     expect(withHeaders(spec, undefined, true)).toEqual(spec);
+  });
+});
+
+describe("pruneMessageOverrides", () => {
+  const sup = { kind: "supplier", name: "s" } as const;
+  const doc = (library: boolean) => ({
+    documentVersion: 2, info: { title: "t" }, servers: [], channels: [], operations: [], externalRefs: [],
+    traits: [library ? { key: "Lib", kind: "MESSAGE", libraryTraitId: "lib-1" } : { key: "Lib", kind: "MESSAGE", spec: { headers: { type: "object", properties: { a: {} } } } }],
+    messages: [{ key: "m", payload: { entityId: "e", entityVersionId: null }, traitKeys: ["Lib"], headerSources: { a: sup, gone: sup } }],
+  }) as unknown as EventDocument;
+  const option = (spec?: JsonObject) => [{ id: "lib-1", name: "Lib", kind: "MESSAGE" as const, spec }];
+
+  it("drops overrides of headers that are not there and keeps the rest", () => {
+    const d = doc(false);
+    expect(pruneMessageOverrides(d, d.messages[0], []).headerSources).toEqual({ a: sup });
+  });
+  it("removes the map when nothing is left", () => {
+    const d = doc(false);
+    const m = { ...d.messages[0], headerSources: { gone: sup } };
+    expect(pruneMessageOverrides(d, m, [])).not.toHaveProperty("headerSources");
+  });
+  it("is the same message when there is nothing to prune", () => {
+    const d = doc(false);
+    const m = { ...d.messages[0], headerSources: { a: sup } };
+    expect(pruneMessageOverrides(d, m, [])).toBe(m);
+  });
+  it("never prunes while a library trait does not resolve", () => {
+    const d = doc(true);
+    expect(traitsResolve(d, d.messages[0], [])).toBe(false);
+    expect(pruneMessageOverrides(d, d.messages[0], [])).toBe(d.messages[0]);
+    expect(pruneMessageOverrides(d, d.messages[0], option())).toBe(d.messages[0]);
+    expect(pruneMessageOverrides(d, d.messages[0], option({ headers: { properties: { a: {} } } })).headerSources).toEqual({ a: sup });
+  });
+  it("never prunes with a pinned headers entity whose schema is unknown, and uses it once known", () => {
+    const d = doc(false);
+    const m = { ...d.messages[0], headers: { entityId: "h", entityVersionId: null } };
+    expect(pruneMessageOverrides(d, m, [])).toBe(m);
+    expect(pruneMessageOverrides(d, m, [], { properties: { gone: {} } }).headerSources).toEqual({ a: sup, gone: sup });
   });
 });

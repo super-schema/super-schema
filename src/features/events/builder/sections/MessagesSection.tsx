@@ -3,7 +3,7 @@
 // src/features/events/builder/sections/MessagesSection.tsx
 // Messages start with Info, Payload and Message traits. Optional sections are added on demand.
 // Populated sections and sections with problems stay visible; pane selection survives message switches.
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { JsonObject, PayloadFormat } from "@/lib/event-specs/types";
@@ -25,6 +25,7 @@ import {
   allMessageKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
+import { pruneMessageOverrides } from "../header-source-rows";
 import { MessageHeadersCard } from "./MessageHeadersCard";
 import { MessagePropertiesCard } from "./MessagePropertiesCard";
 import { ItemTabs } from "./ItemTabs";
@@ -235,6 +236,16 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
     update((d) => autoRenameKey(d, "message", from, values(d)));
     onSelectItem(preview.messages[index].key);
   }
+
+  // Overrides of headers the message no longer has (a trait or the headers pin was changed) go with them: they would fail at assembly.
+  // Skipped while a trait does not resolve or a pinned headers schema is unknown (see `pruneMessageOverrides`); the Headers pane lists any left.
+  useEffect(() => {
+    if (pruneMessageOverrides(doc, message, options.libraryTraits, headersSchema.schema as JsonObject | null) === message) return;
+    update((d) => ({
+      ...d,
+      messages: d.messages.map((m) => (m.key === message.key ? pruneMessageOverrides(d, m, options.libraryTraits, headersSchema.schema as JsonObject | null) : m)),
+    }));
+  }, [doc, message, options.libraryTraits, headersSchema.schema, update]);
 
   function setOptionalPin(field: "headers" | "keyPin", pin: EntityPin | null) {
     patch((m) => {

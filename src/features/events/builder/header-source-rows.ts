@@ -2,7 +2,11 @@
 // Pure helpers behind the header-source authoring UI: the payload fields a header can be read from, and edits of a source map.
 // The rows of a message's "Headers" card come from `effectiveHeaders` (one precedence, shared with the assembler).
 import type { JsonObject } from "@/lib/event-specs/types";
-import { HEADER_SOURCES_KEY, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
+import { effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
+import { isLibraryTrait, type DocMessage, type EventDocument } from "@/lib/events/document/types";
+import { HEADER_SOURCES_KEY, readHeaderSources, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
+import type { LibraryTraitOption } from "./EventBuilder";
+import { optionOf, traitLabel } from "./traits";
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
 const escapeToken = (t: string) => t.replace(/~/g, "~0").replace(/\//g, "~1");
@@ -70,4 +74,51 @@ export function withHeaders(spec: JsonObject, headers: JsonObject | undefined, p
     if (Object.keys(kept).length === 0) delete out[HEADER_SOURCES_KEY]; else out[HEADER_SOURCES_KEY] = kept as unknown as JsonObject;
   }
   return out;
+}
+
+/** The header schemas the message's traits contribute, in `traitKeys` order, then its own pinned headers (when loaded). */
+export function messageContributors(
+  doc: EventDocument, message: DocMessage, library: LibraryTraitOption[], ownHeaders: JsonObject | null,
+): HeaderContributor[] {
+  const out: HeaderContributor[] = [];
+  for (const key of message.traitKeys) {
+    const trait = doc.traits.find((t) => t.key === key);
+    if (!trait || trait.kind !== "MESSAGE") continue;
+    const spec = isLibraryTrait(trait) ? optionOf(trait, library)?.spec : trait.spec;
+    if (!spec) continue;
+    const schema = isObject(spec.headers) ? spec.headers : null;
+    const sources = readHeaderSources(spec[HEADER_SOURCES_KEY] ?? {}, "").sources;
+    if (schema || Object.keys(sources).length > 0) out.push({ name: traitLabel(trait, library), schema: schema ?? {}, sources });
+  }
+  if (ownHeaders) out.push({ name: "message", schema: ownHeaders });
+  return out;
+}
+
+/** Whether every message trait of the message resolves to a definition: a library miss (not offered, not loaded) must never lead to pruning. */
+export function traitsResolve(doc: EventDocument, message: DocMessage, library: LibraryTraitOption[]): boolean {
+  return message.traitKeys.every((key) => {
+    const trait = doc.traits.find((t) => t.key === key);
+    if (!trait) return false;
+    if (trait.kind !== "MESSAGE") return true;
+    return isLibraryTrait(trait) ? optionOf(trait, library)?.spec !== undefined : true;
+  });
+}
+
+/** Overrides of headers the message does not have (its effective headers are `rows`' headers). */
+export const orphanOverrides = (overrides: HeaderSources | undefined, headers: readonly string[]): string[] =>
+  Object.keys(overrides ?? {}).filter((name) => !headers.includes(name));
+
+/**
+ * `message` without the header overrides of headers it no longer has. The same message when there is nothing to prune, or when pruning
+ * would be a guess: a trait that does not resolve, or a pinned headers entity whose schema (`ownHeaders`) is not known.
+ */
+export function pruneMessageOverrides(doc: EventDocument, message: DocMessage, library: LibraryTraitOption[], ownHeaders: JsonObject | null = null): DocMessage {
+  if (!message.headerSources || Object.keys(message.headerSources).length === 0) return message;
+  if (!traitsResolve(doc, message, library) || (message.headers && !ownHeaders)) return message;
+  const names = effectiveHeaders({ contributors: messageContributors(doc, message, library, ownHeaders), protocol: "", pointer: "" }).rows.map((r) => r.header);
+  if (orphanOverrides(message.headerSources, names).length === 0) return message;
+  const kept = pruneSources(message.headerSources, names);
+  const { headerSources: _drop, ...rest } = message;
+  void _drop;
+  return Object.keys(kept).length === 0 ? rest : { ...rest, headerSources: kept };
 }

@@ -387,8 +387,10 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
       setOwn(out, name, source);
     }
     // A header the message has with no source of its own, where a trait would give it one, is the message choosing "caller": without an
-    // override it would re-import with the trait's source. CloudEvents `subject` / `partitionkey` emit nothing, so they say nothing here.
-    const emitsNothing = (src: HeaderSource) => src.kind === "cloudevents" && (src.attribute === "subject" || src.attribute === "partitionkey");
+    // override it would re-import with the trait's source. Only where the emitter ALWAYS writes something for that source: CloudEvents
+    // `type` / `source` / `datacontenttype` / `dataschema` write nothing without a derivable value, and `subject` / `partitionkey` never do,
+    // so a bare header proves nothing there.
+    const emitsNothing = (src: HeaderSource) => src.kind === "cloudevents" && !["id", "time", "specversion"].includes(src.attribute);
     const props = isBag(lifted.schema.properties) ? Object.keys(lifted.schema.properties) : [];
     for (const name of props) {
       if (Object.hasOwn(lifted.sources, name)) continue;

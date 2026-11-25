@@ -119,14 +119,11 @@ describe("de-flattening effective headers", () => {
     const eff = { type: "object", required: headers.required.map((n) => `ce_${n}`), properties: Object.fromEntries(Object.entries(headers.properties).map(([n, d]) => [`ce_${n}`, d])) } as { properties: Record<string, Record<string, unknown>> };
     eff.properties.ce_id["x-runtime-expression"] = "$cloudEventsIdSupplier";
     eff.properties.ce_type.default = "t.e.p.m";
-    // the other attributes the emitter fills carry their values too; one left bare would be the message choosing "caller"
+    // `time` carries its expression as the emitter writes it; source / datacontenttype / dataschema stay bare (no derivable default)
     eff.properties.ce_time["x-runtime-expression"] = "$cloudEventsTimeSupplier";
-    eff.properties.ce_source.default = "/acme";
-    eff.properties.ce_datacontenttype.default = "application/json";
-    eff.properties.ce_dataschema.default = "https://example.test/s";
     const r = run(doc({ traits: { cloudevents: { headers } }, message: { traits: [{ $ref: "#/components/messageTraits/cloudevents" }], headers: eff } }), { cloudEvents: "lib-ce" });
     expect(r.document.messages[0].headers).toBeUndefined();
-    expect(r.document.messages[0].headerSources).toBeUndefined();
+    expect(r.document.messages[0].headerSources).toBeUndefined(); // bare type/source/... are the emitter's output, not a choice of "caller"
     expect(r.document.traits[0]).toEqual({ key: "cloudevents", kind: "MESSAGE", libraryTraitId: "lib-ce" });
   });
 });
@@ -191,6 +188,13 @@ describe("a message that leaves a trait-sourced header to the caller", () => {
   it("becomes a caller override, so it round-trips", () => {
     const r = run(doc({ traits, message: { traits: use, headers: { type: "object", properties: { tenantId: str, region: str } } } }));
     expect(r.document.messages[0].headerSources).toEqual({ tenantId: { kind: "caller" } });
+  });
+  it("a bare header is a caller override where the trait source is a supplier (always written); headers without a source stay as they are", () => {
+    const sourced = { ce: { headers: { type: "object", properties: {
+      type: { ...str, "x-runtime-expression": "$typeSupplier" }, source: str, other: str,
+    } } } };
+    const r = run(doc({ traits: sourced, message: { traits: [{ $ref: "#/components/messageTraits/ce" }], headers: { type: "object", properties: { type: str, source: str, other: str } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({ type: { kind: "caller" } });
   });
   it("is found under its prefixed CloudEvents name too, but not for attributes the emitter never fills", () => {
     const ce = { ce: { headers: { type: "object", properties: { id: str, subject: str } } } };

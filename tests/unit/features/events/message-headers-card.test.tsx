@@ -50,3 +50,30 @@ it("without a trait source, Set by caller removes the override and prunes overri
   fireEvent.change(screen.getByLabelText("tenant source"), { target: { value: "caller" } });
   expect(onChange).toHaveBeenCalledWith(undefined);
 });
+
+it("lists an override of a header the message does not have, with a Remove action", () => {
+  const onChange = vi.fn();
+  const message = { ...doc.messages[0], headerSources: { gone: { kind: "constant" as const, value: "y" }, tenant: { kind: "constant" as const, value: "x" } } };
+  render(<MessageHeadersCard doc={doc} message={message} library={[]} payloadSchema={null} headersSchema={null} protocol="kafka" onChange={onChange} />);
+  expect(screen.getByTestId("message-header-orphan-gone")).toHaveTextContent("no such header on this message");
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(onChange).toHaveBeenCalledWith({ tenant: { kind: "constant", value: "x" } });
+});
+
+it("shows the orphan even when the message has no headers at all", () => {
+  const empty = { ...doc, traits: [] } as unknown as EventDocument;
+  const message = { ...empty.messages[0], traitKeys: [], headerSources: { gone: { kind: "constant" as const, value: "y" } } };
+  const onChange = vi.fn();
+  render(<MessageHeadersCard doc={empty} message={message} library={[]} payloadSchema={null} headersSchema={null} protocol="kafka" onChange={onChange} />);
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(onChange).toHaveBeenCalledWith(undefined);
+});
+
+it("does not prune stale overrides while a library trait is unresolved", () => {
+  const onChange = vi.fn();
+  const lib = { ...doc, traits: [{ key: "tenant", kind: "MESSAGE", libraryTraitId: "lib-x" }] } as unknown as EventDocument;
+  const message = { ...lib.messages[0], headerSources: { gone: { kind: "constant" as const, value: "y" }, other: { kind: "constant" as const, value: "z" } } };
+  render(<MessageHeadersCard doc={lib} message={message} library={[]} payloadSchema={null} headersSchema={null} protocol="kafka" onChange={onChange} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+  expect(onChange).toHaveBeenCalledWith({ other: { kind: "constant", value: "z" } }); // only the removed one: no other pruning
+});

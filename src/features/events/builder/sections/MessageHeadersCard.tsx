@@ -7,33 +7,13 @@
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { JsonObject } from "@/lib/event-specs/types";
-import { isLibraryTrait, type DocMessage, type EventDocument } from "@/lib/events/document/types";
-import { describeHeaderSource, HEADER_SOURCES_KEY, readHeaderSources, type HeaderSource } from "@/lib/events/header-sources";
+import type { DocMessage, EventDocument } from "@/lib/events/document/types";
+import { describeHeaderSource, type HeaderSource } from "@/lib/events/header-sources";
 import { HeaderSourceSelect } from "@/features/events/shared/HeaderSourceSelect";
 import type { LibraryTraitOption } from "../EventBuilder";
-import { effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
-import { payloadPointers, pruneSources, withHeaderSource } from "../header-source-rows";
-import { optionOf, traitLabel } from "../traits";
-
-const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** The header schemas the message's traits contribute, in `traitKeys` order, then its own pinned headers (when loaded). */
-export function messageContributors(
-  doc: EventDocument, message: DocMessage, library: LibraryTraitOption[], ownHeaders: JsonObject | null,
-): HeaderContributor[] {
-  const out: HeaderContributor[] = [];
-  for (const key of message.traitKeys) {
-    const trait = doc.traits.find((t) => t.key === key);
-    if (!trait || trait.kind !== "MESSAGE") continue;
-    const spec = isLibraryTrait(trait) ? optionOf(trait, library)?.spec : trait.spec;
-    if (!spec) continue;
-    const schema = isObject(spec.headers) ? spec.headers : null;
-    const sources = readHeaderSources(spec[HEADER_SOURCES_KEY] ?? {}, "").sources;
-    if (schema || Object.keys(sources).length > 0) out.push({ name: traitLabel(trait, library), schema: schema ?? {}, sources });
-  }
-  if (ownHeaders) out.push({ name: "message", schema: ownHeaders });
-  return out;
-}
+import { effectiveHeaders } from "@/lib/event-specs/effective-headers";
+import { messageContributors, orphanOverrides, payloadPointers, pruneSources, traitsResolve, withHeaderSource } from "../header-source-rows";
+import { Button } from "@/components/ui/button";
 
 export function MessageHeadersCard({ doc, message, library, payloadSchema, headersSchema, protocol, onChange }: {
   doc: EventDocument;
@@ -53,16 +33,21 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
     [doc, message, library, headersSchema, protocol],
   );
   const fields = useMemo(() => payloadPointers(payloadSchema), [payloadSchema]);
-  if (rows.length === 0) return null;
+  const orphans = orphanOverrides(message.headerSources, rows.map((r) => r.header));
+  if (rows.length === 0 && orphans.length === 0) return null;
   const overrides = message.headerSources ?? {};
   // A pinned headers entity whose schema has not loaded yet hides some header names: nothing is pruned until it has.
-  const canPrune = !message.headers || headersSchema !== null;
+  const canPrune = traitsResolve(doc, message, library) && (!message.headers || headersSchema !== null);
   const set = (header: string, source: HeaderSource | undefined) => {
     // "Set by caller": over a trait's source it is an override of its own (`caller`); otherwise it just removes the override.
     const stored = source === undefined && rows.find((r) => r.header === header)?.inherited ? ({ kind: "caller" } as const) : source;
     let next = withHeaderSource(overrides, header, stored);
     // A header the message no longer has leaves no orphan override behind.
     if (canPrune) next = pruneSources(next, rows.map((r) => r.header));
+    onChange(Object.keys(next).length === 0 ? undefined : next);
+  };
+  const remove = (name: string) => {
+    const next = withHeaderSource(overrides, name, undefined);
     onChange(Object.keys(next).length === 0 ? undefined : next);
   };
   return (
@@ -88,6 +73,17 @@ export function MessageHeadersCard({ doc, message, library, payloadSchema, heade
           </li>
         ))}
       </ul>
+      {orphans.length > 0 && (
+        <ul aria-label="Overrides without a header" className="space-y-space-1">
+          {orphans.map((name) => (
+            <li key={name} data-testid={`message-header-orphan-${name}`} className="flex flex-wrap items-center gap-space-2 rounded-md border border-warning/50 px-space-3 py-space-1 text-body-small">
+              <code className="break-all font-mono text-caption text-foreground">{name}</code>
+              <span className="text-warning">no such header on this message</span>
+              <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => remove(name)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
