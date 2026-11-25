@@ -10,6 +10,17 @@ import { javaClassName } from "./document";
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const RUNTIME_EXPRESSION = "x-runtime-expression";
+const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+const JAVA_KEYWORDS = new Set([
+  "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else",
+  "enum", "extends", "final", "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long",
+  "native", "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp", "super", "switch", "synchronized",
+  "this", "throw", "throws", "transient", "try", "void", "volatile", "while", "true", "false", "null", "_",
+]);
+const JAVA_NAME = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
+/** A dotted Java name (class or package) whose every segment is an identifier and none a keyword: safe to place in generated source. */
+const isJavaName = (name: string) => JAVA_NAME.test(name) && name.split(".").every((seg) => !JAVA_KEYWORDS.has(seg));
 
 /** How an absent header gets its value. `none`: only the caller can supply it. */
 export type Fill =
@@ -37,7 +48,8 @@ function resolveRef(doc: Obj, node: unknown, depth = 0): unknown {
   let cur: unknown = doc;
   for (const t of node.$ref.slice(2).split("/")) {
     if (!isObj(cur)) return undefined;
-    cur = cur[decodeURIComponent(t).replace(/~1/g, "/").replace(/~0/g, "~")];
+    const key = decodeURIComponent(t).replace(/~1/g, "/").replace(/~0/g, "~");
+    cur = hasOwn(cur, key) ? cur[key] : undefined;
   }
   return resolveRef(doc, cur, depth + 1);
 }
@@ -63,10 +75,11 @@ function headerSchemas(doc: Obj, message: Obj): Obj[] {
 
 /** A message's effective header properties and required names: the one resolution shared by the rules and the stripper's reach. */
 function effectiveHeaders(doc: Obj, message: Obj): { props: Record<string, Obj>; required: string[] } {
-  const props: Record<string, Obj> = {};
+  // Null prototype: a header named `__proto__` is an ordinary entry, not the prototype.
+  const props: Record<string, Obj> = Object.create(null);
   const required: string[] = [];
   for (const schema of headerSchemas(doc, message)) {
-    if (isObj(schema.properties)) for (const [n, p] of Object.entries(schema.properties)) if (isObj(p)) props[n] = p;
+    if (isObj(schema.properties)) for (const [n, p] of Object.entries(schema.properties)) if (isObj(p)) Object.defineProperty(props, n, { value: p, enumerable: true, writable: true, configurable: true });
     if (Array.isArray(schema.required)) for (const r of schema.required) if (typeof r === "string" && !required.includes(r)) required.push(r);
   }
   return { props, required };
@@ -78,8 +91,10 @@ function payloadClassOf(doc: Obj, message: Obj, modelPackage: string): string | 
   const m = typeof payload?.$ref === "string" ? /^#\/components\/schemas\/([^/]+)$/.exec(payload.$ref) : null;
   if (!m) return undefined;
   const name = decodeURIComponent(m[1]).replace(/~1/g, "/").replace(/~0/g, "~");
-  const schema = isObj(doc.components) && isObj(doc.components.schemas) ? doc.components.schemas[name] : undefined;
-  if (isObj(schema) && typeof schema.javaType === "string" && schema.javaType) return schema.javaType;
+  const schemas = isObj(doc.components) && isObj(doc.components.schemas) ? doc.components.schemas : {};
+  const schema = hasOwn(schemas, name) ? schemas[name] : undefined;
+  // `javaType` is contract data that ends up inside `instanceof …`: anything but a plain dotted class name is treated as unknown.
+  if (isObj(schema) && typeof schema.javaType === "string" && schema.javaType) return isJavaName(schema.javaType) ? schema.javaType : undefined;
   return `${modelPackage ? `${modelPackage}.` : ""}${javaClassName(name)}`;
 }
 
@@ -115,7 +130,7 @@ function sendMessageRules(asyncapiYaml: string, opts: { modelPackage?: string })
       if (!rule) {
         const { props, required } = effectiveHeaders(doc, component);
         const rows: HeaderRule[] = Object.entries(props).map(([name, p]) => ({ name, required: required.includes(name), fill: fillFor(p) }));
-        for (const name of required) if (!(name in props)) rows.push({ name, required: true, fill: { kind: "none" } });
+        for (const name of required) if (!hasOwn(props, name)) rows.push({ name, required: true, fill: { kind: "none" } });
         rule = { message: key, operations: [], headers: rows, payloadClass: payloadClassOf(doc, component, opts.modelPackage ?? "") };
         byMessage.set(key, rule);
       }
@@ -156,13 +171,16 @@ function fillCode(h: HeaderRule): string {
     case "uuid": return `fillAbsent(builder, headers, ${name}, () -> java.util.UUID.randomUUID().toString());`;
     case "time": return `fillAbsent(builder, headers, ${name}, () -> java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME));`;
     case "payload": return `fillAbsent(builder, headers, ${name}, () -> fromPayload(message.getPayload(), ${h.fill.parts.map(javaString).join(", ")}));`;
-    case "supplier": return `fillAbsent(builder, headers, ${name}, () -> fromSupplier(${javaString(h.fill.name)}));`;
+    case "supplier": return `fillAbsent(builder, headers, ${name}, () -> fromSupplier(${javaString(h.fill.name)}, ${name}, ${h.required}));`;
     case "value": {
       const check = h.fill.constant ? `\n\t\tif (headers.get(${name}) != null && !java.util.Objects.equals(headers.get(${name}), ${h.fill.java})) {\n\t\t\tthrow new IllegalStateException("Header " + ${name} + " must be " + ${h.fill.java});\n\t\t}` : "";
       return `${check ? check.trimStart() + "\n\t\t" : ""}fillAbsent(builder, headers, ${name}, () -> ${h.fill.java});`;
     }
   }
 }
+
+/** Text for a Javadoc comment: no comment terminator, unicode escape (processed before lexing) or line break can end or reshape it. */
+const javadocSafe = (text: string) => text.replace(/\*\//g, "* /").replace(/\\/g, "/").replace(/[\r\n\u2028\u2029]+/g, " ");
 
 /** One Spring ChannelInterceptor for a message: keeps a caller's header, fills an absent one from its source, rejects a send missing a required header. */
 export function renderInterceptor(input: { pkg: string; rule: MessageRule; bindings: string[] }): { className: string; source: string } {
@@ -174,6 +192,8 @@ export function renderInterceptor(input: { pkg: string; rule: MessageRule; bindi
   const scope = input.rule.payloadClass ? `\t\tif (!(message.getPayload() instanceof ${input.rule.payloadClass})) {\n\t\t\treturn message;\n\t\t}\n` : "";
   const source = `${input.pkg ? `package ${input.pkg};\n\n` : ""}import java.util.function.Supplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.integration.config.GlobalChannelInterceptor;
 import org.springframework.messaging.Message;
@@ -184,13 +204,15 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 
 /**
- * Header value sources of ${input.rule.message.replace(/\*\//g, "* /")}, generated from the contract's effective headers.
+ * Header value sources of ${javadocSafe(input.rule.message)}, generated from the contract's effective headers.
  * A header the caller supplied is never changed; an absent one is filled from its source; a send still missing a required header fails.
  */
 @Component
 @GlobalChannelInterceptor(patterns = { ${patterns} })
 @jakarta.annotation.Generated(value = "dev.superschema.codegen.header-sources")
 public class ${className} implements ChannelInterceptor {
+
+\tprivate static final Logger LOG = LoggerFactory.getLogger(${className}.class);
 
 \tprivate static final String[] REQUIRED = { ${required} };
 
@@ -224,12 +246,17 @@ ${fills}
 \t\t}
 \t}
 
-\tprivate Object fromSupplier(String beanName) {
-\t\tif (!applicationContext.containsBean(beanName)) {
-\t\t\treturn null;
+\tprivate Object fromSupplier(String beanName, String header, boolean required) {
+\t\tObject bean = applicationContext.containsBean(beanName) ? applicationContext.getBean(beanName) : null;
+\t\tif (bean instanceof Supplier<?> supplier) {
+\t\t\treturn supplier.get();
 \t\t}
-\t\tObject bean = applicationContext.getBean(beanName);
-\t\treturn bean instanceof Supplier<?> supplier ? supplier.get() : null;
+\t\tString problem = "no Supplier bean named " + beanName + (bean == null ? "" : " (found " + bean.getClass().getName() + ")");
+\t\tif (required) {
+\t\t\tthrow new IllegalStateException("Missing required header " + header + ": " + problem);
+\t\t}
+\t\tLOG.warn("Header {} not filled: {}", header, problem);
+\t\treturn null;
 \t}
 
 \t/** Walks the payload by field name: Map entries, then getters, then fields. Absent anywhere on the path: null. */
@@ -278,6 +305,10 @@ ${fills}
  * channel ZenWave really sends on.
  */
 export function headerHelperFiles(input: { asyncapiYaml: string; pkg: string; modelPackage?: string; generated: { path: string; content: string }[] }): { files: { path: string; content: string }[]; notes: string[] } {
+  // Both end up in `package …;` / `instanceof …` of generated source: anything but a plain dotted name is refused.
+  for (const [label, value] of [["API package", input.pkg], ["model package", input.modelPackage ?? ""]] as const) {
+    if (value && !isJavaName(value)) return { files: [], notes: [`Header sources not generated: the ${label} "${value.slice(0, 80)}" is not a valid Java package name`] };
+  }
   const bindings = new Map<string, string>();
   for (const f of input.generated) {
     if (!f.path.startsWith("src/main/") || !f.path.endsWith("Producer.java")) continue;

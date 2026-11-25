@@ -4,7 +4,7 @@ import path from "node:path";
 import { parse } from "yaml";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { commandsFor } from "@/lib/codegen/commands";
-import { headerHelperFiles, headerRules, renderInterceptor, withoutRuntimeExpressions } from "@/lib/codegen/header-helper";
+import { type MessageRule, headerHelperFiles, headerRules, renderInterceptor, withoutRuntimeExpressions } from "@/lib/codegen/header-helper";
 
 const yaml = readFileSync(path.join(__dirname, "../../../fixtures/codegen/header-sources.asyncapi.yaml"), "utf8");
 const plain = readFileSync(path.join(__dirname, "../../../fixtures/codegen/account-changed.asyncapi.yaml"), "utf8");
@@ -208,5 +208,77 @@ components:
     const out = withoutRuntimeExpressions(viaRef)!;
     expect(out).not.toContain("x-runtime-expression");
     expect(headerRules(out)).toEqual([]); // proves rules are read from the original, not the stripped copy
+  });
+});
+
+describe("generated Java is safe against contract data", () => {
+  const evil = "a.m.X) { Runtime.getRuntime().exec(\"x\"); } if (message instanceof a.m.OrderPlaced";
+  it("treats a javaType that is not a plain dotted class name as an unknown payload class", () => {
+    const injected = twoMessages.replace("OrderPlaced: { type: object, properties: { id: { type: string } } }", `OrderPlaced: { type: object, javaType: '${evil.replace(/"/g, '\\"')}', properties: { id: { type: string } } }`);
+    expect(injected).toContain("exec");
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: injected, pkg: "a.b", modelPackage: "a.m", generated: generatedModels });
+    expect(files.map((f) => path.basename(f.path))).toEqual(["OrderCancelledHeaderSourcesInterceptor.java"]);
+    expect(files.every((f) => !f.content.includes("exec"))).toBe(true);
+    expect(notes).toEqual(["Header sources not applied to OrderPlaced: its payload class could not be determined and its channel carries other messages"]);
+  });
+  it("rejects a keyword segment in javaType", () => {
+    const keyword = twoMessages.replace("OrderPlaced: { type: object, properties: { id: { type: string } } }", "OrderPlaced: { type: object, javaType: a.class.X, properties: { id: { type: string } } }");
+    const { files } = headerHelperFiles({ asyncapiYaml: keyword, pkg: "a.b", modelPackage: "a.m", generated: generatedModels });
+    expect(files.map((f) => path.basename(f.path))).toEqual(["OrderCancelledHeaderSourcesInterceptor.java"]);
+  });
+  it("generates no helper for an apiPackage or modelPackage that is not a Java package name", () => {
+    for (const [pkg, modelPackage] of [["a.b; class X {} //", "a.m"], ["a.b", "a.m;\nimport evil.*"], ["a.new", "a.m"]]) {
+      const { files, notes } = headerHelperFiles({ asyncapiYaml: twoMessages, pkg, modelPackage, generated: generatedModels });
+      expect(files).toEqual([]);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toMatch(/not a valid Java package name/);
+    }
+  });
+  it("cannot leave the Javadoc through the message key", () => {
+    const { source } = renderInterceptor({ pkg: "a", rule: { message: "Evil*/ class X {} /* \\u002a/\nmore", operations: ["op"], headers: [] }, bindings: ["b"] });
+    const doc = /\/\*\*([\s\S]*?)\*\//.exec(source)![1];
+    expect(doc).not.toMatch(/\\u/);
+    expect(doc.split("\n").some((l) => /^\s*more/.test(l))).toBe(false);
+    expect(doc).toContain("Evil* / class X {}");
+    expect(doc).toContain("more, generated from the contract");
+  });
+});
+
+describe("supplier bean failures are not silent", () => {
+  const rule = (required: boolean): MessageRule => ({ message: "M", operations: ["op"], headers: [{ name: "traceparent", required, fill: { kind: "supplier", name: "traceSupplier" } }] });
+  it("throws naming the header and the bean when the header is required", () => {
+    const { source } = renderInterceptor({ pkg: "a", rule: rule(true), bindings: ["b"] });
+    expect(source).toContain('fromSupplier("traceSupplier", "traceparent", true)');
+    expect(source).toContain('throw new IllegalStateException("Missing required header " + header + ": " + problem)');
+    expect(source).toContain('"no Supplier bean named " + beanName');
+  });
+  it("logs a warning naming the bean when the header is optional", () => {
+    const { source } = renderInterceptor({ pkg: "a", rule: rule(false), bindings: ["b"] });
+    expect(source).toContain('fromSupplier("traceSupplier", "traceparent", false)');
+    expect(source).toContain('LOG.warn("Header {} not filled: {}", header, problem)');
+    expect(source).toContain("LoggerFactory.getLogger(MHeaderSourcesInterceptor.class)");
+  });
+});
+
+describe("a header named __proto__", () => {
+  it("is an ordinary header in the rules", () => {
+    const doc = `asyncapi: 3.0.0
+info: { title: T, version: 1.0.0 }
+channels: { c: { address: c, messages: { M: { $ref: '#/components/messages/M' } } } }
+operations: { send: { action: send, channel: { $ref: '#/channels/c' }, messages: [ { $ref: '#/channels/c/messages/M' } ] } }
+components:
+  messages:
+    M:
+      payload: { type: object }
+      headers:
+        type: object
+        required: [__proto__]
+        properties:
+          __proto__: { type: string, x-runtime-expression: '$message.payload#/id' }
+`;
+    const rules = headerRules(doc);
+    expect(rules).toHaveLength(1);
+    expect(rules[0].headers).toEqual([{ name: "__proto__", required: true, fill: { kind: "payload", parts: ["id"] } }]);
+    expect(({} as Record<string, unknown>).type).toBeUndefined();
   });
 });
