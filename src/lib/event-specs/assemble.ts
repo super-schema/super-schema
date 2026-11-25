@@ -14,7 +14,9 @@ import { compareStrings, diagnostic, normalizeDiagnostics } from "./diagnostics"
 import { jsonPointer, localRef } from "./json-pointer";
 import { contentTypeFor, formatSuffix, normalizeProfile, schemaFormatFor } from "./schema-format";
 import { qualifyNames, type NameCandidate } from "./qualify";
-import { headersSchema, kafkaKeyProfile, placeKafkaKey, selectArtifact } from "./message-schemas";
+import { headersSchema, kafkaKeyProfile, placeKafkaKey, rebaseLocalRefs, selectArtifact } from "./message-schemas";
+import { applySourceToProperty, cloudEventsPrefix, effectiveHeaders, type HeaderContributor } from "./effective-headers";
+import type { HeaderSources } from "@/lib/events/header-sources";
 import { RESERVED_KEYS, setOwn } from "./own-property";
 import { isAttributeKey } from "@/lib/events/document/extensions";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
@@ -38,6 +40,10 @@ type MessageVariant = {
   suffix: string;
   /** Used on at least one Kafka channel → carries `bindings.kafka.key`. */
   kafka: boolean;
+  /** Protocol of the first channel that took this variant; picks the CloudEvents header prefix. Absent for a message no channel carries. */
+  protocol?: string;
+  /** Set when the message has CloudEvents sources: the variant is per header prefix, so names stay distinct. */
+  ceLabel?: string;
 };
 
 /** Build an object with keys in the given order, dropping `undefined` values. */
@@ -56,6 +62,8 @@ function sortedRecord(record: Record<string, JsonValue> | undefined): JsonObject
   for (const key of keys) setOwn(out, key, structuredClone(record[key]));
   return out;
 }
+
+const isJsonObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function nonEmpty(obj: JsonObject): JsonObject | undefined {
   return Object.keys(obj).length > 0 ? obj : undefined;
@@ -171,6 +179,22 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     return trait && trait.kind === kind ? trait : undefined;
   };
 
+  /** Effective sources of a message (traits in order, then its overrides), before any existence check. */
+  const messageSources = (message: ResolvedMessage): HeaderSources => {
+    const out: HeaderSources = {};
+    for (const id of message.traitRefs) Object.assign(out, traitOfKind(id, "MESSAGE")?.headerSources);
+    return Object.assign(out, message.headerSources);
+  };
+  const hasCloudEventsSource = (message: ResolvedMessage): boolean =>
+    Object.values(messageSources(message)).some((src) => src.kind === "cloudevents");
+  /** A message is one variant per format and, when it has CloudEvents sources, per CloudEvents header prefix (Kafka `ce_` vs HTTP `ce-`). */
+  const variantKey = (message: ResolvedMessage, profile: FormatProfile, protocol: string | undefined): string => {
+    const base = `${message.id}|${formatSuffix(profile)}`;
+    return hasCloudEventsSource(message) ? `${base}|${cloudEventsPrefix(protocol ?? "")}` : base;
+  };
+  const ceLabelOf = (message: ResolvedMessage, protocol: string | undefined): string | undefined =>
+    hasCloudEventsSource(message) ? cloudEventsPrefix(protocol ?? "").replace(/[_-]$/, "") || "bare" : undefined;
+
   const takeMessage = (channel: ResolvedChannel, messageId: string, pointer: string): void => {
     const message = messagesById.get(messageId);
     if (!message) {
@@ -181,8 +205,8 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     }
     const profile = normalizeProfile(profileOn(channel, message));
     const suffix = formatSuffix(profile);
-    const key = `${message.id}|${suffix}`;
-    const variant = variants.get(key) ?? { key, message, profile, suffix, kafka: false };
+    const key = variantKey(message, profile, channel.protocol);
+    const variant = variants.get(key) ?? { key, message, profile, suffix, kafka: false, protocol: channel.protocol, ceLabel: ceLabelOf(message, channel.protocol) };
     if (channel.protocol === "kafka") variant.kafka = true;
     variants.set(key, variant);
     usedChannels.set(channel.id, channel);
@@ -270,8 +294,8 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
       if (carried.has(message.id)) continue;
       const profile = normalizeProfile(message.profile ?? UNCARRIED_PROFILE);
       const suffix = formatSuffix(profile);
-      const key = `${message.id}|${suffix}`;
-      variants.set(key, { key, message, profile, suffix, kafka: false });
+      const key = variantKey(message, profile, undefined);
+      variants.set(key, { key, message, profile, suffix, kafka: false, ceLabel: ceLabelOf(message, undefined) });
     }
     for (const trait of traitsById.values()) if (trait.kind === "OPERATION") usedOperationTraits.set(trait.id, trait);
   }
@@ -312,7 +336,7 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     [...variants.values()].map(
       (v): NameCandidate => ({
         key: v.key,
-        name: (variantCount.get(v.message.id) ?? 0) > 1 ? `${v.message.name}_${v.suffix}` : v.message.name,
+        name: (variantCount.get(v.message.id) ?? 0) > 1 ? `${v.message.name}_${v.suffix}${v.ceLabel ? `_${v.ceLabel}` : ""}` : v.message.name,
         owner: v.message.productSlug,
       }),
     ),
@@ -332,8 +356,10 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
 
   const channelKey = (id: string) => channelNames.names.get(id) as string;
   const messageKey = (variantKey: string) => messageNames.names.get(variantKey) as string;
-  const variantOn = (channel: ResolvedChannel, messageId: string) =>
-    `${messageId}|${formatSuffix(profileOn(channel, messagesById.get(messageId) as ResolvedMessage))}`;
+  const variantOn = (channel: ResolvedChannel, messageId: string) => {
+    const message = messagesById.get(messageId) as ResolvedMessage;
+    return variantKey(message, profileOn(channel, message), channel.protocol);
+  };
   const byName = <T>(entries: Array<[string, T]>) => entries.sort((a, b) => compareStrings(a[0], b[0]));
 
   // ── 3. components.messages ──
@@ -359,12 +385,37 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
         );
     });
 
-    let headers: JsonObject | undefined;
-    if (msg.headers) {
-      const h = headersSchema(msg.headers, jsonPointer(...base, "headers"));
-      diagnostics.push(...h.diagnostics);
-      headers = h.schema;
+    // Effective headers: every message trait's headers, then the message's own (design §2, §3).
+    const headersPointer = jsonPointer(...base, "headers");
+    const contributors: HeaderContributor[] = [];
+    for (const id of msg.traitRefs) {
+      const trait = traitOfKind(id, "MESSAGE");
+      if (!trait) continue;
+      const traitPointer = jsonPointer("components", "messageTraits", messageTraitNames.names.get(trait.id) as string, "headers");
+      let schema: JsonObject | undefined;
+      if (trait.headers) {
+        const h = headersSchema(trait.headers, traitPointer);
+        diagnostics.push(...h.diagnostics);
+        schema = h.schema;
+      } else if (isJsonObject(trait.spec.headers)) {
+        schema = rebaseLocalRefs(trait.spec.headers, traitPointer);
+      }
+      if (schema) contributors.push({ name: trait.name, schema, sources: trait.headerSources });
     }
+    if (msg.headers) {
+      const h = headersSchema(msg.headers, headersPointer);
+      diagnostics.push(...h.diagnostics);
+      if (h.schema) contributors.push({ name: "message", schema: h.schema });
+    }
+    const effective = effectiveHeaders({
+      contributors,
+      overrides: msg.headerSources,
+      protocol: variant.protocol ?? "",
+      cloudEventsDefaults: msg.cloudEventsDefaults,
+      pointer: headersPointer,
+    });
+    diagnostics.push(...effective.diagnostics);
+    const headers = effective.schema;
 
     const payloadSelection = selectArtifact(
       msg.payloads,
@@ -464,6 +515,14 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     }
     const h = headersSchema(trait.headers, jsonPointer("components", "messageTraits", name, "headers"));
     diagnostics.push(...h.diagnostics);
+    // Trait-level defaults only: payload and supplier expressions. CloudEvents names and values are per message and protocol.
+    if (h.schema && isJsonObject(h.schema.properties)) {
+      const props = h.schema.properties;
+      for (const [header, source] of Object.entries(trait.headerSources ?? {})) {
+        const def = Object.prototype.hasOwnProperty.call(props, header) ? props[header] : undefined;
+        if ((source.kind === "payload" || source.kind === "supplier") && isJsonObject(def)) setOwn(props, header, applySourceToProperty(def, source));
+      }
+    }
     const rest = Object.entries(traitSpec).filter(([k]) => k !== "headers");
     setOwn(
       componentMessageTraits,

@@ -21,6 +21,7 @@ describe("assembleAsyncApi3 — spec §6.2 worked example", () => {
     expect(Object.keys(at(document, "components", "messages", "OrderCreated") as object)).toEqual([
       "contentType",
       "traits",
+      "headers",
       "payload",
       "bindings",
     ]);
@@ -553,5 +554,42 @@ describe("message contentType follows the emitted format (R28)", () => {
       );
       expect(at(document, "components", "messages", "OrderCreated", "contentType")).toBe(expected);
     }
+  });
+});
+
+describe("assembleAsyncApi3 — effective headers", () => {
+  const ceTrait = {
+    id: "t-ce", name: "CloudEvents", kind: "MESSAGE" as const, ownerSlug: "checkout",
+    spec: { name: "ce-trait" },
+    headers: { format: "json-schema" as const, dialect: "draft-07" as const, schema: { type: "object", required: ["id"], properties: { id: { type: "string" }, tenantId: { type: "string" } } } },
+    headerSources: { id: { kind: "cloudevents" as const, attribute: "id" as const }, tenantId: { kind: "payload" as const, pointer: "/tenantId" } },
+  };
+  const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
+  const http = channel({ id: "ch-h", name: "orders-h", protocol: "http", profile: { format: "json-schema" } });
+
+  it("emits one variant per CloudEvents prefix, keeping trait refs and trait components free of CE values", () => {
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: [ceTrait.id], profile: { format: "json-schema" }, cloudEventsDefaults: { type: "t" } });
+    const { document } = assembleAsyncApi3(spec({
+      channels: [kafka, http],
+      messages: [m],
+      traits: [ceTrait],
+      operations: [
+        operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] }),
+        operation({ key: "h", channelRef: http.id, messageRefs: [m.id] }),
+      ],
+    }));
+    const messages = (at(document, "components", "messages") ?? {}) as Record<string, JsonObject>;
+    const headerNames = Object.values(messages).map((x) => Object.keys((x.headers as JsonObject).properties as object).sort());
+    expect(headerNames).toEqual(expect.arrayContaining([["ce_id", "tenantId"], ["ce-id", "tenantId"]]));
+    expect(Object.keys(messages)).toHaveLength(2);
+    for (const x of Object.values(messages)) {
+      expect(x.traits).toEqual([{ $ref: "#/components/messageTraits/CloudEvents" }]);
+      expect(((x.headers as JsonObject).properties as Record<string, JsonObject>).tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
+    }
+    const traitHeaders = at(document, "components", "messageTraits", "CloudEvents", "headers") as JsonObject;
+    const tp = traitHeaders.properties as Record<string, JsonObject>;
+    expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
+    expect(tp.id).toEqual({ type: "string" });
+    expect(JSON.stringify(traitHeaders)).not.toContain("x-header-sources");
   });
 });

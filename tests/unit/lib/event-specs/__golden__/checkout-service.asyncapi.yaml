@@ -28,6 +28,15 @@ components:
       contentType: avro/binary
       traits:
         - $ref: '#/components/messageTraits/CloudEvents'
+      headers:
+        type: object
+        properties:
+          ce_id:
+            type: string
+          ce_type:
+            type: string
+          ce_source:
+            type: string
       payload:
         schemaFormat: application/vnd.apache.avro+json;version=1.9.0
         schema:

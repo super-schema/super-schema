@@ -135,6 +135,15 @@
             "$ref": "#/components/messageTraits/CloudEvents"
           }
         ],
+        "headers": {
+          "title": "CloudEventsHeaders",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
         "payload": {
           "schemaFormat": "application/vnd.apache.avro+json;version=1.9.0",
           "schema": {
@@ -177,6 +186,15 @@
             "$ref": "#/components/messageTraits/CloudEvents"
           }
         ],
+        "headers": {
+          "title": "CloudEventsHeaders",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
         "payload": {
           "schemaFormat": "application/vnd.apache.avro+json;version=1.9.0",
           "schema": {

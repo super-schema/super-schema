@@ -100,7 +100,7 @@ export const fraudScorerSpec: ResolvedEventSpec = {
   components: {},
 };
 
-/** Spec §6.2 `checkout-service@2.0` YAML, verbatim. */
+/** Spec §6.2 `checkout-service@2.0` YAML; the message carries its effective headers (the trait's, flattened). */
 export const SPEC_6_2_CHECKOUT_YAML = `asyncapi: 3.0.0
 info:
   title: checkout-service
@@ -129,6 +129,9 @@ components:
       contentType: avro/binary
       traits:
         - $ref: '#/components/messageTraits/CloudEvents'
+      headers:
+        type: object
+        properties: { ce_id: {type: string}, ce_type: {type: string}, ce_source: {type: string} }
       payload:
         schemaFormat: application/vnd.apache.avro+json;version=1.9.0
         schema: { type: record, name: Order, namespace: acme.payments.checkout, fields: [] }
