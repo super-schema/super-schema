@@ -18,9 +18,9 @@ function setup(value?: HeaderSource, extra: { disabled?: boolean; payloadFields?
 const kind = () => screen.getByLabelText("tenant source") as HTMLSelectElement;
 
 describe("HeaderSourceSelect", () => {
-  it("offers the five kinds by their labels", () => {
+  it("offers the CloudEvents kind only for a header named like a CloudEvents attribute", () => {
     setup();
-    expect(Array.from(kind().options).map((o) => o.text)).toEqual(["Set by caller", "CloudEvents", "From payload", "Runtime supplier", "Fixed value"]);
+    expect(Array.from(kind().options).map((o) => o.text)).toEqual(["Set by caller", "From payload", "Runtime supplier", "Fixed value"]);
     expect(kind().value).toBe("caller");
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
   });
@@ -49,11 +49,25 @@ describe("HeaderSourceSelect", () => {
     expect(onChange).toHaveBeenCalledWith(undefined);
   });
 
-  it("emits a CloudEvents attribute, defaulting to the header's own name when it is one", () => {
+  it("offers CloudEvents for a CloudEvents attribute name and fixes the attribute to it, with no attribute picker", () => {
     const onChange = vi.fn();
     render(<HeaderSourceSelect header="type" value={undefined} payloadFields={[]} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText("type source"), { target: { value: "cloudevents" } });
+    const select = screen.getByLabelText("type source") as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.text)).toContain("CloudEvents");
+    fireEvent.change(select, { target: { value: "cloudevents" } });
     expect(onChange).toHaveBeenCalledWith({ kind: "cloudevents", attribute: "type" });
+    cleanup();
+    render(<HeaderSourceSelect header="type" value={{ kind: "cloudevents", attribute: "type" }} payloadFields={[]} onChange={onChange} />);
+    expect(screen.getByTestId("cloudevents-attribute")).toHaveTextContent("attribute type");
+    expect(screen.queryByLabelText("CloudEvents attribute")).not.toBeInTheDocument();
+  });
+
+  it("does not store a fixed value until one is typed", () => {
+    const { onChange } = setup();
+    fireEvent.change(kind(), { target: { value: "constant" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Fixed value"), { target: { value: "eu" } });
+    expect(onChange).toHaveBeenCalledWith({ kind: "constant", value: "eu" });
   });
 
   it("takes a free-text pointer without fields, and rejects an invalid one", () => {
@@ -83,8 +97,8 @@ describe("HeaderSourceSelect", () => {
   });
 
   it("is read-only when disabled", () => {
-    setup({ kind: "cloudevents", attribute: "id" }, { disabled: true });
+    setup({ kind: "constant", value: "x" }, { disabled: true });
     expect(kind()).toBeDisabled();
-    expect(screen.getByLabelText("CloudEvents attribute")).toBeDisabled();
+    expect(screen.getByLabelText("Fixed value")).toBeDisabled();
   });
 });

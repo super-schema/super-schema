@@ -39,7 +39,9 @@ it("shows a caller override as set by caller, and choosing a source replaces it"
   render(<MessageHeadersCard doc={doc} message={message} library={[]} payloadSchema={null} headersSchema={null} protocol="kafka" onChange={onChange} />);
   expect(screen.getByTestId("message-header-source-tenant")).toHaveTextContent("set by caller (this message)");
   fireEvent.change(screen.getByLabelText("tenant source"), { target: { value: "constant" } });
-  expect(onChange).toHaveBeenCalledWith({ tenant: { kind: "constant", value: "" } });
+  expect(onChange).not.toHaveBeenCalled(); // an empty fixed value is not stored
+  fireEvent.change(screen.getByLabelText("Fixed value"), { target: { value: "eu" } });
+  expect(onChange).toHaveBeenCalledWith({ tenant: { kind: "constant", value: "eu" } });
 });
 
 it("without a trait source, Set by caller removes the override and prunes overrides of headers that are gone", () => {

@@ -38,13 +38,15 @@ export function HeaderSourceSelect({ header, value, payloadFields, onChange, dis
   const [pending, setPending] = useState<Kind | null>(null);
   const [draft, setDraft] = useState("");
   const kind: Kind = pending ?? value?.kind ?? "caller";
+  // CloudEvents is offered for a CloudEvents attribute name, and kept while it is what is stored (so it can be changed away from).
+  const kinds = HEADER_SOURCE_KINDS.filter((k) => k.kind !== "cloudevents" || isAttribute(header) || kind === "cloudevents");
 
   function pick(next: Kind) {
     setDraft("");
     if (next === "caller") { setPending(null); return onChange(undefined); }
-    if (next === "cloudevents") { setPending(null); return onChange({ kind: "cloudevents", attribute: isAttribute(header) ? header : "id" }); }
-    if (next === "constant") { setPending(null); return onChange({ kind: "constant", value: "" }); }
-    setPending(next); // payload / supplier: wait for a valid value; what was stored stays until then
+    // The attribute IS the header's name: `isAttribute` is what makes the option available at all.
+    if (next === "cloudevents") { setPending(null); return isAttribute(header) ? onChange({ kind: "cloudevents", attribute: header }) : undefined; }
+    setPending(next); // payload / supplier / fixed value: wait for a valid value; what was stored stays until then
   }
 
   const pointer = value?.kind === "payload" ? value.pointer : "";
@@ -52,22 +54,19 @@ export function HeaderSourceSelect({ header, value, payloadFields, onChange, dis
   const supplier = value?.kind === "supplier" ? value.name : draft;
   const typedPointer = value?.kind === "payload" ? value.pointer : draft;
   const pointerInvalid = typedPointer !== "" && !POINTER.test(typedPointer);
+  const constantText = value?.kind === "constant" ? value.value : draft;
   const supplierInvalid = supplier !== "" && !SUPPLIER_NAME.test(supplier);
 
   return (
     <div className="flex min-w-0 flex-col gap-1" data-testid={`header-source-${header}`}>
       <div className="flex flex-wrap items-center gap-space-2">
         <NativeSelect aria-label={`${header} source`} className="w-44" value={kind} disabled={disabled} onChange={(e) => pick(e.target.value as Kind)}>
-          {HEADER_SOURCE_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
+          {kinds.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
         </NativeSelect>
         {kind === "cloudevents" && (
-          <NativeSelect
-            aria-label="CloudEvents attribute" className="w-44" disabled={disabled}
-            value={value?.kind === "cloudevents" ? value.attribute : "id"}
-            onChange={(e) => isAttribute(e.target.value) && onChange({ kind: "cloudevents", attribute: e.target.value })}
-          >
-            {CLOUDEVENTS_ATTRIBUTES.map((a) => <option key={a} value={a}>{a}</option>)}
-          </NativeSelect>
+          <span className="text-xs text-muted-foreground" data-testid="cloudevents-attribute">
+            attribute <code>{value?.kind === "cloudevents" ? value.attribute : header}</code>
+          </span>
         )}
         {kind === "payload" && (fields.length > 0 ? (
           <NativeSelect
@@ -94,7 +93,8 @@ export function HeaderSourceSelect({ header, value, payloadFields, onChange, dis
         {kind === "constant" && (
           <Input
             aria-label="Fixed value" className="w-56 text-xs" disabled={disabled}
-            value={value?.kind === "constant" ? value.value : ""} onChange={(e) => onChange({ kind: "constant", value: e.target.value })}
+            value={constantText}
+            onChange={(e) => { setDraft(e.target.value); onChange(e.target.value === "" ? undefined : { kind: "constant", value: e.target.value }); }}
           />
         )}
       </div>
