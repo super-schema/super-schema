@@ -201,6 +201,8 @@ export interface DeploymentWorkspace {
   productWorkflowsHref: string | null;
   /** Events only: tenant-enabled code generators the deployer may add to a Git PR. */
   codeGenerators?: CodegenGeneratorView[];
+  /** Events only: the latest deployable version sets a header value source (the Code generator fills those headers). */
+  hasHeaderSources?: boolean;
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */
   gitDestinations?: Record<string, Record<string, GitDestinationView>>;
   recorded: { target: string; environment: string; version: number; sourceVersion: number | null }[];

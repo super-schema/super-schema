@@ -221,9 +221,9 @@ describe("TraitEditor: a built-in set is read-only", () => {
     expect(screen.getByText("8 properties")).toBeDefined();
   });
 
-  it("has nothing to edit: no input, select, textarea or button inside the page content", () => {
+  it("has nothing to edit: no enabled input, select, textarea or button inside the page content (the value sources show disabled)", () => {
     render(<TraitEditor {...base} trait={builtIn} />);
-    expect(id("trait-editor-readonly").querySelectorAll("input, select, textarea, button")).toHaveLength(0);
+    expect(id("trait-editor-readonly").querySelectorAll("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)")).toHaveLength(0);
     expect(missing("trait-editor-form")).toBe(true);
     expect(missing("trait-editor-name")).toBe(true);
     expect(h.updateTraitAction).not.toHaveBeenCalled();

@@ -133,7 +133,7 @@ describe("MessagePropertiesCard: the properties where they are used", () => {
     const { probe } = await renderMessages();
     await addFromCard("message", "builtin-ce");
     const panel = screen.getByTestId("message-prop-panel-CloudEvents");
-    expect(Array.from(panel.querySelectorAll("input, select, textarea, button")).map((el) => el.getAttribute("aria-label"))).toEqual(["source value"]);
+    expect(Array.from(panel.querySelectorAll("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)")).map((el) => el.getAttribute("aria-label"))).toEqual(["source value"]);
     expect(probe.draft.dirty).toBe(true);
   });
 

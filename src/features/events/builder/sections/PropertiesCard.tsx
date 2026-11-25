@@ -35,6 +35,7 @@ import type { BuilderSection } from "../sections";
 import type { DraftState } from "../use-event-draft";
 import { cardTemplate, pickValue } from "./form-cards";
 import { PropertiesChooser } from "./PropertiesChooser";
+import { HeaderSourcesEditor } from "./HeaderSourcesEditor";
 import { LockedNote, PropertiesTable } from "./PropertiesTable";
 
 export interface PropertiesCardProps {
@@ -129,6 +130,7 @@ function LocalPanel({ draft, options, kind, trait, idPrefix, focusName, onFocuse
           onChange={(headers) => patchSpec((spec) => (headers === undefined ? omit(spec, "headers") : { ...spec, headers }))}
         />
       )}
+      {kind === "MESSAGE" && <HeaderSourcesEditor idPrefix={idPrefix} spec={trait.spec} onChange={(next) => patchSpec(() => next)} />}
       {onSectionChange && onSelectItem && (
         <Button
           type="button" size="sm" variant="ghost" data-testid={`${idPrefix}-more`}
@@ -279,6 +281,7 @@ export function PropertiesCard({ kind, draft, options, target, traitKeys, proble
                           values={option.spec && bundledMarker(option.spec) === CLOUDEVENTS_MARKER ? cloudEvents : undefined}
                           onValueChange={setCloudEventsValue}
                         />
+                        {option.spec && <HeaderSourcesEditor idPrefix={idPrefix} spec={option.spec} disabled />}
                       </>
                     ) : (
                       <>

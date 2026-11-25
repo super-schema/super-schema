@@ -12,6 +12,8 @@ import type { CodegenOptionField } from "@/lib/codegen/catalog";
 import type { CodegenSelection, DerivedPackages } from "@/lib/codegen/settings";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";
 
+/** Shown when the event sets any header value source. */
+export const HEADER_SOURCES_NOTE = "Only the Code generator fills headers from their value sources";
 type Value = string | boolean;
 const PROVENANCE = { enforced: "Enforced by tenant", tenant: "Tenant default", custom: "Custom", default: "Default", derived: "Derived" } as const;
 type Provenance = keyof typeof PROVENANCE;
@@ -29,7 +31,7 @@ function provenanceOf(g: CodegenGeneratorView, f: CodegenOptionField, chosen: Re
  * options a deployer changes are stored, so later tenant defaults still apply. A saved selection naming a generator that is
  * no longer offered is shown as removed and never sent again.
  */
-export function CodegenPicker({ generators, value, onChange, destination, configureHref, derivedPackages }: {
+export function CodegenPicker({ generators, value, onChange, destination, configureHref, derivedPackages, hasHeaderSources }: {
   generators: CodegenGeneratorView[];
   value: CodegenSelection;
   onChange: (value: CodegenSelection) => void;
@@ -38,6 +40,8 @@ export function CodegenPicker({ generators, value, onChange, destination, config
   configureHref?: string | null;
   /** Packages that empty package options resolve to (shown as placeholders). */
   derivedPackages?: DerivedPackages;
+  /** The event sets header value sources: says which generator fills them. */
+  hasHeaderSources?: boolean;
 }) {
   const offered = new Map(generators.map((g) => [g.id, g]));
   const current = value.filter((s) => offered.has(s.generatorId));
@@ -56,6 +60,7 @@ export function CodegenPicker({ generators, value, onChange, destination, config
   return <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4" data-testid="codegen-picker">
     <legend className="px-1 text-sm font-medium">Generated code</legend>
     <p className="text-xs text-muted-foreground">{current.length ? `${current.length} selected · goes to ${destination ? `${destination}/` : ""}generated/` : "None selected · the PR carries the schema files only"}</p>
+    {hasHeaderSources && <p data-testid="codegen-header-sources-note" className="text-xs text-muted-foreground">{HEADER_SOURCES_NOTE}</p>}
     {stale.length > 0 && <div className="flex flex-wrap gap-2">{stale.map((s) => <Badge key={s.generatorId} variant="warning">{s.generatorId} — disabled by tenant settings</Badge>)}</div>}
     {!generators.length ? <p className="text-sm text-muted-foreground">No code generators are enabled for this tenant.{configureHref && <> <Link href={configureHref} className="text-primary underline">Code generation settings</Link></>}</p>
       : <div className={cn("grid min-w-0 gap-3", languages.length > 1 && "md:grid-cols-2")}>{languages.map((language) => <div key={language} role="group" aria-label={language} className="flex min-w-0 flex-col gap-2 rounded-md border border-border p-3">

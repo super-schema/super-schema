@@ -8,6 +8,8 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { sourceFromExpression } from "@/lib/event-specs/effective-headers";
+import { describeHeaderSource } from "@/lib/events/header-sources";
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -84,6 +86,8 @@ function jsonSchemaFacts(p: Json): string[] {
   if (p.minItems !== undefined || p.maxItems !== undefined) f.push(`items ${p.minItems ?? 0}–${p.maxItems ?? "∞"}`);
   if (str(p.pattern)) f.push(`pattern ${p.pattern}`);
   if (p.default !== undefined) f.push(`default ${show(p.default)}`);
+  // A header's value source (emitted by the header value sources): `$message.payload#/id`, `$cloudEventsIdSupplier`, `$tenantSupplier`.
+  if (str(p["x-runtime-expression"])) { const source = sourceFromExpression(p["x-runtime-expression"] as string); f.push(`from ${source ? describeHeaderSource(source) : p["x-runtime-expression"]}`); }
   const example = Array.isArray(p.examples) ? p.examples[0] : p.example;
   if (example !== undefined) f.push(`e.g. ${show(example)}`);
   return f;

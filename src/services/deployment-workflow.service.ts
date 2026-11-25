@@ -40,6 +40,7 @@ import type { SchemaVersionsMap } from "@/types/schema-version";
 import { freezeEventArtifact, deployableEventVersions, eventLayoutContext, eventRegistryPlan } from "./events/event-deployment-artifact";
 import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
+import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
 
 const secretField = "DeploymentConnection.credentials" as const;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -117,13 +118,15 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
   const entity = await subjectFor(subject, ctx, "deploy.read");
   const entityId = entity.id;
   const isEvent = entity.subjectKind === "event";
-  const [connections, workflows, runs, records, eventVersions, eventRecords] = await Promise.all([
+  const [connections, workflows, runs, records, eventVersions, eventRecords, latestEventSpec] = await Promise.all([
     prisma.deploymentConnection.findMany({ where: { tenantId: entity.tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
     prisma.deploymentWorkflow.findMany({ where: { tenantId: entity.tenantId, ...workflowWhere(entity) }, orderBy: { name: "asc" } }),
     prisma.deploymentRun.findMany({ where: { tenantId: entity.tenantId, ...subjectWhere(entity) }, select: RUN_VIEW_SELECT, orderBy: { createdAt: "desc" }, take: 50 }),
     isEvent ? [] : prisma.deploymentRecord.findMany({ where: { target: { startsWith: `${entityId}:` } } }),
     isEvent ? deployableEventVersions(entityId, ctx) : [],
     isEvent ? prisma.eventDeploymentRecord.findMany({ where: { eventSpecId: entityId }, include: { version: { select: { sequence: true } } } }) : [],
+    // The Code generator fills headers from their value sources: the picker says so when the event has any.
+    isEvent ? prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entityId, stage: { in: ["RELEASED", "SNAPSHOT"] } }, orderBy: { sequence: "desc" }, select: { resolvedSpec: true } }) : null,
   ]);
   const versions: SchemaVersionsMap = isEvent ? {} : await loadSchemaVersions(prisma, entityId);
   const legacyGit = ctxCan(ctx, "git.manage") ? (await prisma.gitConfig.findMany({ select: { id: true } })).map((c, i) => ({ id: c.id, name: `Legacy Git configuration ${i + 1}` })) : [];
@@ -137,7 +140,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     recorded: isEvent ? eventRecords.map((r) => ({ target: "asyncapi", environment: r.environment, version: r.version.sequence, sourceVersion: null })) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
     gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
     formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])) }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
-    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators) } : {}),
+    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators), hasHeaderSources: resolvedSpecHasHeaderSources(latestEventSpec?.resolvedSpec) } : {}),
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }
 

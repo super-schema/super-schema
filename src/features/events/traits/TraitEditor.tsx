@@ -31,7 +31,9 @@ import {
   BUILT_IN_BADGE, BUILT_IN_NOTE, builtInExplanation, propertiesName, propertiesNameLower, propertiesTitle, propertyCountText, TRAIT_BADGE,
 } from "@/features/events/builder/labels";
 import { bindingCount, cardTemplate, pickValue, setFieldCount } from "@/features/events/builder/sections/form-cards";
+import { HeaderSourcesEditor } from "@/features/events/builder/sections/HeaderSourcesEditor";
 import { LockedNote, PropertiesTable } from "@/features/events/builder/sections/PropertiesTable";
+import { HEADER_SOURCES_KEY } from "@/lib/events/header-sources";
 import { pinnedHeaders } from "@/features/events/builder/traits";
 import { BindingsForm, TemplateForm } from "@/features/events/builder/template";
 import { isEmptyValue, setField } from "@/features/events/builder/template/value";
@@ -69,7 +71,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
   const template = kind === "MESSAGE" ? TEMPLATES.messageTrait : TEMPLATES.operationTrait;
   const primary: readonly string[] = PRIMARY_KEYS[kind];
   const more: readonly string[] = MORE_KEYS[kind];
-  const known = useMemo(() => new Set<string>([...primary, ...more, "bindings", "headers"]), [primary, more]);
+  const known = useMemo(() => new Set<string>([...primary, ...more, "bindings", "headers", HEADER_SOURCES_KEY]), [primary, more]);
   const unknownKeys = Object.keys(spec).filter((k) => !known.has(k));
   const moreCount = setFieldCount(template, more, spec) + (bindingCount(spec.bindings) > 0 ? 1 : 0);
   const pinned = pinnedHeaders(trait.headers, entityOptions);
@@ -155,6 +157,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
                 Properties <span className="text-body-small font-normal text-muted-foreground">{propertyCountText(count)}</span>
               </h2>
               <PropertiesTable idPrefix="trait-editor-props" headers={spec.headers} readOnly />
+              <HeaderSourcesEditor idPrefix="trait-editor-props" spec={spec} disabled />
             </section>
           )}
         </div>
@@ -172,6 +175,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
                 idPrefix="trait-editor-props" headers={spec.headers} pinned={pinned}
                 onChange={(headers) => setSpec((s) => (headers === undefined ? omit(s, "headers") : { ...s, headers }))}
               />
+              <HeaderSourcesEditor idPrefix="trait-editor-props" spec={spec} onChange={setSpec} />
             </section>
           )}
 

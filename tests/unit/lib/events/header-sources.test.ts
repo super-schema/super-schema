@@ -1,6 +1,6 @@
 // tests/unit/lib/events/header-sources.test.ts
 import { describe, expect, it } from "vitest";
-import { describeHeaderSource, readHeaderSources, splitHeaderSources } from "@/lib/events/header-sources";
+import { describeHeaderSource, readHeaderSources, resolvedSpecHasHeaderSources, splitHeaderSources } from "@/lib/events/header-sources";
 
 describe("readHeaderSources", () => {
   it("accepts every source kind", () => {
@@ -73,5 +73,15 @@ describe("describeHeaderSource", () => {
     expect(describeHeaderSource({ kind: "supplier", name: "trace" })).toBe("supplier trace");
     expect(describeHeaderSource({ kind: "constant", value: "1.0" })).toBe('constant "1.0"');
     expect(describeHeaderSource({ kind: "caller" })).toBe("caller");
+  });
+});
+
+describe("resolvedSpecHasHeaderSources", () => {
+  it("finds a message override or a trait source, and tolerates any shape", () => {
+    expect(resolvedSpecHasHeaderSources({ messages: [{ headerSources: { a: { kind: "supplier", name: "s" } } }], traits: [] })).toBe(true);
+    expect(resolvedSpecHasHeaderSources({ messages: [{}], traits: [{ headerSources: { id: { kind: "cloudevents", attribute: "id" } } }] })).toBe(true);
+    expect(resolvedSpecHasHeaderSources({ messages: [{ headerSources: {} }], traits: [{}] })).toBe(false);
+    expect(resolvedSpecHasHeaderSources(null)).toBe(false);
+    expect(resolvedSpecHasHeaderSources({ messages: "x" })).toBe(false);
   });
 });

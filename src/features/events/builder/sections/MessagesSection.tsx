@@ -25,6 +25,7 @@ import {
   allMessageKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
+import { MessageHeadersCard } from "./MessageHeadersCard";
 import { MessagePropertiesCard } from "./MessagePropertiesCard";
 import { ItemTabs } from "./ItemTabs";
 import { duplicateMessage, removeMessageAt } from "./message-actions";
@@ -58,7 +59,7 @@ const MORE_KEYS = ["deprecated"] as const;
 /** Which part of the message each pane draws, for showing the pane that holds a problem. */
 const CARD_POINTERS: Record<string, readonly string[]> = {
   payload: ["payload", "representation"],
-  headers: ["headers"],
+  headers: ["headers", "headerSources"],
   key: ["keyPin"],
   properties: ["traitKeys"],
   details: DETAILS_KEYS,
@@ -205,8 +206,10 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
   // arrowing through the strip would otherwise queue one per tab. The examples were asked for by opening them: no wait there.
   const examplesShown = pane.active === "examples" && (message.examples?.length ?? 0) > 0;
   const previewDue = useAfterDelay(pane.active === "payload", PREVIEW_DELAY_MS);
-  const payloadSchema = usePinJsonSchemaState(draft.productId, message.payload, examplesShown || previewDue);
-  const headersSchema = usePinJsonSchemaState(draft.productId, message.headers, examplesShown);
+  // The Headers pane lists the effective headers and offers the payload's fields as value sources: it needs both schemas too.
+  const headersShown = pane.active === "headers";
+  const payloadSchema = usePinJsonSchemaState(draft.productId, message.payload, examplesShown || previewDue || headersShown);
+  const headersSchema = usePinJsonSchemaState(draft.productId, message.headers, examplesShown || headersShown);
   const exampleContext = useMemo<TemplateFormContext>(
     () => ({
       ...context,
@@ -238,6 +241,15 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
       const next = { ...m };
       if (pin) next[field] = pin;
       else delete next[field];
+      return next;
+    });
+  }
+
+  function setHeaderSources(sources: DocMessage["headerSources"]) {
+    patch((m) => {
+      const next = { ...m };
+      if (sources) next.headerSources = sources;
+      else delete next.headerSources;
       return next;
     });
   }
@@ -372,9 +384,17 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
       ),
     },
     {
-      id: "headers", title: "Headers", count: message.headers ? 1 : 0,
-      body: <PinField id="headers" label="Headers" optional entities={options.entityOptions} scope={options.scope}
-        error={errorAt("/headers")} value={message.headers ?? null} onChange={(pin) => setOptionalPin("headers", pin)} />,
+      id: "headers", title: "Headers", count: (message.headers ? 1 : 0) + Object.keys(message.headerSources ?? {}).length,
+      body: (
+        <>
+          <PinField id="headers" label="Headers" optional entities={options.entityOptions} scope={options.scope}
+            error={errorAt("/headers")} value={message.headers ?? null} onChange={(pin) => setOptionalPin("headers", pin)} />
+          <MessageHeadersCard
+            doc={doc} message={message} library={options.libraryTraits} payloadSchema={payloadSchema.schema as JsonObject | null}
+            headersSchema={headersSchema.schema as JsonObject | null} protocol={carrier?.protocol ?? ""} onChange={setHeaderSources}
+          />
+        </>
+      ),
     },
     {
       id: "key", title: "Message key", count: message.keyPin ? 1 : 0,

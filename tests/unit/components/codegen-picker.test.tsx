@@ -97,3 +97,10 @@ it("lets a deployer untick a selected generator that is not installed on this se
   fireEvent.click(box);
   expect(onChange).toHaveBeenLastCalledWith([]);
 });
+
+it("says which generator fills header value sources, only when the event has any", () => {
+  const { rerender } = render(<CodegenPicker generators={[zen]} value={[]} onChange={vi.fn()} />);
+  expect(screen.queryByText("Only the Code generator fills headers from their value sources")).not.toBeInTheDocument();
+  rerender(<CodegenPicker generators={[zen]} value={[]} hasHeaderSources onChange={vi.fn()} />);
+  expect(screen.getByText("Only the Code generator fills headers from their value sources")).toBeInTheDocument();
+});
