@@ -232,7 +232,7 @@ describe("loadEventPage — library traits", () => {
   it("offers the tenant-level and the event's own domain's traits, message and operation alike, with kind and level", async () => {
     const data = (await route(mine.id))!;
     // a trait with no stored spec carries an empty definition: no properties, not built in
-    const plain = { spec: {}, bundled: false, properties: [] };
+    const plain = { spec: {}, bundled: false, properties: [], headersPinned: false };
     expect(data.libraryTraits).toContainEqual({ id: libraryTraits.tenantMessage.id, name: libraryTraits.tenantMessage.name, kind: "MESSAGE", level: "Enterprise", ...plain });
     expect(data.libraryTraits).toContainEqual({ id: libraryTraits.tenantOperation.id, name: libraryTraits.tenantOperation.name, kind: "OPERATION", level: "Enterprise", ...plain });
     expect(data.libraryTraits).toContainEqual({

@@ -115,7 +115,10 @@ describe("emitting a document that uses library traits with inline message prope
     expect(errorsOf(out.diagnostics)).toEqual([]);
     const traits = traitsOf(out.document);
     expect(traits[cloudEvents.name].headers).toEqual(def("CloudEvents").spec.headers);
-    expect(traits[traceContext.name].headers).toEqual(def("TraceContext").spec.headers);
+    // the trait's own supplier source is stamped on its component; the rest is the definition as authored
+    const trace = structuredClone(def("TraceContext").spec.headers) as { properties: Record<string, JsonObject> };
+    trace.properties.traceparent["x-runtime-expression"] = "$tracingIdSupplier";
+    expect(traits[traceContext.name].headers).toEqual(trace);
     expect(traits[cloudEvents.name]).toMatchObject({ summary: def("CloudEvents").spec.summary });
     expect(traits[cloudEvents.name]).not.toHaveProperty("x-bundled"); // bookkeeping stays in storage, never in the emitted document
     const message = ((out.document?.components as JsonObject).messages as Record<string, JsonObject>)["order-created"];
