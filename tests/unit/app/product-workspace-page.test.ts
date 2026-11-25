@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   entityFindMany: vi.fn(),
   fieldGroupBy: vi.fn(),
   empty: vi.fn(),
+  tenantFindUnique: vi.fn(),
+  productFindUnique: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`redirect:${url}`);
   }),
@@ -26,6 +28,9 @@ vi.mock("@/lib/db", () => ({
     customScalar: { findMany: mocks.empty },
     unionType: { findMany: mocks.empty },
     serviceDefinition: { findMany: mocks.empty },
+    // Event authoring settings (tenant) and the product's effective compatibility policy (product, with its domain and tenant levels).
+    tenant: { findUnique: mocks.tenantFindUnique },
+    product: { findUnique: mocks.productFindUnique },
   },
 }));
 vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: mocks.getActiveTenantId, requireActiveTenantId: mocks.getActiveTenantId, NO_ACCESS_PATH: "/no-access" }));
@@ -75,6 +80,8 @@ beforeEach(() => {
   mocks.getActiveTenantId.mockResolvedValue("tenant-1");
   mocks.domainFindFirst.mockResolvedValue(DOMAIN);
   mocks.empty.mockResolvedValue([]);
+  mocks.tenantFindUnique.mockResolvedValue({ eventAuthoring: null });
+  mocks.productFindUnique.mockResolvedValue({ compatibilityMode: null, domain: { policyTemplate: null, tenant: { schemaPolicy: null } } });
   mocks.entityFindMany.mockResolvedValue([entityRow("e1", 4), entityRow("e2", 0)]);
   mocks.fieldGroupBy.mockResolvedValue([
     { entityId: "e1", classification: "PII", _count: 2 },
