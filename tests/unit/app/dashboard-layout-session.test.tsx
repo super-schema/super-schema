@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NoTenantAccess } from "@/lib/access/no-tenant-access";
 import { assign, globalAdmin, principalOf, roleless, signInAs, signedOut, tenantMember } from "../../helpers/access-mocks";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), redirect: vi.fn(), activeTenant: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), redirect: vi.fn(), activeTenant: vi.fn(), storage: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/access/principal", async () => (await import("../../helpers/access-mocks")).principalModule);
 vi.mock("next/navigation", () => ({
@@ -23,6 +23,9 @@ vi.mock("@/lib/active-tenant", async () => {
   const { NO_ACCESS_PATH, isNoTenantAccess } = await import("@/lib/access/no-tenant-access");
   return { getActiveTenantId: mocks.activeTenant, NO_ACCESS_PATH, isNoTenantAccess };
 });
+// The layout reads the tenant's content storage (database or git) to decide on the GitOps banner; no database is reached here.
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/lib/gitops/tenant-mode", () => ({ tenantContentStorage: mocks.storage }));
 vi.mock("@/components/layout/DashboardClientShell", () => ({ DashboardClientShell: () => null }));
 
 import DashboardLayout from "@/app/(dashboard)/layout";
@@ -33,6 +36,7 @@ const adminAreaOf = async () => (await DashboardLayout({ children: "page" })).pr
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.activeTenant.mockResolvedValue("tenant-1");
+  mocks.storage.mockResolvedValue("database");
   signInAs(globalAdmin());
 });
 
