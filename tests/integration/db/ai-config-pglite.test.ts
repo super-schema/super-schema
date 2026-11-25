@@ -12,7 +12,7 @@ describe("ai_config (Admin > AI settings) on PGlite", () => {
       expect(applied).toContain(MIGRATION);
 
       const columns = await db.query<{ column_name: string }>(`select column_name from information_schema.columns where table_name = 'ai_config' order by column_name`);
-      expect(columns.rows.map((c) => c.column_name)).toEqual(["baseUrl", "id", "model", "provider", "updatedAt", "updatedBy"]);
+      expect(columns.rows.map((c) => c.column_name)).toEqual(["baseUrl", "credentials", "id", "model", "provider", "updatedAt", "updatedBy"]);
 
       await db.exec(`INSERT INTO "ai_config" ("id","updatedAt") VALUES ('default', CURRENT_TIMESTAMP)`);
       expect((await db.query(`SELECT "provider", "baseUrl", "model", "updatedBy" FROM "ai_config" WHERE "id" = 'default'`)).rows).toEqual([
