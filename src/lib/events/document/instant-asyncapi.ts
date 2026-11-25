@@ -15,6 +15,7 @@ import { validateAsyncApi3Structure } from "@/lib/event-specs/validator";
 import type { EntityPin, FrozenTrait } from "@/lib/events/types";
 import { parseEventDocument } from "./parse";
 import type { EntityFormats } from "./representation";
+import type { CloudEventsContext } from "@/lib/event-specs/cloudevents";
 import { planDocumentArtifacts, resolveDocument, type MessageArtifacts } from "./resolve";
 import { isLibraryTrait, type DocumentProblem, type EventDocument } from "./types";
 
@@ -65,6 +66,8 @@ export interface InstantAsyncApiOptions {
    * panel's document like from every emitted one (R10). Default: none.
    */
   internalKeys?: ReadonlySet<string>;
+  /** Where the event lives, when the caller knows: its messages then carry the CloudEvents values derived from it. Default: none. */
+  cloudEvents?: CloudEventsContext;
 }
 
 /** The builder's library options as the map `buildInstantAsyncApi` takes; an option that carries no `spec` is left out (it stays a stub). */
@@ -216,7 +219,7 @@ function build(raw: EventDocument, opts: InstantAsyncApiOptions): InstantAsyncAp
     doc, productSlug: opts.productSlug, version: INSTANT_VERSION,
     artifacts, localTraitHeaders, libraryTraits, libraryTraitHeaders: new Map(), external: new Map(),
     // The Code panel shows everything the user has defined so far, not only what an operation reaches.
-    entityFormats, emitAll: true, emitChannelServers: true,
+    entityFormats, emitAll: true, emitChannelServers: true, cloudEvents: opts.cloudEvents,
   });
   if (!resolved.success) {
     return failed([...omitted, ...problemsOf(resolved.error.details).map((p) => diagnostic("error", "UNRESOLVED_REFERENCE", p.message, p.pointer))]);

@@ -1,6 +1,7 @@
 import type { ResolvedTrait, SchemaArtifact, TraitKind } from "@/lib/event-specs/types";
 import type { ArtifactSubject } from "@/services/events/artifact-renderer";
 import { BUNDLED_MARKER_KEY } from "./bundled-traits";
+import { splitHeaderSources } from "./header-sources";
 import { isJsonObject } from "./inputs";
 import type { FrozenTrait } from "./types";
 
@@ -43,9 +44,13 @@ export function traitHeadersSubject(t: FrozenTrait, tenantId: string): ArtifactS
 export function toResolvedTrait(t: FrozenTrait, headers?: SchemaArtifact): ResolvedTrait {
   // `x-bundled` marks a built-in trait inside Super Schema (read-only in the UI and services). It is bookkeeping, not part of the
   // AsyncAPI the user hands to other teams, so it never reaches the emitted document.
-  const spec = { ...t.spec };
-  delete spec[BUNDLED_MARKER_KEY];
+  const bare = { ...t.spec };
+  delete bare[BUNDLED_MARKER_KEY];
+  // `x-header-sources` is bookkeeping too: the assembler reads it as `headerSources`, it never reaches the emitted trait. Parse
+  // already reported a malformed value, so the problems are not repeated here.
+  const { spec, sources } = splitHeaderSources(bare, "");
   const resolved: ResolvedTrait = { id: t.id, name: t.name, kind: t.kind, ownerSlug: t.ownerSlug, spec };
+  if (Object.keys(sources).length > 0) resolved.headerSources = sources;
   if (headers) resolved.headers = headers;
   return resolved;
 }

@@ -32,5 +32,6 @@ export function snapshotOf(document: EventDocument): EventSnapshot {
     external: new Map(),
     externalMajors: {},
     entityFormats: new Map(),
+    cloudEvents: { tenantSlug: "acme", domainSlug: "payments", productSlug: "checkout", payloadLinks: new Map() },
   };
 }

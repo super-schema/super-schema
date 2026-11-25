@@ -2,6 +2,7 @@
 // DB half and render half of a self-contained event's emission (spec 2026-10-15-events-self-contained-design §7), for document v2.
 // `loadEventSnapshot` reads, `resolveEventSnapshot` renders and resolves. Nothing is written.
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { CloudEventsContext } from "@/lib/event-specs/cloudevents";
 import { diagnostic } from "@/lib/event-specs/diagnostics";
 import type { Diagnostic, PayloadFormat, ResolvedChannel, ResolvedMessage, ResolvedEventSpec, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
 import { toFrozenTrait, traitHeadersSubject } from "@/lib/events/catalog-mapping";
@@ -10,6 +11,9 @@ import { parseEventDocument } from "@/lib/events/document/parse";
 import { entitySourceFormat } from "@/lib/events/document/representation";
 import { planDocumentArtifacts, resolveDocument, type ExternalItems, type MessageArtifacts } from "@/lib/events/document/resolve";
 import { isLibraryTrait, type DocExternalRef, type DocumentProblem, type EventDocument } from "@/lib/events/document/types";
+import { normalizeEventAuthoring } from "@/lib/events/authoring";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
+import { assetHref } from "@/lib/navigation/asset-href";
 import { referenceableItems } from "@/lib/events/external-refs";
 import { isJsonObject } from "@/lib/events/inputs";
 import { RUNS_PER_PRINCIPAL } from "@/lib/emission/emission-admission";
@@ -52,6 +56,8 @@ export interface EventSnapshot {
    * follows. Only entities of the event's tenant, and only those that record a usable format (Avro / JSON Schema / Protobuf).
    */
   entityFormats: Map<string, PayloadFormat>;
+  /** Where the event lives and where each message's pinned payload is linked: the input of the CloudEvents defaults. */
+  cloudEvents: CloudEventsContext;
 }
 
 /** A stored version as publish reads it: its number, what the next save compares with, and when it was last written. */
@@ -66,7 +72,7 @@ export interface StoredEventVersion {
 
 const EVENT_SELECT = {
   id: true, name: true, specType: true, document: true, tenantId: true, domainId: true, productId: true,
-  product: { select: { slug: true } },
+  product: { select: { slug: true } }, domain: { select: { slug: true } }, tenant: { select: { slug: true, eventAuthoring: true } },
 } satisfies Prisma.EventSpecSelect;
 
 const STORED_VERSION_SELECT = {
@@ -106,7 +112,7 @@ function externalItems(ref: DocExternalRef, resolvedSpec: unknown): ExternalItem
  */
 export async function loadEventSnapshot(db: Db, eventId: string, override?: EventDocument): Promise<Result<EventSnapshot>> {
   const row = await db.eventSpec.findUnique({ where: { id: eventId }, select: EVENT_SELECT });
-  if (!row || !row.domainId || !row.productId || !row.product) return err({ code: "NOT_FOUND", message: `Event "${eventId}" not found` });
+  if (!row || !row.domainId || !row.productId || !row.product || !row.domain) return err({ code: "NOT_FOUND", message: `Event "${eventId}" not found` });
 
   let document: EventDocument;
   if (override) document = override;
@@ -118,7 +124,8 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
 
   const refs = collectDocumentRefs(document);
   const payloadEntityIds = [...new Set(document.messages.map((m) => m.payload.entityId).filter((id) => id !== ""))];
-  const [latestRelease, openSnapshot, traitRows, versionRows, entityRows] = await Promise.all([
+  const payloadVersionIds = [...new Set(document.messages.flatMap((m) => (m.payload.entityVersionId ? [m.payload.entityVersionId] : [])))];
+  const [latestRelease, openSnapshot, traitRows, versionRows, entityRows, payloadVersionRows] = await Promise.all([
     db.eventSpecVersion.findFirst({
       where: { eventSpecId: eventId, stage: "RELEASED" },
       orderBy: [{ major: "desc" }, { minor: "desc" }, { patch: "desc" }],
@@ -133,7 +140,11 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
       : [],
     // Only the metadata of the event's own tenant's payload entities: another tenant's entity never says how a message renders.
     payloadEntityIds.length > 0
-      ? db.entity.findMany({ where: { id: { in: payloadEntityIds }, tenantId: row.tenantId }, select: { id: true, metadata: true } })
+      ? db.entity.findMany({ where: { id: { in: payloadEntityIds }, tenantId: row.tenantId }, select: { id: true, slug: true, metadata: true, domain: { select: { slug: true } }, product: { select: { slug: true } } } })
+      : [],
+    // The labels of the pinned payload versions (`dataschema` names the version), read through their entity's tenant.
+    payloadVersionIds.length > 0
+      ? db.entityVersion.findMany({ where: { id: { in: payloadVersionIds }, entity: { tenantId: row.tenantId } }, select: { id: true, major: true, minor: true, patch: true, stage: true } })
       : [],
   ]);
 
@@ -142,6 +153,18 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
     const format = entitySourceFormat(entity.metadata);
     if (format) entityFormats.set(entity.id, format);
   }
+
+  const versionLabels = new Map(payloadVersionRows.map((v) => [v.id, formatVersionLabel(v, v.stage)]));
+  const entityHrefs = new Map(entityRows.map((e) => [e.id, assetHref({ kind: "entity", slug: e.slug, domainSlug: e.domain?.slug ?? null, productSlug: e.product?.slug ?? null })]));
+  const payloadLinks = new Map<string, { href: string; versionLabel: string | null }>();
+  for (const m of document.messages) {
+    const href = entityHrefs.get(m.payload.entityId);
+    if (href) payloadLinks.set(m.key, { href, versionLabel: (m.payload.entityVersionId && versionLabels.get(m.payload.entityVersionId)) || null });
+  }
+  const cloudEvents: CloudEventsContext = {
+    tenantSlug: row.tenant.slug, domainSlug: row.domain.slug, productSlug: row.product.slug,
+    schemaBasePath: normalizeEventAuthoring(row.tenant.eventAuthoring).schemaBasePath, payloadLinks,
+  };
 
   const traitById = new Map(traitRows.map((t) => [t.id, toFrozenTrait(t)]));
   const libraryTraits = new Map<string, FrozenTrait>();
@@ -172,6 +195,7 @@ export async function loadEventSnapshot(db: Db, eventId: string, override?: Even
     external,
     externalMajors,
     entityFormats,
+    cloudEvents,
   });
 }
 
@@ -397,7 +421,7 @@ export async function resolveEventSnapshot(
     doc, productSlug: snapshot.event.productSlug, version,
     artifacts, localTraitHeaders, libraryTraits: snapshot.libraryTraits, libraryTraitHeaders, external: snapshot.external,
     // The emission shows everything the user defined, not only what an operation reaches; Auto follows the entities' recorded formats.
-    entityFormats: snapshot.entityFormats, emitAll: true, emitChannelServers: true,
+    entityFormats: snapshot.entityFormats, emitAll: true, emitChannelServers: true, cloudEvents: snapshot.cloudEvents,
   });
   if (!resolved.success) return { resolved: null, diagnostics: [...diagnostics, ...problemDiagnostics(resolved.error)] };
   return { resolved: resolved.data, diagnostics };

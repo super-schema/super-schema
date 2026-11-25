@@ -8,7 +8,9 @@ import type {
   ResolvedTrait, SchemaArtifact, TraitKind,
 } from "@/lib/event-specs/types";
 import { sameProfile } from "@/lib/event-specs/schema-format";
+import { cloudEventsDefaults, type CloudEventsContext } from "@/lib/event-specs/cloudevents";
 import { toResolvedTrait } from "@/lib/events/catalog-mapping";
+import { splitHeaderSources } from "@/lib/events/header-sources";
 import type { FrozenTrait } from "@/lib/events/types";
 import { createRepresentations, type EntityFormats, type RepresentationEngine } from "./representation";
 import {
@@ -45,6 +47,8 @@ export interface ResolveDocumentInput {
    * (`planDocumentArtifacts(doc, entityFormats, { emitAll: true })` plans for it).
    */
   emitAll?: boolean;
+  /** Where the event lives and where its payloads are linked: each local message then carries the CloudEvents values derived from it. */
+  cloudEvents?: CloudEventsContext;
 }
 
 type FormatPlan = { payloadFormats: PayloadFormat[]; keyFormats: PayloadFormat[] };
@@ -138,7 +142,9 @@ function toLocalChannel(c: DocChannel, productSlug: string, engine: Representati
   });
 }
 
-const toLocalMessage = (m: DocMessage, productSlug: string, artifacts: MessageArtifacts, profile: FormatProfile | undefined): ResolvedMessage => compact<ResolvedMessage>({
+const toLocalMessage = (
+  m: DocMessage, productSlug: string, artifacts: MessageArtifacts, profile: FormatProfile | undefined, defaults: ResolvedMessage["cloudEventsDefaults"],
+): ResolvedMessage => compact<ResolvedMessage>({
   id: m.key, name: m.key, productSlug, messageName: m.name,
   title: m.title, summary: m.summary, description: m.description, contentType: m.contentType,
   correlationId: clone(m.correlationId), tags: clone(m.tags), externalDocs: clone(m.externalDocs), deprecated: m.deprecated, bindings: clone(m.bindings), examples: clone(m.examples),
@@ -146,6 +152,8 @@ const toLocalMessage = (m: DocMessage, productSlug: string, artifacts: MessageAr
   payloads: [...artifacts.payloads], headers: artifacts.headers,
   keys: artifacts.keys.length > 0 ? [...artifacts.keys] : undefined,
   profile,
+  headerSources: m.headerSources && Object.keys(m.headerSources).length > 0 ? clone(m.headerSources) : undefined,
+  cloudEventsDefaults: defaults,
   extensions: clone(m.extensions),
 });
 
@@ -196,7 +204,11 @@ export function resolveDocument(input: ResolveDocumentInput): Result<ResolvedEve
     if (resolvedTraits.has(t.key)) return;
     if (!isLibraryTrait(t)) {
       const headers = input.localTraitHeaders.get(t.key);
-      resolvedTraits.set(t.key, compact<ResolvedTrait>({ id: t.key, name: t.key, kind: t.kind, ownerSlug: productSlug, spec: clone(t.spec), headers: clone(headers) }));
+      const { spec, sources } = splitHeaderSources(clone(t.spec), `/traits/${i}/spec`);
+      resolvedTraits.set(t.key, compact<ResolvedTrait>({
+        id: t.key, name: t.key, kind: t.kind, ownerSlug: productSlug, spec, headers: clone(headers),
+        headerSources: Object.keys(sources).length > 0 ? sources : undefined,
+      }));
       return;
     }
     const pointer = `/traits/${i}/libraryTraitId`;
@@ -267,7 +279,10 @@ export function resolveDocument(input: ResolveDocumentInput): Result<ResolvedEve
       const at = `/messages/${local.index}`;
       const artifacts = input.artifacts.get(key);
       if (!artifacts || artifacts.payloads.length === 0) problem(at, `Message "${key}" has no rendered payload`);
-      else messages.set(key, toLocalMessage(local.item, productSlug, artifacts, messageProfile(engine, key)));
+      else messages.set(key, toLocalMessage(
+        local.item, productSlug, artifacts, messageProfile(engine, key),
+        input.cloudEvents && cloudEventsDefaults(doc, local.item, input.cloudEvents, input.entityFormats),
+      ));
       local.item.traitKeys.forEach((traitKey, j) => takeTrait(traitKey, "MESSAGE", `${at}/traitKeys/${j}`));
       return;
     }

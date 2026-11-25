@@ -26,6 +26,7 @@ const snapshotOf = (
 ): EventSnapshot => ({
   event: { id: "ev-1", name: "orders", tenantId: "tenant-1", domainId: "dom-1", productId: "prod-1", productSlug: "prod", specType: "ASYNCAPI" },
   document, latestRelease, openSnapshot, libraryTraits: new Map(), external: new Map(), externalMajors: {}, entityFormats: new Map(),
+  cloudEvents: { tenantSlug: "acme", domainSlug: "dom", productSlug: "prod", payloadLinks: new Map() },
 });
 const AT = new Date("2026-11-01T10:00:00.000Z");
 

@@ -4,9 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { resolveDocument, type ResolveDocumentInput } from "@/lib/events/document/resolve";
 import type { EventDocument } from "@/lib/events/document/types";
+import type { HeaderSources } from "@/lib/events/header-sources";
 import type { ResolvedEventSpec } from "@/lib/event-specs/types";
 import { resolveInput } from "./fixtures/compat-pipeline";
-import { slice1Minimal } from "./fixtures/slice1-documents";
+import { libraryTraits, slice1Minimal } from "./fixtures/slice1-documents";
 
 /** The minimal document, extended so every new field is present at least once. */
 function rich(): EventDocument {
@@ -156,5 +157,44 @@ describe("no aliasing of the draft", () => {
     const before = JSON.stringify(d);
     resolveRich({}, d);
     expect(JSON.stringify(d)).toBe(before);
+  });
+});
+
+describe("header sources and CloudEvents defaults", () => {
+  const sources: HeaderSources = { tenantId: { kind: "payload", pointer: "/tenantId" } };
+  const ctx = { tenantSlug: "acme", domainSlug: "payments", productSlug: "checkout", payloadLinks: new Map() };
+
+  it("lifts a library trait's x-header-sources out of its spec", () => {
+    const trait = libraryTraits().get("lib-cloudevents");
+    if (!trait) throw new Error("fixture has no lib-cloudevents trait");
+    const d = rich();
+    d.traits[0] = { key: "Envelope", kind: "MESSAGE", libraryTraitId: "lib-cloudevents" };
+    const r = resolveRich({ libraryTraits: new Map([["lib-cloudevents", { ...trait, spec: { ...trait.spec, "x-header-sources": sources } }]]) }, d);
+    expect(r.traits[0].headerSources).toEqual(sources);
+    expect(r.traits[0].spec).not.toHaveProperty("x-header-sources");
+  });
+
+  it("lifts an inline trait's x-header-sources out of its spec", () => {
+    const d = rich();
+    d.traits[0] = { key: "Envelope", kind: "MESSAGE", spec: { summary: "Envelope", "x-header-sources": sources } };
+    const t = resolveRich({}, d).traits.find((x) => x.id === "Envelope");
+    expect(t?.headerSources).toEqual(sources);
+    expect(t?.spec).toEqual({ summary: "Envelope" });
+  });
+
+  it("leaves headerSources unset for a trait without sources", () => {
+    expect(resolveRich().traits.find((x) => x.id === "Envelope")).not.toHaveProperty("headerSources");
+  });
+
+  it("carries a message's own sources and, given a context, its CloudEvents defaults", () => {
+    const d = rich();
+    d.messages[0] = { ...d.messages[0], headerSources: sources };
+    const m = resolveRich({ cloudEvents: ctx }, d).messages[0];
+    expect(m.headerSources).toEqual(sources);
+    expect(m.cloudEventsDefaults?.type).toBe("acme.payments.checkout.order-created");
+  });
+
+  it("sets no CloudEvents defaults without a context", () => {
+    expect(resolveRich().messages[0]).not.toHaveProperty("cloudEventsDefaults");
   });
 });

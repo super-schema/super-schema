@@ -39,7 +39,7 @@ const VERSIONS = [
 function fakePrisma() {
   const event = {
     id: EVENT, name: "checkout", specType: "asyncapi@3.0", document: emptyEventDocument("checkout"), tenantId: TENANT_A,
-    domainId: "domain-1", productId: PRODUCT, product: { slug: "checkout" }, latestVersion: null,
+    domainId: "domain-1", productId: PRODUCT, product: { slug: "checkout" }, domain: { slug: "payments" }, tenant: { slug: "acme", eventAuthoring: {} }, latestVersion: null,
   };
   const inIds = <T extends { id: string }>(rows: T[], ids: string[] | undefined) => rows.filter((r) => (ids ?? []).includes(r.id));
   return {

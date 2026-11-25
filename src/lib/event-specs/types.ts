@@ -4,7 +4,7 @@
  * resolver (Story 18.4) builds these from Channel / Message / Trait rows later.
  */
 
-import type { HeaderSources } from "@/lib/events/header-sources";
+import type { CloudEventsAttribute, HeaderSources } from "@/lib/events/header-sources";
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | JsonObject;
@@ -140,6 +140,8 @@ export type ResolvedMessage = {
   headers?: SchemaArtifact;
   /** The message's own header-source overrides; the traits' sources are on each `ResolvedTrait`. */
   headerSources?: HeaderSources;
+  /** What each CloudEvents attribute defaults to for this message (`cloudEventsDefaults`); set when the resolve knew where the event lives. */
+  cloudEventsDefaults?: Partial<Record<CloudEventsAttribute, string>>;
   /** Kafka key renderings (Avro and/or JSON Schema); an Avro key is emitted as a `{ schemaFormat, schema }` Multi Format Schema Object. */
   keys?: SchemaArtifact[];
   /** Draft preview of an unpublished Message (spec §7.2 step 2). */
