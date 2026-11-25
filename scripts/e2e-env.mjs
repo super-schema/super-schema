@@ -160,6 +160,14 @@ export const HERMETIC_BLANKED_NAMES = Object.freeze([
   "GITOPS_GITHUB_PRIVATE_KEY",
   "GITOPS_GITHUB_CLIENT_SECRET",
   "GITOPS_GITHUB_WEBHOOK_SECRET",
+  // The development-token mode of src/lib/gitops/config.mjs (an empty GITOPS_AUTH_MODE is the GitHub App mode, which needs none of these); blank so a developer's
+  // token, repository or operator identity can neither enable it nor be filled in from a gitops YAML (applyGitOpsEnvironment only sets undefined names).
+  "GITOPS_AUTH_MODE",
+  "GITOPS_DEV_REPOSITORY",
+  "GITOPS_DEV_LOGIN",
+  "GITOPS_DEV_TOKEN",
+  "GITOPS_DEV_OPERATOR_EMAIL",
+  "GITOPS_DEV_TENANT_ID",
   // src/services/ai-config.service.ts: the AI assistant (without a provider and a base URL there is no client). AI_API_KEY is its bearer key; OLLAMA_HOST
   // and OPENAI_BASE_URL are the standard names it falls back to when AI_BASE_URL is unset. A developer's own AI server must not configure the run
   "AI_PROVIDER",
