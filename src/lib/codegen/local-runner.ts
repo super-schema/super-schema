@@ -87,9 +87,11 @@ export class LocalGeneratorRunner implements GeneratorRunner {
         if (result.code !== 0) throw new DeliveryError(`${entry.label} failed${result.stderrTail.trim() ? `: ${result.stderrTail.trim().slice(-2000)}` : ""}`);
       }
       const collected = await collect(entry, directory, out, sourceDateEpoch);
-      const extra = helper ? headerHelperFiles({ asyncapiYaml, pkg: typeof options.apiPackage === "string" ? options.apiPackage : "", modelPackage: typeof options.modelPackage === "string" ? options.modelPackage : "", generated: collected.files }) : [];
+      const helped = helper ? headerHelperFiles({ asyncapiYaml, pkg: typeof options.apiPackage === "string" ? options.apiPackage : "", modelPackage: typeof options.modelPackage === "string" ? options.modelPackage : "", generated: collected.files }) : { files: [], notes: [] };
+      const extra = helped.files;
       const output = extra.length ? { ...collected, files: [...collected.files, ...extra].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) } : collected;
-      return skipped.length ? { ...output, notes: [`${entry.label}: no ${skipped.join(" or ")}, because the contract declares no operations`] } : output;
+      const notes = [...(skipped.length ? [`${entry.label}: no ${skipped.join(" or ")}, because the contract declares no operations`] : []), ...helped.notes];
+      return notes.length ? { ...output, notes } : output;
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
 }

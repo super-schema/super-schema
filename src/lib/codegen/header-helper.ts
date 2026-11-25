@@ -90,6 +90,13 @@ function payloadClassOf(doc: Obj, message: Obj, modelPackage: string): string | 
  * `payloadClass`: the generated payload class (fully qualified) that scopes the interceptor; unset when unknown.
  */
 export function headerRules(asyncapiYaml: string, opts: { modelPackage?: string } = {}): MessageRule[] {
+  const all = sendMessageRules(asyncapiYaml, opts);
+  if (!all.some((r) => r.headers.some((h) => h.fill.kind !== "none"))) return [];
+  return all.filter((r) => r.headers.some((h) => h.required || h.fill.kind !== "none"));
+}
+
+/** Every send message with its headers, whether or not it has anything to fill or check. */
+function sendMessageRules(asyncapiYaml: string, opts: { modelPackage?: string }): MessageRule[] {
   let doc: unknown;
   try { doc = parse(asyncapiYaml); } catch { return []; }
   if (!isObj(doc) || !isObj(doc.operations)) return [];
@@ -115,9 +122,7 @@ export function headerRules(asyncapiYaml: string, opts: { modelPackage?: string 
       if (!rule.operations.includes(operationId)) rule.operations.push(operationId);
     }
   }
-  const all = [...byMessage.values()];
-  if (!all.some((r) => r.headers.some((h) => h.fill.kind !== "none"))) return [];
-  return all.filter((r) => r.headers.some((h) => h.required || h.fill.kind !== "none"));
+  return [...byMessage.values()];
 }
 
 /**
@@ -272,19 +277,35 @@ ${fills}
  * read for each operation's binding name (`public String <operationId>BindingName = "…"`), so the interceptor is attached to the
  * channel ZenWave really sends on.
  */
-export function headerHelperFiles(input: { asyncapiYaml: string; pkg: string; modelPackage?: string; generated: { path: string; content: string }[] }): { path: string; content: string }[] {
+export function headerHelperFiles(input: { asyncapiYaml: string; pkg: string; modelPackage?: string; generated: { path: string; content: string }[] }): { files: { path: string; content: string }[]; notes: string[] } {
   const bindings = new Map<string, string>();
   for (const f of input.generated) {
     if (!f.path.startsWith("src/main/") || !f.path.endsWith("Producer.java")) continue;
     for (const m of f.content.matchAll(/public String (\w+)BindingName = "([^"]+)";/g)) bindings.set(m[1], m[2]);
   }
   const dir = `src/main/java/${input.pkg.split(".").filter(Boolean).join("/")}`.replace(/\/$/, "");
-  return headerRules(input.asyncapiYaml, { modelPackage: input.modelPackage }).map((rule) => {
-    // The payload class is used only when the generated models really contain it; otherwise the interceptor stays unscoped.
+  const bindingsOf = (rule: MessageRule) => [...new Set(rule.operations.map((op) => bindings.get(op) ?? bindings.get(op.charAt(0).toLowerCase() + op.slice(1)) ?? bindingFallback(op)))];
+  const all = sendMessageRules(input.asyncapiYaml, { modelPackage: input.modelPackage }).map((rule) => {
+    // The payload class is used only when the generated models really contain it; otherwise it is unknown.
     const simple = rule.payloadClass?.split(".").pop();
-    if (simple && !input.generated.some((f) => f.path.endsWith(`/${simple}.java`))) rule = { ...rule, payloadClass: undefined };
-    const names = rule.operations.map((op) => bindings.get(op) ?? bindings.get(op.charAt(0).toLowerCase() + op.slice(1)) ?? bindingFallback(op));
-    const { className, source } = renderInterceptor({ pkg: input.pkg, rule, bindings: [...new Set(names)] });
-    return { path: `${dir}/${className}.java`, content: source };
+    return simple && !input.generated.some((f) => f.path.endsWith(`/${simple}.java`)) ? { ...rule, payloadClass: undefined } : rule;
   });
+  // Every send message on a binding is affected by an interceptor on it, whether or not it has headers of its own.
+  const sharing = new Map<string, MessageRule[]>();
+  for (const rule of all) for (const b of bindingsOf(rule)) sharing.set(b, [...(sharing.get(b) ?? []), rule]);
+  const wanted = new Set(headerRules(input.asyncapiYaml).map((r) => r.message));
+  const files: { path: string; content: string }[] = [], notes: string[] = [];
+  for (const rule of all.filter((r) => wanted.has(r.message))) {
+    const names = bindingsOf(rule);
+    const others = names.flatMap((b) => sharing.get(b)!).filter((r) => r.message !== rule.message);
+    if (!rule.payloadClass && others.length) {
+      notes.push(`Header sources not applied to ${rule.message}: its payload class could not be determined and its channel carries other messages`);
+      continue;
+    }
+    const twin = rule.payloadClass ? others.find((r) => r.payloadClass === rule.payloadClass) : undefined;
+    if (twin && rule.message < twin.message) notes.push(`Header sources of ${rule.message} and ${twin.message} cannot be told apart: they share a channel and a payload class`);
+    const { className, source } = renderInterceptor({ pkg: input.pkg, rule, bindings: names });
+    files.push({ path: `${dir}/${className}.java`, content: source });
+  }
+  return { files, notes };
 }

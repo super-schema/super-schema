@@ -25,7 +25,7 @@ describe("headerRules", () => {
 
   it("produces nothing for a contract without header sources", () => {
     expect(headerRules(plain)).toEqual([]);
-    expect(headerHelperFiles({ asyncapiYaml: plain, pkg: "a.b", generated: [] })).toEqual([]);
+    expect(headerHelperFiles({ asyncapiYaml: plain, pkg: "a.b", generated: [] })).toEqual({ files: [], notes: [] });
     expect(headerRules("not: [valid")).toEqual([]);
   });
 
@@ -49,14 +49,14 @@ describe("withoutRuntimeExpressions", () => {
 describe("renderInterceptor and headerHelperFiles", () => {
   it("attaches to the binding named by the generated producer and lets the caller win", () => {
     const generated = [{ path: "src/main/java/a/b/DefaultXProducer.java", content: 'public String publishOrderPlacedBindingName = "custom-out-0";' }];
-    const [file] = headerHelperFiles({ asyncapiYaml: yaml, pkg: "a.b", generated });
+    const [file] = headerHelperFiles({ asyncapiYaml: yaml, pkg: "a.b", generated }).files;
     expect(file.path).toBe("src/main/java/a/b/OrderPlacedHeaderSourcesInterceptor.java");
     expect(file.content).toContain('patterns = { "custom-out-0" }');
     expect(file.content).toContain("if (headers.get(name) != null) {\n\t\t\treturn;");
     expect(file.content).toContain('throw new IllegalStateException("Missing required header " + name);');
   });
   it("falls back to ZenWave's naming for the binding, and writes to the source root without a package", () => {
-    const [file] = headerHelperFiles({ asyncapiYaml: yaml, pkg: "", generated: [] });
+    const [file] = headerHelperFiles({ asyncapiYaml: yaml, pkg: "", generated: [] }).files;
     expect(file.path).toBe("src/main/java/OrderPlacedHeaderSourcesInterceptor.java");
     expect(file.content).toContain('patterns = { "publish-order-placed-out-0" }');
     expect(file.content.startsWith("package")).toBe(false);
@@ -85,14 +85,10 @@ channels:
       OrderPlaced: { $ref: '#/components/messages/OrderPlaced' }
       OrderCancelled: { $ref: '#/components/messages/OrderCancelled' }
 operations:
-  publishOrderPlaced:
+  publishOrders:
     action: send
     channel: { $ref: '#/channels/orders' }
-    messages: [ { $ref: '#/channels/orders/messages/OrderPlaced' } ]
-  publishOrderCancelled:
-    action: send
-    channel: { $ref: '#/channels/orders' }
-    messages: [ { $ref: '#/channels/orders/messages/OrderCancelled' } ]
+    messages: [ { $ref: '#/channels/orders/messages/OrderPlaced' }, { $ref: '#/channels/orders/messages/OrderCancelled' } ]
 components:
   messages:
     OrderPlaced:
@@ -116,7 +112,7 @@ const generatedModels = [{ path: "src/main/java/a/m/OrderPlaced.java", content: 
 
 describe("messages sharing a channel", () => {
   it("scopes each interceptor to its payload class and enforces a required caller header in an event that has a source elsewhere", () => {
-    const files = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: generatedModels });
+    const files = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: generatedModels }).files;
     const by = Object.fromEntries(files.map((f) => [path.basename(f.path), f.content]));
     expect(Object.keys(by).sort()).toEqual(["OrderCancelledHeaderSourcesInterceptor.java", "OrderPlacedHeaderSourcesInterceptor.java"]);
     expect(by["OrderPlacedHeaderSourcesInterceptor.java"]).toContain("if (!(message.getPayload() instanceof a.m.OrderPlaced)) {\n\t\t\treturn message;");
@@ -124,12 +120,56 @@ describe("messages sharing a channel", () => {
     expect(by["OrderCancelledHeaderSourcesInterceptor.java"]).toContain('REQUIRED = { "caller" }');
     expect(by["OrderPlacedHeaderSourcesInterceptor.java"]).not.toContain('"caller"');
   });
-  it("leaves the interceptor unscoped when the payload class was not generated", () => {
-    const [placed] = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: [] });
-    expect(placed.content).not.toContain("message.getPayload() instanceof");
+  it("a sole message on its binding with an unknown payload class gets an unscoped interceptor", () => {
+    const sole = twoMessages.replace(", { $ref: '#/channels/orders/messages/OrderCancelled' }", "");
+    expect(sole).toContain("messages: [ { $ref: '#/channels/orders/messages/OrderPlaced' } ]");
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: sole, pkg: "a.b", modelPackage: "a.m", generated: [] });
+    expect(files).toHaveLength(1);
+    expect(files[0].content).not.toContain("message.getPayload() instanceof");
+    expect(notes).toEqual([]);
+  });
+  it("a binding shared by messages with unknown payload classes gets no interceptor, and a note says why", () => {
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: [] });
+    expect(files).toEqual([]);
+    expect(notes).toEqual([
+      "Header sources not applied to OrderPlaced: its payload class could not be determined and its channel carries other messages",
+      "Header sources not applied to OrderCancelled: its payload class could not be determined and its channel carries other messages",
+    ]);
+  });
+  it("two operations on one channel use separate bindings, so each message is alone on its own", () => {
+    const split = twoMessages.replace(/  publishOrders:[\s\S]*?\ncomponents/, `  publishOrderPlaced:
+    action: send
+    channel: { $ref: '#/channels/orders' }
+    messages: [ { $ref: '#/channels/orders/messages/OrderPlaced' } ]
+  publishOrderCancelled:
+    action: send
+    channel: { $ref: '#/channels/orders' }
+    messages: [ { $ref: '#/channels/orders/messages/OrderCancelled' } ]
+components`);
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: split, pkg: "a.b", generated: [] });
+    expect(files).toHaveLength(2);
+    expect(notes).toEqual([]);
+    expect(files.map((f) => /patterns = \{ ("[^"]+") \}/.exec(f.content)![1]).sort()).toEqual(['"publish-order-cancelled-out-0"', '"publish-order-placed-out-0"']);
+  });
+  it("counts a message with nothing to fill as sharing the binding", () => {
+    const third = twoMessages.replace("      OrderCancelled: { $ref: '#/components/messages/OrderCancelled' }\n", "      OrderCancelled: { $ref: '#/components/messages/OrderCancelled' }\n      Plain: { $ref: '#/components/messages/Plain' }\n")
+      .replace("components:\n  messages:\n", "components:\n  messages:\n    Plain: { payload: { $ref: '#/components/schemas/Plain' } }\n")
+      .replace("OrderCancelled' } ]\ncomponents", "OrderCancelled' }, { $ref: '#/channels/orders/messages/Plain' } ]\ncomponents");
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: third, pkg: "a.b", modelPackage: "a.m", generated: [] });
+    expect(files).toEqual([]);
+    expect(notes).toHaveLength(2);
+  });
+  it("two messages with the same payload class on one binding stay scoped and are reported as indistinguishable", () => {
+    const same = twoMessages.replace("$ref: '#/components/schemas/OrderCancelled'", "$ref: '#/components/schemas/OrderPlaced'");
+    const { files, notes } = headerHelperFiles({ asyncapiYaml: same, pkg: "a.b", modelPackage: "a.m", generated: generatedModels });
+    expect(files).toHaveLength(2);
+    expect(files.every((f) => f.content.includes("instanceof a.m.OrderPlaced"))).toBe(true);
+    expect(notes).toEqual(["Header sources of OrderCancelled and OrderPlaced cannot be told apart: they share a channel and a payload class"]);
   });
   it("emits nothing when no message of the event has a source, even with a required header", () => {
-    expect(headerRules(twoMessages.replace(/ *x-runtime-expression: [^}]*/, "").replace("{ type: string, , }", "{ type: string }"))).toEqual([]);
+    const noSource = twoMessages.replace("ce_id: { type: string, x-runtime-expression: '$cloudEventsIdSupplier' }", "ce_id: { type: string }");
+    expect(noSource).not.toContain("x-runtime-expression");
+    expect(headerRules(noSource)).toEqual([]);
   });
 });
 
