@@ -84,12 +84,8 @@ export function selectArtifact(
   pointer: string,
 ): SchemaSelection {
   const target = normalizeProfile(profile);
-  const exact = artifacts.find((a) => sameProfile(a, target));
-  const fallback =
-    !exact && target.format === "json-schema" && target.dialect === "draft-07"
-      ? artifacts.find((a) => sameProfile(a, { format: "json-schema", dialect: "2020-12" }))
-      : undefined;
-  const chosen = exact ?? fallback;
+  const chosen = chosenArtifact(artifacts, profile);
+  const fallback = chosen && !sameProfile(chosen, target) ? chosen : undefined;
 
   if (!chosen) {
     return {

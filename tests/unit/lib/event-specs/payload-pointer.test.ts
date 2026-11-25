@@ -43,7 +43,46 @@ describe("resolvePayloadPointer: JSON Schema", () => {
   });
   it("does not loop on a cyclic $ref", () => {
     const a = json({ properties: { a: { $ref: "#/properties/a" } } });
-    expect(resolvePayloadPointer(a, "/a/b")).toEqual({ kind: "missing" });
+    expect(resolvePayloadPointer(a, "/a/b").kind).toBe("found");
+  });
+  it("finishes quickly on a cyclic multi-branch schema", () => {
+    const branches = Array.from({ length: 6 }, () => ({ $ref: "#/definitions/N" }));
+    const a = json({ definitions: { N: { allOf: branches, oneOf: branches, anyOf: branches, properties: { x: { type: "string" } } } }, properties: { n: { $ref: "#/definitions/N" } } });
+    const t = Date.now();
+    expect(resolvePayloadPointer(a, "/n/x")).toMatchObject({ kind: "found", type: "string" });
+    expect(resolvePayloadPointer(a, "/n/nope").kind).toBeDefined();
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+  it("walks oneOf and anyOf branches: found if any resolves, optional unless every branch requires it", () => {
+    const one = json({ oneOf: [{ properties: { k: { type: "string" } }, required: ["k"] }, { properties: { k: { type: "string" } }, required: ["k"] }] });
+    expect(resolvePayloadPointer(one, "/k")).toEqual({ kind: "found", type: "string", optional: false });
+    const any = json({ anyOf: [{ properties: { k: { type: "string" } }, required: ["k"] }, { properties: { other: { type: "string" } } }] });
+    expect(resolvePayloadPointer(any, "/k")).toEqual({ kind: "found", type: "string", optional: true });
+    const disagree = json({ oneOf: [{ properties: { k: { type: "string" } } }, { properties: { k: { type: "integer" } } }] });
+    expect(resolvePayloadPointer(disagree, "/k")).toMatchObject({ kind: "found", optional: true });
+    expect(resolvePayloadPointer(disagree, "/k")).not.toHaveProperty("type");
+  });
+  it("treats open objects and unresolvable refs as found, untyped", () => {
+    const cases: JsonObject[] = [
+      { properties: { a: { type: "string" } }, additionalProperties: true },
+      { properties: { a: { type: "string" } }, additionalProperties: { type: "string" } },
+      { properties: { a: { type: "string" } }, patternProperties: { "^x-": { type: "string" } } },
+      { properties: { a: { type: "string" } }, if: { properties: { a: { const: "1" } } }, then: { properties: { k: { type: "string" } } } },
+      { properties: { a: { type: "string" } }, allOf: [{ $ref: "https://example.com/other.json" }] },
+      { properties: { a: { type: "string" } }, allOf: [{ $ref: "#/definitions/Gone" }] },
+    ];
+    for (const c of cases) expect(resolvePayloadPointer(json(c), "/k")).toEqual({ kind: "found", optional: false });
+  });
+  it("stays closed (missing) with additionalProperties false", () => {
+    expect(resolvePayloadPointer(json({ properties: { a: {} }, additionalProperties: false }), "/k")).toEqual({ kind: "missing" });
+  });
+  it("resolves through $defs", () => {
+    const a = json({ properties: { c: { $ref: "#/$defs/C" } }, $defs: { C: { properties: { id: { type: "string" } } } } });
+    expect(resolvePayloadPointer(a, "/c/id")).toMatchObject({ kind: "found", type: "string" });
+  });
+  it("decodes ~01 to a literal ~1", () => {
+    const a = json({ properties: { "x~1y": { type: "string" } } });
+    expect(resolvePayloadPointer(a, "/x~01y")).toMatchObject({ kind: "found", type: "string" });
   });
 });
 

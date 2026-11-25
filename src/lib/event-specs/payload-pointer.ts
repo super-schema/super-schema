@@ -44,26 +44,53 @@ function jsonType(node: unknown, root: JsonObject): string | undefined {
   return isObject(n.properties) ? "object" : undefined;
 }
 
-/** `properties[name]` of a schema node, looking through `$ref` and `allOf`; `required` is read from the node that declares it. */
-function jsonProperty(node: unknown, name: string, root: JsonObject, depth = 0): { node: unknown; optional: boolean } | undefined {
-  const n = derefJson(node, root);
-  if (!isObject(n) || depth > MAX_DEPTH) return undefined;
-  if (isObject(n.properties) && Object.prototype.hasOwnProperty.call(n.properties, name)) {
-    return { node: n.properties[name], optional: !(Array.isArray(n.required) && n.required.includes(name)) };
+/** What looking `name` up in one schema node found. `open` = the node may have the property without declaring it. */
+type Lookup = { hits: Array<{ node: unknown; optional: boolean }>; open: boolean; array: boolean; hasProps: boolean };
+
+/**
+ * `name` in a schema node, through `$ref`, `allOf`, `oneOf` and `anyOf`. `visited` (shared across one lookup) stops `$ref` cycles and
+ * diamond re-walks. A property is `open` (found, untyped) via `additionalProperties`, `patternProperties`, `if`/`then`/`else`, or a
+ * `$ref` that is not local or does not resolve.
+ */
+function jsonLookup(node: unknown, name: string, root: JsonObject, visited: Set<object>): Lookup {
+  const out: Lookup = { hits: [], open: false, array: false, hasProps: false };
+  let n = node;
+  for (let i = 0; i < MAX_DEPTH && isObject(n) && typeof n.$ref === "string"; i++) {
+    if (visited.has(n)) return out;
+    visited.add(n);
+    const segments = parseLocalRef(n.$ref);
+    let target: unknown = root;
+    for (const s of segments ?? []) target = isObject(target) ? own(target, s) : undefined;
+    if (!segments || !isObject(target)) return { ...out, open: true };
+    n = target;
   }
-  if (Array.isArray(n.allOf)) {
-    for (const branch of n.allOf) {
-      const hit = jsonProperty(branch, name, root, depth + 1);
-      if (hit) return hit;
+  if (!isObject(n)) return { ...out, open: true };
+  if (visited.has(n)) return out;
+  visited.add(n);
+  if (jsonType(n, root) === "array") return { ...out, array: true };
+  if (isObject(n.properties)) {
+    out.hasProps = true;
+    if (Object.prototype.hasOwnProperty.call(n.properties, name)) {
+      out.hits.push({ node: n.properties[name], optional: !(Array.isArray(n.required) && n.required.includes(name)) });
     }
   }
-  return undefined;
-}
-
-function jsonStep(node: unknown, segment: string, root: JsonObject): Step {
-  if (jsonType(node, root) === "array") return "array";
-  const hit = jsonProperty(node, segment, root);
-  return hit ?? "missing";
+  if (isObject(n.patternProperties) || (n.additionalProperties !== undefined && n.additionalProperties !== false)) out.open = true;
+  if (n.if !== undefined || n.then !== undefined || n.else !== undefined) out.open = true;
+  const merge = (l: Lookup) => {
+    out.hits.push(...l.hits);
+    out.open = out.open || l.open;
+    out.array = out.array || l.array;
+    out.hasProps = out.hasProps || l.hasProps;
+  };
+  if (Array.isArray(n.allOf)) for (const b of n.allOf) merge(jsonLookup(b, name, root, visited));
+  for (const key of ["oneOf", "anyOf"] as const) {
+    const branches = n[key];
+    if (!Array.isArray(branches)) continue;
+    const results = branches.map((b) => jsonLookup(b, name, root, visited));
+    const everyRequired = results.length > 0 && results.every((r) => r.hits.some((h) => !h.optional));
+    for (const r of results) merge({ ...r, hits: r.hits.map((h) => ({ ...h, optional: h.optional || !everyRequired })) });
+  }
+  return out;
 }
 
 // ── Avro ──
@@ -134,7 +161,7 @@ function avroStep(node: unknown, segment: string, named: Map<string, unknown>): 
 /**
  * Walk `pointer` (RFC 6901, `~1` = `/`, `~0` = `~`) through the payload schema: JSON Schema `properties` (through local `$ref`s),
  * Avro record `fields` (through named types and `["null", T]` unions). A pointer that crosses an array is `array`. A field
- * reached through a union with several non-null branches is `found` with no type. Other formats (protobuf) are `found`, untyped.
+ * reached through a union with several non-null branches is `found` with no type. Protobuf payloads are not walked: always `found`, untyped (known gap).
  */
 export function resolvePayloadPointer(artifact: SchemaArtifact, pointer: string): PointerResult {
   if (!pointer.startsWith("/")) return { kind: "missing" };
@@ -145,23 +172,45 @@ export function resolvePayloadPointer(artifact: SchemaArtifact, pointer: string)
   const named = new Map<string, unknown>();
   if (avro) collectNamed(root, undefined, named);
 
+  if (!avro) return resolveJson(root, segments);
   let node: unknown = root;
   let optional = false;
   for (const segment of segments) {
-    if (avro && avroNode(node, named).ambiguous) return { kind: "found", optional };
-    const step = avro ? avroStep(node, segment, named) : jsonStep(node, segment, root);
+    if (avroNode(node, named).ambiguous) return { kind: "found", optional };
+    const step = avroStep(node, segment, named);
     if (step === "missing" || step === "array") return step === "array" ? { kind: "array" } : { kind: "missing" };
     node = step.node;
-    optional = optional || step.optional;
-    if (avro) optional = optional || avroNode(node, named).nullable;
+    optional = optional || step.optional || avroNode(node, named).nullable;
   }
-  if (avro) {
+  {
     const r = avroNode(node, named);
     const type = r.ambiguous ? undefined : avroType(r.node);
     return { kind: "found", ...(type && type !== "null" && { type }), optional };
   }
-  const type = jsonType(node, root);
-  return { kind: "found", ...(type && { type }), optional };
+}
+
+function resolveJson(root: JsonObject, segments: string[]): PointerResult {
+  let frontier: Array<{ node: unknown; optional: boolean }> = [{ node: root, optional: false }];
+  let open = false;
+  for (const segment of segments) {
+    const next: typeof frontier = [];
+    let hasProps = false;
+    for (const f of frontier) {
+      const l = jsonLookup(f.node, segment, root, new Set());
+      if (l.array) return { kind: "array" };
+      hasProps = hasProps || l.hasProps;
+      open = open || l.open;
+      next.push(...l.hits.map((h) => ({ node: h.node, optional: f.optional || h.optional })));
+    }
+    if (next.length === 0) {
+      // Closed (declares properties, none open) = a typo; anything else may legitimately carry the field.
+      return open || !hasProps ? { kind: "found", optional: false } : { kind: "missing" };
+    }
+    frontier = next;
+  }
+  const types = new Set(frontier.map((f) => jsonType(f.node, root)));
+  const type = !open && types.size === 1 ? [...types][0] : undefined;
+  return { kind: "found", ...(type && { type }), optional: frontier.every((f) => f.optional) };
 }
 
 /**
