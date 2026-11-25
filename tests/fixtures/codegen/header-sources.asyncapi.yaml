@@ -1,0 +1,43 @@
+asyncapi: 3.0.0
+info:
+  title: OrderPlaced
+  version: 1.0.0
+channels:
+  orderPlaced:
+    address: commerce.checkout.order-placed
+    messages:
+      OrderPlaced:
+        $ref: '#/components/messages/OrderPlaced'
+operations:
+  publishOrderPlaced:
+    action: send
+    channel:
+      $ref: '#/channels/orderPlaced'
+    messages:
+      - $ref: '#/channels/orderPlaced/messages/OrderPlaced'
+components:
+  messages:
+    OrderPlaced:
+      name: OrderPlaced
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/OrderPlaced'
+      headers:
+        type: object
+        required: [tenantId, ce_id, caller]
+        properties:
+          tenantId: { type: string, x-runtime-expression: '$message.payload#/tenantId' }
+          ce_id: { type: string, x-runtime-expression: '$cloudEventsIdSupplier' }
+          ce_time: { type: string, x-runtime-expression: '$cloudEventsTimeSupplier' }
+          trace: { type: string, x-runtime-expression: '$tracingIdSupplier' }
+          ce_specversion: { type: string, const: '1.0' }
+          ce_type: { type: string, default: com.acme.order-placed }
+          region: { type: string, default: eu }
+          caller: { type: string }
+  schemas:
+    OrderPlaced:
+      type: object
+      required: [orderId, tenantId]
+      properties:
+        orderId: { type: string }
+        tenantId: { type: string }

@@ -62,6 +62,8 @@ Limits today:
 | Id | Engine | Language | Notes |
 |----|--------|----------|-------|
 | `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, two steps into one folder: payload POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type), then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). Verified. ZenWave is an implementation detail and is not named in the UI. |
+
+Header value sources: for a provider, each send message with a header source gets a generated `<Message>HeaderSourcesInterceptor` (a Spring `@GlobalChannelInterceptor`) next to the producer. It keeps a caller-supplied header, fills an absent one from its source (payload field, UUID, RFC 3339 time, named `Supplier` bean, `default`/`const`), and throws `IllegalStateException("Missing required header <name>")` when a required header is still absent. ZenWave's own header expressions are removed from its input, because its supplier code would overwrite a caller's value. A `$name` supplier needs a `Supplier` bean of that name in the application (CloudEvents id and time need none).
 | `asyncapi-nodejs`, `asyncapi-nodejs-ws` | AsyncAPI template | Node.js | Official templates. |
 | `asyncapi-java-spring`, `asyncapi-java-spring-cloud-stream` | AsyncAPI template | Java | Official templates. |
 | `asyncapi-python-paho` | AsyncAPI template | Python | MQTT (Paho). |

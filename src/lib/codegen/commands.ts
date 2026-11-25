@@ -23,14 +23,16 @@ const zenwave = (artifact: string, options: Record<string, string | boolean>, p:
  */
 /**
  * `doc.modelsInput`: for a contract without operations, a copy with one synthetic send operation per message, so the steps that
- * still run (models) see every message; the steps that need real operations are skipped.
+ * still run (models) see every message; the steps that need real operations are skipped. `doc.messagingInput`: the document the
+ * operation steps read instead of `p.input`.
  */
-export function commandsFor(entry: CodegenEntry, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }, doc: { hasOperations: boolean; modelsInput?: string } = { hasOperations: true }): { commands: Command[]; skipped: string[] } {
+export function commandsFor(entry: CodegenEntry, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }, doc: { hasOperations: boolean; modelsInput?: string; messagingInput?: string } = { hasOperations: true }): { commands: Command[]; skipped: string[] } {
   if (entry.engine !== "zenwave" || !entry.steps) return { commands: [commandFor(entry, options, p)], skipped: [] };
   const runs = entry.steps.filter((step) => step.requires !== "operations" || doc.hasOperations);
   const input = !doc.hasOperations && doc.modelsInput ? doc.modelsInput : p.input;
   return {
-    commands: runs.map((step) => zenwave(step.artifact, Object.fromEntries(Object.entries(options).filter(([k]) => step.options.includes(k))), { ...p, input })),
+    // `messagingInput`: the document for the steps that need operations, without header runtime expressions (header-helper.ts).
+    commands: runs.map((step) => zenwave(step.artifact, Object.fromEntries(Object.entries(options).filter(([k]) => step.options.includes(k))), { ...p, input: step.requires === "operations" && doc.messagingInput ? doc.messagingInput : input })),
     skipped: entry.steps.filter((step) => !runs.includes(step)).map((step) => step.label),
   };
 }

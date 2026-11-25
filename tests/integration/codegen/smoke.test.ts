@@ -78,3 +78,30 @@ describe.skipIf(!availability["code"]?.available)("shared entities in their owne
     expect(paths.length).toBeGreaterThan(2);
   }, 600_000);
 });
+
+describe.skipIf(!availability["code"]?.available)("header value sources (code generator)", () => {
+  it("ships an interceptor that keeps caller values, fills absent headers from their sources and rejects a missing required one", async () => {
+    const headerYaml = readFileSync(path.join(__dirname, "../../fixtures/codegen/header-sources.asyncapi.yaml"), "utf8");
+    const { codegenEntry } = await import("@/lib/codegen/catalog");
+    const code = codegenEntry("code")!;
+    const out = await runner.run({ entry: code, options: code.options.parse({ apiPackage: "com.acme.orders", modelPackage: "com.acme.orders" }), asyncapiYaml: headerYaml, sourceDateEpoch: 1700000000, deadline: Date.now() + 240_000 });
+    const file = (suffix: string) => out.files.find((f) => f.path.endsWith(suffix));
+    const interceptor = file("/OrderPlacedHeaderSourcesInterceptor.java")?.content ?? "";
+    expect(interceptor).toContain('@GlobalChannelInterceptor(patterns = { "publish-order-placed-out-0" })');
+    // Payload expression, UUID and time suppliers, a named supplier bean, constants and defaults.
+    expect(interceptor).toContain('fillAbsent(builder, headers, "tenantId", () -> fromPayload(message.getPayload(), "tenantId"));');
+    expect(interceptor).toContain('"ce_id", () -> java.util.UUID.randomUUID().toString()');
+    expect(interceptor).toContain("java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)");
+    expect(interceptor).toContain('fromSupplier("tracingIdSupplier")');
+    expect(interceptor).toContain('"ce_type", () -> "com.acme.order-placed"');
+    // A required header with no source is enforced.
+    expect(interceptor).toContain('REQUIRED = { "tenantId", "ce_id", "caller" }');
+    expect(interceptor).toContain('"Missing required header "');
+    // ZenWave's own header code must not run for sources: it would overwrite a caller's value.
+    const contract = file("/DefaultServiceEventsProducer.java")?.content ?? "";
+    expect(contract).toContain("OrderPlacedHeaders tenantId(String tenantId)"); // every header stays an optional argument
+    expect(contract).not.toContain("_runtimeheaders");
+    expect(contract).not.toContain("$cloudEventsIdSupplier");
+    expect(contract).not.toContain("$message.payload");
+  }, 600_000);
+});

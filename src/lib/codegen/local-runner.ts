@@ -5,7 +5,8 @@ import path from "node:path";
 import { DeliveryError } from "@/lib/deployments/errors";
 import type { ArtifactFile } from "@/lib/deployments/contracts";
 import { runBounded } from "@/lib/process/run-bounded";
-import { codegenEntry, type CodegenEntry } from "./catalog";
+import { CODE_GENERATOR_ID, codegenEntry, type CodegenEntry } from "./catalog";
+import { headerHelperFiles, withoutRuntimeExpressions } from "./header-helper";
 import { commandsFor, hasAsyncApiOperations, MODELINA_SCRIPT, withMessageOperations, ZENWAVE_LIB } from "./commands";
 import type { GeneratorAvailability, GeneratorRunInput, GeneratorRunner, GeneratorRunOutput } from "./runner";
 
@@ -74,13 +75,20 @@ export class LocalGeneratorRunner implements GeneratorRunner {
       let modelsInput: string | undefined;
       const synthetic = !hasOperations && entry.steps ? withMessageOperations(asyncapiYaml) : null;
       if (synthetic) { modelsInput = path.join(directory, "asyncapi.models.yaml"); await writeFile(modelsInput, synthetic); }
-      const { commands, skipped } = commandsFor(entry, options, { toolkit: this.toolkit!, input, out }, { hasOperations, modelsInput });
+      // The Code generator only: header value sources are filled by a generated interceptor, not by ZenWave (header-helper.ts).
+      const helper = entry.id === CODE_GENERATOR_ID && hasOperations && options.role !== "client";
+      const stripped = helper ? withoutRuntimeExpressions(asyncapiYaml) : null;
+      let messagingInput: string | undefined;
+      if (stripped) { messagingInput = path.join(directory, "asyncapi.messaging.yaml"); await writeFile(messagingInput, stripped); }
+      const { commands, skipped } = commandsFor(entry, options, { toolkit: this.toolkit!, input, out }, { hasOperations, modelsInput, messagingInput });
       for (const { executable, args } of commands) {
         const result = await runBounded(executable, args, { cwd: directory, env, deadline: stop });
         if (result.timedOut) throw new DeliveryError(`${entry.label} timed out`);
         if (result.code !== 0) throw new DeliveryError(`${entry.label} failed${result.stderrTail.trim() ? `: ${result.stderrTail.trim().slice(-2000)}` : ""}`);
       }
-      const output = await collect(entry, directory, out, sourceDateEpoch);
+      const collected = await collect(entry, directory, out, sourceDateEpoch);
+      const extra = helper ? headerHelperFiles({ asyncapiYaml, pkg: typeof options.apiPackage === "string" ? options.apiPackage : "", generated: collected.files }) : [];
+      const output = extra.length ? { ...collected, files: [...collected.files, ...extra].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) } : collected;
       return skipped.length ? { ...output, notes: [`${entry.label}: no ${skipped.join(" or ")}, because the contract declares no operations`] } : output;
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
