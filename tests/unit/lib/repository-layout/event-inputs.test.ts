@@ -97,7 +97,9 @@ describe("buildEventInputs", () => {
     });
     it("keeps the name rule without a source or for caller, constant and cloudevents sources", () => {
       expect(() => headerExtensions("T", headers)).toThrow(/extension name/);
-      expect(() => headerExtensions("T", headers, { tenantId: { kind: "constant", value: "x" } })).toThrow(/extension name/);
+      for (const source of [{ kind: "caller" }, { kind: "constant", value: "x" }, { kind: "cloudevents", attribute: "subject" }] as const) {
+        expect(() => headerExtensions("T", headers, { tenantId: source })).toThrow(/extension name/);
+      }
     });
   });
 });

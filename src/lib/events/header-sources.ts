@@ -21,9 +21,9 @@ export type HeaderSources = Record<string, HeaderSource>;
 /** The trait `spec` key that carries a trait's header sources. */
 export const HEADER_SOURCES_KEY = "x-header-sources";
 
-const SUPPLIER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const SUPPLIER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** RFC 6901: "" is the whole document, otherwise `/`-led tokens with `~` only as `~0` / `~1`. A source needs a field, so "" is out. */
-const POINTER = /^(\/([^/~]|~[01])*)+$/;
+export const POINTER = /^(\/([^/~]|~[01])*)+$/;
 const escapeToken = (t: string) => t.replace(/~/g, "~0").replace(/\//g, "~1");
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

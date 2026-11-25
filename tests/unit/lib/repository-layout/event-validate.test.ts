@@ -49,6 +49,20 @@ describe("validateEventVersions", () => {
     expect(validateEventVersions(version("1.1.0", [{ key: "AccountOpened", example: example() }, { key: "AccountClosed" }]))).toEqual([]);
   });
 
+  it("does not read payload- or supplier-filled trait headers as CloudEvents extensions", () => {
+    const files = version("1.0.0", [{ key: "AccountOpened", example: example() }], { event: "account-opened", format: "json-schema", channels: 1 });
+    const generated = `${V("1.0.0", "account-opened")}/generated/account-opened.event.yaml`;
+    const withHeader = (property: JsonObject) => edit(files, generated, (c) => {
+      const doc = parse(c) as { components: { messageTraits: { Routing: { headers: { properties: JsonObject } } } } };
+      doc.components.messageTraits.Routing.headers.properties.tenantId = property;
+      return stringify(doc);
+    });
+    expect(validateEventVersions(withHeader({ type: "string", "x-runtime-expression": "$message.payload#/id" }))).toEqual([]);
+    expect(validateEventVersions(withHeader({ type: "string", "x-runtime-expression": "$tenantSupplier" }))).toEqual([]);
+    expect(messages(validateEventVersions(withHeader({ type: "string" }))).join("\n")).toMatch(/header tenantId: a CloudEvents extension name/);
+    expect(messages(validateEventVersions(withHeader({ type: "string", "x-runtime-expression": "$message.headers#/x" }))).join("\n")).toMatch(/header tenantId: a CloudEvents extension name/);
+  });
+
   it("selects only the event files it reads", () => {
     expect(["a/b/1.0.0/.superschema/asyncapi.manifest.json", "a/b/1.0.0/generated/b.event.yaml", "a/b/1.0.0/b.schema.avsc", "a/b/1.0.0/b.x.example.yaml", "a/b/1.0.0/b.metadata.yaml"].every(isEventLayoutPath)).toBe(true);
     expect(["a/b/1.0.0/generated/java/A.java", "a/b/b.yaml", "a/b/1.0.0/.superschema/b.event-source.yaml"].some(isEventLayoutPath)).toBe(false);

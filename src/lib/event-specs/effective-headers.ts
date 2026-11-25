@@ -4,7 +4,7 @@
 import type { Diagnostic, JsonObject, JsonValue } from "./types";
 import { diagnostic } from "./diagnostics";
 import { jsonPointer } from "./json-pointer";
-import type { CloudEventsAttribute, HeaderSource, HeaderSources } from "@/lib/events/header-sources";
+import { POINTER, SUPPLIER_NAME, type CloudEventsAttribute, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
 
 type CloudEventsDefaults = Partial<Record<CloudEventsAttribute, string>>;
 
@@ -38,6 +38,19 @@ export function sameJson(a: JsonValue | undefined, b: JsonValue | undefined): bo
 const isCloudEvents = (s: HeaderSource | undefined): s is Extract<HeaderSource, { kind: "cloudevents" }> => s?.kind === "cloudevents";
 
 /** The emission table (design §3): what a source adds to one header property. A caller-supplied value always wins at send time. */
+/**
+ * The inverse of `applySourceToProperty` for `x-runtime-expression`: the source an emitted expression stands for, or undefined for
+ * any shape the emitter never produces. `$cloudEventsIdSupplier` and `$cloudEventsTimeSupplier` are reserved and always mean CloudEvents.
+ */
+export function sourceFromExpression(expr: string): HeaderSource | undefined {
+  const payload = /^\$message\.payload#(\/.*)$/.exec(expr);
+  if (payload) return POINTER.test(payload[1]) ? { kind: "payload", pointer: payload[1] } : undefined;
+  if (expr === "$cloudEventsIdSupplier") return { kind: "cloudevents", attribute: "id" };
+  if (expr === "$cloudEventsTimeSupplier") return { kind: "cloudevents", attribute: "time" };
+  const name = expr.startsWith("$") ? expr.slice(1) : undefined;
+  return name !== undefined && SUPPLIER_NAME.test(name) ? { kind: "supplier", name } : undefined;
+}
+
 export function applySourceToProperty(property: JsonObject, source: HeaderSource, ceDefaults?: CloudEventsDefaults): JsonObject {
   const out: JsonObject = { ...property };
   switch (source.kind) {

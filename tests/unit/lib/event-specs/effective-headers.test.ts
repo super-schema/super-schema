@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { applySourceToProperty, cloudEventsPrefix, effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
+import { applySourceToProperty, cloudEventsPrefix, sourceFromExpression, effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
 import type { JsonObject } from "@/lib/event-specs/types";
-import type { HeaderSources } from "@/lib/events/header-sources";
+import type { HeaderSource, HeaderSources } from "@/lib/events/header-sources";
 
 const str = { type: "string" };
 const obj = (required: string[], ...names: string[]): JsonObject => ({
@@ -119,5 +119,21 @@ describe("effectiveHeaders", () => {
 describe("applySourceToProperty", () => {
   it("leaves a CloudEvents attribute with no known default unchanged", () => {
     expect(applySourceToProperty({ type: "string" }, { kind: "cloudevents", attribute: "source" })).toEqual({ type: "string" });
+  });
+});
+
+describe("sourceFromExpression", () => {
+  it.each<HeaderSource>([
+    { kind: "payload", pointer: "/tenantId" },
+    { kind: "payload", pointer: "/a/b~1c" },
+    { kind: "supplier", name: "tenantSupplier" },
+    { kind: "cloudevents", attribute: "id" },
+    { kind: "cloudevents", attribute: "time" },
+  ])("reads back what applySourceToProperty wrote: %j", (source) => {
+    const expr = applySourceToProperty({ type: "string" }, source)["x-runtime-expression"] as string;
+    expect(sourceFromExpression(expr)).toEqual(source);
+  });
+  it.each(["", "$", "tenant", "$message.headers#/x", "$message.payload#", "$message.payload#/a~2", "$1abc", "$a.b", "$a b"])("refuses %j", (expr) => {
+    expect(sourceFromExpression(expr)).toBeUndefined();
   });
 });

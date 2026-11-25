@@ -12,6 +12,7 @@
 import { parse } from "yaml";
 import { SCHEMA_FORMATS } from "@/lib/event-specs/schema-format";
 import type { JsonObject } from "@/lib/event-specs/types";
+import { sourceFromExpression } from "@/lib/event-specs/effective-headers";
 import type { HeaderSources } from "@/lib/events/header-sources";
 import { ENTITY_EXTENSION, INPUT_EXTENSION, canonical, headerExtensions, unrebase, type EventManifestMessage } from "./event-inputs";
 import { LOGICAL_DIR, eventFileName, eventMetadataFileName } from "./paths";
@@ -155,20 +156,19 @@ function checkVersion(root: string, event: string, manifest: { messages: EventMa
   }
 }
 
-/** Every issue of the event version directories in `files` (spec rules 1–7) and of message changes between their versions. */
 /** Payload and supplier header sources of an emitted trait, read back from the `x-runtime-expression` the assembler stamped on them. */
 function emittedSources(trait: unknown): HeaderSources {
   const props = isObject(trait) && isObject(trait.headers) && isObject(trait.headers.properties) ? trait.headers.properties : {};
   const out: HeaderSources = {};
   for (const [name, def] of Object.entries(props)) {
     const expr = isObject(def) ? def["x-runtime-expression"] : undefined;
-    if (typeof expr !== "string" || /^\$cloudEvents(?:Id|Time)Supplier$/.test(expr)) continue;
-    const payload = /^\$message\.payload#(\/.*)$/.exec(expr);
-    out[name] = payload ? { kind: "payload", pointer: payload[1] } : { kind: "supplier", name: expr.replace(/^\$/, "") };
+    const source = typeof expr === "string" ? sourceFromExpression(expr) : undefined;
+    if (source) out[name] = source;
   }
   return out;
 }
 
+/** Every issue of the event version directories in `files` (spec rules 1–7) and of message changes between their versions. */
 export function validateEventVersions(files: readonly RepoFile[]): EventIssue[] {
   const issues: EventIssue[] = [];
   const byPath = new Map(files.map((f) => [f.path, f]));
