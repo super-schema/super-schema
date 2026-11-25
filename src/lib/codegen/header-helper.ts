@@ -19,7 +19,7 @@ export type Fill =
   | { kind: "value"; java: string; constant: boolean }
   | { kind: "none" };
 export interface HeaderRule { name: string; required: boolean; fill: Fill }
-export interface MessageRule { message: string; operations: string[]; headers: HeaderRule[] }
+export interface MessageRule { message: string; operations: string[]; headers: HeaderRule[]; payloadClass?: string }
 
 /** A JSON scalar as a Java expression; structured values travel as their JSON text. */
 function javaLiteral(v: unknown): string {
@@ -55,56 +55,88 @@ function fillFor(property: Obj): Fill {
   return { kind: "none" };
 }
 
+/** The objects a message's headers come from, in merge order: each trait's `headers`, then the message's own; `$ref`s followed. */
+function headerSchemas(doc: Obj, message: Obj): Obj[] {
+  const traits = Array.isArray(message.traits) ? message.traits.map((t) => resolveRef(doc, t)) : [];
+  return [...traits.map((t) => (isObj(t) ? t.headers : undefined)), message.headers].map((h) => resolveRef(doc, h)).filter(isObj);
+}
+
+/** A message's effective header properties and required names: the one resolution shared by the rules and the stripper's reach. */
+function effectiveHeaders(doc: Obj, message: Obj): { props: Record<string, Obj>; required: string[] } {
+  const props: Record<string, Obj> = {};
+  const required: string[] = [];
+  for (const schema of headerSchemas(doc, message)) {
+    if (isObj(schema.properties)) for (const [n, p] of Object.entries(schema.properties)) if (isObj(p)) props[n] = p;
+    if (Array.isArray(schema.required)) for (const r of schema.required) if (typeof r === "string" && !required.includes(r)) required.push(r);
+  }
+  return { props, required };
+}
+
+/** The Java class a message's payload is generated as (`javaType`, else the model package + class), when the payload is a named schema. */
+function payloadClassOf(doc: Obj, message: Obj, modelPackage: string): string | undefined {
+  const payload = isObj(message.payload) ? message.payload : undefined;
+  const m = typeof payload?.$ref === "string" ? /^#\/components\/schemas\/([^/]+)$/.exec(payload.$ref) : null;
+  if (!m) return undefined;
+  const name = decodeURIComponent(m[1]).replace(/~1/g, "/").replace(/~0/g, "~");
+  const schema = isObj(doc.components) && isObj(doc.components.schemas) ? doc.components.schemas[name] : undefined;
+  if (isObj(schema) && typeof schema.javaType === "string" && schema.javaType) return schema.javaType;
+  return `${modelPackage ? `${modelPackage}.` : ""}${javaClassName(name)}`;
+}
+
 /**
- * Per message that is sent by an operation and has at least one header with a source: its headers, the fill for each and the
- * required ones. A message with no source anywhere is left to ZenWave (nothing to fill; the feature is not in play).
+ * The messages sent by an operation, with their headers, each header's fill and the required ones, for an event in which any send
+ * message has a header source (otherwise none: the feature is not in play and ZenWave is left alone). Within such an event every send
+ * message with a source or a required header gets a rule, so a required caller header is enforced everywhere.
+ * `payloadClass`: the generated payload class (fully qualified) that scopes the interceptor; unset when unknown.
  */
-export function headerRules(asyncapiYaml: string): MessageRule[] {
+export function headerRules(asyncapiYaml: string, opts: { modelPackage?: string } = {}): MessageRule[] {
   let doc: unknown;
   try { doc = parse(asyncapiYaml); } catch { return []; }
-  if (!isObj(doc) || !isObj(doc.operations) || !isObj(doc.components) || !isObj(doc.components.messages)) return [];
+  if (!isObj(doc) || !isObj(doc.operations)) return [];
+  const messages = isObj(doc.components) && isObj(doc.components.messages) ? doc.components.messages : {};
   const byMessage = new Map<string, MessageRule>();
   for (const [operationId, operation] of Object.entries(doc.operations)) {
     if (!isObj(operation) || operation.action !== "send" || !Array.isArray(operation.messages)) continue;
     for (const ref of operation.messages) {
       // `#/channels/<c>/messages/<m>` names a channel message that points at the component; the component's key is what we call the message.
       const channelMessage = isObj(ref) && typeof ref.$ref === "string" ? ref.$ref : "";
-      const channelEntry = resolveRef(doc, ref);
-      const component = isObj(channelEntry) ? channelEntry : undefined;
-      const key = Object.entries(doc.components.messages).find(([, v]) => v === component)?.[0] ?? decodeURIComponent(channelMessage.split("/").pop() ?? "");
+      const resolved = resolveRef(doc, ref);
+      const component = isObj(resolved) ? resolved : undefined;
+      const key = Object.entries(messages).find(([, v]) => v === component)?.[0] ?? decodeURIComponent(channelMessage.split("/").pop() ?? "");
       if (!component || !key) continue;
       let rule = byMessage.get(key);
       if (!rule) {
-        const headers = resolveRef(doc, component.headers);
-        const props = isObj(headers) && isObj(headers.properties) ? headers.properties : {};
-        const required = isObj(headers) && Array.isArray(headers.required) ? headers.required.filter((r): r is string => typeof r === "string") : [];
-        const rows: HeaderRule[] = Object.entries(props).filter(([, p]) => isObj(p)).map(([name, p]) => ({ name, required: required.includes(name), fill: fillFor(p as Obj) }));
+        const { props, required } = effectiveHeaders(doc, component);
+        const rows: HeaderRule[] = Object.entries(props).map(([name, p]) => ({ name, required: required.includes(name), fill: fillFor(p) }));
         for (const name of required) if (!(name in props)) rows.push({ name, required: true, fill: { kind: "none" } });
-        if (!rows.some((r) => r.fill.kind !== "none")) continue;
-        rule = { message: key, operations: [], headers: rows };
+        rule = { message: key, operations: [], headers: rows, payloadClass: payloadClassOf(doc, component, opts.modelPackage ?? "") };
         byMessage.set(key, rule);
       }
       if (!rule.operations.includes(operationId)) rule.operations.push(operationId);
     }
   }
-  return [...byMessage.values()];
+  const all = [...byMessage.values()];
+  if (!all.some((r) => r.headers.some((h) => h.fill.kind !== "none"))) return [];
+  return all.filter((r) => r.headers.some((h) => h.required || h.fill.kind !== "none"));
 }
 
 /**
  * The document for ZenWave's messaging step: header `x-runtime-expression`s removed, so ZenWave's supplier code (which overwrites a
- * caller's value) and its payload getter code (which throws on a missing bean property) never run. Null when there is none.
+ * caller's value) and its payload getter code (which throws on a missing bean property) never run. Reaches the same header schemas
+ * as `headerRules` (component and channel messages, their traits, `$ref`s followed) plus every message trait. Null when there is none.
  */
 export function withoutRuntimeExpressions(asyncapiYaml: string): string | null {
   let doc: unknown;
   try { doc = parse(asyncapiYaml); } catch { return null; }
-  if (!isObj(doc) || !isObj(doc.components)) return null;
+  if (!isObj(doc)) return null;
+  const components = isObj(doc.components) ? doc.components : {};
+  const channelMessages = isObj(doc.channels) ? Object.values(doc.channels).flatMap((c) => (isObj(c) && isObj(c.messages) ? Object.values(c.messages) : [])) : [];
+  const messages = [...(isObj(components.messages) ? Object.values(components.messages) : []), ...channelMessages].map((m) => resolveRef(doc, m)).filter(isObj);
+  const traits = isObj(components.messageTraits) ? Object.values(components.messageTraits).filter(isObj) : [];
   let changed = false;
-  for (const group of [doc.components.messages, doc.components.messageTraits]) {
-    if (!isObj(group)) continue;
-    for (const item of Object.values(group)) {
-      const props = isObj(item) && isObj(item.headers) && isObj(item.headers.properties) ? item.headers.properties : {};
-      for (const p of Object.values(props)) if (isObj(p) && RUNTIME_EXPRESSION in p) { delete p[RUNTIME_EXPRESSION]; changed = true; }
-    }
+  for (const schema of new Set([...messages.flatMap((m) => headerSchemas(doc, m)), ...traits.flatMap((t) => headerSchemas(doc, { headers: t.headers }))])) {
+    if (!isObj(schema.properties)) continue;
+    for (const p of Object.values(schema.properties)) if (isObj(p) && RUNTIME_EXPRESSION in p) { delete p[RUNTIME_EXPRESSION]; changed = true; }
   }
   return changed ? stringify(doc) : null;
 }
@@ -133,6 +165,8 @@ export function renderInterceptor(input: { pkg: string; rule: MessageRule; bindi
   const patterns = input.bindings.map(javaString).join(", ");
   const fills = input.rule.headers.map(fillCode).filter(Boolean).map((l) => `\t\t${l}`).join("\n");
   const required = input.rule.headers.filter((h) => h.required).map((h) => javaString(h.name)).join(", ");
+  // Messages sent on one channel share a binding, so each interceptor acts only on its own payload class.
+  const scope = input.rule.payloadClass ? `\t\tif (!(message.getPayload() instanceof ${input.rule.payloadClass})) {\n\t\t\treturn message;\n\t\t}\n` : "";
   const source = `${input.pkg ? `package ${input.pkg};\n\n` : ""}import java.util.function.Supplier;
 
 import org.springframework.context.ApplicationContext;
@@ -163,7 +197,7 @@ public class ${className} implements ChannelInterceptor {
 
 \t@Override
 \tpublic Message<?> preSend(Message<?> message, MessageChannel channel) {
-\t\tMessageHeaders headers = message.getHeaders();
+${scope}\t\tMessageHeaders headers = message.getHeaders();
 \t\tMessageBuilder<?> builder = MessageBuilder.fromMessage(message);
 ${fills}
 \t\tMessage<?> result = builder.build();
@@ -238,14 +272,17 @@ ${fills}
  * read for each operation's binding name (`public String <operationId>BindingName = "…"`), so the interceptor is attached to the
  * channel ZenWave really sends on.
  */
-export function headerHelperFiles(input: { asyncapiYaml: string; pkg: string; generated: { path: string; content: string }[] }): { path: string; content: string }[] {
+export function headerHelperFiles(input: { asyncapiYaml: string; pkg: string; modelPackage?: string; generated: { path: string; content: string }[] }): { path: string; content: string }[] {
   const bindings = new Map<string, string>();
   for (const f of input.generated) {
     if (!f.path.startsWith("src/main/") || !f.path.endsWith("Producer.java")) continue;
     for (const m of f.content.matchAll(/public String (\w+)BindingName = "([^"]+)";/g)) bindings.set(m[1], m[2]);
   }
   const dir = `src/main/java/${input.pkg.split(".").filter(Boolean).join("/")}`.replace(/\/$/, "");
-  return headerRules(input.asyncapiYaml).map((rule) => {
+  return headerRules(input.asyncapiYaml, { modelPackage: input.modelPackage }).map((rule) => {
+    // The payload class is used only when the generated models really contain it; otherwise the interceptor stays unscoped.
+    const simple = rule.payloadClass?.split(".").pop();
+    if (simple && !input.generated.some((f) => f.path.endsWith(`/${simple}.java`))) rule = { ...rule, payloadClass: undefined };
     const names = rule.operations.map((op) => bindings.get(op) ?? bindings.get(op.charAt(0).toLowerCase() + op.slice(1)) ?? bindingFallback(op));
     const { className, source } = renderInterceptor({ pkg: input.pkg, rule, bindings: [...new Set(names)] });
     return { path: `${dir}/${className}.java`, content: source };

@@ -75,3 +75,98 @@ describe("commandsFor messagingInput", () => {
     expect(commands[1].args).toContain("apiFile=/w/messaging.yaml");
   });
 });
+
+const twoMessages = `asyncapi: 3.0.0
+info: { title: T, version: 1.0.0 }
+channels:
+  orders:
+    address: orders
+    messages:
+      OrderPlaced: { $ref: '#/components/messages/OrderPlaced' }
+      OrderCancelled: { $ref: '#/components/messages/OrderCancelled' }
+operations:
+  publishOrderPlaced:
+    action: send
+    channel: { $ref: '#/channels/orders' }
+    messages: [ { $ref: '#/channels/orders/messages/OrderPlaced' } ]
+  publishOrderCancelled:
+    action: send
+    channel: { $ref: '#/channels/orders' }
+    messages: [ { $ref: '#/channels/orders/messages/OrderCancelled' } ]
+components:
+  messages:
+    OrderPlaced:
+      payload: { $ref: '#/components/schemas/OrderPlaced' }
+      headers:
+        type: object
+        properties:
+          ce_id: { type: string, x-runtime-expression: '$cloudEventsIdSupplier' }
+    OrderCancelled:
+      payload: { $ref: '#/components/schemas/OrderCancelled' }
+      headers:
+        type: object
+        required: [caller]
+        properties:
+          caller: { type: string }
+  schemas:
+    OrderPlaced: { type: object, properties: { id: { type: string } } }
+    OrderCancelled: { type: object, properties: { id: { type: string } } }
+`;
+const generatedModels = [{ path: "src/main/java/a/m/OrderPlaced.java", content: "" }, { path: "src/main/java/a/m/OrderCancelled.java", content: "" }];
+
+describe("messages sharing a channel", () => {
+  it("scopes each interceptor to its payload class and enforces a required caller header in an event that has a source elsewhere", () => {
+    const files = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: generatedModels });
+    const by = Object.fromEntries(files.map((f) => [path.basename(f.path), f.content]));
+    expect(Object.keys(by).sort()).toEqual(["OrderCancelledHeaderSourcesInterceptor.java", "OrderPlacedHeaderSourcesInterceptor.java"]);
+    expect(by["OrderPlacedHeaderSourcesInterceptor.java"]).toContain("if (!(message.getPayload() instanceof a.m.OrderPlaced)) {\n\t\t\treturn message;");
+    expect(by["OrderCancelledHeaderSourcesInterceptor.java"]).toContain("instanceof a.m.OrderCancelled");
+    expect(by["OrderCancelledHeaderSourcesInterceptor.java"]).toContain('REQUIRED = { "caller" }');
+    expect(by["OrderPlacedHeaderSourcesInterceptor.java"]).not.toContain('"caller"');
+  });
+  it("leaves the interceptor unscoped when the payload class was not generated", () => {
+    const [placed] = headerHelperFiles({ asyncapiYaml: twoMessages, pkg: "a.b", modelPackage: "a.m", generated: [] });
+    expect(placed.content).not.toContain("message.getPayload() instanceof");
+  });
+  it("emits nothing when no message of the event has a source, even with a required header", () => {
+    expect(headerRules(twoMessages.replace(/ *x-runtime-expression: [^}]*/, "").replace("{ type: string, , }", "{ type: string }"))).toEqual([]);
+  });
+});
+
+describe("headers reached through $ref and traits", () => {
+  const viaRef = `asyncapi: 3.0.0
+info: { title: T, version: 1.0.0 }
+channels: { c: { address: c, messages: { M: { $ref: '#/components/messages/M' } } } }
+operations:
+  send: { action: send, channel: { $ref: '#/channels/c' }, messages: [ { $ref: '#/channels/c/messages/M' } ] }
+components:
+  messageTraits:
+    T:
+      headers:
+        type: object
+        properties:
+          trace: { type: string, x-runtime-expression: '$tracingIdSupplier' }
+  messages:
+    M:
+      payload: { type: object }
+      traits: [ { $ref: '#/components/messageTraits/T' } ]
+      headers: { $ref: '#/components/schemas/H' }
+  schemas:
+    H:
+      type: object
+      required: [tenantId]
+      properties:
+        tenantId: { type: string, x-runtime-expression: '$message.payload#/tenantId' }
+`;
+  it("rules include the referenced headers and the trait's headers", () => {
+    const [rule] = headerRules(viaRef);
+    const by = Object.fromEntries(rule.headers.map((h) => [h.name, h]));
+    expect(by.tenantId).toMatchObject({ required: true, fill: { kind: "payload", parts: ["tenantId"] } });
+    expect(by.trace.fill).toEqual({ kind: "supplier", name: "tracingIdSupplier" });
+  });
+  it("the stripper removes expressions behind a $ref and in traits, so ZenWave overwrites nothing", () => {
+    const out = withoutRuntimeExpressions(viaRef)!;
+    expect(out).not.toContain("x-runtime-expression");
+    expect(headerRules(out)).toEqual([]); // proves rules are read from the original, not the stripped copy
+  });
+});
