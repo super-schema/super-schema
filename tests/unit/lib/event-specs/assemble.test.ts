@@ -594,6 +594,29 @@ describe("assembleAsyncApi3 — effective headers", () => {
   });
 });
 
+describe("assembleAsyncApi3 - inline trait header sources", () => {
+  it("stamps payload and supplier expressions on an inline-headers trait component, without CE defaults", () => {
+    const inline = {
+      id: "t-in", name: "Inline", kind: "MESSAGE" as const, ownerSlug: "checkout",
+      spec: { headers: { type: "object", properties: { id: { type: "string" }, tenantId: { type: "string" }, traceparent: { type: "string" } } } },
+      headerSources: {
+        id: { kind: "cloudevents" as const, attribute: "id" as const },
+        tenantId: { kind: "payload" as const, pointer: "/tenantId" },
+        traceparent: { kind: "supplier" as const },
+      },
+    } as ResolvedTrait;
+    const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: [inline.id], profile: { format: "json-schema" } });
+    const original = structuredClone(inline.spec);
+    const { document } = assembleAsyncApi3(spec({ channels: [kafka], messages: [m], traits: [inline], operations: [operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] })] }));
+    const tp = (at(document, "components", "messageTraits", "Inline", "headers") as JsonObject).properties as Record<string, JsonObject>;
+    expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
+    expect(tp.traceparent["x-runtime-expression"]).toMatch(/^\$/);
+    expect(tp.id).toEqual({ type: "string" });
+    expect(inline.spec).toEqual(original);
+  });
+});
+
 describe("assembleAsyncApi3 - payload header source pointers", () => {
   const jsonPayload = (properties: JsonObject, required: string[] = []): SchemaArtifact => ({
     format: "json-schema", dialect: "draft-07", schema: { type: "object", properties, required },

@@ -524,20 +524,24 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     rejectReservedKey("Message trait name", name, jsonPointer("components", "messageTraits", name));
     // A trait spec is copied as authored: its `internal` attribute keys (at any depth) are dropped, like a message's.
     const traitSpec = deepStripInternal(trait.spec, internalKeys);
-    if (!trait.headers) {
-      setOwn(componentMessageTraits, name, structuredClone(traitSpec));
-      continue;
-    }
-    const h = headersSchema(trait.headers, jsonPointer("components", "messageTraits", name, "headers"));
-    diagnostics.push(...h.diagnostics);
     // Trait-level defaults only: payload and supplier expressions. CloudEvents names and values are per message and protocol.
-    if (h.schema && isJsonObject(h.schema.properties)) {
-      const props = h.schema.properties;
+    const stampTraitSources = (schema: JsonObject): void => {
+      if (!isJsonObject(schema.properties)) return;
+      const props = schema.properties;
       for (const [header, source] of Object.entries(trait.headerSources ?? {})) {
         const def = Object.prototype.hasOwnProperty.call(props, header) ? props[header] : undefined;
         if ((source.kind === "payload" || source.kind === "supplier") && isJsonObject(def)) setOwn(props, header, applySourceToProperty(def, source));
       }
+    };
+    if (!trait.headers) {
+      const copy = structuredClone(traitSpec);
+      if (isJsonObject(copy.headers)) stampTraitSources(copy.headers);
+      setOwn(componentMessageTraits, name, copy);
+      continue;
     }
+    const h = headersSchema(trait.headers, jsonPointer("components", "messageTraits", name, "headers"));
+    diagnostics.push(...h.diagnostics);
+    if (h.schema) stampTraitSources(h.schema);
     const rest = Object.entries(traitSpec).filter(([k]) => k !== "headers");
     setOwn(
       componentMessageTraits,
