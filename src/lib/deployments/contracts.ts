@@ -194,7 +194,8 @@ export interface DeploymentWorkspace {
   legacyGit?: { id: string; name: string }[];
   legacyMarkers?: { format: string; version: number; deployedAt?: string }[];
   connections: ConnectionView[]; workflows: WorkflowView[]; runs: RunView[];
-  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string> }[]; canConfigure: boolean; canRun: boolean;
+  /** `payloadLabels` (events): the payload format each version was published with, by version ("Avro", "JSON Schema draft-07"). */
+  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string>; payloadLabels?: Record<string, string> }[]; canConfigure: boolean; canRun: boolean;
   environments: string[];
   environmentDetails?: EnvironmentDetails;
   targetMethods: TargetMethodMappings;
@@ -203,6 +204,8 @@ export interface DeploymentWorkspace {
   codeGenerators?: CodegenGeneratorView[];
   /** Events only: the latest deployable version sets a header value source (the Code generator fills those headers). */
   hasHeaderSources?: boolean;
+  /** Events only: the draft has changes no published version carries (deployment delivers published versions only). */
+  unpublishedChanges?: boolean;
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */
   gitDestinations?: Record<string, Record<string, GitDestinationView>>;
   recorded: { target: string; environment: string; version: number; sourceVersion: number | null }[];

@@ -35,7 +35,7 @@ describe("renderSchemaLayout", () => {
       "schemas/acme/acme.tenant.yaml",
     ]);
     const manifest = JSON.parse(out.files.find((f) => f.path.endsWith("avro.manifest.json"))!.content);
-    expect(manifest).toMatchObject({ entityId: "acc", format: "avro", payloadFile: "account.schema.avsc", references: [{ path: "schemas/acme/identity/customer-profile/address/1.2.0", version: "1.2.0" }] });
+    expect(manifest).toMatchObject({ entityId: "acc", format: "avro", spec: { name: "Apache Avro", version: "1.12.2" }, payloadFile: "account.schema.avsc", references: [{ path: "schemas/acme/identity/customer-profile/address/1.2.0", version: "1.2.0" }] });
     expect(manifest.references[0].hash).toMatch(/^sha256:/);
     expect(parse(out.files.find((f) => f.path.endsWith("address/address.yaml"))!.content)).toEqual({ version: "1.0.0", kind: "Entity" });
     expect(out.levelFiles.map((l) => l.kind)).toEqual(["Tenant", "Domain", "Product", "Entity"]);

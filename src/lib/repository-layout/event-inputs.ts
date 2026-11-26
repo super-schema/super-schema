@@ -65,8 +65,9 @@ function formatOf(name: string, payload: unknown): EventPayloadFormat {
   const schemaFormat = isObject(payload) && typeof payload.schemaFormat === "string" ? payload.schemaFormat : undefined;
   if (schemaFormat?.startsWith("application/vnd.apache.avro")) return "avro";
   if (schemaFormat === SCHEMA_FORMATS.jsonSchema202012) return "json-schema";
+  if (!isObject(payload)) throw new DeliveryError(`Message ${name} has no payload in the published document; pin its payload entity and publish a new version`);
   if (schemaFormat === SCHEMA_FORMATS.jsonSchemaDraft07 || schemaFormat === undefined) {
-    throw new DeliveryError(`${name} uses JSON Schema draft-07; events delivered to Git need JSON Schema 2020-12 or Avro. Change the message representation and republish`);
+    throw new DeliveryError(`Message ${name} was published with a JSON Schema draft-07 payload; Git delivery needs Avro or JSON Schema 2020-12. Publish a new version: JSON Schema payloads are now published as 2020-12 unless the channel names draft-07`);
   }
   if (schemaFormat.startsWith("application/vnd.google.protobuf")) throw new DeliveryError(`${name} uses Protobuf; events delivered to Git need Avro or JSON Schema 2020-12`);
   throw new DeliveryError(`${name} uses the unsupported payload format ${schemaFormat}`);

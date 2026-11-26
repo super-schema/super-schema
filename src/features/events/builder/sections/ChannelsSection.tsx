@@ -15,6 +15,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { JsonObject, JsonSchemaDialect, PayloadFormat } from "@/lib/event-specs/types";
 import type { DocChannel, DocChannelParameter, DocServer, DocumentProblem, EventDocument } from "@/lib/events/document/types";
 import { JSON_SCHEMA_DIALECTS } from "@/lib/events/inputs";
+import { ENTITY_JSON_SCHEMA_DIALECT } from "@/lib/events/document/representation";
 import { TEMPLATES } from "@/lib/events/templates";
 import { autoRenameKey, leftForm, newKey } from "../auto-key";
 import { Field, ProtocolInput } from "../controls";
@@ -43,7 +44,8 @@ export {
 export type { CheckOption } from "./graph-parts";
 
 const DEFAULT_PROTOCOL = "kafka";
-const DEFAULT_DIALECT: JsonSchemaDialect = "draft-07";
+/** A channel set to JSON Schema starts on the dialect entities render in, so its payloads are not down-converted. */
+const DEFAULT_DIALECT: JsonSchemaDialect = ENTITY_JSON_SCHEMA_DIALECT;
 
 /** The override select: "" is Auto, the others are the format written to `channel.format`. */
 const FORMAT_CHOICES: Array<{ value: "" | PayloadFormat; label: string }> = [

@@ -1421,20 +1421,6 @@
       "pointer": "/asyncapi"
     }
   ],
-  "__golden__/checkout-service.asyncapi.json": [
-    {
-      "severity": "info",
-      "code": "asyncapi-latest-version",
-      "message": "The latest version of AsyncAPi is not used. It is recommended update to the \"3.1.0\" version.",
-      "pointer": "/asyncapi"
-    }
-  ],
-  "__golden__/fraud-scorer.asyncapi.json": [
-    {
-      "severity": "info",
-      "code": "asyncapi-latest-version",
-      "message": "The latest version of AsyncAPi is not used. It is recommended update to the \"3.1.0\" version.",
-      "pointer": "/asyncapi"
-    }
-  ]
+  "__golden__/checkout-service.asyncapi.json": [],
+  "__golden__/fraud-scorer.asyncapi.json": []
 }

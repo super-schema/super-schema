@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,8 +15,10 @@ import { COMPATIBILITY_MODES, type CompatibilityMode } from "@/lib/compatibility
 export const DEPLOYMENT_METHODS = [{ value: "git", label: "Git PR" }, { value: "http", label: "API endpoint" }, { value: "registry", label: "Schema registry" }] as const;
 export const NO_RELEASED_EVENT_VERSIONS = "No event versions are available. Publish a snapshot or release from the event header before deploying.";
 export const targetLabel = (key: string) => key === "asyncapi" ? "AsyncAPI (Events)" : getSchemaTargetDefinition(key)?.displayName ?? key;
+/** The target with the specification version it is generated in: "Avro Schema · Avro 1.12.2", "AsyncAPI (Events) · AsyncAPI 3.1.0". */
+export const targetLabelWithSpec = (key: string) => { const spec = targetSpec(key); return spec ? `${targetLabel(key)} · ${spec.label}` : targetLabel(key); };
 export function targetOptions(method?: DeploymentMethod, mappings?: TargetMethodMappings) {
-  return [...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }].filter((t) => (!method || (method !== "registry" || registryCapable(t.key)) && deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: t.displayName }));
+  return [...getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab), { key: "asyncapi", displayName: "AsyncAPI (Events)" }].filter((t) => (!method || (method !== "registry" || registryCapable(t.key)) && deploymentMethodsFor(t.key, mappings).includes(method))).map((t) => ({ value: t.key, label: targetLabelWithSpec(t.key) }));
 }
 export function DeploymentField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return <Field><FieldLabel htmlFor={id}>{label}</FieldLabel>{children}</Field>;

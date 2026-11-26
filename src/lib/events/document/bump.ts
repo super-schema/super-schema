@@ -6,7 +6,8 @@ import type { JsonObject, PayloadFormat } from "@/lib/event-specs/types";
 import { cloudEventsSegment } from "@/lib/event-specs/cloudevents";
 import { describeHeaderSource, splitHeaderSources, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
 import type { EntityPin, ResolvedPin } from "@/lib/events/types";
-import { describeRepresentation } from "./representation";
+/** A format change is a change of representation, whatever version each is generated in: named without the version. */
+const FORMAT_NAMES: Record<PayloadFormat, string> = { avro: "Avro", "json-schema": "JSON Schema", protobuf: "Protobuf" };
 import { isLibraryTrait, type DocComponents, type DocOperation, type DocTrait, type EventDocument } from "./types";
 
 /** What a pinned entityVersionId identifies. */
@@ -168,7 +169,7 @@ function compareRepresentation(c: Ctx, p: MessageDoc, n: MessageDoc): void {
   const before = c.prev.representations ? own(c.prev.representations, p.key) : undefined;
   const after = c.next.representations ? own(c.next.representations, n.key) : undefined;
   if (before !== undefined && after !== undefined) {
-    if (before !== after) c.major.push(`Message "${p.key}": representation ${describeRepresentation({ format: before })} → ${describeRepresentation({ format: after })}`);
+    if (before !== after) c.major.push(`Message "${p.key}": representation ${FORMAT_NAMES[before]} → ${FORMAT_NAMES[after]}`);
     return;
   }
   if (p.representation !== n.representation) c.major.push(`Message "${p.key}": representation changed (effective formats unavailable, treated as breaking)`);

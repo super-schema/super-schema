@@ -34,7 +34,7 @@ import { useAfterDelay } from "./use-after-delay";
 import { useUndoToast } from "./use-undo-toast";
 import { PayloadPreview } from "./PayloadPreview";
 import { PaneRail, usePaneState, type PaneDef, type PaneState } from "./PaneRail";
-import { representationNote } from "./representation-note";
+import { representationAvailability, representationNote } from "./representation-note";
 import { RepresentationSelect } from "./RepresentationSelect";
 
 // The picker pulls in a server-action module (versions are loaded through it). Loading it lazily keeps that chain out of every
@@ -200,6 +200,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
   const errorAt = (suffix: string) => problemMessage(problemsByField(problems, `${prefix}${suffix}`));
   const template = useMemo(() => templateFor(doc.defaultContentType), [doc.defaultContentType]);
   const note = useMemo(() => representationNote(doc, message.key, options.entityOptions), [doc, message.key, options.entityOptions]);
+  const availability = useMemo(() => representationAvailability(doc, message.key, options.entityOptions), [doc, message.key, options.entityOptions]);
   // The examples are checked against the schema of the message's own payload / headers entity. The schemas are rendered by the server
   // (the TypeSpec compiler), so they are asked for only while an example is on screen. A pin without a schema is `null`.
   // The payload's schema is also what the Payload pane previews: one request serves both panes.
@@ -364,7 +365,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
         </div>
         <div className="min-w-0">
           <RepresentationSelect
-            id="message-representation" value={message.representation ?? ""} note={note} error={errorAt("/representation")}
+            id="message-representation" value={message.representation ?? ""} note={note} error={errorAt("/representation")} availability={availability}
             onChange={setRepresentation}
           />
         </div>

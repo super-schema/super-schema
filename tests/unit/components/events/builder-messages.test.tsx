@@ -454,7 +454,7 @@ describe("MessagesSection: payload representation", () => {
     const representation = field("Payload representation") as unknown as HTMLSelectElement;
     expect(representation).toBe(select("message-representation"));
     expect(optionValues(representation)).toEqual(["", "avro", "json-schema", "protobuf"]);
-    expect(Array.from(representation.querySelectorAll("option")).map((o) => o.textContent)).toEqual(["Auto (recommended)", "Avro", "JSON Schema", "Protobuf"]);
+    expect(Array.from(representation.querySelectorAll("option")).map((o) => o.textContent)).toEqual(["Auto (recommended)", "Avro 1.12.2", "JSON Schema", "Protobuf proto3"]);
     expect(representation.value).toBe("");
   });
 
@@ -492,6 +492,37 @@ describe("MessagesSection: payload representation", () => {
     expect("representation" in second.probe.draft.doc.messages[0]).toBe(false);
   });
 
+  describe("only representations with a published generated schema of the pinned version", () => {
+    const generated = (formats: EntityOption["generatedFormats"]) => ENTITY_OPTIONS.map((e) => (e.id === "ent-1" ? { ...e, versionLabels: { "ver-1": "1.0.0" }, generatedFormats: formats } : e));
+
+    it("disables the others as 'generate first' and says nothing while the chosen one exists", async () => {
+      await renderMessages({ doc: autoDocument(), options: { entityOptions: generated({ "ver-1": ["avro"] }), libraryTraits: [] } });
+      const options = Array.from(select("message-representation").querySelectorAll("option"));
+      expect(options.map((o) => [o.getAttribute("value"), o.textContent, o.disabled])).toEqual([
+        ["", "Auto (recommended)", false], ["avro", "Avro 1.12.2", false], ["json-schema", "JSON Schema (generate first)", true], ["protobuf", "Protobuf proto3 (generate first)", true],
+      ]);
+      expect(missing("message-representation-missing")).toBe(true);
+    });
+
+    it("asks to generate the schema first, linking to the entity's Schemas tab, when the message resolves to a missing one", async () => {
+      const doc = autoDocument();
+      doc.messages[0] = { ...doc.messages[0], representation: "json-schema" };
+      await renderMessages({ doc, options: { entityOptions: generated({ "ver-1": ["avro"] }), libraryTraits: [] } });
+      const warning = screen.getByTestId("message-representation-missing");
+      expect(warning.textContent).toContain("No JSON Schema is published for OrderCreated v1.0.0");
+      expect(warning.textContent).toContain("Published: Avro 1.12.2.");
+      expect(warning.querySelector("a")?.getAttribute("href")).toBe("/schemas/payments/checkout/ordercreated?tab=schemas");
+      // The current choice stays shown (and selectable) so the draft does not change behind the user's back.
+      expect(select("message-representation").value).toBe("json-schema");
+      expect((select("message-representation").getAttribute("aria-describedby") ?? "").split(" ")).toContain(warning.id);
+    });
+
+    it("offers every representation when the entity's generated schemas are not known", async () => {
+      await renderMessages({ doc: autoDocument() });
+      expect(Array.from(select("message-representation").querySelectorAll("option")).some((o) => o.disabled)).toBe(false);
+    });
+  });
+
   describe("the explanation under the select", () => {
     it("is always visible and linked to the select", async () => {
       await renderMessages({ doc: autoDocument() });
@@ -502,38 +533,38 @@ describe("MessagesSection: payload representation", () => {
 
     it("Auto, entity imported from Avro, on a Pub/Sub channel: Auto → Avro, because of the entity", async () => {
       await renderMessages({ doc: autoDocument("googlepubsub"), options: { entityOptions: entitiesWith({ "ent-1": "avro" }), libraryTraits: [] } });
-      expect(text("message-representation-explanation")).toBe("Auto → Avro — the entity OrderCreated was imported from Avro");
+      expect(text("message-representation-explanation")).toBe("Auto → Avro 1.12.2 — the entity OrderCreated was imported from Avro");
     });
 
     it("Auto, no recorded source format, on a Kafka channel: Auto → Avro, because Kafka defaults to Avro", async () => {
       await renderMessages({ doc: autoDocument("kafka") });
       const note = text("message-representation-explanation") ?? "";
-      expect(note).toBe("Auto → Avro — Kafka channels default to Avro");
-      expect(note).toMatch(/^Auto → Avro — Kafka/);
+      expect(note).toBe("Auto → Avro 1.12.2 — Kafka channels default to Avro");
+      expect(note).toMatch(/^Auto → Avro 1.12.2 — Kafka/);
     });
 
     it("Auto, no recorded source format, on any other protocol: Auto → JSON Schema", async () => {
       await renderMessages({ doc: autoDocument("amqp") });
       const note = text("message-representation-explanation") ?? "";
       expect(note).toContain("Auto → JSON Schema");
-      expect(note).toBe("Auto → JSON Schema (draft-07) — AMQP channels default to JSON Schema");
+      expect(note).toBe("Auto → JSON Schema 2020-12 — AMQP channels default to JSON Schema");
     });
 
     it("an explicit choice is stated as chosen on the message", async () => {
       await renderMessages({ doc: autoDocument("kafka") });
       type(select("message-representation"), "json-schema");
-      expect(text("message-representation-explanation")).toBe("Chosen on this message: JSON Schema (draft-07)");
+      expect(text("message-representation-explanation")).toBe("Chosen on this message: JSON Schema 2020-12");
       type(select("message-representation"), "protobuf");
-      expect(text("message-representation-explanation")).toBe("Chosen on this message: Protobuf");
+      expect(text("message-representation-explanation")).toBe("Chosen on this message: Protobuf proto3");
       type(select("message-representation"), "");
-      expect(text("message-representation-explanation")).toBe("Auto → Avro — Kafka channels default to Avro");
+      expect(text("message-representation-explanation")).toBe("Auto → Avro 1.12.2 — Kafka channels default to Avro");
     });
 
     it("a message that already has an explicit representation shows it on first render", async () => {
       const doc = autoDocument();
       doc.messages[0] = { ...doc.messages[0], representation: "avro" };
       await renderMessages({ doc });
-      expect(text("message-representation-explanation")).toBe("Chosen on this message: Avro");
+      expect(text("message-representation-explanation")).toBe("Chosen on this message: Avro 1.12.2");
     });
 
     it("no payload entity yet: a neutral hint, no guess", async () => {
@@ -546,11 +577,11 @@ describe("MessagesSection: payload representation", () => {
 
     it("follows the payload entity as soon as another one is chosen (never a stale answer)", async () => {
       await renderMessages({ doc: autoDocument("googlepubsub"), options: { entityOptions: entitiesWith({ "ent-2": "protobuf" }), libraryTraits: [] } });
-      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema (draft-07) — Google Pub/Sub channels default to JSON Schema");
+      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema 2020-12 — Google Pub/Sub channels default to JSON Schema");
       pickEntity("Payload", "ent-2");
-      expect(text("message-representation-explanation")).toBe("Auto → Protobuf — the entity OrderCancelled was imported from Protobuf");
+      expect(text("message-representation-explanation")).toBe("Auto → Protobuf proto3 — the entity OrderCancelled was imported from Protobuf");
       pickEntity("Payload", "ent-1");
-      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema (draft-07) — Google Pub/Sub channels default to JSON Schema");
+      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema 2020-12 — Google Pub/Sub channels default to JSON Schema");
     });
 
     it("follows the channels the message is sent on", async () => {
@@ -561,14 +592,14 @@ describe("MessagesSection: payload representation", () => {
       expect(text("message-representation-explanation")).toContain("no channel carries this message yet");
       openCard("channels");
       fireEvent.click(box("message-channels-option-refunds"));
-      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema (draft-07) — AMQP channels default to JSON Schema");
+      expect(text("message-representation-explanation")).toBe("Auto → JSON Schema 2020-12 — AMQP channels default to JSON Schema");
     });
 
     it("says so when the channel overrides the format for every message", async () => {
       const doc = autoDocument();
       doc.channels[0] = { ...doc.channels[0], format: "protobuf" };
       await renderMessages({ doc });
-      expect(text("message-representation-explanation")).toBe("Auto → Protobuf — set by channel orders");
+      expect(text("message-representation-explanation")).toBe("Auto → Protobuf proto3 — set by channel orders");
     });
 
     it("shows a server problem at the representation under the select", async () => {

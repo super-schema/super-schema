@@ -7,6 +7,8 @@ import { entitySourceFormat } from "@/lib/events/document/representation";
 import { isJsonObject } from "@/lib/events/inputs";
 import type { JsonObject, TraitKind } from "@/lib/events/types";
 import { assetHref } from "@/lib/navigation/asset-href";
+import { loadPublishedTargets } from "@/services/schema-versions.store";
+import type { PayloadFormat } from "@/lib/event-specs/types";
 import type { EntityOption, VersionOption } from "./shared/EntityPinPicker";
 
 /**
@@ -23,6 +25,9 @@ export function ownerLabel(row: OwnerRow): string {
   return row.domain ? row.domain.name : "Enterprise";
 }
 
+/** The generated-schema targets that are message payload representations (the target key is the format). */
+const PAYLOAD_TARGETS: readonly PayloadFormat[] = ["avro", "json-schema", "protobuf"];
+
 export async function loadEntityOptions(tenantId: string, readable: Prisma.EntityWhereInput = {}): Promise<EntityOption[]> {
   // `readable` restricts the options to the entities the CALLER may read (readableWhere(assignments, "entity.read", tenantId)): a role scoped to one domain is not
   // offered another domain's entity names. Left out, every entity of the tenant is offered (a caller that has already decided).
@@ -31,11 +36,12 @@ export async function loadEntityOptions(tenantId: string, readable: Prisma.Entit
     orderBy: { name: "asc" },
     select: {
       id: true, name: true, slug: true, latestVersionId: true, metadata: true, latestVersion: { select: { major: true, minor: true, patch: true, stage: true } },
-      versions: { select: { id: true, major: true, minor: true, patch: true, stage: true } },
+      versions: { select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true } },
       domainId: true, productId: true,
       domain: { select: { name: true, slug: true } }, product: { select: { name: true, slug: true } },
     },
   });
+  const published = await loadPublishedTargets(prisma, rows.map((r) => r.id));
   return rows.map((r) => {
     const sourceFormat = entitySourceFormat(r.metadata);
     return {
@@ -43,6 +49,7 @@ export async function loadEntityOptions(tenantId: string, readable: Prisma.Entit
       latestVersionLabel: r.latestVersion ? formatVersionLabel(r.latestVersion, r.latestVersion.stage) : null,
       versionLabels: Object.fromEntries(r.versions.map((v) => [v.id, formatVersionLabel(v, v.stage)])),
       href: assetHref({ kind: "entity", slug: r.slug, domainSlug: r.domain?.slug ?? null, productSlug: r.product?.slug ?? null }),
+      generatedFormats: Object.fromEntries(r.versions.map((v) => [v.id, PAYLOAD_TARGETS.filter((f) => published.get(r.id)?.get(v.sequence)?.has(f))])),
       ...(sourceFormat && { sourceFormat }),
     };
   });

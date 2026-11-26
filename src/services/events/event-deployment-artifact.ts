@@ -1,5 +1,6 @@
 import type { ServiceContext } from "@/types/service-context";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { DeliveryError, type ArtifactBundle } from "@/lib/deployments/contracts";
 import { prisma } from "@/lib/db";
@@ -31,6 +32,32 @@ export async function deployableEventVersions(eventId: string, ctx: ServiceConte
     where: { eventSpecId: eventId, stage: { in: ["RELEASED", "SNAPSHOT"] } }, orderBy: { sequence: "desc" },
     select: { id: true, stage: true, major: true, minor: true, patch: true, sequence: true, publishedAt: true },
   });
+}
+
+/**
+ * "Avro 1.12.2", "JSON Schema 2020-12", "JSON Schema draft-07", "Protobuf proto3": the payload format a published AsyncAPI document
+ * carries, with the version it is generated in (`spec-versions.ts`). Avro and Protobuf media types name AsyncAPI's identifiers (Avro
+ * 1.9.0, Protobuf 3), not the generated version, so those two are labelled from the registry; JSON Schema names its dialect.
+ */
+export function payloadFormatLabel(schemaFormat: unknown): string {
+  if (typeof schemaFormat !== "string") return "JSON Schema draft-07";
+  if (schemaFormat.startsWith("application/vnd.apache.avro")) return requireTargetSpec("avro").label;
+  if (schemaFormat.startsWith("application/vnd.google.protobuf")) return requireTargetSpec("protobuf").label;
+  const version = /version=([^;]+)/.exec(schemaFormat)?.[1];
+  return version ? `JSON Schema ${version}` : "JSON Schema";
+}
+
+/**
+ * The payload format(s) each deployable version was published with, by version sequence ("Avro", "JSON Schema draft-07", ...; several
+ * joined with ", "). The deploy panel shows it next to the version: delivery sends the published version, not the draft.
+ */
+export async function eventVersionPayloadLabels(eventId: string, ctx: ServiceContext): Promise<Record<string, string>> {
+  const rows = await ctx.prisma.eventSpecVersion.findMany({ where: { eventSpecId: eventId, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { sequence: true, document: true } });
+  return Object.fromEntries(rows.map((r) => {
+    const messages = (r.document as { components?: { messages?: Record<string, { payload?: { schemaFormat?: unknown } }> } } | null)?.components?.messages ?? {};
+    const labels = [...new Set(Object.values(messages).filter((m) => m?.payload).map((m) => payloadFormatLabel(m.payload?.schemaFormat)))];
+    return [String(r.sequence), labels.join(", ")];
+  }).filter(([, label]) => label));
 }
 
 /** Deploy the frozen published (release or snapshot) AsyncAPI, with current internal-attribute filtering, never the working draft. */
@@ -73,7 +100,7 @@ type StoredMessage = { key?: unknown; payload?: { entityId?: unknown; entityVers
 export async function eventLayoutContext(event: { id: string; name: string; tenantId: string; domainId: string | null; productId: string | null; tenant: { slug: string } }, sequence: number, yaml: string): Promise<LayoutContext> {
   if (!event.domainId || !event.productId) throw new DeliveryError("Assign this event to a product before deployment");
   const schema = eventSchemaName(event.name);
-  const version = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { id: true, sourceDocument: true, resolvedSpec: true } });
+  const version = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id, sequence }, select: { id: true, sourceDocument: true, resolvedSpec: true, major: true, minor: true, patch: true, stage: true } });
   if (!version) throw new DeliveryError("The selected event version was not found");
   if (!version.resolvedSpec) throw new DeliveryError("Republish this event version to deploy it to Git");
   const document = (version.sourceDocument ?? {}) as { messages?: StoredMessage[] };
@@ -98,10 +125,17 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
     entities[m.key] = { id: v.entityId, name: v.entity.name, version: formatVersionLabel(v, v.stage) };
   }
   const internalKeys = await loadInternalKeys(event.tenantId);
-  const inputs = buildEventInputs({
-    event: schema, yaml, resolved: version.resolvedSpec as unknown as ResolvedEventSpec, entities,
-    stripInternal: (value) => deepStripInternal(value, internalKeys),
-  });
+  let inputs: ReturnType<typeof buildEventInputs>;
+  try {
+    inputs = buildEventInputs({
+      event: schema, yaml, resolved: version.resolvedSpec as unknown as ResolvedEventSpec, entities,
+      stripInternal: (value) => deepStripInternal(value, internalKeys),
+    });
+  } catch (e) {
+    // Delivery reads the published version, not the draft: say which one, so a draft edited since (another representation) is not blamed.
+    if (e instanceof DeliveryError) throw new DeliveryError(`Event version ${formatVersionLabel(version, version.stage)}: ${e.message}`);
+    throw e;
+  }
   const notes = [...inputs.notes];
   if (event.tenant.slug === "default") notes.push("The tenant slug is \"default\"; rename the tenant (Admin › Tenant › Details) before delivering to a shared catalog");
   return {

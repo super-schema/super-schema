@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import ArrowUpRight from "lucide-react/icons/arrow-up-right";
 import Folder from "lucide-react/icons/folder";
+import GitBranch from "lucide-react/icons/git-branch";
+import Pencil from "lucide-react/icons/pencil";
 import Loader2 from "lucide-react/icons/loader-circle";
 import RefreshCw from "lucide-react/icons/refresh-cw";
 import Send from "lucide-react/icons/send";
@@ -70,6 +72,7 @@ function DeploymentWorkflowEditor({ entityId, entityName, initialFormat = "", in
     {!data ? (error ? null : <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading workflows…</p>) : <>
       <TargetVersionMatrix data={data} />
       <FieldGroup className="grid sm:grid-cols-2"><Field id="deployment-format" label="Target datastore or format"><Choice id="deployment-format" value={format} options={targetOptions().filter((o) => eventProductId ? o.value === "asyncapi" : o.value !== "asyncapi")} onChange={(v) => { setFormat(v); setVersion(data.formats.find((f) => f.key === v)?.versions[0]?.toString() ?? ""); }} /></Field><Field id="deployment-version" label={eventProductId ? "Event version" : "Published artifact version"}><Choice id="deployment-version" value={version} options={versions.map((v) => ({ value: String(v), label: `v${data.formats.find((f) => f.key === format)?.versionLabels?.[String(v)] ?? v}` }))} onChange={setVersion} placeholder={versions.length ? "Select…" : eventProductId ? "No published versions" : "No published versions"} emptyText={eventProductId ? NO_RELEASED_EVENT_VERSIONS : "No published artifacts are available. Generate and publish this target in Schemas before deploying."} showEmptyHint /></Field></FieldGroup>
+      {eventProductId && <EventVersionNotice data={data} version={version} />}
       <Tabs value={method} onValueChange={(v) => setPreferredMethod(v as DeploymentMethod)} className="min-w-0">
         <div className="min-w-0 overflow-x-auto p-1"><TabsList variant="line" aria-label="Deployment methods">{DEPLOYMENT_METHODS.filter((m) => allowedMethods.includes(m.value)).map((m) => <TabsTrigger key={m.value} value={m.value} className="shrink-0 px-4">{m.label}</TabsTrigger>)}</TabsList></div>
         {DEPLOYMENT_METHODS.filter((m) => allowedMethods.includes(m.value)).map((m) => <TabsContent key={m.value} value={m.value} className="min-w-0">{method === m.value && <MethodDeployment key={`${m.value}:${format}:${version}:${refresh}`} entityId={entityId} eventProductId={eventProductId} method={m.value} format={format} version={version} data={data} load={load} />}</TabsContent>)}
@@ -128,7 +131,6 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
   const effectiveSettings = method === "git" && !titleEdited ? { ...settings, title: generatedTitle } : settings;
   const selectedConnection = data.connections.find((c) => c.id === (method === "git" ? workflow?.connectionId : connectionId));
   const gitTarget = method === "git" && workflow ? data.gitDestinations?.[workflow.id]?.[environment] ?? (selectedConnection ? (() => { const r = gitBranchForEnvironment(data.environmentDetails, environment); return { url: selectedConnection.config.url, branch: r.branch, gitRoot: selectedConnection.config.gitRoot, source: r.overridden ? "environment-override" as const : "environment-name" as const }; })() : undefined) : undefined;
-  const effectiveBaseBranch = baseBranchOverride.trim() || gitTarget?.branch || "";
   // Packages of the event version's schemas (event, payload owner, shared entities), for derived package options and overrides.
   const [packages, setPackages] = useState<EventCodegenPackages | null>(null);
   const codegenActive = !!eventProductId && method === "git" && Number(version) > 0;
@@ -171,8 +173,7 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
       {!selectedAvailable && availableVersions.length > 0 && <p className="text-sm text-muted-foreground">{eventProductId ? "Publish an event version before delivery. An unavailable selected version is never replaced silently." : "Publish this target version in Schemas before delivery. An unavailable selected version is never replaced silently."}</p>}
       <FieldGroup className="grid sm:grid-cols-[1fr_auto]"><Field id="deployment-workflow" label="Saved workflow"><Choice id="deployment-workflow" value={workflowId} options={workflows.map((w) => ({ value: w.id, label: w.name + (w.scope === "schema" ? " (schema workflow)" : w.isDefault ? " (default)" : "") }))} onChange={chooseWorkflow} placeholder="Select a product workflow" emptyText={workflowEmptyText} /></Field>{data.productWorkflowsHref && <Link href={data.productWorkflowsHref} className="self-end rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-accent">New workflow</Link>}</FieldGroup>
       {!workflows.length && <p className="break-words text-sm text-muted-foreground">{workflowEmptyText}</p>}
-      <FieldGroup className="grid sm:grid-cols-2"><Field id="workflow-environment" label="Environment"><Choice id="workflow-environment" value={environment} options={data.environments.map((value) => ({ value, label: value }))} onChange={(v) => { invalidate(); setEnvironment(v); setBaseBranchOverride(""); }} /></Field>{method === "git" ? <div className="flex min-w-0 flex-col gap-1.5" data-testid="inherited-git-repository"><span className="text-sm font-medium">Git repository</span><div className="flex min-w-0 flex-col gap-1 rounded-md border border-border bg-muted/15 px-3 py-2"><p className="text-sm">{selectedConnection?.name ?? "Inherited from the selected workflow"}</p>{gitTarget && <><a href={gitTarget.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 break-all text-xs text-primary hover:underline">{gitTarget.url.replace(/^https?:\/\//, "")}<ArrowUpRight className="size-3 shrink-0" aria-hidden="true" /></a>{gitTarget.gitRoot && <a href={`${gitTarget.url.replace(/\/$/, "")}/tree/HEAD/${gitTarget.gitRoot.split("/").map(encodeURIComponent).join("/")}`} target="_blank" rel="noopener noreferrer" title="Repository root for deliveries" className="inline-flex w-fit min-w-0 items-center gap-1.5 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground hover:bg-accent"><Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="break-all">{gitTarget.gitRoot}/</span></a>}</>}</div></div> : <Field id="workflow-connection" label={method === "registry" ? "Schema registry" : "API endpoint"}><Choice id="workflow-connection" value={connectionId} options={connections.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => { invalidate(); setConnectionId(v); }} /></Field>}</FieldGroup>
-      {method === "git" && gitTarget && <FieldGroup className="grid sm:grid-cols-2"><div className="flex min-w-0 flex-col gap-1.5"><label htmlFor="deployment-base-branch" className="text-sm font-medium">Base branch</label><div className="flex min-w-0 gap-2"><Input id="deployment-base-branch" className="font-mono" spellCheck={false} value={effectiveBaseBranch} disabled={gitTarget.source === "gitops-stage"} onChange={(e) => { invalidate(); setBaseBranchOverride(e.target.value); }} />{baseBranchOverride.trim() && baseBranchOverride.trim() !== gitTarget.branch && <Button type="button" variant="ghost" size="sm" onClick={() => { invalidate(); setBaseBranchOverride(""); }}>Reset</Button>}</div><p className="text-xs text-muted-foreground" data-testid="git-branch-source">{gitTarget.source === "gitops-stage" ? `GitOps stage branch for ${environment}.` : baseBranchOverride.trim() && baseBranchOverride.trim() !== gitTarget.branch ? `Overrides ${gitTarget.branch} for this PR only.` : gitTarget.source === "environment-override" ? `Configured branch for ${environment}.` : `Named after ${environment}. Set another branch in deployment settings.`}</p></div></FieldGroup>}
+      <FieldGroup className="grid sm:grid-cols-2"><EnvironmentPicker environments={data.environments} value={environment} onChange={(v) => { invalidate(); setEnvironment(v); setBaseBranchOverride(""); }}>{method === "git" && gitTarget && <BaseBranch key={environment} environment={environment} target={gitTarget} override={baseBranchOverride} onOverride={(v) => { invalidate(); setBaseBranchOverride(v); }} />}</EnvironmentPicker>{method === "git" ? <div className="flex min-w-0 flex-col gap-1.5" data-testid="inherited-git-repository"><span className="text-sm font-medium">Git repository</span><div className="flex min-w-0 flex-col gap-1 rounded-md border border-border bg-muted/15 px-3 py-2"><p className="text-sm">{selectedConnection?.name ?? "Inherited from the selected workflow"}</p>{gitTarget && <><a href={gitTarget.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center gap-1 break-all text-xs text-primary hover:underline">{gitTarget.url.replace(/^https?:\/\//, "")}<ArrowUpRight className="size-3 shrink-0" aria-hidden="true" /></a>{gitTarget.gitRoot && <a href={`${gitTarget.url.replace(/\/$/, "")}/tree/HEAD/${gitTarget.gitRoot.split("/").map(encodeURIComponent).join("/")}`} target="_blank" rel="noopener noreferrer" title="Repository root for deliveries" className="inline-flex w-fit min-w-0 items-center gap-1.5 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground hover:bg-accent"><Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="break-all">{gitTarget.gitRoot}/</span></a>}</>}</div></div> : <Field id="workflow-connection" label={method === "registry" ? "Schema registry" : "API endpoint"}><Choice id="workflow-connection" value={connectionId} options={connections.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => { invalidate(); setConnectionId(v); }} /></Field>}</FieldGroup>
       {workflow && <fieldset className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4"><legend className="px-1 text-sm font-medium">Workflow variables</legend><WorkflowVariablesFields method={method} subjectKind={eventProductId ? "event" : "entity"} settings={effectiveSettings} generatedTitle={method === "git" ? generatedTitle : undefined} onResetTitle={() => { invalidate(); setTitleEdited(false); }} onChange={(s) => { invalidate(); if (s.title !== effectiveSettings.title) setTitleEdited(!!s.title.trim()); setSettings(s); }} referenceJson={referenceJson} onReferenceChange={(s) => { invalidate(); setReferenceJson(s); }} /></fieldset>}
       {workflow && eventProductId && method === "git" && <CodegenPicker generators={data.codeGenerators ?? []} hasHeaderSources={data.hasHeaderSources} value={settings.codegen} destination={effectiveSettings.contractVersion} configureHref={data.canConfigure ? "/admin/workflows/codegen" : null} derivedPackages={derivedPackages} onChange={(codegen) => { invalidate(); setSettings((current) => ({ ...current, codegen })); }} />}
       {workflow && codegenActive && packages && offeredCodegen.length > 0 && <section aria-label="Packages" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-4"><h3 className="text-sm font-medium">Packages</h3><CodegenPackagesPanel eventId={entityId} productId={eventProductId!} data={packages} languages={packageLanguages} onChanged={async () => { invalidate(); await loadPackages(); }} /></section>}
@@ -223,6 +224,62 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
  * Code generation is on by default for an event's Git PR: a workflow that names no generators starts with every tenant-enabled,
  * installed generator selected (tenant defaults apply); the deployer can untick any of them for this PR.
  */
+/** Payload formats a Git delivery of an event accepts (the published version's, not the draft's). */
+const gitEventPayload = (label: string) => label.startsWith("Avro") || label === "JSON Schema 2020-12";
+/**
+ * What an event deployment sends: the selected PUBLISHED version, with the payload format it was published with, and a warning when the
+ * draft has changes no version carries (a representation changed since is not delivered until a new version is published).
+ */
+function EventVersionNotice({ data, version }: { data: DeploymentWorkspace; version: string }) {
+  const asyncapi = data.formats.find((f) => f.key === "asyncapi");
+  const label = asyncapi?.versionLabels?.[version];
+  const payload = asyncapi?.payloadLabels?.[version];
+  if (!label && !data.unpublishedChanges) return null;
+  const gitReady = !payload || payload.split(", ").every(gitEventPayload);
+  return <div className="flex min-w-0 flex-col gap-1 text-sm" data-testid="event-version-notice">
+    {label && payload && <p className="text-muted-foreground">v{label} was published with <span className="font-medium text-foreground">{payload}</span> payloads.{!gitReady && " Git delivery needs Avro or JSON Schema 2020-12."}</p>}
+    {data.unpublishedChanges && <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">This event has unpublished changes. Deployment delivers published versions only: publish a new version to deliver them.</p>}
+  </div>;
+}
+
+/** Environments shown as one row of buttons up to this many; more fall back to a dropdown. */
+const ENVIRONMENT_BUTTONS = 6;
+
+/**
+ * The deployment environment, as a compact segmented control (environment names are short), with what the environment implies under it
+ * (`children`: the Git base branch).
+ */
+function EnvironmentPicker({ environments, value, onChange, children }: { environments: string[]; value: string; onChange: (environment: string) => void; children?: ReactNode }) {
+  if (environments.length > ENVIRONMENT_BUTTONS) return <div className="flex min-w-0 flex-col gap-2"><Field id="workflow-environment" label="Environment"><Choice id="workflow-environment" value={value} options={environments.map((e) => ({ value: e, label: e }))} onChange={onChange} /></Field>{children}</div>;
+  return <div className="flex min-w-0 flex-col gap-2">
+    <span id="workflow-environment-label" className="text-sm font-medium">Environment</span>
+    <div role="radiogroup" aria-labelledby="workflow-environment-label" data-testid="workflow-environment" className="inline-flex w-fit max-w-full flex-wrap gap-0.5 rounded-md border border-border bg-muted/30 p-0.5">
+      {environments.map((e) => <button key={e} type="button" role="radio" aria-checked={e === value} onClick={() => { if (e !== value) onChange(e); }} className={`rounded px-3 py-1 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 ${e === value ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{e}</button>)}
+    </div>
+    {children}
+  </div>;
+}
+
+type GitTargetView = { branch: string; source: "gitops-stage" | "environment-override" | "environment-name" | string };
+/**
+ * The PR's base branch: each environment has one (GitOps stage branch, configured branch, or a branch named after it), shown as a branch
+ * chip. "Override" swaps in an input for this PR only; GitOps stage branches cannot be overridden.
+ */
+function BaseBranch({ environment, target, override, onOverride }: { environment: string; target: GitTargetView; override: string; onOverride: (branch: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const overridden = !!override.trim() && override.trim() !== target.branch;
+  const locked = target.source === "gitops-stage";
+  const source = locked ? `GitOps stage branch for ${environment}` : overridden ? `Overrides ${target.branch} for this PR only` : target.source === "environment-override" ? `Configured branch for ${environment}` : `Named after ${environment}; set another in deployment settings`;
+  const reset = () => { onOverride(""); setEditing(false); };
+  return <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-testid="git-base-branch-row">
+    <span className="font-medium text-foreground">Base branch</span>
+    {editing || overridden
+      ? <span className="inline-flex min-w-0 items-center gap-1"><GitBranch className="size-3.5 shrink-0" aria-hidden="true" /><Input aria-label="Base branch" className="h-7 w-48 max-w-full px-2 font-mono text-xs" spellCheck={false} autoFocus={editing && !overridden} value={override} onChange={(e) => onOverride(e.target.value)} onBlur={() => { if (!overridden) reset(); }} /><Button type="button" variant="ghost" size="xs" onClick={reset}>Reset</Button></span>
+      : <span className="inline-flex min-w-0 items-center gap-1"><span data-testid="git-base-branch" className="inline-flex min-w-0 items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-foreground"><GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="break-all">{target.branch}</span></span>{!locked && <Button type="button" variant="ghost" size="xs" aria-label="Override base branch" onClick={() => { onOverride(target.branch); setEditing(true); }}><Pencil data-icon="inline-start" />Override</Button>}</span>}
+    <span data-testid="git-branch-source">{source}.</span>
+  </div>;
+}
+
 function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean }[] | undefined): WorkflowSettings {
   if (!generators || settings.codegen.length) return settings;
   return { ...settings, codegen: generators.filter((g) => g.enabled && g.available).map((g) => ({ generatorId: g.id, options: {} })) };

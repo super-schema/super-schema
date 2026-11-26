@@ -1,6 +1,9 @@
 import { ok, err, type Result } from "@/types/result";
 import type { Diagnostic } from "./types";
 import { diagnostic, normalizeDiagnostics } from "./diagnostics";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
+
+const ASYNCAPI_VERSION = requireTargetSpec("asyncapi").version;
 import { escapePointerSegment, jsonPointer, parseLocalRef, resolveLocalRef } from "./json-pointer";
 
 /**
@@ -142,15 +145,18 @@ function checkRefs(root: Obj, out: Diagnostic[]): void {
   }
 }
 
+/** Documents are assembled as the latest version (`ASYNCAPI_VERSION`); versions published as 3.0.0 still validate. */
+const ACCEPTED_ASYNCAPI_VERSIONS: ReadonlySet<string> = new Set([ASYNCAPI_VERSION, "3.0.0"]);
+
 function checkRoot(doc: Obj, out: Diagnostic[]): void {
   if (doc.asyncapi === undefined) {
     out.push(diagnostic("error", "REQUIRED_FIELD", "asyncapi is required", "/asyncapi"));
-  } else if (doc.asyncapi !== "3.0.0") {
+  } else if (!ACCEPTED_ASYNCAPI_VERSIONS.has(doc.asyncapi as string)) {
     out.push(
       diagnostic(
         "error",
         "UNSUPPORTED_ASYNCAPI_VERSION",
-        `Expected asyncapi 3.0.0, got ${JSON.stringify(doc.asyncapi)}`,
+        `Expected asyncapi ${ASYNCAPI_VERSION}, got ${JSON.stringify(doc.asyncapi)}`,
         "/asyncapi",
       ),
     );
@@ -376,7 +382,7 @@ function checkComponents(doc: Obj, out: Diagnostic[]): void {
   }
 }
 
-/** Pure, synchronous structural check of an AsyncAPI 3.0.0 document. */
+/** Pure, synchronous structural check of an AsyncAPI 3.x document (3.1.0 emitted; 3.0.0 accepted for stored versions). */
 export function validateAsyncApi3Structure(document: object): Diagnostic[] {
   const doc = document as Obj;
   const out: Diagnostic[] = [];

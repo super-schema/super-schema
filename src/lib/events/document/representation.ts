@@ -7,10 +7,13 @@
 //   2. the explicit `format` of a channel carrying it        the channel overrides Auto                  → source "channel"
 //   3. the payload entity's recorded source format           an Avro-imported entity stays Avro          → source "entity"
 //   4. the protocol default of the first channel carrying it Kafka → Avro, everything else → JSON Schema → source "protocol"
-//   5. JSON Schema (draft-07)                                nothing else is known                       → source "default"
+//   5. JSON Schema (2020-12)                                 nothing else is known                       → source "default"
+// JSON Schema takes the dialect of the channel when it names one, otherwise the dialect entities render in (2020-12): the message then
+// carries the entity's own JSON Schema, not a draft-07 down-conversion of it (which Git delivery refuses).
 // A channel "carries" a message when it lists it in `messageKeys` or an operation / reply puts the message on it. Only local
 // channels count: an external channel brings its own rendered messages.
-import { DEFAULT_JSON_SCHEMA_DIALECT, formatSuffix, normalizeProfile } from "@/lib/event-specs/schema-format";
+import { formatSuffix, normalizeProfile } from "@/lib/event-specs/schema-format";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 import type { FormatProfile, JsonSchemaDialect, PayloadFormat } from "@/lib/event-specs/types";
 import type { DocChannel, DocMessage, EventDocument } from "./types";
 
@@ -57,10 +60,13 @@ export function entitySourceFormat(metadata: unknown): PayloadFormat | undefined
   return toSourceFormat(record.sourceFormat) ?? toSourceFormat(asRecord(record.importedFrom)?.format);
 }
 
-/** "Avro", "JSON Schema (draft-07)", "Protobuf". JSON Schema is named without a dialect when none is known. */
+/**
+ * "Avro 1.12.2", "JSON Schema 2020-12", "Protobuf proto3": the representation with the specification version it is generated in
+ * (`spec-versions.ts`). JSON Schema names its dialect (the channel's, else 2020-12), and only "JSON Schema" when none is known.
+ */
 export function describeRepresentation(effective: { format: PayloadFormat; dialect?: JsonSchemaDialect }): string {
-  if (effective.format !== "json-schema") return FORMAT_LABELS[effective.format];
-  return effective.dialect ? `${FORMAT_LABELS["json-schema"]} (${effective.dialect})` : FORMAT_LABELS["json-schema"];
+  if (effective.format !== "json-schema") return requireTargetSpec(effective.format).label;
+  return effective.dialect ? `${FORMAT_LABELS["json-schema"]} ${effective.dialect}` : FORMAT_LABELS["json-schema"];
 }
 
 /** Kafka → Avro (the schema registry norm); every other protocol → JSON Schema. Protocol ids are the lowercase AsyncAPI ones, as everywhere else. */
@@ -70,16 +76,18 @@ export function protocolDefaultFormat(protocol: string): PayloadFormat {
 
 const protocolLabel = (protocol: string): string => PROTOCOL_LABELS[protocol.toLowerCase()] ?? protocol;
 
-/** The profile of `format` on `channel`: JSON Schema takes the channel's dialect (draft-07 by default), other formats have none. */
-const profileOfFormat = (format: PayloadFormat, channel: DocChannel | undefined): FormatProfile =>
-  format === "json-schema" ? { format, dialect: channel?.formatDialect ?? DEFAULT_JSON_SCHEMA_DIALECT } : { format };
-
 /**
- * The profile of a channel with an explicit format — exactly what the assembler has always used for it: the dialect only when the
- * channel names one (the assembler applies draft-07 itself), so existing documents emit unchanged.
+ * The JSON Schema dialect an entity's payload is rendered in (`artifact-renderer.ts` emits every entity's JSON Schema as 2020-12). A message
+ * whose channel names no dialect follows it, so its payload is the entity's schema as published, not a down-conversion.
  */
-const explicitProfile = (format: PayloadFormat, channel: DocChannel): FormatProfile =>
-  channel.formatDialect !== undefined ? { format, dialect: channel.formatDialect } : { format };
+export const ENTITY_JSON_SCHEMA_DIALECT: JsonSchemaDialect = "2020-12";
+
+/** The profile of `format` on `channel`: JSON Schema takes the channel's dialect, else the entity's (2020-12); other formats have none. */
+const profileOfFormat = (format: PayloadFormat, channel: DocChannel | undefined): FormatProfile =>
+  format === "json-schema" ? { format, dialect: channel?.formatDialect ?? ENTITY_JSON_SCHEMA_DIALECT } : { format };
+
+/** The profile of a channel with an explicit format: as `profileOfFormat`, so a JSON Schema channel without a dialect follows the entity too. */
+const explicitProfile = (format: PayloadFormat, channel: DocChannel): FormatProfile => profileOfFormat(format, channel);
 
 function firstByKey<T extends { key: string }>(items: readonly T[]): Map<string, T> {
   const out = new Map<string, T>();
@@ -168,7 +176,7 @@ export function createRepresentations(doc: EventDocument, entityFormats: EntityF
     const message = messageByKey.get(messageKey);
     if (!message) return undefined;
     const channels = carrierChannels(messageKey);
-    const dialectOf = (format: PayloadFormat, channel: DocChannel | undefined) => (format === "json-schema" ? { dialect: channel?.formatDialect ?? DEFAULT_JSON_SCHEMA_DIALECT } : {});
+    const dialectOf = (format: PayloadFormat, channel: DocChannel | undefined) => (format === "json-schema" ? { dialect: channel?.formatDialect ?? ENTITY_JSON_SCHEMA_DIALECT } : {});
 
     if (message.representation) {
       return { format: message.representation, ...dialectOf(message.representation, channels[0]), source: "message", reason: "Chosen on the message" };
@@ -194,7 +202,7 @@ export function createRepresentations(doc: EventDocument, entityFormats: EntityF
       };
     }
     return {
-      format: "json-schema", dialect: DEFAULT_JSON_SCHEMA_DIALECT, source: "default",
+      format: "json-schema", dialect: ENTITY_JSON_SCHEMA_DIALECT, source: "default",
       reason: "Auto: no channel carries this message yet, so it defaults to JSON Schema",
     };
   };

@@ -21,16 +21,17 @@ import type { HeaderSources } from "@/lib/events/header-sources";
 import { RESERVED_KEYS, setOwn } from "./own-property";
 import { isAttributeKey } from "@/lib/events/document/extensions";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 
 /**
- * Spec §7.2 steps 3–5: assemble an AsyncAPI 3.0.0 document from a
+ * Spec §7.2 steps 3–5: assemble an AsyncAPI 3.1.0 document from a
  * `ResolvedEventSpec`. Pure and deterministic: maps (servers, channels,
  * operations, components.*) are sorted by key; authored lists (operation
  * messages, trait lists) keep their order; the input is never mutated.
  * Problems never throw — they come back as diagnostics.
  */
 
-export const ASYNCAPI_VERSION = "3.0.0";
+export const ASYNCAPI_VERSION = requireTargetSpec("asyncapi").version;
 
 export type AssemblyResult = { document: JsonObject; diagnostics: Diagnostic[] };
 

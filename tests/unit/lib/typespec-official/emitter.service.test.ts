@@ -103,7 +103,8 @@ describe("official TypeSpec emitter service", () => {
     );
 
     expect(result.validationStatus).toBe("VALID");
-    expect(result.output).toContain("openapi:");
+    // the version the Schemas tab names (spec-versions.ts): the latest OpenAPI line
+    expect(result.output).toMatch(/^openapi: 3\.2\.0$/m);
     expect(result.output).toContain("components:");
     expect(result.output).toContain("Customer:");
   }, 15_000);

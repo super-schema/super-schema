@@ -83,6 +83,11 @@ describe("SchemasTab UI", () => {
     expect(screen.getByText("BigQuery")).toBeDefined();
     expect(screen.getByText("Avro")).toBeDefined();
     expect(screen.getByText("Spanner")).toBeDefined();
+    // ...each with the specification version it is generated in, and the selected one says so with its basis
+    expect(screen.getAllByTestId("schema-target-spec").map((e) => e.textContent)).toEqual(["BigQuery GoogleSQL", "Avro 1.12.2", "Spanner GoogleSQL"]);
+    const line = screen.getByTestId("schema-target-spec-line");
+    expect(line.textContent).toContain("Generated as BigQuery GoogleSQL");
+    expect(line.querySelector("a")?.getAttribute("href")).toBe("https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language");
   });
 
   it("shows Generated Schema and Type Overrides horizontal tabs", async () => {
@@ -202,7 +207,7 @@ describe("SchemasTab UI", () => {
     await waitFor(() => expect(screen.getAllByText("Manual Override").length).toBeGreaterThan(0));
 
     // Spanner does not: no tab, and the Generated Schema tab and the Mapping Matrix stay.
-    screen.getByRole("button", { name: "Spanner" }).click();
+    screen.getByRole("button", { name: "Spanner, Spanner GoogleSQL" }).click();
     await waitFor(() => expect(screen.queryByText("Manual Override")).toBeNull());
     expect(screen.getByText("Generated Schema")).toBeDefined();
     expect(screen.getByText("Mapping Matrix")).toBeDefined();
@@ -214,7 +219,7 @@ describe("SchemasTab UI", () => {
     (await screen.findAllByText("Manual Override"))[0].click();
     await waitFor(() => expect(screen.getByText("Super Schema Type")).toBeDefined());
 
-    screen.getByRole("button", { name: "Spanner" }).click();
+    screen.getByRole("button", { name: "Spanner, Spanner GoogleSQL" }).click();
 
     await waitFor(() => expect(screen.queryByText("Super Schema Type")).toBeNull());
     expect(screen.getByText(/No schema generated yet/)).toBeDefined();

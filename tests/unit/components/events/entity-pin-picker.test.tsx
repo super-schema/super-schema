@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ listPinnableVersionsAction: vi.fn() }));
 vi.mock("@/features/events/pin-actions", () => ({ listPinnableVersionsAction: h.listPinnableVersionsAction }));
@@ -133,6 +133,22 @@ describe("EntityPinPicker", () => {
       expect(entityValue("Payload")).toBe("c");
       fireEvent.click(screen.getByLabelText("Payload entity"));
       expect(screen.getByRole("radio", { name: /All/ }).getAttribute("aria-checked")).toBe("true");
+    });
+    it("opens with the selected entity highlighted, not the first row", () => {
+      render(<EntityPinPicker id="payload" label="Payload" entities={scoped} scope={scope} value={{ entityId: "b", entityVersionId: null }} onChange={vi.fn()} loadVersions={loadVersions} />);
+      fireEvent.click(screen.getByLabelText("Payload entity"));
+      const list = within(screen.getByRole("listbox", { name: "Payload entities" }));
+      const selected = list.getByRole("option", { selected: true });
+      expect(selected.getAttribute("data-entity-id")).toBe("b");
+      expect(screen.getByRole("searchbox").getAttribute("aria-activedescendant")).toBe(selected.id);
+      expect(selected.className).toContain("bg-accent");
+      expect(list.getByRole("option", { name: /Account/ }).className).not.toContain("bg-accent");
+    });
+    it("loads the page that holds a selected entity far down a long list", () => {
+      const many: EntityOption[] = Array.from({ length: PAGE_SIZE * 2 + 5 }, (_, i) => ({ id: `m${i}`, name: `Entity ${String(i).padStart(3, "0")}`, ownerLabel: "Enterprise", latestVersionId: null, latestVersionLabel: null }));
+      render(<EntityPinPicker id="payload" label="Payload" entities={many} value={{ entityId: `m${PAGE_SIZE + 3}`, entityVersionId: null }} onChange={vi.fn()} loadVersions={loadVersions} />);
+      fireEvent.click(screen.getByLabelText("Payload entity"));
+      expect(within(screen.getByRole("listbox", { name: "Payload entities" })).getByRole("option", { selected: true }).getAttribute("data-entity-id")).toBe(`m${PAGE_SIZE + 3}`);
     });
     it("renders the first page of a long list and loads more on demand", () => {
       const many: EntityOption[] = Array.from({ length: PAGE_SIZE * 2 + 5 }, (_, i) => ({ id: `m${i}`, name: `Entity ${String(i).padStart(3, "0")}`, ownerLabel: "Enterprise", latestVersionId: null, latestVersionLabel: null }));

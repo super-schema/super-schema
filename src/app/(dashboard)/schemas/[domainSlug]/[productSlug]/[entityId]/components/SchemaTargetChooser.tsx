@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import { Loader2, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function SchemaTargetChooser({
                     value={target.key}
                     data-testid={`schema-target-option-${target.key}`}
                   >
-                    {target.displayName}
+                    {target.displayName}{targetSpec(target.key) ? ` · ${targetSpec(target.key)!.label}` : ""}
                   </option>
                 ))}
               </optgroup>

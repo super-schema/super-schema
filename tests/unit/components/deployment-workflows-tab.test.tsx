@@ -63,6 +63,15 @@ describe("event deployment workflow", () => {
     expect(within(repo).getByRole("link", { name: /schemas\/acme\// })).toHaveAttribute("href", "https://github.com/acme/contracts/tree/HEAD/schemas/acme");
   });
 
+  it("names the published payload format of the selected version and warns about unpublished draft changes", async () => {
+    const base = eventWorkspace();
+    h.eventLoad.mockResolvedValue({ success: true, data: { ...base, unpublishedChanges: true, formats: [{ ...base.formats[0], payloadLabels: { "3": "Avro", "1": "JSON Schema draft-07" } }] } });
+    render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
+    const notice = await screen.findByTestId("event-version-notice");
+    expect(notice).toHaveTextContent("v1.2.0 was published with JSON Schema draft-07 payloads. Git delivery needs Avro or JSON Schema 2020-12.");
+    expect(within(notice).getByRole("status")).toHaveTextContent("This event has unpublished changes");
+  });
+
   it("shows a preview error next to the button", async () => {
     h.eventPreview.mockResolvedValue({ error: "Base branch dev was not found in acme/contracts." });
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
@@ -233,9 +242,7 @@ describe("deployment workflow review", () => {
     fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Validate and preview" })).toBeEnabled());
-    fireEvent.click(screen.getByLabelText("Environment"));
-    const option = await screen.findByRole("option", { name: "production" });
-    fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 }); fireEvent.click(option);
+    fireEvent.click(screen.getByRole("radio", { name: "production" }));
     await waitFor(() => expect(screen.queryByTestId("deployment-preview")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Validate and preview" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Save workflow" })).not.toBeInTheDocument();
@@ -275,8 +282,7 @@ it("links new workflow to the product and keeps credentials and definition editi
   expect(screen.queryByRole("heading", { name: "Deployments" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Workflow name")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText("Environment"));
-  expect(await screen.findByRole("option", { name: "qa" })).toBeInTheDocument();
+  expect(within(screen.getByRole("radiogroup", { name: "Environment" })).getByRole("radio", { name: "qa" })).toBeInTheDocument();
 });
 it("shows a version matrix and scopes delivery history and workflow controls to each method", async () => {
   const data = workspace();
@@ -305,7 +311,7 @@ it("changes the available deployment methods when the selected target changes", 
   expect(screen.queryByRole("tab", { name: "API endpoint" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "Schema registry" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Target datastore or format" }));
-  const item = await screen.findByRole("option", { name: "BigQuery DDL" });
+  const item = await screen.findByRole("option", { name: "BigQuery DDL · BigQuery GoogleSQL" });
   fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 }); fireEvent.click(item);
   await waitFor(() => expect(screen.queryByRole("tab", { name: "Schema registry" })).not.toBeInTheDocument());
   expect(screen.getByRole("tab", { name: "API endpoint" })).toBeInTheDocument();
@@ -342,23 +348,37 @@ it("prefills the base branch from the environment and sends a per-PR override", 
   h.load.mockResolvedValue({ success: true, data });
   render(<DeploymentWorkflowsTab entityId="account" entityName="Account" initialFormat="avro" initialVersion="1" />);
   await selectWorkflow();
-  expect(screen.getByLabelText("Base branch")).toHaveValue("staging");
+  expect(screen.getByTestId("git-base-branch")).toHaveTextContent("staging");
+  expect(screen.queryByLabelText("Base branch")).not.toBeInTheDocument();
   expect(screen.getByTestId("git-branch-source")).toHaveTextContent("Named after staging");
   expect(screen.getByTestId("inherited-git-repository")).toHaveTextContent("event-schemas/");
-  fireEvent.click(screen.getByLabelText("Environment"));
-  const option = await screen.findByRole("option", { name: "production" });
-  fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 }); fireEvent.click(option);
-  await waitFor(() => expect(screen.getByLabelText("Base branch")).toHaveValue("main"));
+  expect(screen.getByRole("radio", { name: "staging" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("radio", { name: "production" }));
+  await waitFor(() => expect(screen.getByTestId("git-base-branch")).toHaveTextContent("main"));
+  expect(screen.getByTestId("git-branch-source")).toHaveTextContent("Configured branch for production");
+  fireEvent.click(screen.getByRole("button", { name: "Override base branch" }));
+  expect(screen.getByLabelText("Base branch")).toHaveValue("main");
   fireEvent.change(screen.getByLabelText("Base branch"), { target: { value: "hotfix/accounts" } });
   expect(screen.getByTestId("git-branch-source")).toHaveTextContent("Overrides main for this PR only");
   fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
   await waitFor(() => expect(h.preview).toHaveBeenCalled());
   expect(h.preview.mock.calls[0][1]).toMatchObject({ environment: "production", baseBranch: "hotfix/accounts" });
 });
+it("resets a base branch override back to the environment's branch", async () => {
+  render(<DeploymentWorkflowsTab entityId="account" entityName="Account" initialFormat="avro" initialVersion="1" />);
+  await selectWorkflow();
+  fireEvent.click(screen.getByRole("button", { name: "Override base branch" }));
+  fireEvent.change(screen.getByLabelText("Base branch"), { target: { value: "hotfix/accounts" } });
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  expect(screen.getByTestId("git-base-branch")).toHaveTextContent("staging");
+  fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
+  await waitFor(() => expect(h.preview).toHaveBeenCalled());
+  expect(h.preview.mock.calls[0][1]).not.toHaveProperty("baseBranch");
+});
 it("does not send a base branch when the resolved environment branch is unchanged", async () => {
   render(<DeploymentWorkflowsTab entityId="account" entityName="Account" initialFormat="avro" initialVersion="1" />);
   await selectWorkflow();
-  expect(screen.getByLabelText("Base branch")).toHaveValue("staging");
+  expect(screen.getByTestId("git-base-branch")).toHaveTextContent("staging");
   fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
   await waitFor(() => expect(h.preview).toHaveBeenCalled());
   expect(h.preview.mock.calls[0][1]).not.toHaveProperty("baseBranch");

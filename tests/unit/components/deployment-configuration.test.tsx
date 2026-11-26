@@ -11,7 +11,7 @@ vi.mock("@/app/(dashboard)/deployments/settings-actions", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 import { ProductDeploymentWorkflows } from "@/components/custom/deployments/ProductDeploymentWorkflows";
 import { WorkflowSettingsSchema } from "@/lib/deployments/contracts";
-import { targetLabel } from "@/components/custom/deployments/DeploymentFields";
+import { targetLabel, targetLabelWithSpec } from "@/components/custom/deployments/DeploymentFields";
 import { TenantDeploymentSettings } from "@/components/custom/deployments/TenantDeploymentSettings";
 const config = { targetMethods: {}, environments: ["staging", "qa"], connections: [{ id: "registry", method: "registry", name: "Shared registry", active: true, revision: 1, config: { url: "https://registry.example", baseBranch: "main", supportsIdempotency: false } }] };
 beforeEach(() => {
@@ -28,8 +28,8 @@ it("creates a reusable product registry workflow from a tenant connection", asyn
   fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
   fireEvent.click(await screen.findByRole("tab", { name: "Schema registry" }));
   fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Publish registry" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: targetLabel("avro") }));
-  fireEvent.click(screen.getByRole("checkbox", { name: targetLabel("json-schema") }));
+  fireEvent.click(screen.getByRole("checkbox", { name: targetLabelWithSpec("avro") }));
+  fireEvent.click(screen.getByRole("checkbox", { name: targetLabelWithSpec("json-schema") }));
   await choose("Default schema registry", "Shared registry");
   fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
   await waitFor(() => expect(h.saveWorkflow).toHaveBeenCalledWith("accounts", expect.objectContaining({ name: "Publish registry", supportedTargets: ["avro", "json-schema"], connectionId: "registry", environment: "staging" })));
@@ -134,8 +134,8 @@ it("lists existing workflows and opens their saved values for editing", async ()
   fireEvent.click(screen.getByRole("button", { name: "Edit Reusable registry" }));
   expect(screen.getByLabelText("Workflow name")).toHaveValue("Reusable registry");
   expect(screen.getByLabelText("Registry subject")).toHaveValue("account-value");
-  expect(screen.getByRole("checkbox", { name: targetLabel("avro") })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: targetLabel("json-schema") })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: targetLabelWithSpec("avro") })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: targetLabelWithSpec("json-schema") })).toBeChecked();
   fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Updated registry" } });
   fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
   await waitFor(() => expect(h.saveWorkflow).toHaveBeenCalledWith("accounts", expect.objectContaining({ id: "saved", name: "Updated registry", supportedTargets: ["avro", "json-schema"] })));
@@ -151,7 +151,7 @@ it("saves default code generators on an AsyncAPI Git workflow", async () => {
   fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Event PR" } });
   await choose("Git repository", "Contracts repo");
   expect(screen.queryByTestId("codegen-picker")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("checkbox", { name: targetLabel("asyncapi") }));
+  fireEvent.click(screen.getByRole("checkbox", { name: targetLabelWithSpec("asyncapi") }));
   fireEvent.click(within(screen.getByTestId("codegen-picker")).getByRole("checkbox", { name: /Code generator/ }));
   fireEvent.change(screen.getByLabelText("Role"), { target: { value: "client" } });
   fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));

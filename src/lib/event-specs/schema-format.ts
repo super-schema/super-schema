@@ -1,14 +1,18 @@
 import type { FormatProfile, JsonSchemaDialect } from "./types";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 
 /** Spec §2: draft-07 is the default JSON Schema dialect (AsyncAPI compatibility). */
 export const DEFAULT_JSON_SCHEMA_DIALECT: JsonSchemaDialect = "draft-07";
 
-/** Spec §7.2 step 4 — the exact `schemaFormat` strings. */
+/**
+ * Spec §7.2 step 4 — the exact `schemaFormat` strings, from `spec-versions.ts`: the AsyncAPI media type of each format's generated
+ * version (Avro 1.12.2 schemas are tagged with AsyncAPI's Avro 1.9.0 media type, the only Avro one AsyncAPI defines).
+ */
 export const SCHEMA_FORMATS = {
-  avro: "application/vnd.apache.avro+json;version=1.9.0",
-  protobuf: "application/vnd.google.protobuf;version=3",
+  avro: `application/vnd.apache.avro+json;version=${requireTargetSpec("avro").asyncapiVersion ?? requireTargetSpec("avro").version}`,
+  protobuf: `application/vnd.google.protobuf;version=${requireTargetSpec("protobuf").asyncapiVersion ?? requireTargetSpec("protobuf").version}`,
   jsonSchemaDraft07: "application/schema+json;version=draft-07",
-  jsonSchema202012: "application/schema+json;version=2020-12",
+  jsonSchema202012: `application/schema+json;version=${requireTargetSpec("json-schema").version}`,
 } as const;
 
 /** Fill the JSON Schema dialect default; drop a dialect on non-JSON formats. */

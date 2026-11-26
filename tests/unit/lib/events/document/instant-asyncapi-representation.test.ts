@@ -44,7 +44,7 @@ describe("buildInstantAsyncApi: the effective representation", () => {
 
   it("a Pub/Sub channel without a format shows a JSON Schema placeholder by default", () => {
     const out = buildInstantAsyncApi(autoDoc(), OPTS);
-    expect(at(out.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
+    expect(at(out.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
     expect(at(out.document, "components", "messages", "Notice", "payload", "schema", PLACEHOLDER_ENTITY_KEY)).toBe("Notice@draft");
   });
 
@@ -78,7 +78,7 @@ describe("buildInstantAsyncApi: the effective representation", () => {
     d.messages[1].representation = "avro";
     const after = buildInstantAsyncApi(d, OPTS);
     expect(before.yaml).not.toBe(after.yaml);
-    expect(at(before.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
+    expect(at(before.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
     expect(at(after.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.avro);
     expect(keys(at(after.document, "components", "messages"))).toEqual(["Notice", "OrderCreated"]);
   });
@@ -87,7 +87,7 @@ describe("buildInstantAsyncApi: the effective representation", () => {
     const d = autoDoc();
     d.channels[0].format = "avro";
     d.channels[1].format = "json-schema";
-    d.channels[1].formatDialect = "draft-07";
+    d.channels[1].formatDialect = "2020-12";
     const explicit = buildInstantAsyncApi(d, OPTS);
     const auto = buildInstantAsyncApi(autoDoc(), OPTS);
     expect(explicit.yaml).toBe(auto.yaml); // the same outcome as Auto: Kafka → Avro, Pub/Sub → JSON Schema
@@ -126,7 +126,7 @@ describe("buildInstantAsyncApi: everything the user has defined is shown", () =>
     const out = buildInstantAsyncApi(sprawling(), OPTS);
     expect(keys(at(out.document, "components", "messages"))).toEqual(["Cancelled", "Draft", "Notice", "OrderCreated"]);
     expect(at(out.document, "components", "messages", "Draft", "payload", "schema", PLACEHOLDER_ENTITY_KEY)).toBe("Draft@draft");
-    expect(at(out.document, "components", "messages", "Draft", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
+    expect(at(out.document, "components", "messages", "Draft", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
   });
 
   it("an unattached message follows its entity's format and its own representation", () => {

@@ -65,6 +65,24 @@ export async function loadSchemaVersionsOf(db: Db, entityIds: readonly string[])
   return out;
 }
 
+/**
+ * Which targets each listed entity has a published (or deployed) version of, by the entity version it was generated from:
+ * entity id -> entity version sequence -> targets. Target names and numbers only, never a file or an output.
+ */
+export async function loadPublishedTargets(db: Db, entityIds: readonly string[]): Promise<Map<string, Map<number, Set<string>>>> {
+  const out = new Map<string, Map<number, Set<string>>>();
+  if (entityIds.length === 0) return out;
+  const rows = await db.schemaVersionRecord.findMany({ where: { entityId: { in: [...entityIds] }, status: { in: ["published", "deployed"] } }, select: { entityId: true, target: true, entityVersion: true } });
+  for (const row of rows) {
+    const byVersion = out.get(row.entityId) ?? new Map<number, Set<string>>();
+    const targets = byVersion.get(row.entityVersion) ?? new Set<string>();
+    targets.add(row.target);
+    byVersion.set(row.entityVersion, targets);
+    out.set(row.entityId, byVersion);
+  }
+  return out;
+}
+
 function content(version: SchemaVersion) {
   return {
     entityVersion: version.entityVersion,

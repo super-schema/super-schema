@@ -28,6 +28,11 @@ export interface EntityOption {
    * format an event cannot emit (TypeSpec, OpenAPI, ...). What a message's "Auto" representation follows.
    */
   sourceFormat?: PayloadFormat;
+  /**
+   * By entity version id: the payload representations with a published generated schema of that version (the entity's Schemas tab). A
+   * message offers only those, so the user knows the exact schema it carries. Absent: not known (every representation is offered).
+   */
+  generatedFormats?: Readonly<Record<string, readonly PayloadFormat[]>>;
 }
 export interface VersionOption {
   id: string;
@@ -215,7 +220,18 @@ function EntityCombobox({ id, label, entities, selectedId, optional, disabled, a
 
   function show(nextOpen: boolean) {
     setOpen(nextOpen);
-    if (nextOpen) { setQuery(""); setLimit(PAGE_SIZE); setActive(0); requestAnimationFrame(() => search.current?.focus()); }
+    if (!nextOpen) return;
+    // The list opens on the current entity: highlighted, in a scope that contains it, its page loaded and scrolled into view. Opening on the
+    // first row highlighted another entity, which read as the selection.
+    const openLevel = selected && !inScope(selected, level, scope) ? initialLevel(entities, selected, scope) : level;
+    const rows = entities.filter((e) => inScope(e, openLevel, scope));
+    const at = selected ? rows.findIndex((e) => e.id === selected.id) : -1;
+    const index = at < 0 ? 0 : at + (optional ? 1 : 0);
+    setLevel(openLevel); setQuery(""); setLimit(at < 0 ? PAGE_SIZE : Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE); setActive(index);
+    requestAnimationFrame(() => {
+      search.current?.focus();
+      if (at >= 0) document.getElementById(`${id}-opt-${index}`)?.scrollIntoView?.({ block: "nearest" });
+    });
   }
   function pick(e: EntityOption | null) { onSelect(e); setOpen(false); }
   function changeLevel(next: ScopeLevel) { setLevel(next); setLimit(PAGE_SIZE); setActive(0); }

@@ -33,6 +33,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { CompatibilityReportView } from "@/components/custom/compatibility/CompatibilityReportView";
 import type { CompatibilityReport } from "@/lib/compatibility/types";
 import { getTargetTypeOptions, type TargetTypeOption } from "@/lib/type-mapping/target-type-catalog";
+import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import {
   getSchemaTargetAvailabilities,
   getSchemaTargetDefinition,
@@ -631,7 +632,12 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                 )}
               >
                 <span className="shrink-0">{target.icon}</span>
-                <span className="truncate flex-1 text-left">{target.displayName}</span>
+                <span className="flex min-w-0 flex-1 flex-col text-left">
+                  <span className="truncate">{target.displayName}</span>
+                  {/* Read as "Avro Schema, Avro 1.12.2" (whitespace between flex items is not rendered). */}
+                  {targetSpec(target.key) && <><span className="sr-only">,</span>{" "}</>}
+                  {targetSpec(target.key) && <span className="truncate text-[10px] font-normal text-muted-foreground" data-testid="schema-target-spec" title={targetSpec(target.key)!.basis}>{targetSpec(target.key)!.label}</span>}
+                </span>
                 {version && (
                   <Badge
                     variant={version.status === "draft" ? "secondary" : "info"}
@@ -656,7 +662,17 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
           {selected ? (
             <>
               {/* Actions align with technology choices below the view navigation. */}
-              <div className="mb-space-3 flex flex-wrap justify-end gap-2">
+              <div className="mb-space-3 flex flex-wrap items-center justify-end gap-2">
+                  {targetSpec(selected.key) && (
+                    <p className="mr-auto min-w-0 text-caption text-muted-foreground" data-testid="schema-target-spec-line">
+                      Generated as{" "}
+                      <a href={targetSpec(selected.key)!.docsUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline-offset-2 hover:underline">
+                        {targetSpec(selected.key)!.label}
+                      </a>
+                      <span className="sr-only">. </span>
+                      <span className="block text-[11px]">{targetSpec(selected.key)!.basis}</span>
+                    </p>
+                  )}
                   {/* Generate button */}
                   <Button
                     size="sm"

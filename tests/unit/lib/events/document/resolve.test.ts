@@ -333,7 +333,7 @@ describe("an external channel brings no references of the source event", () => {
     title: "Orders", bindings: { kafka: { partitions: 12 } },
     serverRefs: ["kafka-prod"], messageRefs: ["OrderCreated"], messageProfiles: { OrderCreated: { format: "protobuf" } },
   });
-  const jsonSchema = (name: string) => ({ format: "json-schema" as const, dialect: "draft-07" as const, schema: { type: "object", title: name, properties: { id: { type: "string" } } } });
+  const jsonSchema = (name: string) => ({ format: "json-schema" as const, dialect: "2020-12" as const, schema: { type: "object", title: name, properties: { id: { type: "string" } } } });
   const errorsOf = (r: ReturnType<typeof assembleAsyncApi3>) => r.diagnostics.filter((x) => x.severity === "error");
   const emitAllInput = (d: EventDocument): ResolveDocumentInput => ({ ...input(d), emitAll: true, emitChannelServers: true });
 

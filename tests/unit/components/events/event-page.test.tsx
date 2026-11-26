@@ -658,7 +658,7 @@ describe("EventPage: live code in the shell's right Detail Panel", () => {
 
   it("shows the instant AsyncAPI code of the document, with the pinned entity named by its placeholder", () => {
     renderInShell();
-    expect(code()).toContain("asyncapi: 3.0.0");
+    expect(code()).toContain("asyncapi: 3.1.0");
     expect(code()).toContain("title: Orders");
     expect(code()).toContain("x-super-schema-entity: OrderCreated@1.0");
     expect(h.preview).not.toHaveBeenCalled();

@@ -8,6 +8,7 @@
  * - level files are written beside their level.
  */
 import { createHash } from "node:crypto";
+import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
 import type { EventManifestMessage } from "./event-inputs";
@@ -150,7 +151,7 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     path: `${versionRoot}/${LOGICAL_DIR}/${format}.manifest.json`,
     content: JSON.stringify({
       ...(isEvent ? { eventId: e.id, eventVersion: bundle.versionLabel } : { entityId: e.id }),
-      format, artifactVersion: bundle.version,
+      format, ...(targetSpec(isEvent ? "asyncapi" : format) ? { spec: { name: targetSpec(isEvent ? "asyncapi" : format)!.name, version: targetSpec(isEvent ? "asyncapi" : format)!.version } } : {}), artifactVersion: bundle.version,
       ...(isEvent ? {} : { sourceEntityVersion: bundle.sourceEntityVersion }),
       contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, payloadFile,
       files: own.map((f) => ({ path: f.path, hash: sha(f.content) })),

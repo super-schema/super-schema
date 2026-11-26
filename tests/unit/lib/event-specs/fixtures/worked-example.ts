@@ -101,7 +101,7 @@ export const fraudScorerSpec: ResolvedEventSpec = {
 };
 
 /** Spec §6.2 `checkout-service@2.0` YAML; the message carries its effective headers (the trait's, flattened). */
-export const SPEC_6_2_CHECKOUT_YAML = `asyncapi: 3.0.0
+export const SPEC_6_2_CHECKOUT_YAML = `asyncapi: 3.1.0
 info:
   title: checkout-service
   version: '2.0'

@@ -11,7 +11,7 @@ import { libraryTraits } from "./slice1-documents";
 export function artifact(format: PayloadFormat, name: string): SchemaArtifact {
   if (format === "avro") return { format, schema: { type: "record", name, namespace: "acme.test", fields: [{ name: "id", type: "string" }] } };
   if (format === "protobuf") return { format, schema: `syntax = "proto3";\n\nmessage ${name} {\n  string id = 1;\n}\n` };
-  return { format, dialect: "draft-07", schema: { title: name, type: "object", properties: { id: { type: "string" } } } };
+  return { format, dialect: "2020-12", schema: { title: name, type: "object", properties: { id: { type: "string" } } } };
 }
 
 /** A rendered payload (and, for messages with a key pin, key) for every format the document plans for each message. */

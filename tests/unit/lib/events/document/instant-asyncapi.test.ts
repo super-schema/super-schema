@@ -52,11 +52,11 @@ const errorsOf = (list: Diagnostic[]) => list.filter((d) => d.severity === "erro
 const at = (value: unknown, ...path: string[]): unknown => path.reduce<unknown>((v, k) => (v as Record<string, unknown> | undefined)?.[k], value);
 
 describe("buildInstantAsyncApi: the minimal document", () => {
-  it("assembles an AsyncAPI 3.0.0 document from a title alone, versioned as a draft, with no errors", () => {
+  it("assembles an AsyncAPI 3.1.0 document from a title alone, versioned as a draft, with no errors", () => {
     const out = buildInstantAsyncApi(emptyEventDocument("Orders"), OPTS);
-    expect(out.document).toEqual({ asyncapi: "3.0.0", info: { title: "Orders", version: "draft" } });
+    expect(out.document).toEqual({ asyncapi: "3.1.0", info: { title: "Orders", version: "draft" } });
     expect(errorsOf(out.diagnostics)).toEqual([]);
-    expect(out.yaml).toBe("asyncapi: 3.0.0\ninfo:\n  title: Orders\n  version: draft\n");
+    expect(out.yaml).toBe("asyncapi: 3.1.0\ninfo:\n  title: Orders\n  version: draft\n");
   });
 
   it("carries the description and a server even before any channel or operation exists", () => {
@@ -72,7 +72,7 @@ describe("buildInstantAsyncApi: the minimal document", () => {
     expect(parseYaml(out.yaml)).toEqual(JSON.parse(out.json));
     expect(JSON.parse(out.json)).toEqual(out.document);
     expect(out.json.endsWith("\n")).toBe(true);
-    expect(out.json).toContain('\n  "asyncapi": "3.0.0"');
+    expect(out.json).toContain('\n  "asyncapi": "3.1.0"');
   });
 
   it("is deterministic: the same draft gives byte-identical code", () => {

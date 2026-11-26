@@ -582,26 +582,26 @@ describe("ChannelsSection: Advanced: override the payload format", () => {
     const { probe } = renderSection(ChannelsSection, { doc: autoDocument() });
     click("channel-advanced-toggle");
     type(select("channel-format-override"), "json-schema");
-    expect(probe.draft.doc.channels[0]).toMatchObject({ format: "json-schema", formatDialect: "draft-07" });
-    expect(select("channel-dialect").value).toBe("draft-07");
-    expect(optionValues(select("channel-dialect"))).toEqual(["draft-07", "2020-12"]);
-    type(select("channel-dialect"), "2020-12");
     expect(probe.draft.doc.channels[0]).toMatchObject({ format: "json-schema", formatDialect: "2020-12" });
+    expect(select("channel-dialect").value).toBe("2020-12");
+    expect(optionValues(select("channel-dialect"))).toEqual(["draft-07", "2020-12"]);
+    type(select("channel-dialect"), "draft-07");
+    expect(probe.draft.doc.channels[0]).toMatchObject({ format: "json-schema", formatDialect: "draft-07" });
     expect(probe.draft.problems).toEqual([]);
   });
 
   it("switching away from JSON Schema clears the dialect; starting again begins at the default dialect", () => {
     const doc = autoDocument();
-    doc.channels[0] = { ...doc.channels[0], format: "json-schema", formatDialect: "2020-12" };
+    doc.channels[0] = { ...doc.channels[0], format: "json-schema", formatDialect: "draft-07" };
     const { probe } = renderSection(ChannelsSection, { doc });
-    expect(select("channel-dialect").value).toBe("2020-12");
+    expect(select("channel-dialect").value).toBe("draft-07");
     type(select("channel-format-override"), "protobuf");
     expect(probe.draft.doc.channels[0].format).toBe("protobuf");
     expect("formatDialect" in probe.draft.doc.channels[0]).toBe(false);
     expect(missing("channel-dialect")).toBe(true);
     expect(probe.draft.problems).toEqual([]);
     type(select("channel-format-override"), "json-schema");
-    expect(probe.draft.doc.channels[0].formatDialect).toBe("draft-07");
+    expect(probe.draft.doc.channels[0].formatDialect).toBe("2020-12");
   });
 
   it("choosing Auto removes both `format` and `formatDialect`: the channel follows its messages again", () => {

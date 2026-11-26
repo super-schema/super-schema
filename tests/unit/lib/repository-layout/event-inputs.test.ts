@@ -70,7 +70,8 @@ describe("buildEventInputs", () => {
   });
 
   it.each([
-    ["draft-07", doc({ M: { name: "M", payload: { schemaFormat: "application/schema+json;version=draft-07", schema: {} } } }), spec([message("M", [])]), /draft-07; events delivered to Git need JSON Schema 2020-12 or Avro/],
+    ["draft-07", doc({ M: { name: "M", payload: { schemaFormat: "application/schema+json;version=draft-07", schema: {} } } }), spec([message("M", [])]), /M was published with a JSON Schema draft-07 payload; Git delivery needs Avro or JSON Schema 2020-12/],
+    ["no payload", doc({ M: { name: "M" } }), spec([message("M", [])]), /Message M has no payload in the published document/],
     ["Protobuf", doc({ M: { name: "M", payload: { schemaFormat: "application/vnd.google.protobuf;version=3", schema: "syntax" } } }), spec([message("M", [])]), /uses Protobuf/],
     ["two channels", doc({ M: { name: "M", payload: { schemaFormat: AVRO, schema: avro("M") } } }, { channels: { a: {}, b: {} } }), spec([message("M", [{ format: "avro", schema: avro("M") }])]), /declares 2 channels/],
     ["mixed formats", doc({ A: { name: "A", payload: { schemaFormat: AVRO, schema: avro("A") } }, B: { name: "B", payload: { schemaFormat: JSON2020, schema: rebased("B") } } }),

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -238,7 +239,8 @@ export function buildEmitterOptions(targetKey: string, scope: "entity" | "closur
     case "openapi3":
       return {
         "file-type": "yaml",
-        "openapi-versions": ["3.1.0"],
+        // The version the Schemas tab names (spec-versions.ts): the latest OpenAPI line.
+        "openapi-versions": [requireTargetSpec("openapi3").version],
       };
     case "json-schema":
       // No `bundleId`: one `<Model>.json` per model, with native `$ref`s to the sibling files.

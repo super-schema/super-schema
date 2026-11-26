@@ -133,11 +133,11 @@ describe("resolveDocument + assembler: the effective representation is what is e
     expect(diagnostics).toEqual([]);
   });
 
-  it("a Pub/Sub channel without a format and no recorded entity format emits JSON Schema draft-07", () => {
+  it("a Pub/Sub channel without a format and no recorded entity format emits JSON Schema 2020-12 (the entity's dialect)", () => {
     const { document, resolved } = runPipeline(autoDoc());
-    expect(at(document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
-    expect(resolved.messages.find((m) => m.id === "Notice")?.profile).toEqual({ format: "json-schema", dialect: "draft-07" });
-    expect(resolved.channels.find((c) => c.id === "notices")?.profile).toEqual({ format: "json-schema", dialect: "draft-07" });
+    expect(at(document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
+    expect(resolved.messages.find((m) => m.id === "Notice")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
+    expect(resolved.channels.find((c) => c.id === "notices")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
   });
 
   it("Auto with an Avro-imported entity on a Pub/Sub channel emits Avro", () => {
@@ -165,7 +165,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
     d.channels[0].format = "avro";
     d.messages[0].representation = "json-schema";
     const { document, resolved, diagnostics } = runPipeline(d);
-    expect(at(document, "components", "messages", "OrderCreated", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
+    expect(at(document, "components", "messages", "OrderCreated", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
     expect(at(document, "components", "messages", "OrderCreated", "contentType")).toBe("application/json");
     expect(keys(at(document, "components", "messages"))).toEqual(["Notice", "OrderCreated"]);
     expect(resolved.channels.find((c) => c.id === "orders")?.profile).toEqual({ format: "avro" });
@@ -248,10 +248,10 @@ describe("resolveDocument + assembler: the effective representation is what is e
       const { resolved, document, diagnostics } = runPipeline(mixedDoc(), { entityFormats });
       expect(resolved.messages.find((m) => m.id === "M")).not.toHaveProperty("profile"); // its channel decides where one is explicit
       expect(resolved.channels.find((c) => c.id === "auto")?.profile).toEqual({ format: "avro" });
-      expect(resolved.channels.find((c) => c.id === "auto")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "draft-07" } });
-      expect(keys(at(document, "components", "messages"))).toEqual(["M_avro", "M_json", "N", "O"]);
+      expect(resolved.channels.find((c) => c.id === "auto")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "2020-12" } });
+      expect(keys(at(document, "components", "messages"))).toEqual(["M_avro", "M_json2020", "N", "O"]);
       expect(at(document, "operations", "sendFixed", "messages")).toEqual([{ $ref: "#/channels/fixed/messages/M_avro" }]);
-      expect((at(document, "operations", "sendAuto", "messages") as JsonObject[])[0]).toEqual({ $ref: "#/channels/auto/messages/M_json" });
+      expect((at(document, "operations", "sendAuto", "messages") as JsonObject[])[0]).toEqual({ $ref: "#/channels/auto/messages/M_json2020" });
       expect(errorsOf(diagnostics)).toEqual([]);
     });
 
@@ -264,16 +264,16 @@ describe("resolveDocument + assembler: the effective representation is what is e
     const d = autoDoc();
     d.channels = [
       { key: "p1", address: "p1", protocol: "googlepubsub", serverKeys: [], messageKeys: ["M"] },
-      { key: "p2", address: "p2", protocol: "googlepubsub", serverKeys: [], formatDialect: "2020-12", messageKeys: ["M"] },
+      { key: "p2", address: "p2", protocol: "googlepubsub", serverKeys: [], formatDialect: "draft-07", messageKeys: ["M"] },
     ];
     d.messages = [{ key: "M", payload: pin("ent-m"), representation: "json-schema", traitKeys: [] }];
     d.operations = [{ key: "send", action: "send", channelKey: "p1", messageKeys: ["M"], traitKeys: [] }];
     const r = resolveDocument(resolveInput(d, { emitAll: true }));
     expect(r.success).toBe(true);
     if (!r.success) return;
-    expect(r.data.messages[0].profile).toEqual({ format: "json-schema", dialect: "draft-07" });
+    expect(r.data.messages[0].profile).toEqual({ format: "json-schema", dialect: "2020-12" });
     expect(r.data.channels.find((c) => c.id === "p1")).not.toHaveProperty("messageProfiles");
-    expect(r.data.channels.find((c) => c.id === "p2")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "2020-12" } });
+    expect(r.data.channels.find((c) => c.id === "p2")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "draft-07" } });
   });
 });
 
@@ -433,7 +433,7 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
     it("a message no channel carries appears in components only", () => {
       const { document } = emit(sprawling());
       expect(keys(at(document, "components", "messages"))).toEqual(["Cancelled", "Notice", "OrderCreated", "Orphan"]);
-      expect(at(document, "components", "messages", "Orphan", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchemaDraft07);
+      expect(at(document, "components", "messages", "Orphan", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
       expect(JSON.stringify(at(document, "channels"))).not.toContain("Orphan");
     });
 

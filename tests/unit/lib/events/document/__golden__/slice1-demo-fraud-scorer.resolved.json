@@ -116,7 +116,7 @@
       "payloads": [
         {
           "format": "json-schema",
-          "dialect": "draft-07",
+          "dialect": "2020-12",
           "schema": {
             "title": "FraudScoredPayload",
             "type": "object",
@@ -141,7 +141,7 @@
       },
       "headers": {
         "format": "json-schema",
-        "dialect": "draft-07",
+        "dialect": "2020-12",
         "schema": {
           "title": "CloudEventsHeaders",
           "type": "object",

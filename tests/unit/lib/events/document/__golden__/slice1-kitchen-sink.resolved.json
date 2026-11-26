@@ -225,7 +225,7 @@
         },
         {
           "format": "json-schema",
-          "dialect": "draft-07",
+          "dialect": "2020-12",
           "schema": {
             "title": "OrderSummaryPayload",
             "type": "object",
