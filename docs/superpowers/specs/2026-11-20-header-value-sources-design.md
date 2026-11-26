@@ -1,6 +1,6 @@
 # Header value sources: CloudEvents auto-population and payload-mapped headers
 
-Status: draft · 2026-11-20 · branch `feat/event-version-inputs`
+Status: implemented · merged to `main` 2026-11-25 (designed 2026-11-20). Decisions taken while building are in "As built" below; plan: `docs/superpowers/plans/2026-11-20-header-value-sources.md`
 
 **Beta:** Super Schema is in beta (decided by the user). No backward-compatibility work anywhere in this design: no shims, no
 migration notices, no preserving old output. Existing data, documents and Git output are fixed forward to the new rules.
@@ -156,7 +156,7 @@ For each message variant, `headers` is the effective schema; each property with 
 | `cloudevents` time | now, RFC 3339 UTC | `x-runtime-expression: $cloudEventsTimeSupplier` |
 | `cloudevents` specversion | `1.0` | `const: "1.0"` (the only valid value; a caller's other value is rejected) |
 | `cloudevents` type / source / datacontenttype / dataschema | derived per message by `cloudEventsValues` (what the builder already shows) | `default: <value>` |
-| `cloudevents` partitionkey | the message key, when the message pins one (standards spec row 14) | `x-runtime-expression: $message.key` *(if Phase 0 shows ZenWave supports it; otherwise `caller`)* |
+| `cloudevents` partitionkey | the message key, when the message pins one (standards spec row 14) | `x-runtime-expression: $message.key` *(Phase 0: ZenWave does not support it, so this is never emitted and the header stays `caller`; see As built, decision 5)* |
 | `cloudevents` subject | none: only the producer knows it | treated as `caller` |
 | `payload` `/a/b` | the payload field | `x-runtime-expression: $message.payload#/a/b` |
 | `supplier` `foo` | the bean's value | `x-runtime-expression: $foo` |
@@ -281,3 +281,39 @@ Headers                                            from traits: CloudEvents, Ten
 - Supplier bean names beyond `cloudEventsIdSupplier` / `cloudEventsTimeSupplier`, subject to Phase 0.
 - Whether the effective-headers merge lives in `message-schemas.ts` (next to `headersSchema`) or a new module.
 - Diagnostic wording.
+
+## As built: decisions taken during implementation
+
+Each entry gives the ruling and what it costs if it turns out wrong. Where this contradicts a section above, this section wins.
+
+1. **Source types live in `src/lib/events/header-sources.ts`**, not `document/types.ts` as sketched. Cost: none beyond import paths.
+2. **Import of a `default` on a CloudEvents header** (type, source, datacontenttype, dataschema): becomes a `cloudevents` source when it equals the derivable value or none is derivable, otherwise a `constant`. Cost: a hand-written default that happens to equal the derived one is read back as automatic.
+3. **The UI is gated by unit tests and `tsc`, not by a browser run** (Playwright was unavailable). Cost: a layout or interaction defect can have gone unseen.
+4. **No database migration**: sources live in the spec JSON (`x-header-sources`) and in `DocMessage.headerSources`. Cost: none now; querying by source later needs a scan.
+5. **`partitionkey` is never auto-filled and `$message.key` is never emitted**: the Phase 0 spike showed ZenWave does not support it (`KEY_EXPRESSION: no`). Cost: callers set the partition key themselves.
+6. **A producer helper is required**: ZenWave's supplier expressions overwrite a caller's value, and `default`, `const` and `required` are not enforced. Cost: a generated interceptor per message to maintain (see `docs/code-generation.md`).
+7. **The importer de-flattens effective headers** (drops a trait-contributed property only when its definition equals the trait's; drops a `required` entry only when the trait requires it too), and the temporary round-trip test skip is removed. Cost: see Follow-ups for what is still lost.
+8. **The pointer walk guards `$ref` cycles** with a visited set, so a crafted schema cannot hang a save. Cost: a cyclic reference stops being followed and is treated as found.
+9. **Open schemas are found, untyped.** `oneOf`/`anyOf`/`additionalProperties`/`patternProperties`/`if`-`then`, a non-local or unresolvable `$ref`, or no declared properties: the pointer is accepted. `missing` is reported only for closed objects. Cost: a rename inside an open schema passes silently.
+10. **caller to CloudEvents `type` default is a patch**; only a change of the `type` value is major. Cost: a producer that relied on passing `type` itself is not warned by the version number.
+11. **`$cloudEventsIdSupplier` and `$cloudEventsTimeSupplier` are reserved supplier names** (always CloudEvents id and time). Cost: an application cannot use these names for its own suppliers.
+12. **Message overrides keep `caller`.** The plan dropped it everywhere; Goal 3 ("override the source of any header") needs `{kind:"caller"}` on a message to clear a trait's source. Traits still drop it.
+13. **The importer infers a message `caller` override only where the emitter always writes something** (payload, supplier, constant, CloudEvents id, time, specversion). Cost: a deliberate `caller` override on CloudEvents type, source, datacontenttype or dataschema is lost on import.
+14. **Orphan overrides** (a header no longer on the message's traits or headers) are pruned only when the user changes the message's traits or headers pin; never on load, and never while a trait or pinned headers entity is unresolved. Otherwise they show as a warning row with Remove. Cost: stale overrides can linger until the user touches the message.
+15. **Codegen resolves headers one way**: the rules and the expression stripper both follow `$ref` and traits identically, so what is validated is what is stripped.
+16. **Unknown payload class on a binding shared by several messages: no interceptor and a generation note.** Cost: those messages get no auto-fill and no required-header check.
+17. **A CloudEvents source's attribute must equal the header's unprefixed name** (parse problem, `HEADER_SOURCE_ATTRIBUTE_MISMATCH`, and the UI offers CloudEvents only for such a name). Cost: a differently named header cannot be mapped to an attribute.
+18. **Pinned-headers traits count as unresolved** for pruning and orphan detection until loaded. Cost: no source rows in the message card for headers that come from a pinned headers entity.
+
+Also as built: CloudEvents derived values (`type`, `source`, `datacontenttype`, `dataschema`) come from one function, `cloudEventsDefaults` in `src/lib/event-specs/cloudevents.ts`, used by the builder and the published document alike; `dataschema` uses the label of the pinned payload version in both. The instant (draft) Code panel skips pointer checks. Verified: the generated interceptor sources compile (Spring Cloud Stream 4.1.3, Java 17). Not verified: a real `StreamBridge` send or test binder, reactive style, nested Avro pointers.
+
+## Follow-ups
+
+- §4a row 4 is only partly built: header-schema changes (header added or removed, type, required) on inline traits and messages are not diffed against the event's compatibility mode. They bump minor ("Trait changed") instead of minor or major by compatibility. Pinned headers entities are still checked by `payload-compatibility.ts`.
+- After export then import, trait-level CloudEvents and constant sources come back as per-message overrides (same behaviour, different structure). Fix: the importer lifts an identical override back to the trait when every message using it carries it.
+- On de-flatten, an unlifted string default (header with an expression, specversion const, prefix collision) can be lost when only the default differs.
+- Protobuf payload pointers are not validated.
+- The draft Code panel passes no CloudEvents context, so it lacks the derived `default` values the published document has.
+- The generated interceptor has never run against a real `StreamBridge` or binder; reactive style and nested Avro pointers are unverified.
+- The same payload class twice on one binding: the interceptors cannot be told apart (a generation note says so).
+- `scripts/install-codegen-toolkit.sh`: the Node part (`npm ci`) failed with an out-of-sync lockfile during this work; `--skip-node` worked. `tools/codegen/zenwave/pom.xml` lacked runtime dependencies for a Maven-only classpath in the spike (`kotlinx-coroutines-core-jvm`, `snakeyaml-engine-kmp-jvm`, `urlencoder-lib-jvm`, `okio-jvm`, `json-smart`).

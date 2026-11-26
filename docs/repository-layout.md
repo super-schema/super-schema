@@ -98,7 +98,7 @@ re-rendered), and the generated document:
 ```
 
 The repository policy owns the CloudEvents identity attributes (`specversion`, `source`, `type`, `dataschema`); they are
-never written to metadata. Design: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.
+never written to metadata. `<event>.metadata.yaml` lists CloudEvents extensions only: a trait header whose source is a payload field or a runtime supplier is a plain transport header, not an extension, so it is skipped there and the extension name rule does not apply to it. It stays visible to consumers through the `headers` of each message in the generated AsyncAPI (with `x-runtime-expression`). Design: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.
 
 ## GitOps storage
 

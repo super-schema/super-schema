@@ -43,6 +43,10 @@ lock (`src/lib/auth/adapter-guard.ts`), so a mistake in the decision still canno
 
 Roles are never taken from the provider (no group or claim mapping): a user signs in through a provider with the roles an administrator gave them in the app.
 
+## What the login page shows
+
+Provider buttons are compact outline buttons with the provider's mark and label (Google, GitHub, Microsoft Entra ID and Okta marks; a key icon for Keycloak, generic OIDC and unknown ids). They wrap, centred, under an "or sign in with" divider **below** the password form, because the password form is the primary action (user decision). A long label is truncated, with the full text on hover, and only the button pressed shows a spinner. Code: `src/app/(auth)/_components/provider-buttons.tsx`, `provider-icon.tsx`, `src/app/(auth)/login/login-form.tsx`.
+
 ## Enabling a provider
 
 Set these in the environment of the server (a `.env`, the compose file, your orchestrator's secrets). `<KEY>` is the provider's key in capitals with `-` as `_`.
@@ -170,6 +174,7 @@ five refusals to lock provider sign-ins from their own address; the password log
    ```
 
    Restart. The login page shows a **Google** button (or the text of `AUTH_PROVIDER_GOOGLE_LABEL`).
+
 4. Make the accounts (invite your people, or create them). The first sign-in of someone who has an account but never used Google is refused unless you set
    `AUTH_PROVIDER_GOOGLE_LINK_EXISTING_USERS=1` (read the risk above first; with `_ALLOWED_DOMAINS` and an Internal consent screen the e-mails are your organisation's).
 
