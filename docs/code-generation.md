@@ -75,6 +75,10 @@ Header value sources: for a provider, each send message gets (when any message o
 
 Why the interceptor exists: a spike against ZenWave 2.8.1 (`docs/superpowers/specs/notes/2026-11-20-zenwave-header-spike.md`) found that it fills payload expressions (a caller's value wins) but its supplier expressions overwrite a caller's value, `$message.key` is unsupported, and `default`, `const` and `required` are not enforced. Verified: the generated sources compile (Spring Cloud Stream 4.1.3, Java 17). Not verified: a real `StreamBridge` send or test binder, the reactive style, nested Avro pointers. Two messages with the same payload class on one binding cannot be told apart by their interceptors (a generation note says so).
 
+Event documents are AsyncAPI 3.1.0. Avro payloads are Avro 1.12.2 schemas, but their `schemaFormat` keeps AsyncAPI's
+Avro media type (`version=1.9.0`, the only one AsyncAPI defines), so the AsyncAPI templates read them as Avro rather than
+as opaque schemas; see [specification versions](specification-versions.md).
+
 Only **verified** generators are offered to tenants: they passed `tests/integration/codegen/smoke.test.ts` on an installed
 toolkit (the `VERIFIED` set in `src/lib/codegen/catalog.ts`). The others are catalogued but not offered (never shown as
 broken) until verified. An operator who installed the Node toolkit and ran the smoke test can offer every catalogued

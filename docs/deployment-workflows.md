@@ -83,7 +83,9 @@ The generic artifact layout is opinionated:
 
 Tenant deployment settings define environments as an ordered promotion pipeline (first stage → production), each with an optional description and Git branch. Reorder by dragging or with the arrow buttons. Order lives in `Tenant.deploymentEnvironments`; descriptions and branches in `Tenant.deploymentEnvironmentDetails`.
 
-Git connections have no base branch setting. A PR's base branch is the GitOps product stage branch for GitOps-managed workflows; otherwise the environment's configured branch, or a branch named after the environment (`Pre Prod` → `pre-prod`). The deployer can override it for a single PR in the deployment form (not for GitOps stages, whose promotion order is enforced).
+Git connections have no base branch setting. Each environment maps to one base branch: the GitOps product stage branch for GitOps-managed workflows; otherwise the environment's configured branch, or a branch named after the environment (`Pre Prod` → `pre-prod`).
+
+On the deployment form, environments are a row of buttons (a dropdown above six environments). Under them, the base branch is shown as a branch label with where it comes from ("Configured branch for production", "Named after staging…", "GitOps stage branch for prod"). **Override** swaps in an input for this PR only, and **Reset** returns to the environment's branch; an override equal to the environment's branch is not sent. GitOps stage branches have no Override: their promotion order is enforced.
 
 The delivery branch is `<schema>-<contractVersion>-<YYYY-MM-DD>` (UTC), with `-2`, `-3`… when that day's name already exists.
 

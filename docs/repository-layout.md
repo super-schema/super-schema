@@ -26,7 +26,7 @@ Code: `src/lib/repository-layout/`.
               <schema>.tsp                     # entity TypeSpec source
               <schema>.event-source.yaml       # event source document
               <schema>.superschema.yaml        # GitOps canonical document (GitOps storage only)
-              <format>.manifest.json           # delivery bookkeeping and pinned references
+              <format>.manifest.json           # delivery bookkeeping, pinned references, spec version
               codegen.manifest.json
 ```
 
@@ -42,7 +42,9 @@ Code: `src/lib/repository-layout/`.
   `$id`), events embed their payloads. Protobuf cannot inline another package, so its imports point at the referenced
   contract's positional path (resolve with the repository root as include path).
 - **`.superschema/` is for loading only.** TypeSpec, canonical documents, shared types and manifests; never needed at
-  runtime or by codegen.
+  runtime or by codegen. Each `<format>.manifest.json` records the specification version the files follow
+  (`"spec": { "name": "Apache Avro", "version": "1.12.2" }`; AsyncAPI for events), from
+  [specification versions](specification-versions.md).
 - **References are owned at their own path.** A referenced entity's contract is written at
   `<tenant>/<domain>/<product>/<entity>/<version>/` only when the destination does not have it yet; an existing one is
   never rewritten, and a reference file the destination already has is left as it is. A contract written this way carries
