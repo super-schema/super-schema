@@ -7,13 +7,24 @@ import type { ServiceContext } from "@/types/service-context";
 import type { PreparedPlan } from "@/lib/deployments/contracts";
 
 // Deliveries record the version they put on an environment (spec 2026-11-26-publish-is-deploy-design.md §When a record is written).
-const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), prStatus: vi.fn() }));
+const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), prStatus: vi.fn(), credentialUsers: [] as string[], failRecordFor: null as string | null }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_t, p) { const v = Reflect.get(h.db, p); return typeof v === "function" ? v.bind(h.db) : v; } }) }));
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
 vi.mock("@/lib/deployments/github", async (original) => ({
   ...(await original<typeof import("@/lib/deployments/github")>()),
   GitHubClient: class { prStatus(n: number) { return h.prStatus(n); } },
 }));
+vi.mock("@/services/deployments/connection-credentials", async (original) => {
+  const actual = await original<typeof import("@/services/deployments/connection-credentials")>();
+  return { ...actual, credentialsOf: async (...args: Parameters<typeof actual.credentialsOf>) => { h.credentialUsers.push(args[1]); return actual.credentialsOf(...args); } };
+});
+vi.mock("@/services/deployments/environment-deployments", async (original) => {
+  const actual = await original<typeof import("@/services/deployments/environment-deployments")>();
+  return { ...actual, recordEnvironmentDeployment: async (...args: Parameters<typeof actual.recordEnvironmentDeployment>) => {
+    if (h.failRecordFor && args[1].runId === h.failRecordFor) throw new Error("database unavailable");
+    return actual.recordEnvironmentDeployment(...args);
+  } };
+});
 import { previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
 import { confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
 import { insertVersion } from "@/services/schema-versions.store";
@@ -32,7 +43,7 @@ afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (origina
 
 let entityVersionId: string;
 beforeEach(async () => {
-  h.prepare.mockReset(); h.deliver.mockReset(); h.prStatus.mockReset();
+  h.prepare.mockReset(); h.deliver.mockReset(); h.prStatus.mockReset(); h.credentialUsers = []; h.failRecordFor = null;
   for (const remove of [() => h.db.environmentDeployment.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.schemaVersionRecord.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()]) await remove();
   await h.db.user.upsert({ where: { id: "actor" }, update: {}, create: { id: "actor", email: "actor@example.test" } });
   await h.db.tenant.create({ data: { id: "tenant", name: "T", slug: "t", deploymentEnvironments: ["development", "staging"], deploymentTargetMethods: { avro: ["git", "http", "registry"] } } });
@@ -103,10 +114,48 @@ describe("deliveries record the version on the environment", () => {
     const run = await deliver("git");
     await h.db.deploymentRun.create({ data: { ...failingCopy(run), entityId: "other", entityVersionId: null, idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 47 } } });
     h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
-    await refreshSubjectPullRequests({ kind: "entity", id: "root" }, ctx());
+    await refreshSubjectPullRequests({ kind: "entity", id: "root" });
     expect(h.prStatus).toHaveBeenCalledTimes(1);
     expect(h.prStatus).toHaveBeenCalledWith(46);
     expect((await records()).map((r) => r.entityId)).toEqual(["root"]);
+  });
+});
+
+describe("PR checks are isolated, throttled, and use the delivery's credentials", () => {
+  it("a database failure on one run does not stop the next run from being checked", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 50 });
+    const failing = await deliver("git");
+    const next = await h.db.deploymentRun.create({ data: { ...failingCopy(failing), idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 51 }, prCheckedAt: new Date(0) } });
+    await h.db.deploymentRun.update({ where: { id: failing.id }, data: { prCheckedAt: null } });
+    h.failRecordFor = failing.id;
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    await expect(confirmPullRequests()).resolves.toBe(2);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: next.id } })).prState).toBe("merged");
+    const kept = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: failing.id } });
+    expect(kept).toMatchObject({ prState: "open", prCheckError: "Could not check the pull request status" });
+  });
+
+  it("does not ask GitHub again for a run checked moments ago when the page loads", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 52 });
+    const run = await deliver("git");
+    await h.db.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(Date.now() - 5_000) } });
+    h.prStatus.mockResolvedValue({ state: "open", url: "u" });
+    await refreshSubjectPullRequests({ kind: "entity", id: "root" });
+    expect(h.prStatus).not.toHaveBeenCalled();
+    await h.db.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(Date.now() - 60_000) } });
+    await refreshSubjectPullRequests({ kind: "entity", id: "root" });
+    expect(h.prStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks a PR with the credentials of whoever delivered it, not the viewer's", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 53 });
+    await deliver("git");
+    h.prStatus.mockResolvedValue({ state: "open", url: "u" });
+    h.credentialUsers = [];
+    // No viewer is involved at all: the check runs as the run creator ("actor").
+    await refreshSubjectPullRequests({ kind: "entity", id: "root" });
+    expect(h.prStatus).toHaveBeenCalledTimes(1);
+    expect(h.credentialUsers).toEqual(["actor"]);
   });
 });
 

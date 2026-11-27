@@ -116,6 +116,14 @@ describe("publishAndDeployEvent", () => {
     expect(await sc.runs()).toHaveLength(1);
   });
 
+  it("makes one version and one run when two publishes start together", async () => {
+    const sc = await scope("http");
+    const results = await Promise.all([sc.publish(), sc.publish()]);
+    expect(results.map(codeOf).sort()).toEqual(["OK", "PUBLISH_PENDING"]);
+    expect(await sc.versions()).toHaveLength(1);
+    expect(await sc.runs()).toHaveLength(1);
+  });
+
   it("keeps the version when delivery is refused, and delivers that version on the next publish without a new one", async () => {
     const sc = await scope("http");
     holder.prepare.mockRejectedValueOnce(new DeliveryError("Rename this event before deploying"));

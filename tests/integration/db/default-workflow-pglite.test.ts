@@ -35,8 +35,8 @@ beforeEach(async () => {
   connectionId = (await h.db.deploymentConnection.create({ data: { tenantId: "tenant", name: "Registry", method: "registry", config: { url: "https://registry.example" }, credentials: "sealed", createdBy: "actor" } })).id;
 });
 
-const workflow = (data: { name: string; productId?: string; isDefault?: boolean; active?: boolean; environment?: string }) =>
-  h.db.deploymentWorkflow.create({ data: { tenantId: "tenant", connectionId, format: "asyncapi", environment: data.environment ?? "development", settings: {}, createdBy: "actor", name: data.name, productId: data.productId, isDefault: data.isDefault ?? false, active: data.active ?? true } });
+const workflow = (data: { name: string; productId?: string; isDefault?: boolean; active?: boolean; environment?: string; targets?: string[] }) =>
+  h.db.deploymentWorkflow.create({ data: { tenantId: "tenant", connectionId, format: data.targets?.[0] ?? "asyncapi", supportedTargets: data.targets ?? ["asyncapi"], environment: data.environment ?? "development", settings: {}, createdBy: "actor", name: data.name, productId: data.productId, isDefault: data.isDefault ?? false, active: data.active ?? true } });
 const event = { kind: "event" as const, id: "event", productId: "product" };
 
 describe("resolveDefaultWorkflow", () => {
@@ -50,6 +50,13 @@ describe("resolveDefaultWorkflow", () => {
     const tenant = await workflow({ name: "Tenant", isDefault: true });
     expect(await resolveDefaultWorkflow(h.db, event)).toMatchObject({ id: tenant.id, source: "tenant" });
     await workflow({ name: "Product", productId: "product", isDefault: true, active: false });
+    expect(await resolveDefaultWorkflow(h.db, event)).toMatchObject({ id: tenant.id, source: "tenant" });
+  });
+
+  it("skips a default that cannot deliver an event (no AsyncAPI target), falling back to the tenant default", async () => {
+    await workflow({ name: "Product avro", productId: "product", isDefault: true, targets: ["avro"] });
+    expect(await resolveDefaultWorkflow(h.db, event)).toBeNull();
+    const tenant = await workflow({ name: "Tenant", isDefault: true });
     expect(await resolveDefaultWorkflow(h.db, event)).toMatchObject({ id: tenant.id, source: "tenant" });
   });
 

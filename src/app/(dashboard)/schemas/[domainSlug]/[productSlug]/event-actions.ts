@@ -193,7 +193,7 @@ export async function getEventPublishStatusAction(eventId: string, productId: st
   return readAction("event.read", productId, "getEventPublishStatusAction", async ({ ctx }) => {
     const owned = await assertOwnedEvent(ctx.prisma, eventId, productId);
     if (!owned.success) return owned;
-    return ok(await getPublishStatus({ kind: "event", id: eventId, productId }, ctx));
+    return ok(await getPublishStatus({ kind: "event", id: eventId, productId }));
   });
 }
 

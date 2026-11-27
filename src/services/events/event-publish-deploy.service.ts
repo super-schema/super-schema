@@ -28,8 +28,27 @@ async function inFlight(eventId: string, environment: string) {
   });
 }
 
+/**
+ * Publishes in flight on this server, by event: a second publish of the same event while one runs (a double click, two tabs) answers
+ * PUBLISH_PENDING at once instead of racing it to a second version or a second delivery. Deliveries already queued are caught by
+ * `inFlight`; across several app servers, the version write's own row lock refuses the loser (CONFLICT).
+ */
+const publishing = new Set<string>();
+
 export async function publishAndDeployEvent(
   eventId: string, productId: string, input: PublishInput & { title?: string }, ctx: ServiceContext, deps: EmitDeps = {},
+): Promise<Result<PublishAndDeployResult>> {
+  if (publishing.has(eventId)) return err({ code: "PUBLISH_PENDING", message: "This event is being published; wait for it to finish" });
+  publishing.add(eventId);
+  try {
+    return await publishAndDeploy(eventId, productId, input, ctx, deps);
+  } finally {
+    publishing.delete(eventId);
+  }
+}
+
+async function publishAndDeploy(
+  eventId: string, productId: string, input: PublishInput & { title?: string }, ctx: ServiceContext, deps: EmitDeps,
 ): Promise<Result<PublishAndDeployResult>> {
   const owned = await assertOwnedEvent(prisma, eventId, productId);
   if (!owned.success) return owned;

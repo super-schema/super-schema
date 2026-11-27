@@ -176,6 +176,16 @@ describe("EventPage: the Publish button", () => {
     expect(screen.queryByTestId("confirm-publish")).toBeNull();
   });
 
+  it("says when the publish state could not be loaded, and loads it again on retry", async () => {
+    h.status.mockRejectedValueOnce(new Error("network down"));
+    renderPage();
+    const retry = await screen.findByRole("button", { name: /Retry/ });
+    expect(retry.textContent).toContain("couldn't load publish status");
+    fireEvent.click(retry);
+    await enabled();
+    expect(h.status).toHaveBeenCalledTimes(2);
+  });
+
   it("links to the workflow setup when the product has no default workflow", async () => {
     h.status.mockResolvedValue({ success: true, data: { ...STATUS, workflow: null, environments: [] } });
     renderPage();

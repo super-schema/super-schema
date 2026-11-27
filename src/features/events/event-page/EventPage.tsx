@@ -71,14 +71,19 @@ function EventPageBody({ data }: { data: EventPageData }) {
 
   // ----- publish status (publish = deploy): the split button and its environment menu -----
   const [publishStatus, setPublishStatus] = useState<PublishStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [deliveryTitle, setDeliveryTitle] = useState("");
   const [redelivering, setRedelivering] = useState(false);
   const refreshPublishStatus = useCallback(async () => {
     try {
       const result = await getEventPublishStatusAction(event.id, productId);
-      if (result.success) setPublishStatus(result.data);
+      if (result.success) {
+        setPublishStatus(result.data);
+        setStatusFailed(false);
+      } else setStatusFailed(true);
     } catch {
-      // The button keeps its last state; the next save or publish asks again.
+      // The button offers a retry until the state loads (it keeps the last state it had, if any).
+      setStatusFailed(true);
     }
   }, [event.id, productId]);
   useEffect(() => {
@@ -369,6 +374,11 @@ function EventPageBody({ data }: { data: EventPageData }) {
                 onPublish={buttonState.kind === "redeliver" ? () => { void redeliver(); } : open}
                 onStopWaiting={(runId) => { void stopWaiting(runId); }} onOpenDeployments={() => setTab("deployments")}
               />
+            ) : statusFailed ? (
+              <Button variant="outline" data-testid="event-publish-retry" onClick={() => { void refreshPublishStatus(); }} className="h-auto flex-col items-start gap-0 py-1 leading-tight">
+                <span className="text-body-small font-semibold">Retry</span>
+                <span className="text-caption font-normal text-muted-foreground">couldn&apos;t load publish status</span>
+              </Button>
             ) : (
               <Button variant="outline" disabled data-testid="event-publish" className="gap-1.5"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> Publish</Button>
             )}

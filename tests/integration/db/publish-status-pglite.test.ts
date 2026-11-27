@@ -55,18 +55,18 @@ describe("getPublishStatus (events)", () => {
     const subject = { kind: "event" as const, id: event.id, productId: product.id };
 
     // No default workflow yet: publishing needs one.
-    expect(await getPublishStatus(subject, ctx)).toMatchObject({ workflow: null, setupHref: "/schemas/dom-ps/p-ps?tab=workflows" });
+    expect(await getPublishStatus(subject)).toMatchObject({ workflow: null, setupHref: "/schemas/dom-ps/p-ps?tab=workflows" });
 
     const connection = await prisma().deploymentConnection.create({ data: { tenantId: TENANT, name: "Reg", method: "registry", config: { url: "https://r.example" }, credentials: "sealed", createdBy: ctx.userId } });
     const workflow = await prisma().deploymentWorkflow.create({ data: { tenantId: TENANT, productId: product.id, connectionId: connection.id, name: "Dev registry", format: "asyncapi", environment: "development", settings: {}, isDefault: true, createdBy: ctx.userId } });
     holder.renders = 0;
-    expect(await getPublishStatus(subject, ctx)).toMatchObject({ workflow: { id: workflow.id, name: "Dev registry", environment: "development" }, nextLabel: "1.0.0", hasChanges: true, latestOnFirst: false, firstLabel: null, pending: null });
+    expect(await getPublishStatus(subject)).toMatchObject({ workflow: { id: workflow.id, name: "Dev registry", environment: "development" }, nextLabel: "1.0.0", hasChanges: true, latestOnFirst: false, firstLabel: null, pending: null });
 
     const version = unwrap(await publishEvent(event.id, product.id, {}, ctx, { renderer, validators: [new StructuralAsyncApi3Validator()] }));
     const row = await prisma().eventSpecVersion.findFirstOrThrow({ where: { eventSpecId: event.id, sequence: version.sequence } });
     await recordEnvironmentDeployment(prisma(), { tenantId: TENANT, subject: { eventSpecId: event.id }, environment: "development", versionId: row.id, source: "RUN", userId: ctx.userId });
     holder.renders = 0;
-    const status = await getPublishStatus(subject, ctx);
+    const status = await getPublishStatus(subject);
     expect(holder.renders).toBe(0);
     expect(status).toMatchObject({ hasChanges: false, latestOnFirst: true, firstLabel: "1.0.0" });
     const tenant = await prisma().tenant.findUniqueOrThrow({ where: { id: TENANT }, select: { deploymentEnvironments: true } });

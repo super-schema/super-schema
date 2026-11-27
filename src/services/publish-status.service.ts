@@ -7,7 +7,7 @@ import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
 import { isProductionEnvironment } from "@/lib/deployments/environments";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { displayLabel, type EnvironmentVersion, type PendingDelivery, type PublishStatus, type PublishSubject } from "@/lib/publish/status";
-import type { ServiceContext } from "@/types/service-context";
+
 import { resolveDefaultWorkflow } from "./deployments/default-workflow";
 import { refreshSubjectPullRequests } from "./deployments/pr-confirmation";
 import { planEventPublishLabel } from "./events/event-publish.service";
@@ -27,10 +27,10 @@ async function setupHrefFor(subject: PublishSubject): Promise<string> {
   return product ? assetHref({ kind: "product", domainSlug: product.domain.slug, productSlug: product.slug }, { query: { tab: "workflows" } }) : "/admin/workflows/default";
 }
 
-export async function getPublishStatus(subject: PublishSubject, ctx: ServiceContext): Promise<PublishStatus> {
+export async function getPublishStatus(subject: PublishSubject): Promise<PublishStatus> {
   const bySubject = subject.kind === "event" ? { eventSpecId: subject.id } : { entityId: subject.id };
   // A merge while no worker runs (local setups) shows on the next load.
-  if (await prisma.deploymentRun.count({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: "open" } })) await refreshSubjectPullRequests(subject, ctx);
+  if (await prisma.deploymentRun.count({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: "open" } })) await refreshSubjectPullRequests(subject);
 
   const [workflow, setupHref, owner] = await Promise.all([
     resolveDefaultWorkflow(prisma, subject), setupHrefFor(subject),

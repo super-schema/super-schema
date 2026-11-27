@@ -6,16 +6,28 @@ import { prisma } from "@/lib/db";
 import { ConnectionConfigSchema, type Credentials } from "@/lib/deployments/contracts";
 import { GitHubClient } from "@/lib/deployments/github";
 import type { PublishSubject } from "@/lib/publish/status";
-import type { ServiceContext } from "@/types/service-context";
-import { credentialsOf } from "../deployment-workflow.service";
+import { credentialsOf } from "./connection-credentials";
 import { recordEnvironmentDeployment, runRecord } from "./environment-deployments";
 
 const CHECK_FAILED = "Could not check the pull request status";
+/** A page load does not ask GitHub again about a run checked this recently (the worker keeps its own pace). */
+const RECHECK_AFTER_MS = 15_000;
 const OPEN_GIT = { method: "git", status: "SUCCEEDED", prState: "open" } as const;
 const RUN_INCLUDE = { connection: true } as const;
 type OpenRun = NonNullable<Awaited<ReturnType<typeof prisma.deploymentRun.findFirst<{ include: typeof RUN_INCLUDE }>>>>;
 
-async function check(run: OpenRun, credentialsFor: (run: OpenRun) => Promise<Credentials>): Promise<void> {
+/** One run's check; never throws, so one bad run (GitHub, credentials, the database) never stops the others. */
+async function checkSafely(run: OpenRun): Promise<void> {
+  try {
+    await check(run);
+  } catch {
+    await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } }).catch(() => undefined);
+  }
+}
+
+/** With the credentials of whoever delivered the run, as the delivery itself used: a viewer's own (or missing) access never decides it. */
+async function check(run: OpenRun): Promise<void> {
+  const credentialsFor = (r: OpenRun): Promise<Credentials> => credentialsOf(r.connection, r.createdBy);
   const prNumber = (run.receipt as { prNumber?: unknown } | null)?.prNumber;
   if (typeof prNumber !== "number") {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } });
@@ -45,13 +57,14 @@ async function check(run: OpenRun, credentialsFor: (run: OpenRun) => Promise<Cre
 /** The worker's pass: the least recently checked open Git runs, with their creator's credentials (as delivery uses). */
 export async function confirmPullRequests(limit = 10): Promise<number> {
   const runs = await prisma.deploymentRun.findMany({ where: OPEN_GIT, include: RUN_INCLUDE, orderBy: [{ prCheckedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }], take: limit });
-  for (const run of runs) await check(run, (r) => credentialsOf(r.connection, r.createdBy));
+  for (const run of runs) await checkSafely(run);
   return runs.length;
 }
 
-/** One subject's open Git runs, checked now with the viewer's credentials, so a merge shows without a running worker. */
-export async function refreshSubjectPullRequests(subject: PublishSubject, ctx: ServiceContext): Promise<void> {
+/** One subject's open Git runs not checked in the last few seconds, checked now, so a merge shows without a running worker. */
+export async function refreshSubjectPullRequests(subject: PublishSubject): Promise<void> {
   const where = subject.kind === "event" ? { eventSpecId: subject.id } : { entityId: subject.id };
-  const runs = await prisma.deploymentRun.findMany({ where: { ...OPEN_GIT, ...where }, include: RUN_INCLUDE });
-  for (const run of runs) await check(run, (r) => credentialsOf(r.connection, ctx.userId));
+  const stale = { OR: [{ prCheckedAt: null }, { prCheckedAt: { lt: new Date(Date.now() - RECHECK_AFTER_MS) } }] };
+  const runs = await prisma.deploymentRun.findMany({ where: { ...OPEN_GIT, ...where, ...stale }, include: RUN_INCLUDE });
+  for (const run of runs) await checkSafely(run);
 }

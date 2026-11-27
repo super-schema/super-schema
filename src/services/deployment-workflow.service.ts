@@ -7,8 +7,6 @@ import { eventCodegenPlanInputs } from "./codegen-packages.service";
 import { assertCodegenStillEnabled } from "@/lib/codegen/plan";
 import { generatorViews, type CodegenGeneratorView } from "@/lib/codegen/view";
 import { gitOpsWorkflowPolicy, assertGitOpsWorkflowRevision, gitOpsStageDestinations } from "@/lib/gitops/workflow-policy";
-import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
-import { userProvider } from "@/services/gitops/settings";
 import { gitBranchForEnvironment } from "@/lib/deployments/git-branch";
 import { randomUUID } from "node:crypto";
 import { Prisma, type DeploymentConnection } from "@/generated/prisma/client";
@@ -43,9 +41,10 @@ import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
 import { recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
 import { confirmPullRequests } from "./deployments/pr-confirmation";
+import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 import { promoteEvent } from "./events/event-publish.service";
 
-const secretField = "DeploymentConnection.credentials" as const;
+const secretField = CONNECTION_SECRET_FIELD;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const asError = (message: string): never => { throw new DeliveryError(message); };
 const methodOf = (row: { method: string }) => row.method as DeploymentMethod;
@@ -53,20 +52,7 @@ const CONNECTION_VIEW_SELECT = { id: true, name: true, method: true, config: tru
 const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true, artifactVersion: true, artifactVersionLabel: true, environment: true, status: true, createdAt: true, attemptCount: true, error: true, receipt: true, planHash: true, expiresAt: true } as const;
 type RunSummary = Prisma.DeploymentRunGetPayload<{ select: typeof RUN_VIEW_SELECT }>;
 export const connectionView = (row: Pick<DeploymentConnection, keyof typeof CONNECTION_VIEW_SELECT>): ConnectionView => ({ id: row.id, name: row.name, method: methodOf(row), config: ConnectionConfigSchema.parse(row.config), revision: row.revision, active: row.active });
-const storedCredentials = (row: DeploymentConnection) => JSON.parse(openSecret(row.credentials, secretField));
-export const credentialsOf = async (row: DeploymentConnection, userId: string, destinationUrl?: string): Promise<Credentials> => {
-  const stored = storedCredentials(row);
-  if (stored.authType !== "gitops-development") return CredentialsSchema.parse(stored);
-  const development = getGitOpsDevelopmentAuth();
-  if (!development || row.method !== "git") return asError("Start the configured local GitOps development process to use this connection");
-  const repositoryUrl = ConnectionConfigSchema.parse(row.config).url;
-  // The development credential only ever talks to the development repository: the connection's own and any delivery destination.
-  for (const url of [repositoryUrl, destinationUrl])
-    if (url && parseRepository(url).web.toLowerCase() !== development.repositoryUrl.toLowerCase())
-      return asError("The development credential cannot deliver to a different repository");
-  await userProvider({ tenantId: row.tenantId, repositoryUrl, installationId: "0" }, userId);
-  return { authType: "bearer", token: development.token };
-};
+export { credentialsOf } from "./deployments/connection-credentials";
 export const runView = (row: RunSummary): RunView => ({ id: row.id, workflowId: row.workflowId, method: methodOf(row), format: row.format, artifactVersion: row.artifactVersion, artifactVersionLabel: row.artifactVersionLabel, environment: row.environment, status: row.status, createdAt: row.createdAt.toISOString(), attemptCount: row.attemptCount, error: row.error, receipt: row.receipt as unknown as DeliveryReceipt | null, planHash: row.planHash, expiresAt: row.expiresAt.toISOString() });
 
 async function entityFor(entityId: string, ctx: ServiceContext, action: "deploy.read" | "deploy.run" | "deploy.configure") {
@@ -193,7 +179,7 @@ export async function saveTenantDeploymentConnection(tenantId: string, raw: unkn
   const old = input.id ? await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } }) : null;
   if (input.id && !old) asError("Connection not found");
   if (old && old.method !== input.method) asError("Create a separate connection to change its deployment method");
-  if (old && storedCredentials(old).authType === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
+  if (old && storedAuthType(old) === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
   const credentials = input.credentials ?? (old ? await credentialsOf(old, ctx.userId) : asError("Connection credentials are required"));
   if (input.method === "git" && !["bearer", "github-app"].includes(credentials.authType)) asError("GitHub requires a token or GitHub App credentials");
   if (input.method !== "git") authHeaders(credentials);
