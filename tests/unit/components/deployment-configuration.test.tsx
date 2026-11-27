@@ -11,7 +11,7 @@ vi.mock("@/app/(dashboard)/deployments/settings-actions", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 import { ProductDeploymentWorkflows } from "@/components/custom/deployments/ProductDeploymentWorkflows";
 import { WorkflowSettingsSchema } from "@/lib/deployments/contracts";
-import { targetLabel, targetLabelWithSpec } from "@/components/custom/deployments/DeploymentFields";
+import { targetLabelWithSpec } from "@/components/custom/deployments/DeploymentFields";
 import { TenantDeploymentSettings } from "@/components/custom/deployments/TenantDeploymentSettings";
 const config = { targetMethods: {}, environments: ["staging", "qa"], connections: [{ id: "registry", method: "registry", name: "Shared registry", active: true, revision: 1, config: { url: "https://registry.example", baseBranch: "main", supportsIdempotency: false } }] };
 beforeEach(() => {

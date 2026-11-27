@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import { Loader2, Zap } from "lucide-react";
 import { toast } from "sonner";
@@ -27,16 +27,11 @@ export function SchemaTargetChooser({
   compact = false,
   onGenerated,
 }: SchemaTargetChooserProps) {
-  const [selectedTargetKey, setSelectedTargetKey] = useState(availableTargets[0]?.key ?? "");
+  const [chosenTargetKey, setSelectedTargetKey] = useState(availableTargets[0]?.key ?? "");
+  // A choice that is no longer offered falls back to the first available target (derived, not reset in an effect).
+  const selectedTargetKey = availableTargets.some((target) => target.key === chosenTargetKey) ? chosenTargetKey : (availableTargets[0]?.key ?? "");
   const [isGenerating, setIsGenerating] = useState(false);
   const { generate, dialog } = useGenerateWithInputs(entityId);
-
-  useEffect(() => {
-    if (availableTargets.some((target) => target.key === selectedTargetKey)) {
-      return;
-    }
-    setSelectedTargetKey(availableTargets[0]?.key ?? "");
-  }, [availableTargets, selectedTargetKey]);
 
   const selectedTarget = useMemo(
     () => availableTargets.find((target) => target.key === selectedTargetKey) ?? null,
