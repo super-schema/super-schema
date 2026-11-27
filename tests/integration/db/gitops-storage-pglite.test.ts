@@ -1425,7 +1425,8 @@ describe("GitOps on actual migrated PGlite tables", () => {
     );
     await synchronizeBinding("binding", async () => repo);
     const version = await h.db.eventSpecVersion.findFirstOrThrow();
-    expect(version.document).toMatchObject({ asyncapi: "3.0.0" });
+    // Event documents are assembled as AsyncAPI 3.1.0 (src/lib/schema-targets/spec-versions.ts), whatever version was stored in Git.
+    expect(version.document).toMatchObject({ asyncapi: "3.1.0" });
     expect(JSON.stringify(version.document)).toContain("AccountCreated");
     expect(
       await h.db.schemaReference.count({
