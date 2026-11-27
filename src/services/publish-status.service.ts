@@ -3,6 +3,8 @@
 // next label, what each environment has, and a Git delivery still waiting for its PR. Never compiles: it runs on every load and save.
 import { prisma } from "@/lib/db";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
+import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
+import { isProductionEnvironment } from "@/lib/deployments/environments";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { displayLabel, type EnvironmentVersion, type PendingDelivery, type PublishStatus, type PublishSubject } from "@/lib/publish/status";
 import type { ServiceContext } from "@/types/service-context";
@@ -30,7 +32,13 @@ export async function getPublishStatus(subject: PublishSubject, ctx: ServiceCont
   // A merge while no worker runs (local setups) shows on the next load.
   if (await prisma.deploymentRun.count({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: "open" } })) await refreshSubjectPullRequests(subject, ctx);
 
-  const [workflow, setupHref] = await Promise.all([resolveDefaultWorkflow(prisma, subject), setupHrefFor(subject)]);
+  const [workflow, setupHref, owner] = await Promise.all([
+    resolveDefaultWorkflow(prisma, subject), setupHrefFor(subject),
+    subject.kind === "event"
+      ? prisma.eventSpec.findUnique({ where: { id: subject.id }, select: { tenant: { select: { deploymentEnvironmentDetails: true } } } })
+      : prisma.entity.findUnique({ where: { id: subject.id }, select: { tenant: { select: { deploymentEnvironmentDetails: true } } } }),
+  ]);
+  const details = EnvironmentDetailsSchema.safeParse(owner?.tenant.deploymentEnvironmentDetails ?? {});
   const planned = subject.kind === "event" ? await planEventPublishLabel(prisma, subject.id) : null;
   const latest: VersionRow | null = subject.kind === "event"
     ? await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: subject.id }, orderBy: { sequence: "desc" }, ...VERSION })
@@ -53,6 +61,7 @@ export async function getPublishStatus(subject: PublishSubject, ctx: ServiceCont
       via: !row ? null : source === "MANUAL" ? "recorded" : row.run?.method === "git" ? "pr" : "registry",
       prNumber: row?.run?.method === "git" ? prOf(row.run.receipt).prNumber : null,
       at: row ? row.recordedAt.toISOString() : null, first: environment === workflow?.environment,
+      production: isProductionEnvironment(environment, details.success ? details.data : undefined),
     };
   });
 

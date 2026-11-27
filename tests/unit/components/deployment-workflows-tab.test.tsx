@@ -80,6 +80,21 @@ describe("event deployment workflow", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Base branch dev was not found");
   });
 
+  it("asks to release a snapshot first when it is promoted to a production environment, and sends releaseFirst only when ticked", async () => {
+    h.eventLoad.mockResolvedValue({ success: true, data: { ...eventWorkspace(), environments: ["production"],
+      formats: [{ key: "asyncapi", versions: [3, 1], versionLabels: { "3": "2.0.0_snapshot", "1": "1.2.0" } }],
+      workflows: [{ ...eventWorkspace().workflows[0], name: "Staging PR", environment: "production" }] } });
+    render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="2.0.0_snapshot" />);
+    await selectWorkflow();
+    const release = screen.getByRole("checkbox", { name: /Release v2\.0\.0_snapshot first/ });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
+    await waitFor(() => expect(h.eventPreview).toHaveBeenCalledTimes(1));
+    expect(h.eventPreview.mock.calls[0][2]).not.toHaveProperty("releaseFirst");
+    fireEvent.click(release);
+    fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
+    await waitFor(() => expect(h.eventPreview).toHaveBeenCalledTimes(2));
+    expect(h.eventPreview.mock.calls[1][2]).toMatchObject({ releaseFirst: true, environment: "production", version: 3 });
+  });
   it("keeps the requested semantic version, previews via the event endpoint, and waits for execution", async () => {
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
     await selectWorkflow();

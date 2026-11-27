@@ -43,6 +43,7 @@ import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
 import { recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
 import { confirmPullRequests } from "./deployments/pr-confirmation";
+import { promoteEvent } from "./events/event-publish.service";
 
 const secretField = "DeploymentConnection.credentials" as const;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -511,6 +512,15 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   }
   const workflow = await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, active: true, ...workflowWhere(entity) }, include: { connection: true } });
   if (!workflow || !workflow.connection.active || workflow.connection.tenantId !== entity.tenantId) return asError("Workflow or connection not found");
+  // Promotion to production releases the snapshot (spec 2026-11-26-publish-is-deploy-design.md §Promotion), then delivers the release.
+  if (input.releaseFirst && entity.subjectKind === "event" && entity.productId) {
+    const candidate = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entity.id, sequence: input.version }, select: { stage: true } });
+    if (candidate?.stage === "SNAPSHOT" && isProductionEnvironment(input.environment ?? workflow.environment, environmentDetails(entity.tenant.deploymentEnvironmentDetails))) {
+      const released = await promoteEvent(entity.id, entity.productId, ctx);
+      if (!released.success) return asError(released.error.message);
+      input.version = released.data.sequence;
+    }
+  }
   if (!entity.domain || !entity.product) return asError("Git deployment uses a tenant/domain/product/schema hierarchy; assign this entity to a product first");
   const targets = workflowTargets(workflow);
   const format = input.format ?? (targets.length === 1 ? targets[0] : asError("Select the exact target for this workflow"));

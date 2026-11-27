@@ -71,6 +71,7 @@ describe("getPublishStatus (events)", () => {
     expect(status).toMatchObject({ hasChanges: false, latestOnFirst: true, firstLabel: "1.0.0" });
     const tenant = await prisma().tenant.findUniqueOrThrow({ where: { id: TENANT }, select: { deploymentEnvironments: true } });
     expect(status.environments.map((e) => [e.environment, e.label, e.first])).toEqual(tenant.deploymentEnvironments.map((name) => [name, name === "development" ? "1.0.0" : null, name === "development"]));
-    expect(status.environments.find((e) => e.first)).toMatchObject({ via: "registry", source: "RUN" });
+    expect(status.environments.find((e) => e.first)).toMatchObject({ via: "registry", source: "RUN", production: false });
+    expect(status.environments.filter((e) => e.production).map((e) => e.environment)).toEqual(tenant.deploymentEnvironments.filter((name) => /^prod(uction)?$/i.test(name)));
   });
 });

@@ -6,6 +6,7 @@ import { ctxCan } from "@/lib/access/context";
 import { withAudit } from "@/lib/audit";
 import { DeliveryError } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
+import { resolveDefaultWorkflow } from "../deployments/default-workflow";
 
 async function ownedEvent(eventId: string, productId: string, ctx: ServiceContext) {
   const event = await ctx.prisma.eventSpec.findFirst({ where: { id: eventId, productId }, include: { tenant: { select: { deploymentEnvironments: true, deploymentEnvironmentDetails: true } } } });
@@ -17,6 +18,9 @@ export async function recordEventDeployment(eventId: string, productId: string, 
   const input = z.object({ version: z.number().int().positive(), environment: z.string().trim().min(1).max(100) }).strict().parse(raw);
   const event = await ownedEvent(eventId, productId, ctx);
   if (!event.tenant.deploymentEnvironments.includes(input.environment)) throw new DeliveryError("Choose an environment configured in tenant settings");
+  // The first environment of the default workflow is written by deliveries only: publishing is what puts a version there.
+  const workflow = await resolveDefaultWorkflow(ctx.prisma, { kind: "event", id: eventId, productId });
+  if (workflow?.environment === input.environment) throw new DeliveryError(`${input.environment} is recorded by publishing; record later environments only`);
   const version = await ctx.prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId, sequence: input.version, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { id: true, stage: true, major: true, minor: true, patch: true } });
   if (!version) throw new DeliveryError("Choose a released or snapshot version of this event");
   // Production records released versions only, as deployments to it do.

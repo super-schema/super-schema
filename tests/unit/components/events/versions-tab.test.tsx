@@ -352,3 +352,21 @@ describe("VersionsTab: viewing a stored version", () => {
     expect(rows()).toHaveLength(2);
   });
 });
+
+describe("VersionsTab: release on promotion", () => {
+  const snapshotFirst = () => h.list.mockResolvedValue({ success: true, data: [summary("1.2_snapshot", 3, { stage: "SNAPSHOT" }), V11, V10] });
+
+  it("offers Release for an open snapshot when the workflow has no production environment", async () => {
+    snapshotFirst();
+    render(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.2_snapshot" version={null} onVersionChange={() => undefined} />);
+    expect(await screen.findByTestId("release-snapshot-panel")).toBeDefined();
+  });
+
+  it("hides Release when the workflow has a production environment: promoting to it releases the snapshot", async () => {
+    snapshotFirst();
+    render(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.2_snapshot" version={null} onVersionChange={() => undefined} releaseOnPromotion />);
+    await screen.findByTestId("event-version-list");
+    expect(screen.queryByTestId("release-snapshot-panel")).toBeNull();
+    expect(screen.getByTestId("event-release-on-promotion").textContent).toContain("Promoting to production releases v1.2_snapshot");
+  });
+});

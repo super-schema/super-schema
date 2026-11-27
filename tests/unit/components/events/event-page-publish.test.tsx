@@ -80,7 +80,7 @@ const delivered = (version: unknown) => ({ version, run: null, deliveryError: nu
 const STATUS = {
   workflow: { id: "w1", name: "Dev registry", environment: "development" }, setupHref: "/schemas/payments/checkout?tab=workflows",
   nextLabel: "1.0.0", hasChanges: true, latestOnFirst: false, firstLabel: null, pending: null,
-  environments: [{ environment: "development", label: null, source: null, via: null, prNumber: null, at: null, first: true }],
+  environments: [{ environment: "development", label: null, source: null, via: null, prNumber: null, at: null, first: true, production: false }],
 };
 const SUMMARY = { id: "v1", major: 1, minor: 1, label: "1.1", sequence: 2, changeKind: "MINOR", changeSummary: null, publishedByName: "Ada", publishedAt: "2026-10-16T10:00:00.000Z" };
 

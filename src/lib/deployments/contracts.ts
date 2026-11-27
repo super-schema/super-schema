@@ -120,7 +120,9 @@ export type SaveEnvironments = z.input<typeof SaveEnvironmentsSchema>;
 export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ description: z.string().optional(), branch: z.string().optional(), production: z.boolean().optional() }).passthrough()).catch({});
 // Only deployment variables may override a centrally defined workflow.
 export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
-export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional() }).strict();
+export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional(),
+  /** Promoting an event snapshot to a production environment: release it first (production takes releases only), then deliver the release. */
+  releaseFirst: z.boolean().optional() }).strict();
 export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
 
 export interface ArtifactFile { path: string; content: string; entityId?: string; }

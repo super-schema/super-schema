@@ -10,9 +10,9 @@ const status = (over: Partial<PublishStatus> = {}): PublishStatus => ({
   workflow: { id: "w", name: "Dev registry", environment: "development" }, setupHref: "/schemas/d/p?tab=workflows",
   nextLabel: "1.1.0", hasChanges: true, latestOnFirst: true, firstLabel: "1.0.0", pending: null,
   environments: [
-    { environment: "development", label: "1.0.0", source: "RUN", via: "pr", prNumber: 41, at: new Date(Date.now() - 2 * 86400000).toISOString(), first: true },
-    { environment: "staging", label: "1.0.0", source: "MANUAL", via: "recorded", prNumber: null, at: new Date(Date.now() - 86400000).toISOString(), first: false },
-    { environment: "production", label: null, source: null, via: null, prNumber: null, at: null, first: false },
+    { environment: "development", label: "1.0.0", source: "RUN", via: "pr", prNumber: 41, at: new Date(Date.now() - 2 * 86400000).toISOString(), first: true, production: false },
+    { environment: "staging", label: "1.0.0", source: "MANUAL", via: "recorded", prNumber: null, at: new Date(Date.now() - 86400000).toISOString(), first: false, production: false },
+    { environment: "production", label: null, source: null, via: null, prNumber: null, at: null, first: false, production: true },
   ],
   ...over,
 });

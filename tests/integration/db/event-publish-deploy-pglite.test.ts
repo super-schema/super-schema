@@ -15,7 +15,8 @@ import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
 import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
 import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
 import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
-import { processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
+import { previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
+import { recordEventDeployment } from "@/services/events/event-deployment-records.service";
 import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
 import { ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
@@ -137,5 +138,39 @@ describe("publishAndDeployEvent", () => {
     const again = unwrap(await sc.publish());
     expect(again.version).toBeNull(); // nothing changed: the same version goes out again
     expect(again.run).toMatchObject({ artifactVersion: 1 });
+  });
+});
+
+describe("promotion to production releases; manual records skip the first environment", () => {
+  async function productionWorkflow(productId: string) {
+    const connection = await saveTenantDeploymentConnection(TENANT, { name: `Prod API ${++n}`, method: "http", config: { url: `https://prod.example/${n}`, supportsIdempotency: false }, credentials: { authType: "bearer", token: "secret-token" } }, ctx);
+    return (await saveProductDeploymentWorkflow(productId, { name: `Prod ${n}`, connectionId: connection.id, supportedTargets: ["asyncapi"], environment: "production", settings: {} }, ctx)).id;
+  }
+
+  it("releases the snapshot and delivers the release when promoted to production with releaseFirst", async () => {
+    const sc = await scope("http");
+    unwrap(await sc.publish());
+    const prod = await productionWorkflow(sc.product.id);
+    const subject = { kind: "event" as const, id: sc.event.id, productId: sc.product.id };
+    const { run } = await previewDeployment(subject, { workflowId: prod, format: "asyncapi", version: 1, environment: "production", releaseFirst: true, idempotencyKey: crypto.randomUUID() }, ctx);
+    expect(run.artifactVersionLabel).toBe("1.0.0");
+    expect((await sc.versions()).map((v) => v.stage)).toEqual(["RELEASED"]);
+  });
+
+  it("still refuses a snapshot to production without releaseFirst", async () => {
+    const sc = await scope("http");
+    unwrap(await sc.publish());
+    const prod = await productionWorkflow(sc.product.id);
+    await expect(previewDeployment({ kind: "event", id: sc.event.id, productId: sc.product.id }, { workflowId: prod, format: "asyncapi", version: 1, environment: "production", idempotencyKey: crypto.randomUUID() }, ctx))
+      .rejects.toThrow(/v1\.0\.0_snapshot is a snapshot, and production is a production environment/);
+    expect((await sc.versions()).map((v) => v.stage)).toEqual(["SNAPSHOT"]);
+  });
+
+  it("refuses a manual record on the first environment, and accepts a later one", async () => {
+    const sc = await scope("http");
+    unwrap(await sc.publish());
+    await expect(recordEventDeployment(sc.event.id, sc.product.id, { version: 1, environment: "development" }, ctx)).rejects.toThrow("development is recorded by publishing; record later environments only");
+    await recordEventDeployment(sc.event.id, sc.product.id, { version: 1, environment: "staging" }, ctx);
+    expect(await prisma().environmentDeployment.findMany({ where: { eventSpecId: sc.event.id }, select: { environment: true, source: true } })).toEqual([{ environment: "staging", source: "MANUAL" }]);
   });
 });

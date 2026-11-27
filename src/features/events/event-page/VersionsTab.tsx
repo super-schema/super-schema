@@ -32,9 +32,11 @@ export interface VersionsTabProps {
   compatibility?: { own: CompatibilityMode | null; effective: string };
   /** A release made from this tab: the page reloads what it shows of the event (its latest version). */
   onReleased?: () => void;
+  /** The default workflow reaches a production environment: promoting there releases the snapshot, so this tab offers no Release. */
+  releaseOnPromotion?: boolean;
 }
 
-export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy, compatibility, onReleased }: VersionsTabProps) {
+export function VersionsTab({ eventId, productId, latestLabel, version, onVersionChange, onDeploy, compatibility, onReleased, releaseOnPromotion }: VersionsTabProps) {
   const { versions, error, reload } = useEventVersions({ eventId, productId, latestLabel });
   return (
     <div data-testid="event-versions" className="space-y-space-6">
@@ -53,7 +55,12 @@ export function VersionsTab({ eventId, productId, latestLabel, version, onVersio
       )}
       <section className="space-y-space-3">
         <h2 className="text-heading-2 text-foreground">Published versions</h2>
-        {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && (
+        {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && releaseOnPromotion && (
+          <p data-testid="event-release-on-promotion" className="text-body-small text-muted-foreground">
+            {`Promoting to production releases v${versions[0].label}: deliver it from the Deployments tab.`}
+          </p>
+        )}
+        {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && !releaseOnPromotion && (
           <ReleaseSnapshotPanel
             label={versions[0].label}
             changeKind={versions[0].changeKind}

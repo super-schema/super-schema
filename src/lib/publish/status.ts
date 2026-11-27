@@ -17,6 +17,8 @@ export type EnvironmentVersion = {
   at: string | null;
   /** The first environment: where a version counts as published. */
   first: boolean;
+  /** Takes released versions only (marked by the tenant, or named production/prod): promoting a snapshot there releases it. */
+  production: boolean;
 };
 
 /** A Git delivery to the first environment waiting for its PR to merge. */
