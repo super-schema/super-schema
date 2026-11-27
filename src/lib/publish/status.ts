@@ -4,3 +4,65 @@
 
 /** An event (always owned by a product) or a schema (a product's, or the tenant's). */
 export type PublishSubject = { kind: "event"; id: string; productId: string } | { kind: "entity"; id: string };
+
+/** One environment of the default workflow and the version on it (the header's environment menu). */
+export type EnvironmentVersion = {
+  environment: string;
+  label: string | null;
+  source: "RUN" | "MANUAL" | null;
+  /** How it got there: a merged PR, a registry delivery, a manual record. */
+  via: "pr" | "registry" | "recorded" | null;
+  prNumber: number | null;
+  /** ISO time it was recorded. */
+  at: string | null;
+  /** The first environment: where a version counts as published. */
+  first: boolean;
+};
+
+/** A Git delivery to the first environment waiting for its PR to merge. */
+export type PendingDelivery = { runId: string; label: string; prNumber: number | null; prUrl: string | null; checkedAt: string | null; checkError: string | null };
+
+export type PublishStatus = {
+  /** The default workflow; null = publishing is impossible until one is set up. */
+  workflow: { id: string; name: string; environment: string } | null;
+  /** Where to set up a default workflow (the product's workflows tab, or Admin › Workflows › Default workflow). */
+  setupHref: string;
+  /** What publishing now would produce, without the `_snapshot` suffix; null when unknown. */
+  nextLabel: string | null;
+  /** The draft differs from the latest version. */
+  hasChanges: boolean;
+  /** The latest version is on the first environment (false also when there is no version yet). */
+  latestOnFirst: boolean;
+  /** The version on the first environment, without the suffix. */
+  firstLabel: string | null;
+  environments: EnvironmentVersion[];
+  pending: PendingDelivery | null;
+};
+
+export type ButtonState = {
+  kind: "publish" | "redeliver" | "pending" | "upToDate" | "blocked" | "setup";
+  label: string;
+  sub: string;
+  enabled: boolean;
+  href?: string;
+};
+
+/** "1.1.0_snapshot" → "1.1.0": the button shows the version number, the snapshot state is implied. */
+export const displayLabel = (label: string) => label.replace(/_snapshot$/, "");
+
+/** The split Publish button's main part, from the spec's state table; `local` is the editor's unsaved state. */
+export function publishButtonState(status: PublishStatus, local: { dirty: boolean; saving: boolean; problems: number }): ButtonState {
+  if (!status.workflow) return { kind: "setup", label: "Set up deployment", sub: "needed to publish", enabled: true, href: status.setupHref };
+  const env = status.workflow.environment;
+  const onFirst = status.firstLabel ? `${env} has ${status.firstLabel}` : `not on ${env} yet`;
+  if (status.pending) {
+    const pr = status.pending.checkError ? "couldn't check PR status" : status.pending.prNumber !== null ? `PR #${status.pending.prNumber} open` : "PR open";
+    return { kind: "pending", label: `Publishing ${status.pending.label}`, sub: `${pr} · ${onFirst}`, enabled: false, ...(status.pending.prUrl ? { href: status.pending.prUrl } : {}) };
+  }
+  const publishLabel = `Publish ${status.nextLabel ?? ""}`.trim();
+  const reason = local.saving ? "saving…" : local.dirty ? "save first" : local.problems > 0 ? `${local.problems} problem${local.problems === 1 ? "" : "s"}` : null;
+  if (reason && (status.hasChanges || local.dirty)) return { kind: "blocked", label: publishLabel, sub: reason, enabled: false };
+  if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: onFirst, enabled: true };
+  if (!status.latestOnFirst && status.nextLabel) return { kind: "redeliver", label: publishLabel, sub: onFirst, enabled: true };
+  return { kind: "upToDate", label: "Up to date", sub: onFirst, enabled: false };
+}

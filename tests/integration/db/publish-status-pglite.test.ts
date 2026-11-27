@@ -1,0 +1,76 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import type { TestDb } from "../../helpers/pglite-db";
+
+// The header's state, computed without the compiler (spec 2026-11-26-publish-is-deploy-design.md §Header).
+const holder = vi.hoisted(() => ({ db: undefined as undefined | TestDb, renders: 0 }));
+vi.mock("@/lib/db", async () => {
+  holder.db = await (await import("../../helpers/pglite-db")).createPgliteDb();
+  return { prisma: holder.db.prisma };
+});
+vi.mock("@/lib/event-specs/validation/asyncapi-parser-validator", () => ({ AsyncApiParserValidator: class {} }));
+
+import type { Prisma } from "@/generated/prisma/client";
+import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
+import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
+import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
+import { publishEvent } from "@/services/events/event-publish.service";
+import { getPublishStatus } from "@/services/publish-status.service";
+import { recordEnvironmentDeployment } from "@/services/deployments/environment-deployments";
+import { ok, type Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
+
+const TENANT = "tenant_default";
+let ctx: ServiceContext;
+const prisma = () => holder.db!.prisma;
+const renderer: ArtifactRenderer = {
+  async render(_subject, format) {
+    holder.renders += 1;
+    if (format !== "avro") return ok({ artifact: { format: "json-schema", dialect: "draft-07", schema: { type: "object" } }, warnings: [] });
+    return ok({ artifact: { format: "avro", schema: { type: "record", name: "Order", fields: [{ name: "id", type: "string" }] } }, warnings: [] });
+  },
+};
+const unwrap = <T,>(r: Result<T>): T => { if (!r.success) throw new Error(`${r.error.code}: ${r.error.message}`); return r.data; };
+
+beforeAll(async () => {
+  const user = await prisma().user.create({ data: { email: "publish-status@example.test" } });
+  ctx = { userId: user.id, userRole: "AUTHOR", assignments: [{ role: "ADMIN", scope: { kind: "GLOBAL" } }], prisma: prisma() };
+}, 120_000);
+afterAll(async () => { await holder.db?.close(); });
+
+describe("getPublishStatus (events)", () => {
+  it("reports the next label, the first environment's version and every environment in workflow order without compiling", async () => {
+    const domain = await prisma().domain.create({ data: { name: "dom-ps", slug: "dom-ps", tenantId: TENANT } });
+    const product = await prisma().product.create({ data: { domainId: domain.id, name: "P", slug: "p-ps" } });
+    const entity = await prisma().entity.create({ data: { name: "Order", slug: "order-ps", tenantId: TENANT, domainId: domain.id, productId: product.id, ownerId: ctx.userId } });
+    const ev = await prisma().entityVersion.create({ data: { entityId: entity.id, major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", changeKind: "INITIAL", publishedById: ctx.userId, releasedAt: new Date(), resolvedSource: "model Order { id: string; }", fieldSnapshot: [] } });
+    await prisma().entity.update({ where: { id: entity.id }, data: { latestVersionId: ev.id, hasUnpublishedChanges: false } });
+    const doc: EventDocument = {
+      ...emptyEventDocument("orders-ps"),
+      servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }],
+      channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["created"] }],
+      messages: [{ key: "created", contentType: "avro/binary", payload: { entityId: entity.id, entityVersionId: ev.id }, traitKeys: [] }],
+      operations: [{ key: "send", action: "send", channelKey: "orders", messageKeys: ["created"], traitKeys: [] }],
+    };
+    const event = await prisma().eventSpec.create({ data: { name: "orders-ps", tenantId: TENANT, domainId: domain.id, productId: product.id, document: doc as unknown as Prisma.InputJsonValue } });
+    const subject = { kind: "event" as const, id: event.id, productId: product.id };
+
+    // No default workflow yet: publishing needs one.
+    expect(await getPublishStatus(subject, ctx)).toMatchObject({ workflow: null, setupHref: "/schemas/dom-ps/p-ps?tab=workflows" });
+
+    const connection = await prisma().deploymentConnection.create({ data: { tenantId: TENANT, name: "Reg", method: "registry", config: { url: "https://r.example" }, credentials: "sealed", createdBy: ctx.userId } });
+    const workflow = await prisma().deploymentWorkflow.create({ data: { tenantId: TENANT, productId: product.id, connectionId: connection.id, name: "Dev registry", format: "asyncapi", environment: "development", settings: {}, isDefault: true, createdBy: ctx.userId } });
+    holder.renders = 0;
+    expect(await getPublishStatus(subject, ctx)).toMatchObject({ workflow: { id: workflow.id, name: "Dev registry", environment: "development" }, nextLabel: "1.0.0", hasChanges: true, latestOnFirst: false, firstLabel: null, pending: null });
+
+    const version = unwrap(await publishEvent(event.id, product.id, {}, ctx, { renderer, validators: [new StructuralAsyncApi3Validator()] }));
+    const row = await prisma().eventSpecVersion.findFirstOrThrow({ where: { eventSpecId: event.id, sequence: version.sequence } });
+    await recordEnvironmentDeployment(prisma(), { tenantId: TENANT, subject: { eventSpecId: event.id }, environment: "development", versionId: row.id, source: "RUN", userId: ctx.userId });
+    holder.renders = 0;
+    const status = await getPublishStatus(subject, ctx);
+    expect(holder.renders).toBe(0);
+    expect(status).toMatchObject({ hasChanges: false, latestOnFirst: true, firstLabel: "1.0.0" });
+    const tenant = await prisma().tenant.findUniqueOrThrow({ where: { id: TENANT }, select: { deploymentEnvironments: true } });
+    expect(status.environments.map((e) => [e.environment, e.label, e.first])).toEqual(tenant.deploymentEnvironments.map((name) => [name, name === "development" ? "1.0.0" : null, name === "development"]));
+    expect(status.environments.find((e) => e.first)).toMatchObject({ via: "registry", source: "RUN" });
+  });
+});

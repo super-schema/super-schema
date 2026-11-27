@@ -99,6 +99,31 @@ const diagnosticBlocker = (d: Diagnostic): EventPublishBlocker => ({
   pointer: d.pointer,
 });
 
+/** The planner's input from the publish facts: what changed, what blocks, the bump the classifier suggests. */
+function publishBase(facts: PublishFacts): VersionedPublishInput {
+  return {
+    latestRelease: facts.latestRelease,
+    openSnapshot: facts.openSnapshot,
+    hasChanges: facts.hasChanges,
+    blockers: facts.blockers,
+    bump: facts.classifiable && facts.previous ? classifyEventBump(facts.previous, facts.current) : null,
+  };
+}
+
+/**
+ * The label a publish would produce now and whether the draft has changes: the planner's half of `prepare`, without rendering or
+ * emitting (the header computes it on every load and save). Blockers do not stop it: the provisional label stands in, as in `prepare`.
+ */
+export async function planEventPublishLabel(db: Db, eventId: string): Promise<Result<{ label: string; hasChanges: boolean }>> {
+  const snapshot = await loadEventSnapshot(db, eventId);
+  if (!snapshot.success) return snapshot;
+  const facts = await gatherPublishFacts(db, snapshot.data);
+  if (!facts.success) return facts;
+  const base = publishBase(facts.data);
+  const planned = planVersionedPublish(base);
+  return ok({ label: planned.success ? planned.data.label : provisionalLabel(analyzeVersionedPublish(base)), hasChanges: facts.data.hasChanges });
+}
+
 /**
  * Snapshot → facts → label → render + emit with `info.version` = label → every blocker together. The label comes from the planner;
  * when the plan fails (blockers, BUMP_TOO_LOW, …) the provisional label stands in so the emission can still report its validation
@@ -112,13 +137,7 @@ async function prepare(db: Db, eventId: string, requested: BumpKind | undefined,
   const facts = await gatherPublishFacts(db, snapshot.data);
   if (!facts.success) return facts;
 
-  const base: VersionedPublishInput = {
-    latestRelease: facts.data.latestRelease,
-    openSnapshot: facts.data.openSnapshot,
-    hasChanges: facts.data.hasChanges,
-    blockers: facts.data.blockers,
-    bump: facts.data.classifiable && facts.data.previous ? classifyEventBump(facts.data.previous, facts.data.current) : null,
-  };
+  const base = publishBase(facts.data);
   const planned = planVersionedPublish(base, requested);
   const label = planned.success ? planned.data.label : provisionalLabel(analyzeVersionedPublish(base));
 
