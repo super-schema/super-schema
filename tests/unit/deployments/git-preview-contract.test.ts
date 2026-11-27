@@ -91,7 +91,8 @@ describe("layout files outside the version directory", () => {
 
   it("merges an existing level file, keeping keys Super Schema does not manage, and leaves unchanged ones out", async () => {
     const tenantText = "version: 1.0.0\nkind: Tenant\nname: Tenant\n";
-    const existingFiles = [{ path: product, content: "version: 1.0.0\nkind: Product\nname: Old\ncriticalityTier: 1\n" }, { path: tenantFile, content: tenantText }];
+    const domainFile = "schemas/tenant/identity/identity.domain.yaml";
+    const existingFiles = [{ path: product, content: "version: 1.0.0\nkind: Product\nname: Old\ncriticalityTier: 1\n" }, { path: tenantFile, content: tenantText }, { path: domainFile, content: "version: 1.0.0\nkind: Domain\nname: Old\nteam: id\n" }];
     h.tree.mockResolvedValue(existingFiles.map((f) => ({ path: f.path, sha: "s", type: "blob", mode: "100644" })));
     h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => existingFiles.filter((f) => select(f.path)));
     const plan = await run();
@@ -100,7 +101,15 @@ describe("layout files outside the version directory", () => {
     expect(merged).toContain("name: Accounts");
     expect(merged).toContain("team: accounts");
     expect(plan.files!.some((f) => f.path === tenantFile)).toBe(false);
-    expect(plan.files!.some((f) => f.path === "schemas/tenant/identity/identity.domain.yaml")).toBe(true);
+    // A level file without configuration is never created, but the repository's copy is kept in sync.
+    expect(plan.files!.find((f) => f.path === domainFile)!.content).toBe("version: 1.0.0\nkind: Domain\nname: Identity\nteam: id\n");
+    expect(plan.files!.some((f) => f.path.endsWith("account/account.yaml"))).toBe(false);
+  });
+
+  it("creates only the level files that carry configuration", async () => {
+    h.tree.mockResolvedValue([]);
+    const plan = await run();
+    expect(plan.files!.filter((f) => /\.(?:tenant|domain|product)\.yaml$|\/account\.yaml$/.test(f.path)).map((f) => f.path)).toEqual([product]);
   });
 
   it("does not rewrite a referenced contract that already exists", async () => {
@@ -156,7 +165,7 @@ describe("generated code in Git PR plans", () => {
     h.tree.mockResolvedValue([]);
     const plan = await prepareGeneric(eventBundle());
     const root = "tenant/identity/accounts/account/1.2.0";
-    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/.superschema/asyncapi.manifest.json`, `${root}/generated/account.event.yaml`, `${root}/generated/java/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
+    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/generated/asyncapi/account.event.yaml`, `${root}/generated/java/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
     expect(plan.fileChanges!.every((c) => c.status === "added")).toBe(true);
     expect(plan.validation).toContain("Generated 1 file with Code generator " + codegenEntry("code")!.version);
     expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ asyncapiYaml: "asyncapi: 3.0.0\n", sourceDateEpoch: 1 }));
@@ -164,7 +173,8 @@ describe("generated code in Git PR plans", () => {
 
   it("refuses a different generated set at an existing contract version", async () => {
     const root = "tenant/identity/accounts/account/1.2.0";
-    h.tree.mockResolvedValue([{ path: `${root}/.superschema/asyncapi.manifest.json`, sha: "m", type: "blob", mode: "100644" }]);
+    // The event's generated document marks the delivered version.
+    h.tree.mockResolvedValue([{ path: `${root}/generated/asyncapi/account.event.yaml`, sha: "m", type: "blob", mode: "100644" }]);
     h.readFiles.mockResolvedValue([]);
     await expect(prepareGeneric(eventBundle())).rejects.toThrow(/already contains different artifacts/);
   });

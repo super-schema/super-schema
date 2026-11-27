@@ -36,7 +36,7 @@ function version(label: string, messages: Msg[], options: { event?: string; form
     const generated = built.files.find((f) => f.path.startsWith("generated/"))!;
     generated.content = stringify({ ...(parse(generated.content) as JsonObject), channels: document.channels });
   }
-  const bundle = { subjectKind: "event", versionLabel: label, entity: { id: "ev", name: event, tenant: "acme", domain: "identity", product: "accounts", schema: event }, format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-19", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], primaryFile: "asyncapi.yaml", contentHash: "x", referenceEntityIds: [], layout: { files: built.files, eventMessages: built.messages, eventFormat: built.format } } as unknown as ArtifactBundle;
+  const bundle = { subjectKind: "event", versionLabel: label, entity: { id: "ev", name: event, tenant: "acme", domain: "identity", product: "accounts", schema: event }, format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-19", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], primaryFile: "asyncapi.yaml", contentHash: "x", referenceEntityIds: [], layout: { files: built.files } } as unknown as ArtifactBundle;
   return renderSchemaLayout(bundle, label, "schemas").files.filter((f) => isEventLayoutPath(f.path));
 }
 const V = (label: string, event = "account-lifecycle") => `schemas/acme/identity/accounts/${event}/${label}`;
@@ -52,7 +52,7 @@ describe("validateEventVersions", () => {
 
   it("does not read payload- or supplier-filled trait headers as CloudEvents extensions", () => {
     const files = version("1.0.0", [{ key: "AccountOpened", example: example() }], { event: "account-opened", format: "json-schema", channels: 1 });
-    const generated = `${V("1.0.0", "account-opened")}/generated/account-opened.event.yaml`;
+    const generated = `${V("1.0.0", "account-opened")}/generated/asyncapi/account-opened.event.yaml`;
     const withHeader = (property: JsonObject) => edit(files, generated, (c) => {
       const doc = parse(c) as { components: { messageTraits: { Routing: { headers: { properties: JsonObject } } } } };
       doc.components.messageTraits.Routing.headers.properties.tenantId = property;
@@ -80,37 +80,45 @@ describe("validateEventVersions", () => {
     };
     const { document } = assembleAsyncApi3(resolved);
     const built = buildEventInputs({ event: "account-opened", yaml: stringify(document), resolved, entities: { [msg.name]: { id: "e1", name: "AccountOpenedData", version: "1.0.0" } } });
-    const bundle = { subjectKind: "event", versionLabel: "1.0.0", entity: { id: "ev", name: "account-opened", tenant: "acme", domain: "identity", product: "accounts", schema: "account-opened" }, format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-19", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], primaryFile: "asyncapi.yaml", contentHash: "x", referenceEntityIds: [], layout: { files: built.files, eventMessages: built.messages, eventFormat: built.format } } as unknown as ArtifactBundle;
+    const bundle = { subjectKind: "event", versionLabel: "1.0.0", entity: { id: "ev", name: "account-opened", tenant: "acme", domain: "identity", product: "accounts", schema: "account-opened" }, format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-19", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], primaryFile: "asyncapi.yaml", contentHash: "x", referenceEntityIds: [], layout: { files: built.files } } as unknown as ArtifactBundle;
     const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files.filter((f) => isEventLayoutPath(f.path));
     expect(validateEventVersions(files)).toEqual([]);
   });
 
   it("selects only the event files it reads", () => {
-    expect(["a/b/1.0.0/.superschema/asyncapi.manifest.json", "a/b/1.0.0/generated/b.event.yaml", "a/b/1.0.0/b.schema.avsc", "a/b/1.0.0/b.x.example.yaml", "a/b/1.0.0/b.metadata.yaml"].every(isEventLayoutPath)).toBe(true);
-    expect(["a/b/1.0.0/generated/java/A.java", "a/b/b.yaml", "a/b/1.0.0/.superschema/b.event-source.yaml"].some(isEventLayoutPath)).toBe(false);
+    expect(["a/b/1.0.0/generated/asyncapi/b.event.yaml", "a/b/1.0.0/b.schema.avsc", "a/b/1.0.0/b.x.example.yaml", "a/b/1.0.0/b.metadata.yaml"].every(isEventLayoutPath)).toBe(true);
+    expect(["a/b/1.0.0/generated/java/A.java", "a/b/b.yaml", "a/b/1.0.0/.superschema/b.tsp", "a/b/1.0.0/.superschema/codegen.manifest.json"].some(isEventLayoutPath)).toBe(false);
   });
 
   it("skips versions delivered before the input-file layout", () => {
-    expect(validateEventVersions([{ path: `${V("1.0.0")}/.superschema/asyncapi.manifest.json`, content: '{"eventId":"ev"}' }, { path: `${V("1.0.0")}/generated/account-lifecycle.event.yaml`, content: "asyncapi: 3.0.0\n" }])).toEqual([]);
+    expect(validateEventVersions([{ path: `${V("1.0.0")}/generated/asyncapi/account-lifecycle.event.yaml`, content: "asyncapi: 3.0.0\ncomponents:\n  messages:\n    A:\n      payload: {}\n" }])).toEqual([]);
   });
 
   it("reports a payload input that drifted from the embedded payload, and an orphan payload file (rules 1 and 2)", () => {
     const files = version("1.0.0", [{ key: "AccountOpened", example: example() }]);
     const drifted = edit(files, `${V("1.0.0")}/account-lifecycle.schema.avsc`, () => JSON.stringify(avro("Other")));
     expect(messages(validateEventVersions([...drifted, { path: `${V("1.0.0")}/account-lifecycle.old.schema.avsc`, content: "{}" }]))).toEqual([
-      "account-lifecycle/1.0.0/account-lifecycle.schema.avsc: differs from the payload embedded in generated/account-lifecycle.event.yaml for message AccountOpened",
+      "account-lifecycle/1.0.0/account-lifecycle.schema.avsc: differs from the payload embedded in generated/asyncapi/account-lifecycle.event.yaml for message AccountOpened",
       "account-lifecycle/1.0.0/account-lifecycle.old.schema.avsc: is a payload file no message names; remove it or name it in x-superschema-input",
     ]);
   });
 
-  it("reports a missing input file and a manifest that disagrees with the document", () => {
+  it("reports a missing input file", () => {
     const files = version("1.0.0", [{ key: "AccountOpened", example: example() }]).filter((f) => !f.path.endsWith(".example.yaml"));
-    const manifest = `${V("1.0.0")}/.superschema/asyncapi.manifest.json`;
-    const out = messages(validateEventVersions(edit(files, manifest, (c) => c.replace('"message": "AccountOpened"', '"message": "Renamed"'))));
-    expect(out).toEqual([
+    expect(messages(validateEventVersions(files))).toEqual([
       "account-lifecycle/1.0.0/account-lifecycle.example.yaml: is named by message AccountOpened (example) but missing",
-      "account-lifecycle/1.0.0/.superschema/asyncapi.manifest.json: lists messages Renamed, not AccountOpened",
     ]);
+  });
+
+  it("matches a renamed message by its x-superschema-key", () => {
+    const one = version("1.0.0", [{ key: "AccountOpened", example: example() }]);
+    const generated = `${V("1.0.1")}/generated/asyncapi/account-lifecycle.event.yaml`;
+    const renamed = edit(version("1.0.1", [{ key: "AccountOpened", example: example() }]), generated, (c) => {
+      const doc = parse(c) as { components: { messages: Record<string, JsonObject> } };
+      doc.components.messages = { Opened: doc.components.messages.AccountOpened };
+      return stringify(doc);
+    });
+    expect(messages(validateEventVersions([...one, ...renamed]))).toEqual([]);
   });
 
   it("reports envelope extensions that do not match the traits, and a missing message map (rule 3)", () => {
@@ -124,7 +132,7 @@ describe("validateEventVersions", () => {
 
   it("reports two channels (rule 4)", () => {
     expect(messages(validateEventVersions(version("1.0.0", [{ key: "AccountOpened", example: example() }], { channels: 2 })))).toEqual([
-      "account-lifecycle/1.0.0/generated/account-lifecycle.event.yaml: declares 2 channels; an event is one topic with at most one channel",
+      "account-lifecycle/1.0.0/generated/asyncapi/account-lifecycle.event.yaml: declares 2 channels; an event is one topic with at most one channel",
     ]);
   });
 
@@ -137,7 +145,7 @@ describe("validateEventVersions", () => {
 
   it("reports application headers with the ce_ prefix (rule 7)", () => {
     const files = version("1.0.0", [{ key: "AccountOpened", example: example() }]);
-    const generated = `${V("1.0.0")}/generated/account-lifecycle.event.yaml`;
+    const generated = `${V("1.0.0")}/generated/asyncapi/account-lifecycle.event.yaml`;
     const withHeaders = [...edit(files, generated, (c) => c.replace("payload: account-lifecycle.schema.avsc", "payload: account-lifecycle.schema.avsc\n        headers: account-lifecycle.headers.schema.json")),
       { path: `${V("1.0.0")}/account-lifecycle.headers.schema.json`, content: JSON.stringify({ type: "object", properties: { ce_region: { type: "string" } } }) }];
     expect(messages(validateEventVersions(withHeaders))).toEqual(["account-lifecycle/1.0.0/account-lifecycle.headers.schema.json: uses the ce_ prefix reserved for CloudEvents attributes: ce_region"]);
@@ -153,9 +161,9 @@ describe("validateEventVersions", () => {
     const removedInMinor = version("1.2.0", [{ key: "AccountOpened", example: example() }]);
     const addedInPatch = version("1.0.1", [{ key: "AccountOpened", example: example() }, { key: "AccountMoved", example: example() }]);
     expect(messages(validateEventVersions([...one, ...addedInPatch, ...two, ...removedInMinor]))).toEqual([
-      "account-lifecycle/1.0.1/.superschema/asyncapi.manifest.json: adds message AccountMoved to 1.0.0; adding a message needs at least a new minor version",
-      "account-lifecycle/1.1.0/.superschema/asyncapi.manifest.json: removes message AccountMoved from 1.0.1; removing a message is breaking and needs a new major version",
-      "account-lifecycle/1.2.0/.superschema/asyncapi.manifest.json: removes message AccountClosed from 1.1.0; removing a message is breaking and needs a new major version",
+      "account-lifecycle/1.0.1/generated/asyncapi/account-lifecycle.event.yaml: adds message AccountMoved to 1.0.0; adding a message needs at least a new minor version",
+      "account-lifecycle/1.1.0/generated/asyncapi/account-lifecycle.event.yaml: removes message AccountMoved from 1.0.1; removing a message is breaking and needs a new major version",
+      "account-lifecycle/1.2.0/generated/asyncapi/account-lifecycle.event.yaml: removes message AccountClosed from 1.1.0; removing a message is breaking and needs a new major version",
     ]);
   });
 });

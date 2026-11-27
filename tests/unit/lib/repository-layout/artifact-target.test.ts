@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import { artifactTargetFiles } from "@/lib/repository-layout";
 
 describe("artifactTargetFiles", () => {
-  it("delivers an event's YAML as generated/<slug>.event.yaml and drops the JSON copy", () => {
+  it("delivers an event's YAML as generated/asyncapi/<slug>.event.yaml and drops the JSON copy", () => {
     expect(artifactTargetFiles("order-placed", "asyncapi", [{ path: "order-placed.asyncapi.json", content: "{}" }, { path: "order-placed.asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], "e"))
-      .toEqual([{ path: "generated/order-placed.event.yaml", content: "asyncapi: 3.0.0\n" }]);
+      .toEqual([{ path: "generated/asyncapi/order-placed.event.yaml", content: "asyncapi: 3.0.0\n" }]);
   });
   it("renames an entity's self-contained payload and bundles JSON Schema", () => {
     expect(artifactTargetFiles("account", "avro", [{ path: "Account.avsc", content: "{}", entityId: "a" }, { path: "Address.avsc", content: "{}", entityId: "b" }], "a"))

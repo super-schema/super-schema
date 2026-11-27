@@ -1,7 +1,9 @@
 /**
  * Level configuration files: the settings a user sets in Super Schema at each level of the hierarchy, overridden by lower levels.
  * Only contract-relevant settings; operational connection data (environments, target methods, credentials) never goes here.
- * Deployment PRs merge into an existing file: managed keys are replaced, every other key (hand edits, other tools) is kept.
+ * A level file is created only when it carries configuration ({@link CONFIG_KEYS}); without one, every value is the default
+ * (display name from the directory slug, nothing inherited) and the file is left out. A file the repository already has is kept
+ * in sync: deployment PRs merge into it, managed keys are replaced, every other key (hand edits, other tools) is kept.
  */
 import { isDeepStrictEqual } from "node:util";
 import { parseDocument, stringify } from "yaml";
@@ -18,8 +20,11 @@ export const LEVEL_FILE_VERSION = "1.0.0";
 export type TenantLevel = { name: string; description?: string | null };
 export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
 export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
-/** `asyncapi.source: authored` (events): Super Schema renders `generated/<event>.event.yaml`; ESC verifies it against the inputs. */
-export type SchemaLevel = { kind: "Entity" | "Event"; asyncapi?: { source: "authored" }; codegen?: { packages?: Record<string, unknown> } };
+/**
+ * The schema-level `<schema>/<schema>.yaml`. Event Schema Central treats a committed `generated/asyncapi/<event>.event.yaml` as authored by
+ * default, so `asyncapi.source: authored` is not written.
+ */
+export type SchemaLevel = { kind: "Entity" | "Event"; codegen?: { packages?: Record<string, unknown> } };
 export type LevelConfigs = { tenant: TenantLevel; domain: DomainLevel; product: ProductLevel; schema: SchemaLevel };
 
 /** Top-level keys Super Schema owns in each file, in the order it writes them. */
@@ -28,7 +33,19 @@ export const MANAGED_KEYS: Record<LevelFileKind, readonly string[]> = {
   Domain: ["name", "description", "policyTemplate"],
   Product: ["name", "description", "owners", "tier"],
   Entity: ["codegen"],
-  Event: ["asyncapi", "codegen"],
+  Event: ["codegen"],
+};
+
+/**
+ * Managed keys that are configuration. Name and description are display values Super Schema keeps; on their own they do not create
+ * a file (the defaults cover them), so a tenant file is never created, only kept in sync when the repository has one.
+ */
+export const CONFIG_KEYS: Record<LevelFileKind, readonly string[]> = {
+  Tenant: [],
+  Domain: ["policyTemplate"],
+  Product: ["owners", "tier"],
+  Entity: ["codegen"],
+  Event: ["codegen"],
 };
 
 /** Drops undefined, null, empty strings, empty arrays and empty objects, recursively. `false` and `0` are values. */
@@ -55,6 +72,12 @@ function managedBody(kind: LevelFileKind, body: object): Record<string, unknown>
   return out;
 }
 
+/** True when `body` sets a configuration key of its level, so its file must exist. */
+export function hasLevelConfiguration(kind: LevelFileKind, body: object): boolean {
+  const managed = managedBody(kind, body);
+  return CONFIG_KEYS[kind].some((key) => key in managed);
+}
+
 export function renderLevelFile(kind: LevelFileKind, body: object): string {
   return stringify({ version: LEVEL_FILE_VERSION, kind, ...managedBody(kind, body) }, { lineWidth: 0 });
 }
@@ -77,12 +100,18 @@ export function mergeLevelFile(existing: string | undefined, rendered: string, k
   return doc.toString({ lineWidth: 0 });
 }
 
-/** The four level files of a schema: tenant, domain, product and the schema-level `<schema>/<schema>.yaml`. */
-export function levelFiles(root: string | undefined, id: SchemaIdentity, configs: LevelConfigs): (ArtifactFile & { levelKind: LevelFileKind })[] {
+export type LevelFile = ArtifactFile & { levelKind: LevelFileKind; /** Carries configuration: created when the repository lacks it. */ required: boolean };
+
+/**
+ * The four level files of a schema: tenant, domain, product and the schema-level `<schema>/<schema>.yaml`. Only `required` ones
+ * are created; the others are merged into the repository's copy when it has one (see `prepareDelivery`).
+ */
+export function levelFiles(root: string | undefined, id: SchemaIdentity, configs: LevelConfigs): LevelFile[] {
+  const file = (path: string, kind: LevelFileKind, body: object): LevelFile => ({ path, content: renderLevelFile(kind, body), levelKind: kind, required: hasLevelConfiguration(kind, body) });
   return [
-    { path: levelFilePath(root, "tenant", id), content: renderLevelFile("Tenant", configs.tenant), levelKind: "Tenant" as const },
-    { path: levelFilePath(root, "domain", id), content: renderLevelFile("Domain", configs.domain), levelKind: "Domain" as const },
-    { path: levelFilePath(root, "product", id), content: renderLevelFile("Product", configs.product), levelKind: "Product" as const },
-    { path: schemaConfigPath(root, id), content: renderLevelFile(configs.schema.kind, configs.schema.kind === "Event" ? { ...configs.schema, asyncapi: { source: "authored" } } : configs.schema), levelKind: configs.schema.kind },
+    file(levelFilePath(root, "tenant", id), "Tenant", configs.tenant),
+    file(levelFilePath(root, "domain", id), "Domain", configs.domain),
+    file(levelFilePath(root, "product", id), "Product", configs.product),
+    file(schemaConfigPath(root, id), configs.schema.kind, configs.schema),
   ];
 }

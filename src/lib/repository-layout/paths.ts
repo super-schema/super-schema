@@ -61,7 +61,8 @@ const PAYLOAD_SUFFIX: Record<string, string> = {
 export function payloadFileName(schema: string, format: string): string {
   return `${schema}${PAYLOAD_SUFFIX[format] ?? `.${seg(format)}`}`;
 }
-export const eventFileName = (schema: string) => `${GENERATED_DIR}/${schema}.event.yaml`;
+/** `generated/asyncapi/<schema>.event.yaml`: like generated code, the generated AsyncAPI sits in a folder of its kind. */
+export const eventFileName = (schema: string) => `${GENERATED_DIR}/asyncapi/${schema}.event.yaml`;
 export const exampleFileName = (schema: string) => `${schema}.example.yaml`;
 
 // ── Event version inputs (spec 2026-11-18-event-version-inputs-design.md): one event = one topic, N messages ──
@@ -80,9 +81,9 @@ export const eventHeadersFileName = (event: string, message?: string) => `${even
 export const eventKeyFileName = (event: string, format: string, message?: string) => `${eventBase(event, message)}.key${eventSuffix(format)}`;
 export const eventMetadataFileName = (event: string) => `${event}.metadata.yaml`;
 export const eventExampleFileName = (event: string, message?: string) => `${eventBase(event, message)}.example.yaml`;
-/** Logical sources: `.superschema/<schema>.tsp` (TypeSpec) or `.superschema/<schema>.superschema.yaml` (canonical / source document). */
-export function logicalSourceName(schema: string, kind: "tsp" | "superschema" | "event-source"): string {
-  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;
+/** Logical sources: `.superschema/<schema>.tsp` (TypeSpec) or `.superschema/<schema>.superschema.yaml` (canonical document). */
+export function logicalSourceName(schema: string, kind: "tsp" | "superschema"): string {
+  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
 }
 /** `generated/<language>[/<role>]`, lower-cased. */
 export function generatedLanguageDir(language: string, role?: string): string {

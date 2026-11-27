@@ -2,8 +2,9 @@
  * Repository checks for event version directories (spec docs/superpowers/specs/2026-11-18-event-version-inputs-design.md,
  * *Consistency rules* and *Evolution across versions*). Pure: the caller passes the repository files it read.
  *
- * A version directory is checked when its `.superschema/asyncapi.manifest.json` lists `messages` (the input-file layout);
- * versions delivered before it carry only `generated/<event>.event.yaml` and are skipped.
+ * A version directory is checked when its `generated/asyncapi/<event>.event.yaml` names input files (`x-superschema-input`, the input-file
+ * layout); versions delivered before it carry only the document and are skipped. Messages are matched across versions by
+ * `x-superschema-key` (else the message name).
  *
  * Example payloads (`data`) are not validated against their schema here: that needs a JSON Schema 2020-12 validator the
  * project does not declare (see `event-specs/validation/parser-core.ts`), and Event Schema Central validates examples in
@@ -14,16 +15,15 @@ import { SCHEMA_FORMATS } from "@/lib/event-specs/schema-format";
 import type { JsonObject } from "@/lib/event-specs/types";
 import { sourceFromExpression } from "@/lib/event-specs/effective-headers";
 import type { HeaderSources } from "@/lib/events/header-sources";
-import { ENTITY_EXTENSION, INPUT_EXTENSION, canonical, headerExtensions, unrebase, type EventManifestMessage } from "./event-inputs";
-import { LOGICAL_DIR, eventFileName, eventMetadataFileName } from "./paths";
+import { ENTITY_EXTENSION, INPUT_EXTENSION, KEY_EXTENSION, canonical, headerExtensions, unrebase } from "./event-inputs";
+import { eventFileName, eventMetadataFileName, messageSegment } from "./paths";
 
 export type EventIssue = { path: string; message: string };
 type RepoFile = { path: string; content: string };
 
-const MANIFEST = `${LOGICAL_DIR}/asyncapi.manifest.json`;
-/** Files the event checks read: the manifest, the generated document and the inputs beside it. */
+/** Files the event checks read: the generated document and the inputs beside it. */
 export const isEventLayoutPath = (path: string): boolean =>
-  /(?:^|\/)[^/]+\/[^/]+\/(?:\.superschema\/asyncapi\.manifest\.json|generated\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
+  /(?:^|\/)[^/]+\/[^/]+\/(?:generated\/asyncapi\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
@@ -45,15 +45,23 @@ function parseFile<T>(file: RepoFile | undefined, kind: "json" | "yaml", issues:
   }
 }
 
-function checkVersion(root: string, event: string, manifest: { messages: EventManifestMessage[] }, byPath: Map<string, RepoFile>, issues: EventIssue[]): void {
+/** The messages of a generated document, by name. */
+function documentMessages(doc: JsonObject): JsonObject {
+  const components = isObject(doc.components) ? doc.components : {};
+  return isObject(components.messages) ? components.messages : {};
+}
+/** The stable key of a message: `x-superschema-key`, else its name. */
+function messageKey(name: string, message: unknown): string {
+  const key = isObject(message) ? message[KEY_EXTENSION] : undefined;
+  return typeof key === "string" && key ? key : name;
+}
+
+function checkVersion(root: string, event: string, doc: JsonObject, byPath: Map<string, RepoFile>, issues: EventIssue[]): void {
   const at = (rel: string) => `${root}/${rel}`;
   const issue = (rel: string, message: string) => issues.push({ path: at(rel), message });
   const generatedPath = eventFileName(event);
-  const doc = parseFile<JsonObject>(byPath.get(at(generatedPath)), "yaml", issues);
-  if (!byPath.has(at(generatedPath))) { issue(generatedPath, "is missing: every event version has its generated AsyncAPI document"); return; }
-  if (!isObject(doc)) return;
   const components = isObject(doc.components) ? doc.components : {};
-  const messages = isObject(components.messages) ? components.messages : {};
+  const messages = documentMessages(doc);
   const names = Object.keys(messages);
   if (!names.length) { issue(generatedPath, "declares no messages"); return; }
 
@@ -68,7 +76,7 @@ function checkVersion(root: string, event: string, manifest: { messages: EventMa
   const protocols = new Set(Object.values(isObject(doc.servers) ? doc.servers : {}).map((s) => (isObject(s) ? s.protocol : undefined)).filter(Boolean));
   if (protocols.size > 1) issue(generatedPath, `uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event uses one`);
 
-  // Rule 2: one input per message, every input named by exactly one message; the manifest agrees.
+  // Rule 2: one input per message, every input named by exactly one message.
   const named = new Map<string, string>();
   const formats = new Set<string>();
   const many = names.length > 1;
@@ -113,8 +121,6 @@ function checkVersion(root: string, event: string, manifest: { messages: EventMa
     if (rel.includes("/") || !/\.schema\.(?:avsc|json)$/.test(rel) || /\.(?:headers|key)\.schema\.(?:avsc|json)$/.test(rel)) continue;
     if (!named.has(rel)) issue(rel, "is a payload file no message names; remove it or name it in x-superschema-input");
   }
-  const manifestNames = manifest.messages.map((m) => m.message).sort();
-  if (!same(manifestNames, [...names].sort())) issue(MANIFEST, `lists messages ${manifestNames.join(", ")}, not ${names.join(", ")}`);
 
   // Rule 3: the envelope's extensions are the mapped trait headers; several messages need the message map.
   const metadataPath = eventMetadataFileName(event);
@@ -134,7 +140,12 @@ function checkVersion(root: string, event: string, manifest: { messages: EventMa
   if (!same(declaredExtensions, expected)) issue(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
   const map = isObject(metadata) && isObject(metadata.messages) ? metadata.messages : undefined;
   if (many) {
-    const wanted = Object.fromEntries(manifest.messages.map((m) => [m.segment, { message: m.message, ...m.files }]));
+    const wanted = Object.fromEntries(names.map((n) => {
+      const input = isObject(messages[n]) && isObject((messages[n] as JsonObject)[INPUT_EXTENSION]) ? (messages[n] as JsonObject)[INPUT_EXTENSION] as JsonObject : {};
+      let segment: string;
+      try { segment = messageSegment(messageKey(n, messages[n])); } catch { segment = n; }
+      return [segment, { message: n, ...input }];
+    }));
     if (!map || !same(map, wanted)) issue(metadataPath, "messages must map each message segment to its message and input files");
   } else if (map) issue(metadataPath, "has a messages map, but a single-message event uses the file names without a message segment");
 
@@ -174,15 +185,18 @@ export function validateEventVersions(files: readonly RepoFile[]): EventIssue[] 
   const byPath = new Map(files.map((f) => [f.path, f]));
   const versions: Version[] = [];
   for (const file of files) {
-    if (!file.path.endsWith(`/${MANIFEST}`)) continue;
-    const root = file.path.slice(0, -(MANIFEST.length + 1));
-    const parts = root.split("/");
-    if (parts.length < 2) continue;
-    const manifest = parseFile<{ messages?: unknown }>(file, "json", issues);
-    if (!isObject(manifest) || !Array.isArray(manifest.messages)) continue;
-    const event = parts.at(-2)!;
-    checkVersion(root, event, manifest as { messages: EventManifestMessage[] }, byPath, issues);
-    versions.push({ root, schemaDir: parts.slice(0, -1).join("/"), event, label: parts.at(-1)!, keys: (manifest.messages as EventManifestMessage[]).map((m) => m.key) });
+    // `<schema>/<version>/generated/asyncapi/<schema>.event.yaml`: the event's own document, named after its schema directory.
+    const m = /^(?:(.*)\/)?([^/]+)\/([^/]+)\/generated\/asyncapi\/([^/]+)\.event\.yaml$/.exec(file.path);
+    if (!m || m[2] !== m[4]) continue;
+    const [, parent, event, label] = m;
+    const root = file.path.slice(0, -(eventFileName(event).length + 1));
+    const doc = parseFile<JsonObject>(file, "yaml", issues);
+    if (!isObject(doc)) continue;
+    const messages = documentMessages(doc);
+    // Versions delivered before the input-file layout name no inputs: skipped.
+    if (!Object.values(messages).some((msg) => isObject(msg) && isObject(msg[INPUT_EXTENSION]))) continue;
+    checkVersion(root, event, doc, byPath, issues);
+    versions.push({ root, schemaDir: parent ? `${parent}/${event}` : event, event, label, keys: Object.entries(messages).map(([n, msg]) => messageKey(n, msg)) });
   }
   // Evolution: messages are matched by key across versions, never by file name. A removed message is breaking (major); an
   // added one needs at least a minor version.
@@ -197,8 +211,8 @@ export function validateEventVersions(files: readonly RepoFile[]): EventIssue[] 
       const [p, n] = [semver(prev.label)!, semver(next.label)!];
       const removed = prev.keys.filter((k) => !next.keys.includes(k));
       const added = next.keys.filter((k) => !prev.keys.includes(k));
-      if (removed.length && n[0] === p[0]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `removes message ${removed.join(", ")} from ${prev.label}; removing a message is breaking and needs a new major version` });
-      if (added.length && n[0] === p[0] && n[1] === p[1]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `adds message ${added.join(", ")} to ${prev.label}; adding a message needs at least a new minor version` });
+      if (removed.length && n[0] === p[0]) issues.push({ path: `${next.root}/${eventFileName(next.event)}`, message: `removes message ${removed.join(", ")} from ${prev.label}; removing a message is breaking and needs a new major version` });
+      if (added.length && n[0] === p[0] && n[1] === p[1]) issues.push({ path: `${next.root}/${eventFileName(next.event)}`, message: `adds message ${added.join(", ")} to ${prev.label}; adding a message needs at least a new minor version` });
     }
   }
   return issues;

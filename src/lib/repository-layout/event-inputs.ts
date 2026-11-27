@@ -1,7 +1,7 @@
 /**
  * Git inputs of an event version (spec docs/superpowers/specs/2026-11-18-event-version-inputs-design.md): the payload, headers and
  * key schema of every message, the CloudEvents envelope (`<event>.metadata.yaml`), one example per message, and the consolidated
- * AsyncAPI (`generated/<event>.event.yaml`) annotated with the input files each message came from.
+ * AsyncAPI (`generated/asyncapi/<event>.event.yaml`) annotated with the input files each message came from.
  *
  * Pure: the caller passes the published AsyncAPI, the published `resolvedSpec` (the assembler's input) and the payload entity of each
  * message. Nothing is re-rendered: the input files are the resolved artifacts, the generated document is the published one.
@@ -12,18 +12,20 @@ import { DeliveryError, type ArtifactFile } from "@/lib/deployments/contracts";
 import { SCHEMA_FORMATS, normalizeProfile } from "@/lib/event-specs/schema-format";
 import type { JsonObject, ResolvedEventSpec, ResolvedMessage, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
 import { CORE_ATTRIBUTES, describeHeaderIssue, scanHeaderExtensions, unprefixed, type Extension } from "./cloudevents-extensions";
-import { eventExampleFileName, eventFileName, eventHeadersFileName, eventKeyFileName, eventMetadataFileName, eventPayloadFileName, messageSegment } from "./paths";
+import { LOGICAL_DIR, eventExampleFileName, eventFileName, eventHeadersFileName, eventKeyFileName, eventMetadataFileName, eventPayloadFileName, messageSegment } from "./paths";
 
 export const INPUT_EXTENSION = "x-superschema-input";
 export const ENTITY_EXTENSION = "x-superschema-entity";
+/** The stable message key (the source document's): versions match messages by it, whatever the message is named. */
+export const KEY_EXTENSION = "x-superschema-key";
 
 export type EventPayloadFormat = "avro" | "json-schema";
 export type EventEntityRef = { id: string; name: string; version: string };
 export type EventMessageFiles = { payload: string; headers?: string; key?: string; example?: string };
-/** One message in `.superschema/asyncapi.manifest.json`. */
+/** One message of an event version: its key, name, file-name segment, input files and payload entity (the generated document's extensions). */
 export type EventManifestMessage = { key: string; message: string; segment: string; files: EventMessageFiles; entity?: EventEntityRef };
 export type EventInputs = {
-  /** Relative to the version directory; includes `generated/<event>.event.yaml`. */
+  /** Relative to the version directory; includes `generated/asyncapi/<event>.event.yaml`. */
   files: ArtifactFile[];
   format: EventPayloadFormat;
   messages: EventManifestMessage[];
@@ -222,6 +224,7 @@ export function buildEventInputs(source: EventInputsSource): EventInputs {
     } else notes.push(`Message ${name} has no example; no example file was written`);
     if (typeof rm.contentType === "string" && (f === "avro") === /json/i.test(rm.contentType)) notes.push(`Message ${name} declares contentType ${rm.contentType} for ${f === "avro" ? "an Avro" : "a JSON Schema"} payload`);
     const entity = source.entities[rm.id];
+    doc.setIn(["components", "messages", name, KEY_EXTENSION], rm.id);
     doc.setIn(["components", "messages", name, INPUT_EXTENSION], doc.createNode(names));
     if (entity) doc.setIn(["components", "messages", name, ENTITY_EXTENSION], doc.createNode({ name: entity.name, version: entity.version }));
     messages.push({ key: rm.id, message: name, segment, files: names, ...(entity ? { entity } : {}) });
@@ -233,4 +236,16 @@ export function buildEventInputs(source: EventInputsSource): EventInputs {
   files.push({ path: eventMetadataFileName(event), content: stringify(metadata, { lineWidth: 0 }) });
   files.push({ path: eventFileName(event), content: doc.toString({ lineWidth: 0 }) });
   return { files, format, messages, notes };
+}
+
+/**
+ * The logical schema of an event version: the TypeSpec source (with its metadata decorators) of each message's payload entity version,
+ * `.superschema/<event>.tsp` for a single message, `.superschema/<event>.<message>.tsp` for each of several; none for an inline payload.
+ */
+export function eventLogicalSources(event: string, keys: readonly string[], sources: Readonly<Record<string, string>>): ArtifactFile[] {
+  return keys.flatMap((key) => {
+    const content = sources[key];
+    if (!content) return [];
+    return [{ path: `${LOGICAL_DIR}/${keys.length > 1 ? `${event}.${messageSegment(key)}` : event}.tsp`, content }];
+  });
 }

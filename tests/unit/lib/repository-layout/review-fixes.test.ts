@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { kebabName, logicalSourceName, payloadFileName, renderSchemaLayout, artifactTargetFiles } from "@/lib/repository-layout";
+import { eventLogicalSources, kebabName, payloadFileName, renderSchemaLayout, artifactTargetFiles } from "@/lib/repository-layout";
 import { isCanonicalPath } from "@/lib/gitops/canonical";
 import type { ArtifactBundle } from "@/lib/deployments/contracts";
 
 describe("review fixes", () => {
-  it("C1: an event's source document never takes the GitOps canonical file name", () => {
-    expect(logicalSourceName("order-placed", "event-source")).toBe(".superschema/order-placed.event-source.yaml");
-    expect(isCanonicalPath(`t/d/p/order-placed/1.0.0/${logicalSourceName("order-placed", "event-source")}`)).toBe(false);
+  it("C1: an event's logical schema never takes the GitOps canonical file name", () => {
+    expect(eventLogicalSources("order-placed", ["OrderPlaced"], { OrderPlaced: "model Order {}\n" })).toEqual([{ path: ".superschema/order-placed.tsp", content: "model Order {}\n" }]);
+    expect(isCanonicalPath("t/d/p/order-placed/1.0.0/.superschema/order-placed.tsp")).toBe(false);
+  });
+  it("names one TypeSpec file per message of a multi-message event and none for an inline payload", () => {
+    expect(eventLogicalSources("account", ["AccountOpened", "AccountClosed"], { AccountOpened: "a\n" }).map((f) => f.path)).toEqual([".superschema/account.account-opened.tsp"]);
   });
   it("I3: transliterates accents and rejects any other non-ASCII name", () => {
     expect(kebabName("Événement Créé")).toBe("evenement-cree");

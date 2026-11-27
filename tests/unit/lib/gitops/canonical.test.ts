@@ -185,7 +185,7 @@ describe("canonical Git content and root ownership", () => {
     expect(isCanonicalPath("schemas/tenant/.superschema/tenant.superschema.yaml")).toBe(true);
     expect(isCanonicalPath("t/i/a/account/1.0.0/.superschema/account.superschema.yaml")).toBe(true);
     expect(isCanonicalPath("t/i/a/.superschema/enums/currency/1.0.0/currency.superschema.yaml")).toBe(true);
-    for (const p of ["schemas/tenant/tenant.tenant.yaml", "t/i/a/account/account.yaml", "t/i/a/account/1.0.0/generated/account.event.yaml", "t/i/a/account/1.0.0/account.example.yaml", "domains/identity/domain.yaml", "x/superschema.yaml"])
+    for (const p of ["schemas/tenant/tenant.tenant.yaml", "t/i/a/account/account.yaml", "t/i/a/account/1.0.0/generated/asyncapi/account.event.yaml", "t/i/a/account/1.0.0/account.example.yaml", "domains/identity/domain.yaml", "x/superschema.yaml"])
       expect(isCanonicalPath(p)).toBe(false);
   });
   it("accepts a released document still stored under its previous slug, consistently in directory and file name", () => {

@@ -9,42 +9,45 @@ Code: `src/lib/repository-layout/`.
 ```text
 <root>/                                        # workflow gitRoot / GitOps basePath (default "schemas")
   <tenant>/
-    <tenant>.tenant.yaml                       # tenant-level configuration
+    <tenant>.tenant.yaml                       # tenant-level configuration (only when configured, see below)
     <domain>/
-      <domain>.domain.yaml                     # domain-level configuration
+      <domain>.domain.yaml                     # domain-level configuration (only when configured)
       <product>/
-        <product>.product.yaml                 # product-level configuration
+        <product>.product.yaml                 # product-level configuration (only when configured)
         <schema>/
-          <schema>.yaml                        # kind (Entity | Event) + schema-level overrides
+          <schema>.yaml                        # schema-level overrides (only when configured)
           <version>[_snapshot]/
             <schema>.schema.avsc               # entity payload (extension by format, see below)
                                                # events: payload, metadata and example inputs (see Events)
-            generated/
-              <schema>.event.yaml              # event: the final AsyncAPI document
+            generated/                         # one folder per kind of generated output
+              asyncapi/<schema>.event.yaml     # event: the final AsyncAPI document
               java/…                           # generated code, one directory per language
             .superschema/                      # Super Schema logical artefacts only
-              <schema>.tsp                     # entity TypeSpec source
-              <schema>.event-source.yaml       # event source document
+              <schema>.tsp                     # logical schema: TypeSpec with metadata decorators (entity; event payload)
               <schema>.superschema.yaml        # GitOps canonical document (GitOps storage only)
-              <format>.manifest.json           # delivery bookkeeping, pinned references, spec version
-              codegen.manifest.json
+              <format>.manifest.json           # entities: delivery bookkeeping, pinned references, spec version
+              codegen.manifest.json            # events: the generators and options behind generated/
 ```
 
 ## Rules
 
 - **Positional.** No collection directories. Every directory below a product is a schema; every directory below a schema
   is a version (`X.Y.Z` or `X.Y.Z_snapshot`). Dot-directories are never schemas or versions.
-- **Owner-prefixed names.** `<tenant>.tenant.yaml`, `<schema>.schema.avsc`, `generated/<schema>.event.yaml`.
+- **`generated/` by kind.** Everything generated sits in a folder of its kind: `generated/asyncapi/` for the event
+  document, `generated/<language>/` for code.
+- **Owner-prefixed names.** `<tenant>.tenant.yaml`, `<schema>.schema.avsc`, `generated/asyncapi/<schema>.event.yaml`.
 - **Schema directory = schema name.** Entities use their slug; events use the kebab-case form of their name
   (`AccountChanged` → `account-changed`). A name with no letters or digits cannot be deployed until it is renamed.
 - **Self-contained physical files.** Payloads and everything under `generated/` work on their own: Avro files inline
   referenced records, JSON Schema closures are bundled as one 2020-12 compound document (`$defs` with each sibling's
   `$id`), events embed their payloads. Protobuf cannot inline another package, so its imports point at the referenced
   contract's positional path (resolve with the repository root as include path).
-- **`.superschema/` is for loading only.** TypeSpec, canonical documents, shared types and manifests; never needed at
-  runtime or by codegen. Each `<format>.manifest.json` records the specification version the files follow
-  (`"spec": { "name": "Apache Avro", "version": "1.12.2" }`; AsyncAPI for events), from
-  [specification versions](specification-versions.md).
+- **`.superschema/` is for loading only.** The logical schema as TypeSpec (with every metadata decorator), canonical
+  documents, shared types and manifests; never needed at runtime or by codegen. An entity version records one
+  `<format>.manifest.json` per format (several formats share its directory) with the specification version the files follow
+  (`"spec": { "name": "Apache Avro", "version": "1.12.2" }`), from [specification versions](specification-versions.md). An
+  event version has one format and no manifest: `generated/asyncapi/<event>.event.yaml` names every input file and payload entity,
+  and marks the version as delivered.
 - **References are owned at their own path.** A referenced entity's contract is written at
   `<tenant>/<domain>/<product>/<entity>/<version>/` only when the destination does not have it yet; an existing one is
   never rewritten, and a reference file the destination already has is left as it is. A contract written this way carries
@@ -66,20 +69,26 @@ Code: `src/lib/repository-layout/`.
 
 ## Level configuration files
 
-Each level file holds the contract settings set in Super Schema at that level; lower levels override higher ones. A PR
-writes a level file only when the repository lacks it or a managed value changes: it merges into an existing file (keys
-Super Schema manages are replaced, every other key — hand edits, other tools — is kept), and an unchanged file is left
-out of the PR.
+Each level file holds the contract settings set in Super Schema at that level; lower levels override higher ones. A level
+file is **created only when it carries configuration** (the keys in the last column). Without any, every value is the
+default and the file is left out: the display name comes from the directory slug, nothing is inherited, and Event Schema
+Central treats a committed `generated/asyncapi/<event>.event.yaml` as authored. A name and description on their own never create a
+file. A file the repository already has is kept in sync: the PR merges into it (keys Super Schema manages are replaced,
+every other key — hand edits, other tools — is kept), and an unchanged file is left out of the PR.
 
-| File | Keys Super Schema manages |
-|---|---|
-| `<tenant>.tenant.yaml` | `name`, `description` |
-| `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` |
-| `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` |
-| `<schema>/<schema>.yaml` | `codegen.packages`; events also `asyncapi.source: authored` |
+| File | Keys Super Schema manages | Configuration (creates the file) |
+|---|---|---|
+| `<tenant>.tenant.yaml` | `name`, `description` | none: never created, only kept in sync |
+| `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` | `policyTemplate` |
+| `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` | `owners`, `tier` |
+| `<schema>/<schema>.yaml` | `codegen.packages` | `codegen.packages` |
 
-Code generation is not a level setting: an event's Git PR selects every tenant-enabled generator by default (the deployer can
-untick any for that PR), and the choice is recorded in the version's `.superschema/codegen.manifest.json`. Operational settings (environments, target methods, connections) never appear in these files.
+A contract written for a referenced entity gets no `<schema>.yaml` either.
+
+Code generation is not a level setting: an event's Git PR selects every tenant-enabled, installed generator by default (the
+deployer can untick any for that PR; Publish, which does not ask, always uses the default), and the choice is recorded in the
+version's `.superschema/codegen.manifest.json`. When no generator is enabled or installed, the PR says so in its validation
+notes. Operational settings (environments, target methods, connections) never appear in these files.
 
 ## Events
 
@@ -96,8 +105,15 @@ re-rendered), and the generated document:
   <event>[.<message>].key.schema.avsc|json # Kafka key, when a message pins one
   <event>.metadata.yaml                    # CloudEvents extensions from the message traits (+ message map for several)
   <event>[.<message>].example.yaml         # the first example of each message, as a logical CloudEvent
-  generated/<event>.event.yaml             # the published AsyncAPI; each message names x-superschema-input and x-superschema-entity
+  generated/asyncapi/<event>.event.yaml    # the published AsyncAPI; each message names x-superschema-key, -input and -entity
+  generated/java/…                         # generated code (see Code generation above)
+  .superschema/<event>[.<message>].tsp     # logical schema: TypeSpec source of each message's pinned payload entity version
 ```
+
+Each message in the generated document carries `x-superschema-key` (its stable key: versions match messages by it, so a
+renamed message is still the same message), `x-superschema-input` (its input files) and `x-superschema-entity` (the payload
+entity and version). The GitOps check and Event Schema Central read these; there is no separate manifest. A message with an
+inline payload (no entity) has no `.tsp` file.
 
 The repository policy owns the CloudEvents identity attributes (`specversion`, `source`, `type`, `dataschema`); they are
 never written to metadata. `<event>.metadata.yaml` lists CloudEvents extensions only: a trait header whose source is a payload field or a runtime supplier is a plain transport header, not an extension, so it is skipped there and the extension name rule does not apply to it. It stays visible to consumers through the `headers` of each message in the generated AsyncAPI (with `x-runtime-expression`). Design: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.

@@ -24,11 +24,11 @@ describe("buildEventInputs", () => {
       resolved: spec([message("AccountChanged", [{ format: "json-schema", dialect: "2020-12", schema: jsonPayload }])]),
       entities: { AccountChanged: { id: "e1", name: "AccountData", version: "1.0.0" } },
     });
-    expect(out.files.map((f) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/account-changed.event.yaml"]);
+    expect(out.files.map((f) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/asyncapi/account-changed.event.yaml"]);
     expect(JSON.parse(file(out, "account-changed.schema.json")!)).toEqual(jsonPayload);
     expect(file(out, "account-changed.metadata.yaml")).toBe("{}\n");
     expect(parse(file(out, "account-changed.example.yaml")!)).toEqual({ id: "evt-1", source: "/x", time: "2026-01-01T00:00:00Z", datacontenttype: "application/json", region: "eu", data: { id: "1" } });
-    const generated = parse(file(out, "generated/account-changed.event.yaml")!).components.messages.AccountChanged;
+    const generated = parse(file(out, "generated/asyncapi/account-changed.event.yaml")!).components.messages.AccountChanged;
     expect(generated["x-superschema-input"]).toEqual({ payload: "account-changed.schema.json", example: "account-changed.example.yaml" });
     expect(generated["x-superschema-entity"]).toEqual({ name: "AccountData", version: "1.0.0" });
     expect(generated.payload.schema).toEqual(rebased("AccountChanged"));
@@ -57,7 +57,7 @@ describe("buildEventInputs", () => {
     expect(out.files.map((f) => f.path).sort()).toEqual([
       "account-lifecycle.account-closed.headers.schema.json", "account-lifecycle.account-closed.schema.avsc",
       "account-lifecycle.account-opened.example.yaml", "account-lifecycle.account-opened.schema.avsc",
-      "account-lifecycle.metadata.yaml", "generated/account-lifecycle.event.yaml",
+      "account-lifecycle.metadata.yaml", "generated/asyncapi/account-lifecycle.event.yaml",
     ]);
     expect(parse(file(out, "account-lifecycle.metadata.yaml")!)).toEqual({
       cloudEvents: { extensions: { pyplcasetype: { description: "Case type.", type: "string", required: true, enum: ["AML", "FRAUD"], example: "AML" } } },

@@ -19,13 +19,11 @@ describe("immutable deployment artifacts", () => {
     const json = hierarchyFiles(freezeArtifact(entity, "json-schema", version({ output: "{}" })), "1.0.0_snapshot");
     expect(new Set([...avro, ...json].map((f) => f.path)).size).toBe(avro.length + json.length);
   });
-  it("writes event identity and semantic version into the AsyncAPI manifest", () => {
+  it("writes no manifest for an event version: its generated document names the inputs", () => {
     const bundle = { ...freezeArtifact(entity, "json-schema", version()), subjectKind: "event" as const, versionLabel: "1.2.0", format: "asyncapi" };
     const files = hierarchyFiles(bundle, "1.2.0");
-    const manifest = JSON.parse(files.find((f) => f.path.endsWith("asyncapi.manifest.json"))!.content);
-    expect(manifest).toMatchObject({ eventId: entity.id, eventVersion: "1.2.0", format: "asyncapi", artifactVersion: 4 });
-    expect(manifest).not.toHaveProperty("entityId");
-    expect(manifest).not.toHaveProperty("sourceEntityVersion");
+    expect(files.some((f) => f.path.includes("/.superschema/"))).toBe(false);
+    expect(files.some((f) => f.path.endsWith(".event.yaml"))).toBe(true);
   });
   it("hashes identically after JSONB key reordering", () => {
     expect(digest({ z: 2, a: [{ b: 1, a: 0 }] })).toBe(digest({ a: [{ a: 0, b: 1 }], z: 2 }));

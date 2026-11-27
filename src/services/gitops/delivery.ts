@@ -135,7 +135,7 @@ export async function deliverArtifacts(
           binding.createdBy,
         );
         await cacheGitArtifact(d, target.target, outputs, input.sha);
-        // Layout names: generated/<slug>.event.yaml, <slug>.schema.avsc, …; provenance is bookkeeping under .superschema/.
+        // Layout names: generated/asyncapi/<slug>.event.yaml, <slug>.schema.avsc, …; provenance is bookkeeping under .superschema/.
         for (const f of artifactTargetFiles(documentSlug(d), target.target, outputs, d.id))
           files.push({
             path: rootedPath(root, `${directory}/${f.path}`),

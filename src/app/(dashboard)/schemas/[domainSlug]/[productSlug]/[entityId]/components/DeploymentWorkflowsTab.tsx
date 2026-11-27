@@ -24,6 +24,7 @@ import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type De
 import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHODS, NO_RELEASED_EVENT_VERSIONS, targetLabel, targetOptions, deploymentVariables, WorkflowVariablesFields } from "@/components/custom/deployments/DeploymentFields";
 import { TargetVersionMatrix } from "@/components/custom/deployments/TargetVersionMatrix";
 import { CodegenPicker } from "@/components/custom/deployments/CodegenPicker";
+import { defaultCodegenSelection } from "@/lib/codegen/defaults";
 import { CodegenPackagesPanel } from "@/components/custom/deployments/CodegenPackagesPanel";
 import type { EventCodegenPackages } from "@/services/codegen-packages.service";
 import type { PackageLanguage } from "@/lib/codegen/packages";
@@ -300,8 +301,5 @@ function BaseBranch({ environment, target, override, onOverride }: { environment
 
 function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean; engine?: string }[] | undefined, payloadLabel?: string): WorkflowSettings {
   if (!generators || settings.codegen.length) return settings;
-  // The Code generator (ZenWave) writes Java from JSON Schema and Avro payloads: it starts unticked for a version published with Protobuf
-  // payloads only, where it would generate nothing (and refuse the preview).
-  const javaPayloads = !payloadLabel || payloadLabel.split(", ").some((label) => label.startsWith("JSON Schema") || label.startsWith("Avro"));
-  return { ...settings, codegen: generators.filter((g) => g.enabled && g.available && (javaPayloads || g.engine !== "zenwave")).map((g) => ({ generatorId: g.id, options: {} })) };
+  return { ...settings, codegen: defaultCodegenSelection(generators, payloadLabel) };
 }

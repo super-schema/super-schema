@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parse } from "yaml";
-import { renderLevelFile, mergeLevelFile, levelFiles, type LevelConfigs } from "@/lib/repository-layout";
+import { renderLevelFile, mergeLevelFile, levelFiles, hasLevelConfiguration, type LevelConfigs } from "@/lib/repository-layout";
 
 const configs: LevelConfigs = {
   tenant: { name: "Acme" },
@@ -19,15 +19,21 @@ describe("level files", () => {
     expect(parse(renderLevelFile("Tenant", { ...configs.tenant, codegen: { packagePattern: "x" }, eventAuthoring: { a: 1 } } as never))).toEqual({ version: "1.0.0", kind: "Tenant", name: "Acme" });
     expect(parse(renderLevelFile("Product", configs.product))).toEqual({ version: "1.0.0", kind: "Product", name: "OneSCM", owners: { team: "onescm" }, tier: "TIER_1" });
   });
-  it("writes one file per level at its positional path", () => {
+  it("renders one file per level at its positional path, required only when it carries configuration", () => {
     const files = levelFiles("schemas", id, configs);
-    expect(files.map((f) => f.path)).toEqual([
-      "schemas/acme/acme.tenant.yaml",
-      "schemas/acme/compliance/compliance.domain.yaml",
-      "schemas/acme/compliance/onescm/onescm.product.yaml",
-      "schemas/acme/compliance/onescm/scm-case-created/scm-case-created.yaml",
+    expect(files.map((f) => [f.path, f.required])).toEqual([
+      ["schemas/acme/acme.tenant.yaml", false],
+      ["schemas/acme/compliance/compliance.domain.yaml", true],
+      ["schemas/acme/compliance/onescm/onescm.product.yaml", true],
+      ["schemas/acme/compliance/onescm/scm-case-created/scm-case-created.yaml", true],
     ]);
-    expect(parse(files[3].content)).toEqual({ version: "1.0.0", kind: "Event", asyncapi: { source: "authored" }, codegen: { packages: { java: "com.acme.scm" } } });
+    expect(parse(files[3].content)).toEqual({ version: "1.0.0", kind: "Event", codegen: { packages: { java: "com.acme.scm" } } });
+  });
+  it("requires no file when a level holds only its name and description", () => {
+    const bare: LevelConfigs = { tenant: { name: "Default Tenant", description: "Auto-created" }, domain: { name: "identity", policyTemplate: null }, product: { name: "Accounts", owners: { team: null, manager: "" }, tier: null }, schema: { kind: "Event", codegen: { packages: {} } } };
+    expect(levelFiles("schemas", id, bare).map((f) => f.required)).toEqual([false, false, false, false]);
+    expect(hasLevelConfiguration("Product", { name: "Accounts", tier: "TIER_1" })).toBe(true);
+    expect(hasLevelConfiguration("Tenant", { name: "Acme", description: "x" })).toBe(false);
   });
   it("keeps keys it does not manage and replaces the ones it does", () => {
     const existing = "version: 1.0.0\nkind: Product\nname: Old\nownership:\n  team: onescm\ncriticalityTier: 1\nowners:\n  team: old\ntier: TIER_3\n";

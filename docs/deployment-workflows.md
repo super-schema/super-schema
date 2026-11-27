@@ -14,7 +14,9 @@ pin rule follow in Plan 2.
 - **Publish.** The event header's **Publish {version}** versions the saved draft (a snapshot, as before) and queues delivery to the
   default workflow in one action. The dialog says where it goes and offers the PR title under "Delivery settings". A refused delivery
   keeps the version; the next Publish delivers it again without a new one. A second Publish while a delivery is queued, running or
-  waiting for its PR is refused (`PUBLISH_PENDING`).
+  waiting for its PR is refused (`PUBLISH_PENDING`). A Git delivery from Publish generates code with every tenant-enabled, installed
+  generator (the default the deploy panel preselects); when none is, the PR's validation notes say so. Tenant, domain, product and
+  `<event>.yaml` files are written only when they carry configuration ([repository layout](repository-layout.md#level-configuration-files)).
 - **When it counts.** A registry or API delivery counts when its run succeeds. A Git delivery counts when its PR **merges**: the worker
   (`npm run deployments:worker`) checks open PRs on every pass, and the event page checks its own on load, so a merge shows even without
   the worker. A PR closed unmerged leaves the version off the first environment. **Stop waiting** (in the button's menu) stops tracking a
@@ -98,7 +100,7 @@ The generic artifact layout is opinionated:
 ```text
 <repository-root>/<domain-slug>/<product-slug>/<schema-slug>/<contractVersion>/
   <original artifact files, e.g. <schema>.schema.avsc, <schema>.sql>
-  .superschema/<format>.manifest.json
+  .superschema/<format>.manifest.json        # entities; an event version is marked by generated/asyncapi/<event>.event.yaml
 ```
 
 `<repository-root>` is the tenant-level **Repository root path** of the Git connection (or the GitOps binding's base path for GitOps-managed workflows); empty means the repository root. The tenant is implied by that root and the format by the file extension, so neither is a directory. Each target keeps its own manifest under `.superschema/`. Targets that share an extension (for example BigQuery and PostgreSQL DDL both write `<schema>.sql`) cannot both be delivered to one contract version: preview refuses a different file at the same path. Identity comes from saved Super Schema slugs. The entity must belong to a domain/product; destination segments must be lowercase kebab-case. Choose destination SemVer explicitly, such as `1.0.0_snapshot`. Source artifact `v4` does not imply destination `4.0.0`. A target's files at a version are immutable in generic exports; different bytes require a new destination version.

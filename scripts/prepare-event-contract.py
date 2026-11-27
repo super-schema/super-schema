@@ -6,9 +6,8 @@ docs/superpowers/specs/2026-11-18-repository-layout-alignment-design.md); this c
 an isolated copy of the destination, runs the repository's own gates and returns the repository-owned files the
 gates regenerate (product-manifest.json). It never scaffolds or rewrites Super Schema's files.
 
-Requires the destination toolkit to accept Super Schema-authored contracts
-(event-schema-central/docs/proposal-superschema-layout-alignment.md); an older toolkit fails its own validation
-and that diagnostic is returned.
+Requires the destination toolkit to accept Super Schema-authored contracts as written (ESC docs/repository-layout.md,
+"Super Schema-authored contracts"); an older toolkit fails its own validation and that diagnostic is returned.
 """
 from __future__ import annotations
 
@@ -47,9 +46,8 @@ def prepare(root: Path, request: dict) -> dict:
     except ImportError as error:
         raise ValueError("The destination needs the event_schema_central_action toolkit") from error
 
-    version = request["contractVersion"]
-    if not version.endswith("_snapshot"):
-        raise ValueError("Git delivery prepares snapshots; promote released versions through the repository release workflow")
+    # Super Schema owns its contracts' releases: a released X.Y.Z directory is delivered by its own PR (ESC never rewrites
+    # Super Schema-authored content). The evolution gate below still refuses changes to a version the destination already has.
     files = request["files"]
     if not files:
         raise ValueError("The plan has no files to validate")

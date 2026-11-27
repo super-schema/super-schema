@@ -5,6 +5,7 @@ import { installZenwave } from "@/lib/codegen/install";
 import { prepareCodegenDocument } from "@/lib/codegen/document";
 import { eventCodegenPlanInputs } from "./codegen-packages.service";
 import { assertCodegenStillEnabled } from "@/lib/codegen/plan";
+import { defaultCodegenSelection } from "@/lib/codegen/defaults";
 import { generatorViews, type CodegenGeneratorView } from "@/lib/codegen/view";
 import { gitOpsWorkflowPolicy, assertGitOpsWorkflowRevision, gitOpsStageDestinations } from "@/lib/gitops/workflow-policy";
 import { gitBranchForEnvironment } from "@/lib/deployments/git-branch";
@@ -555,7 +556,17 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     // A branch merely named after the environment is a guess: without it, the PR targets the connection's base branch.
     if (!input.baseBranch && target.source === "environment-name" && target.url === baseConfig.url) fallbackBaseBranch = baseConfig.baseBranch;
   } else if (input.baseBranch) return asError("A base branch applies only to Git deployments");
-  // Code generation applies to an event's Git PR only; the tenant must still enable every selected generator.
+  // Code generation applies to an event's Git PR only; the tenant must still enable every selected generator. A delivery that does
+  // not choose (Publish, a saved workflow without a choice) generates with every tenant-enabled, installed generator, as the deploy
+  // panel preselects them; an explicit empty choice generates nothing.
+  let codegenNote: string | undefined;
+  if (entity.subjectKind === "event" && methodOf(connection) === "git" && input.variables?.codegen === undefined && !settings.codegen.length) {
+    const generators = await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators);
+    settings.codegen = defaultCodegenSelection(generators, (await eventVersionPayloadLabels(entity.id, ctx))[String(input.version)]);
+    if (!settings.codegen.length) codegenNote = generators.length
+      ? "No enabled code generator is installed; this PR carries no generated code (Admin › Code generators)"
+      : "No code generator is enabled for this tenant; this PR carries no generated code (Admin › Code generators)";
+  }
   const codegen = entity.subjectKind === "event" && methodOf(connection) === "git" && settings.codegen.length
     ? await eventCodegen(entity, input.version, settings.codegen, bundle)
     : undefined;
@@ -587,6 +598,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.validation.push(...registryNotes);
+  if (codegenNote) plan.validation.push(codegenNote);
   if (lifecycleWarning) plan.validation.push(lifecycleWarning);
   plan.requestHash = requestHash;
   // The version this run delivers: copied into environment_deployments once the delivery is confirmed.

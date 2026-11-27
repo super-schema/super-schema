@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { requestExternal, WebhookTargetError } from "@/lib/webhook-transport";
 import { DELIVERY_LIMITS, gitManifestPath, validateFiles } from "./artifact";
-import { mergeLevelFile, renderSchemaLayout, type LevelFileKind } from "@/lib/repository-layout";
+import { eventFileName, mergeLevelFile, renderSchemaLayout, type LevelFileKind } from "@/lib/repository-layout";
 import { codegenTotals, generateCodeFiles } from "@/lib/codegen/plan";
 import type { GeneratorRunner } from "@/lib/codegen/runner";
 import type { ResolvedCodegen } from "@/lib/codegen/settings";
@@ -51,11 +51,13 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
         plan.validation.push(...generated.validation);
       }
       const blobs = new Set(existing.filter((f) => f.type === "blob").map((f) => f.path));
-      // A destination version is immutable per target format: once this format's manifest exists there, only an identical
-      // version-directory file set may be re-delivered. Level files and referenced contracts live outside it and are handled below.
+      // A destination version is immutable per target format: once this format's marker exists there (an entity format's manifest,
+      // an event's generated document), only an identical version-directory file set may be re-delivered. Level files and
+      // referenced contracts live outside it and are handled below.
       const versionFiles = plan.files.filter((f) => f.path.startsWith(`${root}/`));
       const versionPaths = new Set(versionFiles.map((f) => f.path));
-      if (blobs.has(gitManifestPath(root, input.bundle.format))) {
+      const marker = input.bundle.subjectKind === "event" ? `${root}/${eventFileName(input.bundle.entity.schema)}` : gitManifestPath(root, input.bundle.format);
+      if (blobs.has(marker)) {
         const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
         if (current.length !== versionFiles.length || current.some((f) => !versionFiles.some((planned) => planned.path === f.path && planned.content === f.content))) throw new DeliveryError("This destination version already contains different artifacts; choose a new contract version");
       } else if (versionFiles.some((f) => blobs.has(f.path)) && !blobs.has(`${root}/.superschema/${input.bundle.format}.reference.json`)) {
@@ -73,12 +75,14 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
         if (exists) plan.validation.push(`Referenced contract ${ref.versionRoot} already present; not rewritten`);
       }
       plan.files = plan.files.filter((f) => !dropped.has(f.path));
-      // Level files merge into the destination's copy (unmanaged keys kept); an unchanged one is left out of the PR.
+      // Level files merge into the destination's copy (unmanaged keys kept); an unchanged one is left out of the PR. One without
+      // configuration is never created, but a copy the destination already has is kept in sync.
       const levelKinds = new Map<string, LevelFileKind>(layout.levelFiles.map((l) => [l.path, l.kind]));
       const levelExisting = [...levelKinds.keys()].filter((p) => blobs.has(p) && !dropped.has(p));
       if (levelExisting.length) {
         const current = new Map((await client.readFiles(plan.baseSha, (p) => levelExisting.includes(p))).map((f) => [f.path, f.content]));
-        plan.files = plan.files.flatMap((f) => {
+        const synced = layout.levelFiles.filter((l) => !l.required && current.has(l.path) && !plan.files!.some((f) => f.path === l.path));
+        plan.files = [...plan.files, ...synced.map((l) => ({ path: l.path, content: l.content }))].flatMap((f) => {
           const kind = levelKinds.get(f.path);
           const before = current.get(f.path);
           if (!kind || before === undefined) return [f];

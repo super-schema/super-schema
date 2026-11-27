@@ -25,10 +25,18 @@ function generatorLabel(g: CodegenManifest["generators"][number]): string {
   return `${language}${label}${role}`;
 }
 
-/** The contract version directory of a plan (`…/<schema>/<version>/`), from its `.superschema/*.manifest.json`; undefined when unknown. */
+/**
+ * The contract version directory of a plan (`…/<schema>/<version>/`): its `.superschema/*.manifest.json` (an entity format's, or the
+ * codegen manifest), else an event's `<schema>/<version>/generated/asyncapi/<schema>.event.yaml`; undefined when unknown.
+ */
 function versionRoot(files: readonly ArtifactFile[]): string | undefined {
   const marker = files.find((f) => /(?:^|\/)\.superschema\/[a-z0-9-]+\.manifest\.json$/.test(f.path));
-  return marker ? marker.path.slice(0, marker.path.lastIndexOf(".superschema/")) : undefined;
+  if (marker) return marker.path.slice(0, marker.path.lastIndexOf(".superschema/"));
+  for (const f of files) {
+    const m = /^(.*\/)?([^/]+)\/([^/]+)\/generated\/asyncapi\/([^/]+)\.event\.yaml$/.exec(f.path);
+    if (m && m[2] === m[4]) return `${m[1] ?? ""}${m[2]}/${m[3]}/`;
+  }
+  return undefined;
 }
 
 /**

@@ -4,12 +4,11 @@ import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { DeliveryError, type ArtifactBundle } from "@/lib/deployments/contracts";
 import { prisma } from "@/lib/db";
-import { buildEventInputs, kebabName, logicalSourceName, type EventEntityRef, type LayoutContext } from "@/lib/repository-layout";
+import { buildEventInputs, eventLogicalSources, kebabName, type EventEntityRef, type LayoutContext } from "@/lib/repository-layout";
 import type { ResolvedEventSpec } from "@/lib/event-specs/types";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
 import { loadInternalKeys } from "../metadata-emission.service";
 import { loadLevelConfigs } from "../deployment-layout.service";
-import { stringify } from "yaml";
 import { eventRegistryNodes, type EventRegistryPlan } from "@/lib/deployments/event-registry";
 import type { SubjectStrategy } from "@/lib/deployments/contracts";
 
@@ -92,10 +91,11 @@ export async function freezeEventArtifact(
 type StoredMessage = { key?: unknown; payload?: { entityId?: unknown; entityVersionId?: unknown } };
 
 /**
- * Git layout inputs of an event version (spec 2026-11-18-event-version-inputs-design.md): level configuration, the source document
- * (`.superschema/<event>.event-source.yaml`), and the event's input files — payload, headers and key schema per message, the
- * CloudEvents envelope `<event>.metadata.yaml`, one example per message — plus the annotated `generated/<event>.event.yaml`.
- * Built from the published `resolvedSpec`, never re-rendered. `yaml` is the published AsyncAPI of the frozen bundle.
+ * Git layout inputs of an event version (spec 2026-11-18-event-version-inputs-design.md): level configuration, the logical schema
+ * (`.superschema/<event>.tsp`, or `.superschema/<event>.<message>.tsp` for each of several messages: the TypeSpec source, with its
+ * metadata decorators, of the payload entity version the message is pinned to), and the event's input files — payload, headers and
+ * key schema per message, the CloudEvents envelope `<event>.metadata.yaml`, one example per message — plus the annotated
+ * `generated/asyncapi/<event>.event.yaml`. Built from the published `resolvedSpec`, never re-rendered. `yaml` is the published AsyncAPI.
  */
 export async function eventLayoutContext(event: { id: string; name: string; tenantId: string; domainId: string | null; productId: string | null; tenant: { slug: string } }, sequence: number, yaml: string): Promise<LayoutContext> {
   if (!event.domainId || !event.productId) throw new DeliveryError("Assign this event to a product before deployment");
@@ -110,11 +110,12 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
   const pinIds = messages.map((m) => (typeof m.payload?.entityVersionId === "string" ? m.payload.entityVersionId : undefined)).filter((id): id is string => !!id);
   const versions = await prisma.entityVersion.findMany({
     where: { id: { in: [...new Set([...pinIds, ...refs.map((r) => r.toId)])] } },
-    select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true, entity: { select: { name: true } } },
+    select: { id: true, entityId: true, major: true, minor: true, patch: true, stage: true, resolvedSource: true, entity: { select: { name: true } } },
   });
   const byId = new Map(versions.map((v) => [v.id, v]));
   const byEntity = new Map(versions.map((v) => [v.entityId, v]));
   const entities: Record<string, EventEntityRef> = {};
+  const sources: Record<string, string> = {};
   for (const m of messages) {
     const pinned = typeof m.payload?.entityVersionId === "string" ? byId.get(m.payload.entityVersionId) : undefined;
     const v = pinned ?? (typeof m.payload?.entityId === "string" ? byEntity.get(m.payload.entityId) : undefined);
@@ -123,6 +124,7 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
       continue;
     }
     entities[m.key] = { id: v.entityId, name: v.entity.name, version: formatVersionLabel(v, v.stage) };
+    if (v.resolvedSource) sources[m.key] = v.resolvedSource.endsWith("\n") ? v.resolvedSource : `${v.resolvedSource}\n`;
   }
   const internalKeys = await loadInternalKeys(event.tenantId);
   let inputs: ReturnType<typeof buildEventInputs>;
@@ -140,9 +142,8 @@ export async function eventLayoutContext(event: { id: string; name: string; tena
   if (event.tenant.slug === "default") notes.push("The tenant slug is \"default\"; rename the tenant (Admin › Tenant › Details) before delivering to a shared catalog");
   return {
     levels: await loadLevelConfigs({ tenantId: event.tenantId, domainId: event.domainId, productId: event.productId, kind: "Event", eventSpecId: event.id }),
-    logical: [{ path: logicalSourceName(schema, "event-source"), content: stringify(version.sourceDocument, { lineWidth: 0 }) }],
+    logical: eventLogicalSources(schema, inputs.messages.map((m) => m.key), sources),
     files: inputs.files,
-    eventMessages: inputs.messages,
     notes,
   };
 }

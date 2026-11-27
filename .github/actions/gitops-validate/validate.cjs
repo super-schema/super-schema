@@ -2378,9 +2378,9 @@ var require_stringifyNumber = __commonJS({
     function stringifyNumber({ format, minFractionDigits, tag, value }) {
       if (typeof value === "bigint")
         return String(value);
-      const num = typeof value === "number" ? value : Number(value);
-      if (!isFinite(num))
-        return isNaN(num) ? ".nan" : num < 0 ? "-.inf" : ".inf";
+      const num2 = typeof value === "number" ? value : Number(value);
+      if (!isFinite(num2))
+        return isNaN(num2) ? ".nan" : num2 < 0 ? "-.inf" : ".inf";
       let n = Object.is(value, -0) ? "-0" : JSON.stringify(value);
       if (!format && minFractionDigits && (!tag || tag === "tag:yaml.org,2002:float") && /^-?\d/.test(n) && !n.includes("e")) {
         let i = n.indexOf(".");
@@ -2420,8 +2420,8 @@ var require_float = __commonJS({
       test: /^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str),
       stringify(node2) {
-        const num = Number(node2.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node2);
+        const num2 = Number(node2.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node2);
       }
     };
     var float = {
@@ -2860,8 +2860,8 @@ var require_float2 = __commonJS({
       test: /^[-+]?(?:[0-9][0-9_]*)?(?:\.[0-9_]*)?[eE][-+]?[0-9]+$/,
       resolve: (str) => parseFloat(str.replace(/_/g, "")),
       stringify(node2) {
-        const num = Number(node2.value);
-        return isFinite(num) ? num.toExponential() : stringifyNumber.stringifyNumber(node2);
+        const num2 = Number(node2.value);
+        return isFinite(num2) ? num2.toExponential() : stringifyNumber.stringifyNumber(node2);
       }
     };
     var float = {
@@ -3063,23 +3063,23 @@ var require_timestamp = __commonJS({
     function parseSexagesimal(str, asBigInt) {
       const sign = str[0];
       const parts = sign === "-" || sign === "+" ? str.substring(1) : str;
-      const num = (n) => asBigInt ? BigInt(n) : Number(n);
-      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num(60) + num(p), num(0));
-      return sign === "-" ? num(-1) * res : res;
+      const num2 = (n) => asBigInt ? BigInt(n) : Number(n);
+      const res = parts.replace(/_/g, "").split(":").reduce((res2, p) => res2 * num2(60) + num2(p), num2(0));
+      return sign === "-" ? num2(-1) * res : res;
     }
     function stringifySexagesimal(node2) {
       let { value } = node2;
-      let num = (n) => n;
+      let num2 = (n) => n;
       if (typeof value === "bigint")
-        num = (n) => BigInt(n);
+        num2 = (n) => BigInt(n);
       else if (isNaN(value) || !isFinite(value))
         return stringifyNumber.stringifyNumber(node2);
       let sign = "";
       if (value < 0) {
         sign = "-";
-        value *= num(-1);
+        value *= num2(-1);
       }
-      const _60 = num(60);
+      const _60 = num2(60);
       const parts = [value % _60];
       if (value < 60) {
         parts.unshift(0);
@@ -10931,7 +10931,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject4 = isObject;
+  const isObject6 = isObject;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -10939,7 +10939,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject4(input2)) {
+    if (!isObject6(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -11075,7 +11075,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject4 = isObject;
+  const isObject6 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -11084,7 +11084,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject4(input2)) {
+    if (!isObject6(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -24022,8 +24022,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record2 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record2);
+  for (const record3 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record3);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -27340,7 +27340,7 @@ function createObjectReaders(bad) {
     }
     return s;
   };
-  const strings = (unique = false) => (v, at) => {
+  const strings2 = (unique = false) => (v, at) => {
     if (v === void 0 || v === null) return void 0;
     if (!Array.isArray(v)) {
       bad(at, `${leaf(at)} must be an array of strings`);
@@ -27408,7 +27408,7 @@ function createObjectReaders(bad) {
     });
     return out;
   };
-  const record2 = (item) => (v, at) => {
+  const record3 = (item) => (v, at) => {
     if (v === void 0 || v === null) return void 0;
     if (!isBag(v)) {
       bad(at, `${leaf(at)} must be an object`);
@@ -27430,12 +27430,12 @@ function createObjectReaders(bad) {
   const replyAddress = shape("a reply address", { location: expression, description: str }, ["location"]);
   const parameter = shape("a channel parameter", {
     description: str,
-    enum: strings(),
+    enum: strings2(),
     default: str,
-    examples: strings(),
+    examples: strings2(),
     location: expression
   });
-  const serverVariable = shape("a server variable", { enum: strings(true), default: str, description: str, examples: strings() });
+  const serverVariable = shape("a server variable", { enum: strings2(true), default: str, description: str, examples: strings2() });
   const example = (raw, at) => {
     const out = shape("an example", { name: str, summary: str, headers: jsonObject, payload: anyJson })(raw, at);
     if (out && isBag(raw) && isAbsentOrBlank(raw.headers) && raw.payload === void 0) bad(at, "An example needs headers or a payload");
@@ -27479,8 +27479,8 @@ function createObjectReaders(bad) {
     apiKey: { fields: { in: oneOfValues(["user", "password"]) }, required: ["in"] },
     httpApiKey: { fields: { name: str, in: oneOfValues(["header", "query", "cookie"]) }, required: ["name", "in"] },
     http: { fields: { scheme: str, bearerFormat: str }, required: ["scheme"] },
-    oauth2: { fields: { flows, scopes: strings() }, required: ["flows"] },
-    openIdConnect: { fields: { openIdConnectUrl: url2, scopes: strings() }, required: ["openIdConnectUrl"] }
+    oauth2: { fields: { flows, scopes: strings2() }, required: ["flows"] },
+    openIdConnect: { fields: { openIdConnectUrl: url2, scopes: strings2() }, required: ["openIdConnectUrl"] }
   };
   function oneOfValues(values) {
     return (v, at) => {
@@ -27553,7 +27553,7 @@ function createObjectReaders(bad) {
     title: str,
     summary: str,
     description: str,
-    security: strings(),
+    security: strings2(),
     tags,
     externalDocs,
     bindings: jsonObject
@@ -27566,12 +27566,12 @@ function createObjectReaders(bad) {
     url: url2,
     email: email3,
     bool,
-    strings,
+    strings: strings2,
     expression,
     jsonObject,
     shape,
     list,
-    record: record2,
+    record: record3,
     externalDocs,
     tag,
     tags,
@@ -27587,8 +27587,8 @@ function createObjectReaders(bad) {
     securitySchemes,
     traitSpec,
     /** Parameters of a channel and variables of a server: maps keyed by the `{name}` they fill. */
-    parameters: record2(parameter),
-    variables: record2(serverVariable)
+    parameters: record3(parameter),
+    variables: record3(serverVariable)
   };
 }
 
@@ -27746,6 +27746,58 @@ function isJsonValue(value, depth = 1) {
   return false;
 }
 
+// src/lib/events/header-sources.ts
+var CLOUDEVENTS_ATTRIBUTES = [
+  "id",
+  "source",
+  "specversion",
+  "type",
+  "time",
+  "datacontenttype",
+  "dataschema",
+  "subject",
+  "partitionkey"
+];
+var HEADER_SOURCES_KEY = "x-header-sources";
+var SUPPLIER_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var POINTER = /^(\/([^/~]|~[01])*)+$/;
+var escapeToken = (t) => t.replace(/~/g, "~0").replace(/\//g, "~1");
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function readOne(v, header) {
+  if (!isObject2(v)) return "a header source must be an object";
+  switch (v.kind) {
+    case "caller":
+      return { kind: "caller" };
+    case "cloudevents": {
+      const a = CLOUDEVENTS_ATTRIBUTES.find((x) => x === v.attribute);
+      if (!a) return `attribute must be one of ${CLOUDEVENTS_ATTRIBUTES.join(", ")}`;
+      return a === header ? { kind: "cloudevents", attribute: a } : `a CloudEvents source's attribute must equal the header name ("${header}"), not "${a}"`;
+    }
+    case "payload":
+      return typeof v.pointer === "string" && POINTER.test(v.pointer) ? { kind: "payload", pointer: v.pointer } : "pointer must be a JSON Pointer to a payload field, such as /tenantId";
+    case "supplier":
+      return typeof v.name === "string" && SUPPLIER_NAME.test(v.name) ? { kind: "supplier", name: v.name } : "name must be an identifier (letters, digits, underscore; not starting with a digit)";
+    case "constant":
+      return typeof v.value === "string" ? { kind: "constant", value: v.value } : "value must be a string";
+    default:
+      return "kind must be one of caller, cloudevents, payload, supplier, constant";
+  }
+}
+function readHeaderSources(value, pointer, options = {}) {
+  const sources = {};
+  const problems = [];
+  if (!isObject2(value)) {
+    problems.push({ pointer, message: "header sources must be an object of header name to source" });
+    return { sources, problems };
+  }
+  for (const [name, raw] of Object.entries(value)) {
+    const read = readOne(raw, name);
+    if (typeof read === "string") problems.push({ pointer: `${pointer}/${escapeToken(name)}`, message: read });
+    else if (read.kind !== "caller" || options.keepCaller) Object.defineProperty(sources, name, { value: read, enumerable: true, writable: true, configurable: true });
+  }
+  return { sources, problems };
+}
+
 // src/lib/events/document/parse.ts
 var FORMATS = ["avro", "json-schema", "protobuf"];
 var DIALECTS = ["draft-07", "2020-12"];
@@ -27793,7 +27845,7 @@ function createReaders(bad) {
     bad(`${pointer}/${key}`, `${key} must be an object`);
     return void 0;
   };
-  const record2 = (src, key, pointer) => {
+  const record3 = (src, key, pointer) => {
     const v = src[key];
     if (v === void 0 || v === null) return void 0;
     if (!isBag(v)) {
@@ -27889,7 +27941,7 @@ function createReaders(bad) {
     }
     return Object.keys(out).length > 0 ? out : void 0;
   };
-  return { item, array: array2, opt, req, obj, record: record2, list, pin, origin, docKey, extensions };
+  return { item, array: array2, opt, req, obj, record: record3, list, pin, origin, docKey, extensions };
 }
 function parseEventDocument(value) {
   const problems = [];
@@ -28024,6 +28076,11 @@ function parseEventDocument(value) {
       })
     };
   });
+  const readSources = (v, at2, keepCaller = false) => {
+    const { sources, problems: found } = readHeaderSources(v, at2, { keepCaller });
+    found.forEach((f) => bad(f.pointer, f.message));
+    return sources;
+  };
   const messages = r.array(value, "messages", "").map((raw, i) => {
     const p = `/messages/${i}`;
     const m = r.item(raw, p, "message");
@@ -28048,6 +28105,7 @@ function parseEventDocument(value) {
         headers: r.pin(m, "headers", p, false),
         keyPin: r.pin(m, "keyPin", p, false),
         traitKeys: r.list(m, "traitKeys", p),
+        headerSources: m.headerSources === void 0 || m.headerSources === null ? void 0 : readSources(m.headerSources, `${p}/headerSources`, true),
         extensions: r.extensions(m, p)
       })
     };
@@ -28072,6 +28130,7 @@ function parseEventDocument(value) {
       else if (kind) spec = ax.read(t, "spec", p, ax.traitSpec(kind));
       else spec = t.spec;
     }
+    if (spec && hasOwn2(spec, HEADER_SOURCES_KEY)) readSources(spec[HEADER_SOURCES_KEY], `${p}/spec/${HEADER_SOURCES_KEY}`);
     return { keyOk, kind, value: compact({ key, kind: kind ?? "MESSAGE", spec: spec ?? {}, headers: r.pin(t, "headers", p, false) }) };
   });
   const rawOperations = r.array(value, "operations", "");
@@ -28364,6 +28423,41 @@ function deepEqual(a, b) {
   }
   return false;
 }
+function pairFields(previousFields, currentFields) {
+  const pairedPrevious = /* @__PURE__ */ new Set();
+  const pairedCurrent = /* @__PURE__ */ new Set();
+  const pairs = [];
+  const hasId = (field) => typeof field.id === "string" && field.id !== "";
+  const previousById = /* @__PURE__ */ new Map();
+  for (const field of previousFields) {
+    if (hasId(field)) previousById.set(field.id, field);
+  }
+  for (const field of currentFields) {
+    const before = hasId(field) ? previousById.get(field.id) : void 0;
+    if (before === void 0 || pairedPrevious.has(before)) continue;
+    pairs.push({ before, after: field });
+    pairedPrevious.add(before);
+    pairedCurrent.add(field);
+  }
+  const previousByName = /* @__PURE__ */ new Map();
+  for (const field of previousFields) {
+    if (!pairedPrevious.has(field)) previousByName.set(field.name, field);
+  }
+  for (const field of currentFields) {
+    if (pairedCurrent.has(field)) continue;
+    const before = previousByName.get(field.name);
+    if (before === void 0) continue;
+    previousByName.delete(field.name);
+    pairs.push({ before, after: field });
+    pairedPrevious.add(before);
+    pairedCurrent.add(field);
+  }
+  return {
+    pairs,
+    added: currentFields.filter((field) => !pairedCurrent.has(field)),
+    removed: previousFields.filter((field) => !pairedPrevious.has(field))
+  };
+}
 function asRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -28438,51 +28532,38 @@ function computePropertyChanges(before, after) {
   return propertyChanges;
 }
 function computeDiffResult(previousFields, currentFields, fromVersion, toVersion) {
-  const previousByName = /* @__PURE__ */ new Map();
-  for (const field of previousFields) {
-    previousByName.set(field.name, field);
-  }
-  const currentByName = /* @__PURE__ */ new Map();
-  for (const field of currentFields) {
-    currentByName.set(field.name, field);
-  }
+  const { pairs, added, removed } = pairFields(previousFields, currentFields);
   const fields = [];
-  for (const [name, field] of currentByName) {
-    if (!previousByName.has(name)) {
-      fields.push({
-        fieldName: name,
-        changeType: "added",
-        versionB: field
-      });
-    }
+  for (const field of added) {
+    fields.push({
+      fieldName: field.name,
+      changeType: "added",
+      versionB: field
+    });
   }
-  for (const [name, field] of previousByName) {
-    if (!currentByName.has(name)) {
-      fields.push({
-        fieldName: name,
-        changeType: "removed",
-        versionA: field
-      });
-    }
+  for (const field of removed) {
+    fields.push({
+      fieldName: field.name,
+      changeType: "removed",
+      versionA: field
+    });
   }
-  for (const [name, currentField] of currentByName) {
-    const previousField = previousByName.get(name);
-    if (!previousField) continue;
-    const propertyChanges = computePropertyChanges(previousField, currentField);
+  for (const { before, after } of pairs) {
+    const propertyChanges = computePropertyChanges(before, after);
     if (propertyChanges.length > 0) {
       fields.push({
-        fieldName: name,
+        fieldName: after.name,
         changeType: "modified",
-        versionA: previousField,
-        versionB: currentField,
+        versionA: before,
+        versionB: after,
         changedProperties: propertyChanges
       });
     } else {
       fields.push({
-        fieldName: name,
+        fieldName: after.name,
         changeType: "unchanged",
-        versionA: previousField,
-        versionB: currentField
+        versionA: before,
+        versionB: after
       });
     }
   }
@@ -28504,6 +28585,247 @@ function computeDiffResult(previousFields, currentFields, fromVersion, toVersion
     unchanged: fields.filter((f) => f.changeType === "unchanged").length
   };
   return { fromVersion, toVersion, summary, fields };
+}
+
+// src/lib/field-renames.ts
+function renamedFromOldName(decorators) {
+  const asRecord2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const d = asRecord2(decorators);
+  for (const versioning of [asRecord2(asRecord2(d.typespec).versioning), asRecord2(d.versioning)]) {
+    const oldName = asRecord2(versioning.renamedFrom).oldName;
+    if (typeof oldName === "string" && oldName.trim() !== "") return oldName;
+  }
+  return void 0;
+}
+function renameKeepsOldName(before, after) {
+  if (before.type === "enum" || after.type === "enum") return false;
+  if (after.aliases.includes(before.name)) return true;
+  return renamedFromOldName(after.decorators) === before.name;
+}
+
+// src/lib/data-types.ts
+var DATA_TYPE_HIERARCHY = [
+  // ── Number ── generalized → specialized
+  // Hierarchy: numeric → integer → int8/16/32/64, safeint, uint8/16/32/64
+  //            numeric → float   → float32, float64
+  //            numeric → decimal  → decimal128
+  { id: "numeric", label: "numeric", typespecScalar: "numeric", category: "Number", description: "Any numeric value (supertype for all numbers)", example: "42, 3.14, 99999" },
+  { id: "integer", label: "integer", typespecScalar: "integer", category: "Number", parent: "numeric", description: "Whole number, arbitrary precision", example: "0, 42, -100" },
+  { id: "int8", label: "int8", typespecScalar: "int8", category: "Number", parent: "integer", description: "8-bit signed integer", example: "-128 \u2026 127" },
+  { id: "int16", label: "int16", typespecScalar: "int16", category: "Number", parent: "integer", description: "16-bit signed integer", example: "-32 768 \u2026 32 767" },
+  { id: "int32", label: "int32", typespecScalar: "int32", category: "Number", parent: "integer", description: "32-bit signed integer (most common)", example: "-2 147 483 648 \u2026 2 147 483 647" },
+  { id: "int64", label: "int64", typespecScalar: "int64", category: "Number", parent: "integer", description: "64-bit signed integer", example: "\xB19.2 \xD7 10\xB9\u2078" },
+  { id: "safeint", label: "safeint", typespecScalar: "safeint", category: "Number", parent: "integer", description: "JavaScript-safe integer", example: "\xB19 007 199 254 740 991" },
+  { id: "uint8", label: "uint8", typespecScalar: "uint8", category: "Number", parent: "integer", description: "8-bit unsigned integer", example: "0 \u2026 255" },
+  { id: "uint16", label: "uint16", typespecScalar: "uint16", category: "Number", parent: "integer", description: "16-bit unsigned integer", example: "0 \u2026 65 535" },
+  { id: "uint32", label: "uint32", typespecScalar: "uint32", category: "Number", parent: "integer", description: "32-bit unsigned integer", example: "0 \u2026 4 294 967 295" },
+  { id: "uint64", label: "uint64", typespecScalar: "uint64", category: "Number", parent: "integer", description: "64-bit unsigned integer", example: "0 \u2026 1.8 \xD7 10\xB9\u2079" },
+  { id: "float", label: "float", typespecScalar: "float", category: "Number", parent: "numeric", description: "IEEE 754 floating-point (supertype)", example: "3.14, -0.001" },
+  { id: "float32", label: "float32", typespecScalar: "float32", category: "Number", parent: "float", description: "32-bit single-precision (~7 digits)", example: "3.14159" },
+  { id: "float64", label: "float64", typespecScalar: "float64", category: "Number", parent: "float", description: "64-bit double-precision (~15 digits)", example: "3.141592653589793" },
+  { id: "decimal", label: "decimal", typespecScalar: "decimal", category: "Number", parent: "numeric", description: "Exact decimal \u2014 no rounding (money, finance)", example: "19.99, 1234567.89", requiresPrecision: true, requiresScale: true },
+  { id: "decimal128", label: "decimal128", typespecScalar: "decimal128", category: "Number", parent: "decimal", description: "128-bit decimal (34 significant digits)", example: "99999999999.99999999", requiresPrecision: true, requiresScale: true },
+  // ── String ──
+  { id: "string", label: "string", typespecScalar: "string", category: "String", description: "Unicode text of any length", example: '"Hello World"' },
+  { id: "url", label: "url", typespecScalar: "url", category: "String", parent: "string", description: "Validated URL (RFC 3986)", example: '"https://example.com/path"' },
+  // ── Boolean ──
+  { id: "boolean", label: "boolean", typespecScalar: "boolean", category: "Boolean", description: "Logical true or false", example: "true, false" },
+  // ── Bytes ──
+  { id: "bytes", label: "bytes", typespecScalar: "bytes", category: "Bytes", description: "Raw binary data (files, images, blobs)", example: "0x48656C6C6F" },
+  // ── Date & Time ──
+  { id: "plainDate", label: "plainDate", typespecScalar: "plainDate", category: "Date & Time", description: "Calendar date without time or timezone", example: "2024-05-06" },
+  { id: "plainTime", label: "plainTime", typespecScalar: "plainTime", category: "Date & Time", description: "Clock time without date or timezone", example: "12:34:00" },
+  { id: "utcDateTime", label: "utcDateTime", typespecScalar: "utcDateTime", category: "Date & Time", description: "Date and time in UTC (most common)", example: "2024-05-06T12:20:00Z" },
+  { id: "offsetDateTime", label: "offsetDateTime", typespecScalar: "offsetDateTime", category: "Date & Time", description: "Date and time with timezone offset", example: "2024-05-06T12:20:00-07:00" },
+  { id: "duration", label: "duration", typespecScalar: "duration", category: "Date & Time", description: "Time span in ISO 8601 format", example: "P1Y2M3DT4H5M" },
+  { id: "unixTimestamp32", label: "unixTimestamp32", typespecScalar: "unixTimestamp32", category: "Date & Time", description: "Seconds since Unix epoch (1970-01-01)", example: "1714992000" },
+  // ── Structured ──
+  { id: "enum", label: "enum", typespecScalar: "enum", category: "Structured", description: "Fixed set of named values", example: "ACTIVE | INACTIVE | PENDING" },
+  { id: "array", label: "array", typespecScalar: "array", category: "Structured", description: "Ordered list of items of one type", example: '["a", "b", "c"]' },
+  { id: "map", label: "map", typespecScalar: "Record", category: "Structured", description: "Key-value pairs (dictionary)", example: '{"key": "value"}' },
+  { id: "object", label: "object", typespecScalar: "model", category: "Structured", description: "Nested model with named properties", example: "{ name: string, age: int32 }" },
+  // ── Special ──
+  { id: "reference", label: "reference", typespecScalar: "reference", category: "Special", description: "Foreign key reference to another entity", example: "\u2192 Customer, \u2192 Order" }
+];
+var ALL_DATA_TYPES = DATA_TYPE_HIERARCHY.map((t) => t.id);
+var typeIndex = /* @__PURE__ */ new Map();
+for (const t of DATA_TYPE_HIERARCHY) {
+  typeIndex.set(t.id, t);
+}
+function getTypeInfo(id2) {
+  return typeIndex.get(id2);
+}
+
+// src/lib/compiler/constraint-targets.ts
+var NON_SCALAR = /* @__PURE__ */ new Set(["array", "map", "object", "reference", "union", "enum", "model", "Record"]);
+function derivesFrom(type, root2) {
+  let info = getTypeInfo(type);
+  if (!info) return void 0;
+  for (let hops = 0; info && hops < 16; hops++) {
+    if (info.id === root2) return true;
+    info = info.parent ? getTypeInfo(info.parent) : void 0;
+  }
+  return false;
+}
+var span = (min, max) => [BigInt(min), BigInt(max)];
+var INTEGER_RANGES = {
+  int8: span("-128", "127"),
+  int16: span("-32768", "32767"),
+  int32: span("-2147483648", "2147483647"),
+  int64: span("-9223372036854775808", "9223372036854775807"),
+  uint8: span("0", "255"),
+  uint16: span("0", "65535"),
+  uint32: span("0", "4294967295"),
+  uint64: span("0", "18446744073709551615"),
+  safeint: span("-9007199254740991", "9007199254740991")
+};
+function constraintAppliesTo(type, kind) {
+  if (kind === "minItems" || kind === "maxItems") return type === "array";
+  if (NON_SCALAR.has(type)) return false;
+  const root2 = kind === "minLength" || kind === "maxLength" || kind === "pattern" ? "string" : "numeric";
+  return derivesFrom(type, root2) ?? true;
+}
+
+// src/lib/field-attributes.ts
+var LEGACY_ENUM_REGEX_CONSTRUCT = /^\^|\$$|\\[dDwWsSbB]|[[\]()]|\.[*+]|\{\d/;
+function legacyEnumSymbols(pattern) {
+  if (!pattern || LEGACY_ENUM_REGEX_CONSTRUCT.test(pattern)) return [];
+  return pattern.split("|").filter(Boolean);
+}
+
+// src/services/classification/decorator-rules.ts
+var record2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+var strings = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+var typespecPart = (field, part) => record2(record2(record2(field.decorators).typespec)[part]);
+var breaking = (fieldName, reason, severity = "high") => ({
+  changeType: "breaking",
+  severity,
+  reason,
+  fieldName
+});
+var safe = (fieldName, reason) => ({ changeType: "non-breaking", severity: "low", reason, fieldName });
+function enumSymbolsOf(field) {
+  if (field.type === "enum") {
+    return field.aliases.length > 0 ? [...field.aliases] : legacyEnumSymbols(typespecPart(field, "validation").pattern);
+  }
+  const values = record2(field.decorators).enumValues;
+  return Array.isArray(values) ? strings(values) : null;
+}
+function enumReasons(field) {
+  const before = field.versionA && enumSymbolsOf(field.versionA);
+  const after = field.versionB && enumSymbolsOf(field.versionB);
+  if (!before || !after) return [];
+  const removed = before.filter((s) => !after.includes(s));
+  const added = after.filter((s) => !before.includes(s));
+  const list = (symbols) => symbols.map((s) => `"${s}"`).join(", ");
+  return [
+    ...removed.length > 0 ? [breaking(field.fieldName, `Removed enum value${removed.length > 1 ? "s" : ""} ${list(removed)} from "${field.fieldName}" \u2014 data or consumers using ${removed.length > 1 ? "them" : "it"} will be rejected`)] : [],
+    ...added.length > 0 ? [safe(field.fieldName, `Added enum value${added.length > 1 ? "s" : ""} ${list(added)} to "${field.fieldName}"`)] : []
+  ];
+}
+var UPPER_BOUNDS = ["maxLength", "maxValue", "maxValueExclusive", "maxItems"];
+var LOWER_BOUNDS = ["minLength", "minValue", "minValueExclusive", "minItems"];
+var num = (value) => typeof value === "number" && Number.isFinite(value) ? value : null;
+function constraintReasons(fieldName, before, after) {
+  const was = typespecPart(before, "validation");
+  const now = typespecPart(after, "validation");
+  const applies = (kind) => constraintAppliesTo(after.type, kind) || constraintAppliesTo(before.type, kind);
+  const reasons = [];
+  const bound = (kind, upper) => {
+    if (!applies(kind)) return;
+    const b = num(was[kind]);
+    const a = num(now[kind]);
+    if (b === a) return;
+    const tighter = a !== null && (b === null || (upper ? a < b : a > b));
+    const shown = `${b === null ? "none" : b} to ${a === null ? "none" : a}`;
+    reasons.push(
+      tighter ? breaking(fieldName, `Tightened ${kind} of "${fieldName}" from ${shown} \u2014 values valid before are now rejected`) : safe(fieldName, `Relaxed ${kind} of "${fieldName}" from ${shown}`)
+    );
+  };
+  for (const kind of UPPER_BOUNDS) bound(kind, true);
+  for (const kind of LOWER_BOUNDS) bound(kind, false);
+  if (applies("pattern")) {
+    const b = typeof was.pattern === "string" && was.pattern !== "" ? was.pattern : null;
+    const a = typeof now.pattern === "string" && now.pattern !== "" ? now.pattern : null;
+    if (a !== b) {
+      reasons.push(
+        a === null ? safe(fieldName, `Removed the pattern of "${fieldName}"`) : breaking(fieldName, `${b === null ? "Added" : "Changed"} the pattern of "${fieldName}" \u2014 values valid before may be rejected`)
+      );
+    }
+  }
+  return reasons;
+}
+function nestedSnapshot(parent, value, index) {
+  const n = record2(value);
+  if (typeof n.name !== "string" || typeof n.type !== "string") return null;
+  return {
+    id: `${parent}.${n.name}`,
+    name: n.name,
+    type: n.type,
+    precision: null,
+    scale: null,
+    nullable: n.nullable !== false,
+    isKey: false,
+    fieldNumber: null,
+    description: typeof n.description === "string" ? n.description : "",
+    classification: null,
+    aliases: [],
+    decorators: record2(n.decorators),
+    sortOrder: index
+  };
+}
+function nestedReasons(fieldName, before, after, evaluate) {
+  const was = record2(before.decorators).nestedFields;
+  const now = record2(after.decorators).nestedFields;
+  if (!Array.isArray(was) || !Array.isArray(now)) return [];
+  const snapshots = (list) => list.map((v, i) => nestedSnapshot(fieldName, v, i)).filter((s) => s !== null);
+  const diff = computeDiffResult(snapshots(was), snapshots(now), 0, 0);
+  return diff.fields.filter((f) => f.changeType !== "unchanged").flatMap((f) => evaluate({ ...f, fieldName: `${fieldName}.${f.fieldName}` }));
+}
+function sameJson(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+function encodingReasons(fieldName, before, after) {
+  const reasons = [];
+  const wasWire = typespecPart(before, "wireFormat");
+  const nowWire = typespecPart(after, "wireFormat");
+  if (!sameJson(wasWire.encode, nowWire.encode) || !sameJson(wasWire.encodeSubType, nowWire.encodeSubType)) {
+    reasons.push(breaking(fieldName, `Changed the wire encoding of "${fieldName}" \u2014 existing data is written differently`));
+  }
+  if (!sameJson(wasWire.encodedNames, nowWire.encodedNames)) {
+    reasons.push(breaking(fieldName, `Changed the encoded name of "${fieldName}" \u2014 readers look for the property under another name`));
+  }
+  const wasFormat = typespecPart(before, "identity").format;
+  const nowFormat = typespecPart(after, "identity").format;
+  if (!sameJson(wasFormat, nowFormat)) {
+    reasons.push(
+      nowFormat === null || nowFormat === void 0 || nowFormat === "" ? safe(fieldName, `Removed the format of "${fieldName}"`) : breaking(fieldName, `${wasFormat ? "Changed" : "Added"} the format of "${fieldName}" \u2014 values valid before may be rejected`)
+    );
+  }
+  const d1 = record2(before.decorators);
+  const d2 = record2(after.decorators);
+  if (typeof d1.mapKeyType === "string" && typeof d2.mapKeyType === "string" && d1.mapKeyType !== d2.mapKeyType) {
+    reasons.push(breaking(fieldName, `Changed the key type of map "${fieldName}" from ${d1.mapKeyType} to ${d2.mapKeyType}`));
+  }
+  const u1 = strings(d1.unionMembers);
+  const u2 = strings(d2.unionMembers);
+  if (u1.length > 0 && u2.length > 0) {
+    const removed = u1.filter((m) => !u2.includes(m));
+    const added = u2.filter((m) => !u1.includes(m));
+    if (removed.length > 0) reasons.push(breaking(fieldName, `Removed union member${removed.length > 1 ? "s" : ""} ${removed.join(", ")} from "${fieldName}"`));
+    if (added.length > 0) reasons.push(safe(fieldName, `Added union member${added.length > 1 ? "s" : ""} ${added.join(", ")} to "${fieldName}"`));
+  }
+  return reasons;
+}
+function decoratorReasons(field, evaluate) {
+  const before = field.versionA;
+  const after = field.versionB;
+  if (!before || !after) return [];
+  return [
+    ...constraintReasons(field.fieldName, before, after),
+    ...nestedReasons(field.fieldName, before, after, evaluate),
+    ...encodingReasons(field.fieldName, before, after)
+  ];
 }
 
 // src/services/classification/rules.ts
@@ -28542,7 +28864,8 @@ function evaluateAddedField(field) {
       changeType: "breaking",
       severity: "high",
       reason: `Added required (non-nullable) field "${field.fieldName}" \u2014 consumers must provide a value`,
-      fieldName: field.fieldName
+      fieldName: field.fieldName,
+      rule: "added-required"
     }
   ];
 }
@@ -28552,7 +28875,8 @@ function evaluateRemovedField(field) {
       changeType: "breaking",
       severity: "critical",
       reason: `Removed field "${field.fieldName}" \u2014 consumers depending on this field will break`,
-      fieldName: field.fieldName
+      fieldName: field.fieldName,
+      ...field.versionA?.nullable ? { rule: "removed-optional" } : {}
     }
   ];
 }
@@ -28562,6 +28886,8 @@ function evaluateModifiedField(field) {
   const before = field.versionA;
   const after = field.versionB;
   if (!before || !after) return reasons;
+  const enumField = before.type === "enum" && after.type === "enum";
+  const enumChanges = enumReasons(field);
   for (const prop of changedProps) {
     switch (prop.property) {
       case "type":
@@ -28569,7 +28895,8 @@ function evaluateModifiedField(field) {
           changeType: "breaking",
           severity: "high",
           reason: `Changed type of field "${field.fieldName}" from "${prop.before}" to "${prop.after}"`,
-          fieldName: field.fieldName
+          fieldName: field.fieldName,
+          rule: "type-changed"
         });
         break;
       case "nullable":
@@ -28590,11 +28917,11 @@ function evaluateModifiedField(field) {
         }
         break;
       case "name":
-        if (after.aliases && after.aliases.length > 0 && after.aliases.includes(String(prop.before))) {
+        if (renameKeepsOldName(before, after)) {
           reasons.push({
             changeType: "non-breaking",
             severity: "low",
-            reason: `Renamed field "${prop.before}" to "${prop.after}" with alias \u2014 backward compatible`,
+            reason: `Renamed field "${prop.before}" to "${prop.after}" with alias "${prop.before}" \u2014 compatible: Avro readers by the old name are served by the alias and Protobuf keeps the field number, but JSON Schema readers by name still break`,
             fieldName: field.fieldName
           });
         } else {
@@ -28651,15 +28978,37 @@ function evaluateModifiedField(field) {
           fieldName: field.fieldName
         });
         break;
-      case "decorators":
+      case "decorators": {
+        const specific = decoratorReasons(field, evaluateFieldChange);
+        reasons.push(...specific);
+        if (specific.length === 0 && enumChanges.length === 0) {
+          reasons.push({
+            changeType: "non-breaking",
+            severity: "low",
+            reason: `Modified decorators on field "${field.fieldName}"`,
+            fieldName: field.fieldName
+          });
+        }
+        break;
+      }
+      case "fieldNumber":
         reasons.push({
-          changeType: "non-breaking",
-          severity: "low",
-          reason: `Modified decorators on field "${field.fieldName}"`,
+          changeType: "breaking",
+          severity: "critical",
+          reason: `Changed the Protobuf field number of "${field.fieldName}" from ${prop.before ?? "none"} to ${prop.after ?? "none"} \u2014 data written with the old number decodes into another field`,
+          fieldName: field.fieldName
+        });
+        break;
+      case "isKey":
+        reasons.push({
+          changeType: "breaking",
+          severity: "high",
+          reason: `${prop.after ? "Made" : "Removed"} "${field.fieldName}" ${prop.after ? "part of" : "from"} the key \u2014 primary keys and message keys change`,
           fieldName: field.fieldName
         });
         break;
       case "aliases":
+        if (enumField) break;
         reasons.push({
           changeType: "non-breaking",
           severity: "low",
@@ -28677,25 +29026,8 @@ function evaluateModifiedField(field) {
         break;
     }
   }
+  reasons.push(...enumChanges);
   return reasons;
-}
-var SEVERITY_ORDER = {
-  low: 0,
-  medium: 1,
-  high: 2,
-  critical: 3
-};
-function maxSeverity(reasons) {
-  if (reasons.length === 0) return "low";
-  return reasons.reduce((max, r) => {
-    return SEVERITY_ORDER[r.severity] > SEVERITY_ORDER[max] ? r.severity : max;
-  }, "low");
-}
-function aggregateChangeType(reasons) {
-  if (reasons.some((r) => r.changeType === "breaking")) return "breaking";
-  if (reasons.some((r) => r.changeType === "classification-change"))
-    return "classification-change";
-  return "non-breaking";
 }
 
 // src/services/classification/target-classifiers/bigquery.classifier.ts
@@ -28843,10 +29175,18 @@ function classifyForAvro(fields) {
               );
             }
           } else if (prop.property === "name") {
-            details.push(
-              `Field renamed "${prop.before}" \u2192 "${prop.after}" \u2014 breaking (Avro identifies by name)`
-            );
-            changeType = "breaking";
+            const before = field.versionA;
+            const after = field.versionB;
+            if (before && after && renameKeepsOldName(before, after)) {
+              details.push(
+                `Field renamed "${prop.before}" \u2192 "${prop.after}" with alias \u2014 compatible (Avro reads by the alias; the old name must stay in the emitted aliases)`
+              );
+            } else {
+              details.push(
+                `Field renamed "${prop.before}" \u2192 "${prop.after}" \u2014 breaking (Avro identifies by name; no alias keeps the old name)`
+              );
+              changeType = "breaking";
+            }
           } else if (prop.property === "classification") {
             if (changeType !== "breaking") {
               changeType = "classification-change";
@@ -28952,39 +29292,6 @@ function classifyForOpenAPI(fields) {
   };
 }
 
-// src/services/classification.service.ts
-function classifyFromDiff(diff) {
-  const allReasons = [];
-  for (const field of diff.fields) {
-    const reasons = evaluateFieldChange(field);
-    allReasons.push(...reasons);
-  }
-  const changedFields = diff.fields.filter(
-    (f) => f.changeType !== "unchanged"
-  );
-  const perTarget = [
-    classifyForBigQuery(changedFields),
-    classifyForAvro(changedFields),
-    classifyForOpenAPI(changedFields)
-  ];
-  const coreChangeType = aggregateChangeType(allReasons);
-  const targetChangeTypes = perTarget.map((pt) => pt.changeType);
-  const allChangeTypes = [coreChangeType, ...targetChangeTypes];
-  let overallChangeType = "non-breaking";
-  if (allChangeTypes.includes("breaking")) {
-    overallChangeType = "breaking";
-  } else if (allChangeTypes.includes("classification-change")) {
-    overallChangeType = "classification-change";
-  }
-  const overallSeverity = maxSeverity(allReasons);
-  return {
-    changeType: overallChangeType,
-    severity: allReasons.length > 0 ? overallSeverity : "low",
-    reasons: allReasons.map((r) => r.reason),
-    perTarget
-  };
-}
-
 // src/lib/entity-versioning/bump-suggestion.ts
 var DOC_ONLY_PROPERTIES = /* @__PURE__ */ new Set(["description", "sortOrder"]);
 function isDocOnly(diff) {
@@ -28994,14 +29301,52 @@ function isDocOnly(diff) {
     (field) => field.changeType !== "modified" || field.changedProperties !== void 0 && field.changedProperties.every((change) => DOC_ONLY_PROPERTIES.has(change.property))
   );
 }
-function suggestBump(previous2, current2) {
+var WIDENING = [
+  ["int8", "int16", "int32", "int64"],
+  ["uint8", "uint16", "uint32", "uint64"],
+  ["float32", "float64"]
+];
+function widens(from, to) {
+  if (typeof from !== "string" || typeof to !== "string") return false;
+  return WIDENING.some((chain) => chain.includes(from) && chain.includes(to) && chain.indexOf(to) > chain.indexOf(from));
+}
+var backward = (mode) => mode === "BACKWARD" || mode === "BACKWARD_TRANSITIVE";
+var forward = (mode) => mode === "FORWARD" || mode === "FORWARD_TRANSITIVE";
+function underMode(reason, field, mode) {
+  if (reason.changeType !== "breaking" || !mode) return reason;
+  const safe2 = (text2) => ({ ...reason, changeType: "non-breaking", severity: "low", reason: text2 });
+  if (reason.rule === "added-required" && forward(mode)) {
+    return safe2(`Added required field "${field.fieldName}" \u2014 compatible under ${mode}: readers of earlier versions ignore it`);
+  }
+  if (reason.rule === "removed-optional" && backward(mode)) {
+    return safe2(`Removed optional field "${field.fieldName}" \u2014 compatible under ${mode}: readers of the new version do not need it`);
+  }
+  if (reason.rule === "type-changed" && backward(mode)) {
+    const change = field.changedProperties?.find((p) => p.property === "type");
+    if (change && widens(change.before, change.after)) {
+      return safe2(`Widened "${field.fieldName}" from ${change.before} to ${change.after} \u2014 compatible under ${mode}: the new type reads every earlier value`);
+    }
+  }
+  return reason;
+}
+function targetHeuristics(changed, options) {
+  const uses = (target) => options.targets === void 0 || options.targets.includes(target);
+  return [
+    ...uses("bigquery") ? [classifyForBigQuery(changed)] : [],
+    ...uses("avro") && !options.mode ? [classifyForAvro(changed)] : [],
+    ...uses("openapi3") ? [classifyForOpenAPI(changed)] : []
+  ];
+}
+function suggestBump(previous2, current2, options = {}) {
   const diff = computeDiffResult(previous2, current2, 0, 0);
-  const classification = classifyFromDiff(diff);
-  const breakingTargets = classification.perTarget.filter((t) => t.changeType === "breaking").map((t) => `${t.target}: ${t.details}`);
+  const core = diff.fields.flatMap((field) => evaluateFieldChange(field).map((reason) => underMode(reason, field, options.mode)));
+  const perTarget = targetHeuristics(diff.fields.filter((f) => f.changeType !== "unchanged"), options);
+  const breaking2 = core.some((r) => r.changeType === "breaking") || perTarget.some((t) => t.changeType === "breaking");
   return {
-    bump: classification.changeType === "breaking" ? "MAJOR" : isDocOnly(diff) ? "PATCH" : "MINOR",
-    reasons: [...classification.reasons, ...breakingTargets],
-    summary: { added: diff.summary.added, removed: diff.summary.removed, modified: diff.summary.modified }
+    bump: breaking2 ? "MAJOR" : isDocOnly(diff) ? "PATCH" : "MINOR",
+    reasons: [...core.map((r) => r.reason), ...perTarget.filter((t) => t.changeType === "breaking").map((t) => `${t.target}: ${t.details}`)],
+    summary: { added: diff.summary.added, removed: diff.summary.removed, modified: diff.summary.modified },
+    diff
   };
 }
 
@@ -29033,8 +29378,12 @@ function minimumVersion(previous2, current2) {
       previous2.spec.children.fields ?? [],
       current2.spec.children.fields ?? []
     ).bump;
-    if (!same(previous2.spec.record, current2.spec.record) || !same(previous2.references, current2.references))
-      bump = "MAJOR";
+    const renamed = previous2.spec.record.name !== current2.spec.record.name;
+    const target = (r) => `${r.kind}:${r.id}:${r.role ?? ""}`;
+    const retargeted = !same(previous2.references.map(target).sort(), current2.references.map(target).sort());
+    if (renamed || retargeted) bump = "MAJOR";
+    const repinned = JSON.stringify(previous2.references) !== JSON.stringify(current2.references);
+    if (!renamed && !retargeted && bump === "PATCH" && (!same(previous2.spec.record, current2.spec.record) || repinned)) bump = "MINOR";
   } else if (!same(previous2.spec, current2.spec) || !same(previous2.references, current2.references)) {
     if (current2.kind === "Enum") {
       const before = previous2.spec.record.values, after = current2.spec.record.values;
@@ -29044,6 +29393,17 @@ function minimumVersion(previous2, current2) {
   const [major, minor, patch] = previous2.version.replace(/_snapshot$/, "").split(".").map(Number);
   return `${bump === "MAJOR" ? major + 1 : major}.${bump === "MAJOR" ? 0 : bump === "MINOR" ? minor + 1 : minor}.${bump === "PATCH" ? patch + 1 : 0}_snapshot`;
 }
+
+// src/lib/compatibility/types.ts
+var COMPATIBILITY_MODES = [
+  "NONE",
+  "BACKWARD",
+  "BACKWARD_TRANSITIVE",
+  "FORWARD",
+  "FORWARD_TRANSITIVE",
+  "FULL",
+  "FULL_TRANSITIVE"
+];
 
 // src/lib/deployments/errors.ts
 var DeliveryError = class extends Error {
@@ -29078,6 +29438,7 @@ var MODELINA_VERSION = "5.10.1";
 var ZENWAVE_VERSION = "2.8.1";
 var SCS_PLUGIN = "io.zenwave360.sdk.plugins.SpringCloudStreams3Plugin";
 var POJO_PLUGIN = "io.zenwave360.sdk.plugins.AsyncApiJsonSchema2PojoPlugin";
+var AVRO_PLUGIN = "io.zenwave360.sdk.plugins.AvroSchemaGeneratorPlugin";
 var POJO_OPTIONS = ["includeToString", "includeHashcodeAndEquals", "useJakartaValidation", "useLongIntegers", "dateTimeType"].map((k) => `jsonschema2pojo.${k}`);
 var CODE_GENERATOR_ID = "code";
 var LEGACY_IDS = { "zenwave-spring-cloud-streams": CODE_GENERATOR_ID, "zenwave-jsonschema-pojo": CODE_GENERATOR_ID };
@@ -29092,7 +29453,7 @@ var DEFINITIONS = [
   template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
   template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
   template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
-  // The code generator: payload model classes (each shared entity in its owner's package) plus the Spring Cloud Stream
+  // The code generator: payload model classes (JSON Schema: each shared entity in its owner's package; Avro: in its Avro namespace) plus the Spring Cloud Stream
   // producers and consumers that import them, from one selection. Built on the ZenWave SDK, which stays an implementation detail.
   {
     id: CODE_GENERATOR_ID,
@@ -29103,7 +29464,9 @@ var DEFINITIONS = [
     artifact: SCS_PLUGIN,
     version: ZENWAVE_VERSION,
     steps: [
-      { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS] },
+      { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS], requires: "json-schema" },
+      // Avro payloads: classes in each record's Avro namespace (a SpecificRecord keeps its schema's full name).
+      { artifact: AVRO_PLUGIN, label: "Avro payload models", options: [], requires: "avro" },
       // Producers and consumers come from the contract's operations; a contract without any gets the models only.
       { artifact: SCS_PLUGIN, label: "messaging code", options: ["role", "style", "apiPackage", "modelPackage"], requires: "operations" }
     ],
@@ -29200,6 +29563,7 @@ var SaveConnectionSchema = external_exports.object({
   credentials: CredentialsSchema.optional(),
   active: external_exports.boolean().default(true)
 }).strict();
+var SUBJECT_STRATEGIES = ["topic", "record", "topic-record"];
 var WorkflowSettingsSchema = external_exports.object({
   contractVersion: contractVersion.default("1.0.0_snapshot"),
   // Packaging is optional; generic Git layout is always <root>/domain/product/schema/version.
@@ -29212,6 +29576,13 @@ var WorkflowSettingsSchema = external_exports.object({
   topicConfig: external_exports.string().max(1e5).default(""),
   subject: external_exports.string().max(250).default(""),
   referenceSubjects: external_exports.record(external_exports.string(), external_exports.string().min(1).max(250)).default({}),
+  /** How registry subjects are derived: every subject of an event, an entity's root subject when `subject` is blank (record only). */
+  subjectStrategy: external_exports.enum(SUBJECT_STRATEGIES).default("topic"),
+  /**
+   * The compatibility mode delivery sets on every registry subject it registers to (Confluent semantics). Blank: the domain's compatibility
+   * policy, and the registry's own default when the domain has none.
+   */
+  registryCompatibility: external_exports.enum(["", ...COMPATIBILITY_MODES]).default(""),
   title: external_exports.string().max(250).default(""),
   /** Code generators whose output joins an AsyncAPI Git PR (events only). */
   codegen: CodegenSelectionSchema.default([])
@@ -29238,7 +29609,9 @@ var EnvironmentListSchema = external_exports.array(external_exports.string().tri
 var EnvironmentDefinitionSchema = external_exports.object({
   name: external_exports.string().trim().min(1, "Name every environment").max(100),
   description: external_exports.string().trim().max(500).default(""),
-  branch: external_exports.union([external_exports.literal(""), branch]).optional()
+  branch: external_exports.union([external_exports.literal(""), branch]).optional(),
+  /** A production environment takes released versions only (snapshots are refused). Absent: decided by its name (src/lib/deployments/environments.ts). */
+  production: external_exports.boolean().optional()
 }).strict();
 var EnvironmentDefinitionsSchema = external_exports.array(EnvironmentDefinitionSchema).min(1, "Define at least one environment").max(50).refine((list) => new Set(list.map((e) => e.name.toLowerCase())).size === list.length, "Environment names must be unique");
 var SaveEnvironmentsSchema = external_exports.object({
@@ -29246,14 +29619,23 @@ var SaveEnvironmentsSchema = external_exports.object({
   renames: external_exports.record(external_exports.string(), external_exports.string()).default({}),
   reassign: external_exports.record(external_exports.string(), external_exports.string().nullable()).default({})
 }).strict();
-var EnvironmentDetailsSchema = external_exports.record(external_exports.string(), external_exports.object({ description: external_exports.string().optional(), branch: external_exports.string().optional() }).passthrough()).catch({});
+var EnvironmentDetailsSchema = external_exports.record(external_exports.string(), external_exports.object({ description: external_exports.string().optional(), branch: external_exports.string().optional(), production: external_exports.boolean().optional() }).passthrough()).catch({});
 var WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
-var PreviewSchema = external_exports.object({ workflowId: identifier, format: external_exports.string().min(1).max(100).optional(), version: external_exports.number().int().positive(), idempotencyKey: external_exports.string().uuid(), environment: external_exports.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: branch.optional(), variables: WorkflowVariablesSchema.optional() }).strict();
+var PreviewSchema = external_exports.object({
+  workflowId: identifier,
+  format: external_exports.string().min(1).max(100).optional(),
+  version: external_exports.number().int().positive(),
+  idempotencyKey: external_exports.string().uuid(),
+  environment: external_exports.string().min(1).max(100).optional(),
+  connectionId: identifier.optional(),
+  baseBranch: branch.optional(),
+  variables: WorkflowVariablesSchema.optional(),
+  /** Promoting an event snapshot to a production environment: release it first (production takes releases only), then deliver the release. */
+  releaseFirst: external_exports.boolean().optional()
+}).strict();
 var ExecuteSchema = external_exports.object({ runId: identifier, planHash: external_exports.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
 
-// src/lib/repository-layout/paths.ts
-var LOGICAL_DIR = ".superschema";
-var GENERATED_DIR = "generated";
+// src/lib/repository-layout/kebab.ts
 var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function kebabName(name) {
   const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
@@ -29262,6 +29644,10 @@ function kebabName(name) {
   if (!s || !KEBAB.test(s) || s.length > 100) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
   return s;
 }
+
+// src/lib/repository-layout/paths.ts
+var LOGICAL_DIR = ".superschema";
+var GENERATED_DIR = "generated";
 var seg = (value) => segment.parse(value);
 var join = (root2, ...parts) => [root2, ...parts].filter(Boolean).join("/");
 function tenantDir(root2, id2) {
@@ -29279,10 +29665,11 @@ function schemaDir(root2, id2) {
 function versionDir(root2, id2, version2) {
   return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
 }
-var eventFileName = (schema) => `${GENERATED_DIR}/${schema}.event.yaml`;
+var eventFileName = (schema) => `${GENERATED_DIR}/asyncapi/${schema}.event.yaml`;
+var messageSegment = (key) => kebabName(key);
 var eventMetadataFileName = (event) => `${event}.metadata.yaml`;
 function logicalSourceName(schema, kind) {
-  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : kind === "event-source" ? "event-source.yaml" : "superschema.yaml"}`;
+  return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
 }
 var KIND_DIRS = {
   Entity: "entities",
@@ -29328,7 +29715,8 @@ var ROW_FIELDS = {
     "ownerTeam",
     "engineeringLead",
     "manager",
-    "teamEmails"
+    "teamEmails",
+    "compatibilityMode"
   ],
   Entity: [
     "id",
@@ -29354,7 +29742,10 @@ var ROW_FIELDS = {
     "sourceVersion",
     "tenantId",
     "domainId",
-    "productId"
+    "productId",
+    "compatibilityMode",
+    "status",
+    "deprecation"
   ],
   Trait: [
     "id",
@@ -29799,46 +30190,140 @@ function validateRepository(files, base, previous2 = [], external = []) {
 // src/lib/repository-layout/event-validate.ts
 var import_yaml3 = __toESM(require_dist());
 
+// src/lib/schema-targets/spec-versions.ts
+var SPECS = {
+  avro: {
+    name: "Apache Avro",
+    version: "1.12.2",
+    label: "Avro 1.12.2",
+    docsUrl: "https://avro.apache.org/docs/1.12.0/specification/",
+    basis: "Avro 1.12.2 is the latest Avro release (2026-08-23); the generated schemas use types and logical types (date, time, timestamp, decimal, duration, uuid) the 1.12 specification defines. In AsyncAPI event documents they are tagged with AsyncAPI's Avro media type, version=1.9.0, the only Avro version AsyncAPI defines, so AsyncAPI code generators and documentation read them as Avro; the schemas are valid under both.",
+    asyncapiVersion: "1.9.0"
+  },
+  "json-schema": {
+    name: "JSON Schema",
+    version: "2020-12",
+    label: "JSON Schema 2020-12",
+    docsUrl: "https://json-schema.org/draft/2020-12",
+    basis: "2020-12 is the latest JSON Schema release. The JSON Schema generator writes $schema: https://json-schema.org/draft/2020-12/schema."
+  },
+  protobuf: {
+    name: "Protocol Buffers",
+    version: "proto3",
+    label: "Protobuf proto3",
+    docsUrl: "https://protobuf.dev/programming-guides/proto3/",
+    basis: 'The Protobuf generator writes syntax = "proto3". Protobuf Edition 2024 is newer, but AsyncAPI defines Protobuf media types for proto2 and proto3 only and the TypeSpec Protobuf emitter writes proto3, so proto3 stays until both support editions.',
+    asyncapiVersion: "3"
+  },
+  openapi3: {
+    name: "OpenAPI",
+    version: "3.2.0",
+    label: "OpenAPI 3.2.0",
+    docsUrl: "https://spec.openapis.org/oas/v3.2.0",
+    basis: "OpenAPI 3.2 is the latest specification line. The OpenAPI generator is configured with openapi-versions: 3.2.0."
+  },
+  bigquery: {
+    name: "GoogleSQL (BigQuery)",
+    version: "GoogleSQL",
+    label: "BigQuery GoogleSQL",
+    docsUrl: "https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language",
+    basis: "BigQuery DDL has no version number: it follows the GoogleSQL dialect (formerly Standard SQL), which BigQuery updates in place."
+  },
+  spanner: {
+    name: "GoogleSQL (Spanner)",
+    version: "GoogleSQL",
+    label: "Spanner GoogleSQL",
+    docsUrl: "https://cloud.google.com/spanner/docs/reference/standard-sql/data-definition-language",
+    basis: "Spanner DDL has no version number: it is written in the GoogleSQL dialect, not Spanner's PostgreSQL dialect."
+  },
+  postgresql: {
+    name: "PostgreSQL",
+    version: "19",
+    label: "PostgreSQL 19",
+    docsUrl: "https://www.postgresql.org/docs/19/sql-createtable.html",
+    basis: "PostgreSQL 19 is the latest release (2026-11-19). The DDL uses nothing newer than JSONB (9.4), so it also runs on every older supported release."
+  },
+  "java-pojo": {
+    name: "Java",
+    version: "25 LTS",
+    label: "Java 25 LTS",
+    docsUrl: "https://docs.oracle.com/en/java/javase/25/",
+    basis: "Java 25 is the latest long-term-support release (Java 27, 2026-09, is a short-term release). The classes use java.time and Jackson 2 annotations and no records or sealed types, so they also compile on Java 8 and later."
+  },
+  asyncapi: {
+    name: "AsyncAPI",
+    version: "3.1.0",
+    label: "AsyncAPI 3.1.0",
+    docsUrl: "https://www.asyncapi.com/docs/reference/specification/v3.1.0",
+    basis: "AsyncAPI 3.1.0 is the latest AsyncAPI release, and the version Event Schema Central requires. Event documents are assembled as AsyncAPI 3.1.0."
+  }
+};
+function targetSpec(key) {
+  return Object.hasOwn(SPECS, key) ? SPECS[key] : void 0;
+}
+function requireTargetSpec(key) {
+  const spec = targetSpec(key);
+  if (!spec) throw new Error(`No specification version is recorded for target "${key}"`);
+  return spec;
+}
+
 // src/lib/event-specs/schema-format.ts
 var SCHEMA_FORMATS = {
-  avro: "application/vnd.apache.avro+json;version=1.9.0",
-  protobuf: "application/vnd.google.protobuf;version=3",
+  avro: `application/vnd.apache.avro+json;version=${requireTargetSpec("avro").asyncapiVersion ?? requireTargetSpec("avro").version}`,
+  protobuf: `application/vnd.google.protobuf;version=${requireTargetSpec("protobuf").asyncapiVersion ?? requireTargetSpec("protobuf").version}`,
   jsonSchemaDraft07: "application/schema+json;version=draft-07",
-  jsonSchema202012: "application/schema+json;version=2020-12"
+  jsonSchema202012: `application/schema+json;version=${requireTargetSpec("json-schema").version}`
 };
+
+// src/lib/event-specs/effective-headers.ts
+function sourceFromExpression(expr) {
+  const payload = /^\$message\.payload#(\/.*)$/.exec(expr);
+  if (payload) return POINTER.test(payload[1]) ? { kind: "payload", pointer: payload[1] } : void 0;
+  if (expr === "$cloudEventsIdSupplier") return { kind: "cloudevents", attribute: "id" };
+  if (expr === "$cloudEventsTimeSupplier") return { kind: "cloudevents", attribute: "time" };
+  const name = expr.startsWith("$") ? expr.slice(1) : void 0;
+  return name !== void 0 && SUPPLIER_NAME.test(name) ? { kind: "supplier", name } : void 0;
+}
 
 // src/lib/repository-layout/event-inputs.ts
 var import_yaml2 = __toESM(require_dist());
-var INPUT_EXTENSION = "x-superschema-input";
-var ENTITY_EXTENSION = "x-superschema-entity";
+
+// src/lib/repository-layout/cloudevents-extensions.ts
 var CORE_ATTRIBUTES = /* @__PURE__ */ new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
 var EXTENSION_FORMATS = /* @__PURE__ */ new Set(["date-time", "uri", "uuid", "byte"]);
 var EXTENSION_KEYS = ["description", "type", "required", "enum", "pattern", "format", "minLength", "maxLength", "example"];
-var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var EXTENSION_NAME = /^[a-z][a-z0-9]+$/;
+var EXTENSION_NAME_RULE = "a CloudEvents extension name is 2\u201320 lowercase letters and digits, starting with a letter";
+var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var unprefixed = (name) => name.replace(/^ce_/i, "");
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (isObject2(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
-  return value;
+function extensionPropertyIssues(name, schema) {
+  const found = [];
+  if (!EXTENSION_NAME.test(name) || name.length > 20) found.push({ field: "name", message: EXTENSION_NAME_RULE });
+  if (schema.type !== void 0 && schema.type !== "string") found.push({ field: "type", message: `CloudEvents extensions are strings (found ${JSON.stringify(schema.type)})` });
+  if (typeof schema.format === "string" && !EXTENSION_FORMATS.has(schema.format)) found.push({ field: "type", message: `format ${schema.format} is not one of ${[...EXTENSION_FORMATS].join(", ")}` });
+  if (typeof schema.description !== "string" || !schema.description.trim()) found.push({ field: "description", message: "add a description" });
+  return found;
 }
-function unrebase(value, pointer) {
-  if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
-  if (!isObject2(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
+function becomesExtension(raw, sources) {
+  const kind = sources?.[raw]?.kind;
+  if (kind === "payload" || kind === "supplier") return false;
+  return !CORE_ATTRIBUTES.has(unprefixed(raw).toLowerCase());
 }
-function headerExtensions(traitName, headers) {
-  const properties = isObject2(headers?.properties) ? headers.properties : {};
-  const required2 = new Set(Array.isArray(headers?.required) ? headers.required.filter((r) => typeof r === "string") : []);
-  const out = {};
+function scanHeaderExtensions(headers, sources) {
+  const schema = isObject3(headers) ? headers : void 0;
+  const properties = isObject3(schema?.properties) ? schema.properties : {};
+  const required2 = new Set(Array.isArray(schema?.required) ? schema.required.filter((r) => typeof r === "string") : []);
+  const extensions = {};
+  const issues = [];
   for (const [raw, value] of Object.entries(properties)) {
     const name = unprefixed(raw);
-    if (CORE_ATTRIBUTES.has(name.toLowerCase())) continue;
-    const where = `Trait ${traitName}, header ${raw}`;
-    const p = isObject2(value) ? value : {};
-    if (p.type !== void 0 && p.type !== "string") throw new DeliveryError(`${where}: CloudEvents extensions are strings (found ${JSON.stringify(p.type)})`);
-    if (typeof p.format === "string" && !EXTENSION_FORMATS.has(p.format)) throw new DeliveryError(`${where}: format ${p.format} is not one of ${[...EXTENSION_FORMATS].join(", ")}`);
-    if (!/^[a-z][a-z0-9]+$/.test(name) || name.length > 20) throw new DeliveryError(`${where}: a CloudEvents extension name is 2\u201320 lowercase letters and digits, starting with a letter`);
-    if (typeof p.description !== "string" || !p.description.trim()) throw new DeliveryError(`${where}: add a description`);
+    if (!becomesExtension(raw, sources)) continue;
+    const p = isObject3(value) ? value : {};
+    const found = extensionPropertyIssues(name, p);
+    if (found.length) {
+      issues.push(...found.map((f) => ({ header: raw, ...f })));
+      continue;
+    }
     const ext = {};
     for (const key of EXTENSION_KEYS) {
       if (key === "type") ext.type = p.contentEncoding === "base64" ? "binary" : "string";
@@ -29848,15 +30333,36 @@ function headerExtensions(traitName, headers) {
         if (first !== void 0) ext.example = first;
       } else if (p[key] !== void 0) ext[key] = p[key];
     }
-    out[name] = ext;
+    extensions[name] = ext;
   }
-  return out;
+  return { extensions, issues };
+}
+var describeHeaderIssue = (traitName, issue2) => `Trait ${traitName}, header ${issue2.header}: ${issue2.message}`;
+function headerExtensions(traitName, headers, sources) {
+  const { extensions, issues } = scanHeaderExtensions(headers, sources);
+  if (issues.length) throw new DeliveryError(issues.map((i) => describeHeaderIssue(traitName, i)).join("; "));
+  return extensions;
+}
+
+// src/lib/repository-layout/event-inputs.ts
+var INPUT_EXTENSION = "x-superschema-input";
+var ENTITY_EXTENSION = "x-superschema-entity";
+var KEY_EXTENSION = "x-superschema-key";
+var isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (isObject4(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+  return value;
+}
+function unrebase(value, pointer) {
+  if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
+  if (!isObject4(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
 }
 
 // src/lib/repository-layout/event-validate.ts
-var MANIFEST = `${LOGICAL_DIR}/asyncapi.manifest.json`;
-var isEventLayoutPath = (path) => /(?:^|\/)[^/]+\/[^/]+\/(?:\.superschema\/asyncapi\.manifest\.json|generated\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
-var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isEventLayoutPath = (path) => /(?:^|\/)[^/]+\/[^/]+\/(?:generated\/asyncapi\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
+var isObject5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 var formatOfFile = (name) => name.endsWith(".avsc") ? "avro" : "json-schema";
 function semver(label) {
@@ -29872,45 +30378,47 @@ function parseFile(file2, kind, issues) {
     return void 0;
   }
 }
-function checkVersion(root2, event, manifest, byPath, issues) {
+function documentMessages(doc) {
+  const components = isObject5(doc.components) ? doc.components : {};
+  return isObject5(components.messages) ? components.messages : {};
+}
+function messageKey(name, message) {
+  const key = isObject5(message) ? message[KEY_EXTENSION] : void 0;
+  return typeof key === "string" && key ? key : name;
+}
+function checkVersion(root2, event, doc, byPath, issues) {
   const at = (rel) => `${root2}/${rel}`;
   const issue2 = (rel, message) => issues.push({ path: at(rel), message });
   const generatedPath = eventFileName(event);
-  const doc = parseFile(byPath.get(at(generatedPath)), "yaml", issues);
-  if (!byPath.has(at(generatedPath))) {
-    issue2(generatedPath, "is missing: every event version has its generated AsyncAPI document");
-    return;
-  }
-  if (!isObject3(doc)) return;
-  const components = isObject3(doc.components) ? doc.components : {};
-  const messages = isObject3(components.messages) ? components.messages : {};
+  const components = isObject5(doc.components) ? doc.components : {};
+  const messages = documentMessages(doc);
   const names = Object.keys(messages);
   if (!names.length) {
     issue2(generatedPath, "declares no messages");
     return;
   }
-  const channels = isObject3(doc.channels) ? Object.entries(doc.channels) : [];
+  const channels = isObject5(doc.channels) ? Object.entries(doc.channels) : [];
   if (channels.length > 1) issue2(generatedPath, `declares ${channels.length} channels; an event is one topic with at most one channel`);
   if (channels.length === 1) {
     const [channelName, channel] = channels[0];
-    const refs = isObject3(channel) && isObject3(channel.messages) ? Object.values(channel.messages).map((m) => isObject3(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
+    const refs = isObject5(channel) && isObject5(channel.messages) ? Object.values(channel.messages).map((m) => isObject5(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
     if (!same2([...refs].sort(), [...names].sort())) issue2(generatedPath, `channel ${channelName} carries ${refs.join(", ") || "no messages"}, not the event's messages ${names.join(", ")}`);
   }
-  const protocols = new Set(Object.values(isObject3(doc.servers) ? doc.servers : {}).map((s) => isObject3(s) ? s.protocol : void 0).filter(Boolean));
+  const protocols = new Set(Object.values(isObject5(doc.servers) ? doc.servers : {}).map((s) => isObject5(s) ? s.protocol : void 0).filter(Boolean));
   if (protocols.size > 1) issue2(generatedPath, `uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event uses one`);
   const named = /* @__PURE__ */ new Map();
   const formats = /* @__PURE__ */ new Set();
   const many = names.length > 1;
   for (const name of names) {
     const message = messages[name];
-    const input2 = isObject3(message) && isObject3(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
+    const input2 = isObject5(message) && isObject5(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
     const payloadName = typeof input2?.payload === "string" ? input2.payload : void 0;
     if (!payloadName) {
       issue2(generatedPath, `message ${name} has no ${INPUT_EXTENSION}.payload`);
       continue;
     }
-    const entity = isObject3(message) ? message[ENTITY_EXTENSION] : void 0;
-    if (entity !== void 0 && (!isObject3(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name}: ${ENTITY_EXTENSION} needs name and version`);
+    const entity = isObject5(message) ? message[ENTITY_EXTENSION] : void 0;
+    if (entity !== void 0 && (!isObject5(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name}: ${ENTITY_EXTENSION} needs name and version`);
     for (const [role, file2] of Object.entries(input2)) {
       if (typeof file2 !== "string") continue;
       if (file2.includes("/")) {
@@ -29922,7 +30430,7 @@ function checkVersion(root2, event, manifest, byPath, issues) {
       if (other) issue2(file2, `is named by messages ${other} and ${name}; each input belongs to one message`);
       named.set(file2, name);
     }
-    const payload = isObject3(message) && isObject3(message.payload) ? message.payload : {};
+    const payload = isObject5(message) && isObject5(message.payload) ? message.payload : {};
     const schemaFormat = typeof payload.schemaFormat === "string" ? payload.schemaFormat : "";
     const declared = schemaFormat.startsWith("application/vnd.apache.avro") ? "avro" : schemaFormat === SCHEMA_FORMATS.jsonSchema202012 ? "json-schema" : void 0;
     if (!declared) issue2(generatedPath, `message ${name} uses ${schemaFormat || "an untagged schema"}; event payloads are Avro or JSON Schema 2020-12`);
@@ -29935,7 +30443,7 @@ function checkVersion(root2, event, manifest, byPath, issues) {
     }
     if (typeof input2.headers === "string") {
       const headers = parseFile(byPath.get(at(input2.headers)), "json", issues);
-      const prefixed = isObject3(headers) && isObject3(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
+      const prefixed = isObject5(headers) && isObject5(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
       if (prefixed.length) issue2(input2.headers, `uses the ce_ prefix reserved for CloudEvents attributes: ${prefixed.join(", ")}`);
     }
   }
@@ -29944,46 +30452,53 @@ function checkVersion(root2, event, manifest, byPath, issues) {
     if (rel.includes("/") || !/\.schema\.(?:avsc|json)$/.test(rel) || /\.(?:headers|key)\.schema\.(?:avsc|json)$/.test(rel)) continue;
     if (!named.has(rel)) issue2(rel, "is a payload file no message names; remove it or name it in x-superschema-input");
   }
-  const manifestNames = manifest.messages.map((m) => m.message).sort();
-  if (!same2(manifestNames, [...names].sort())) issue2(MANIFEST, `lists messages ${manifestNames.join(", ")}, not ${names.join(", ")}`);
   const metadataPath = eventMetadataFileName(event);
   const metadata = parseFile(byPath.get(at(metadataPath)), "yaml", issues);
   if (!byPath.has(at(metadataPath))) {
     issue2(metadataPath, "is missing");
     return;
   }
-  const traits = isObject3(components.messageTraits) ? components.messageTraits : {};
+  const traits = isObject5(components.messageTraits) ? components.messageTraits : {};
   const traitNames = new Set(names.flatMap((n) => {
     const m = messages[n];
-    return isObject3(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject3(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
+    return isObject5(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject5(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
   }));
   const expected = {};
   for (const t of traitNames) {
     const trait = traits[t];
     try {
-      Object.assign(expected, headerExtensions(t, isObject3(trait) && isObject3(trait.headers) ? trait.headers : void 0));
+      Object.assign(expected, headerExtensions(t, isObject5(trait) && isObject5(trait.headers) ? trait.headers : void 0, emittedSources(trait)));
     } catch (e) {
       issue2(generatedPath, e.message);
     }
   }
-  const declaredExtensions = isObject3(metadata) && isObject3(metadata.cloudEvents) && isObject3(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
+  const declaredExtensions = isObject5(metadata) && isObject5(metadata.cloudEvents) && isObject5(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
   if (!same2(declaredExtensions, expected)) issue2(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
-  const map2 = isObject3(metadata) && isObject3(metadata.messages) ? metadata.messages : void 0;
+  const map2 = isObject5(metadata) && isObject5(metadata.messages) ? metadata.messages : void 0;
   if (many) {
-    const wanted = Object.fromEntries(manifest.messages.map((m) => [m.segment, { message: m.message, ...m.files }]));
+    const wanted = Object.fromEntries(names.map((n) => {
+      const input2 = isObject5(messages[n]) && isObject5(messages[n][INPUT_EXTENSION]) ? messages[n][INPUT_EXTENSION] : {};
+      let segment2;
+      try {
+        segment2 = messageSegment(messageKey(n, messages[n]));
+      } catch {
+        segment2 = n;
+      }
+      return [segment2, { message: n, ...input2 }];
+    }));
     if (!map2 || !same2(map2, wanted)) issue2(metadataPath, "messages must map each message segment to its message and input files");
   } else if (map2) issue2(metadataPath, "has a messages map, but a single-message event uses the file names without a message segment");
   for (const [file2, name] of named) {
     if (!file2.endsWith(".example.yaml")) continue;
     const example = parseFile(byPath.get(at(file2)), "yaml", issues);
-    if (!isObject3(example)) {
+    if (!isObject5(example)) {
       if (byPath.has(at(file2))) issue2(file2, "must be a mapping (a logical CloudEvent)");
       continue;
     }
     if (typeof example.id !== "string" || !example.id) issue2(file2, `example of ${name} needs an id`);
     if (!("data" in example)) issue2(file2, `example of ${name} needs data`);
     for (const [ext, def] of Object.entries(expected)) {
-      const d = isObject3(def) ? def : {};
+      const d = isObject5(def) ? def : {};
       const value = example[ext];
       if (value === void 0) {
         if (d.required === true) issue2(file2, `example of ${name} lacks the required extension ${ext}`);
@@ -29995,20 +30510,31 @@ function checkVersion(root2, event, manifest, byPath, issues) {
     for (const attr of Object.keys(example)) if (/^ce_/i.test(attr)) issue2(file2, `attribute ${attr} keeps the ce_ wire prefix; examples use logical names`);
   }
 }
+function emittedSources(trait) {
+  const props = isObject5(trait) && isObject5(trait.headers) && isObject5(trait.headers.properties) ? trait.headers.properties : {};
+  const out = {};
+  for (const [name, def] of Object.entries(props)) {
+    const expr = isObject5(def) ? def["x-runtime-expression"] : void 0;
+    const source = typeof expr === "string" ? sourceFromExpression(expr) : void 0;
+    if (source) Object.defineProperty(out, name, { value: source, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
 function validateEventVersions(files) {
   const issues = [];
   const byPath = new Map(files.map((f) => [f.path, f]));
   const versions = [];
   for (const file2 of files) {
-    if (!file2.path.endsWith(`/${MANIFEST}`)) continue;
-    const root2 = file2.path.slice(0, -(MANIFEST.length + 1));
-    const parts = root2.split("/");
-    if (parts.length < 2) continue;
-    const manifest = parseFile(file2, "json", issues);
-    if (!isObject3(manifest) || !Array.isArray(manifest.messages)) continue;
-    const event = parts.at(-2);
-    checkVersion(root2, event, manifest, byPath, issues);
-    versions.push({ root: root2, schemaDir: parts.slice(0, -1).join("/"), event, label: parts.at(-1), keys: manifest.messages.map((m) => m.key) });
+    const m = /^(?:(.*)\/)?([^/]+)\/([^/]+)\/generated\/asyncapi\/([^/]+)\.event\.yaml$/.exec(file2.path);
+    if (!m || m[2] !== m[4]) continue;
+    const [, parent, event, label] = m;
+    const root2 = file2.path.slice(0, -(eventFileName(event).length + 1));
+    const doc = parseFile(file2, "yaml", issues);
+    if (!isObject5(doc)) continue;
+    const messages = documentMessages(doc);
+    if (!Object.values(messages).some((msg) => isObject5(msg) && isObject5(msg[INPUT_EXTENSION]))) continue;
+    checkVersion(root2, event, doc, byPath, issues);
+    versions.push({ root: root2, schemaDir: parent ? `${parent}/${event}` : event, event, label, keys: Object.entries(messages).map(([n, msg]) => messageKey(n, msg)) });
   }
   const bySchema = Map.groupBy(versions.filter((v) => semver(v.label)), (v) => v.schemaDir);
   for (const list of bySchema.values()) {
@@ -30021,8 +30547,8 @@ function validateEventVersions(files) {
       const [p, n] = [semver(prev.label), semver(next.label)];
       const removed = prev.keys.filter((k) => !next.keys.includes(k));
       const added = next.keys.filter((k) => !prev.keys.includes(k));
-      if (removed.length && n[0] === p[0]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `removes message ${removed.join(", ")} from ${prev.label}; removing a message is breaking and needs a new major version` });
-      if (added.length && n[0] === p[0] && n[1] === p[1]) issues.push({ path: `${next.root}/${MANIFEST}`, message: `adds message ${added.join(", ")} to ${prev.label}; adding a message needs at least a new minor version` });
+      if (removed.length && n[0] === p[0]) issues.push({ path: `${next.root}/${eventFileName(next.event)}`, message: `removes message ${removed.join(", ")} from ${prev.label}; removing a message is breaking and needs a new major version` });
+      if (added.length && n[0] === p[0] && n[1] === p[1]) issues.push({ path: `${next.root}/${eventFileName(next.event)}`, message: `adds message ${added.join(", ")} to ${prev.label}; adding a message needs at least a new minor version` });
     }
   }
   return issues;

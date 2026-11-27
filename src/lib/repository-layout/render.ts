@@ -4,16 +4,17 @@
  *
  * - the root's payload becomes `<schema>.<format extension>`, self-contained (JSON Schema bundled, Protobuf imports rewritten),
  * - every referenced entity found in the closure gets its own contract at `<tenant>/<domain>/<product>/<ref>/<ver>/`,
- * - logical sources and bookkeeping go to `.superschema/`, code to `generated/<language>/`,
- * - level files are written beside their level.
+ * - logical sources go to `.superschema/` (TypeSpec), code to `generated/<language>/`; an entity version also records its
+ *   `<format>.manifest.json` there (several formats share one version directory). An event version has no manifest: its
+ *   `generated/asyncapi/<event>.event.yaml` names every input file and payload entity,
+ * - level files that carry configuration are written beside their level (`level-files.ts`).
  */
 import { createHash } from "node:crypto";
 import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
-import type { EventManifestMessage } from "./event-inputs";
-import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
-import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
+import { LOGICAL_DIR, eventFileName, payloadFileName, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
+import { levelFiles, type LevelConfigs, type LevelFileKind } from "./level-files";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
 
 export type ReferenceContext = { entityId: string; identity: SchemaIdentity; version: string; logical?: ArtifactFile[] };
@@ -25,8 +26,6 @@ export type LayoutContext = {
   /** Additional physical files, relative to the version directory (e.g. `<schema>.example.yaml`). */
   files?: ArtifactFile[];
   references?: ReferenceContext[];
-  /** Events: the messages behind the input files of `files` (payload, metadata, examples, `generated/<event>.event.yaml`). */
-  eventMessages?: EventManifestMessage[];
   /** Preview warnings found while the context was built. */
   notes?: string[];
 };
@@ -34,7 +33,8 @@ export type RenderedReference = { entityId: string; versionRoot: string; payload
 export type RenderedLayout = {
   files: ArtifactFile[];
   versionRoot: string;
-  levelFiles: { path: string; kind: LevelFileKind }[];
+  /** Every level file, rendered. Only `required` ones are in `files`; the others update the repository's copy when it has one. */
+  levelFiles: { path: string; kind: LevelFileKind; content: string; required: boolean }[];
   references: RenderedReference[];
   notes: string[];
 };
@@ -138,7 +138,6 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     const files = [
       { path: payloadPath, content: payload },
       ...(ref.logical ?? []).map((f) => ({ path: `${refRoot}/${f.path}`, content: f.content })),
-      { path: schemaConfigPath(gitRoot, ref.identity), content: renderLevelFile("Entity", { kind: "Entity" }) },
       // Marks a contract written on behalf of a referencing schema: that entity's own deployment may supersede it.
       { path: `${refRoot}/${LOGICAL_DIR}/${format}.reference.json`, content: JSON.stringify({ referencedBy: versionRoot, entityId: ref.entityId, format, version: ref.version }, null, 2) + "\n" },
     ];
@@ -147,28 +146,30 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     manifestRefs.push({ path: refRoot, version: ref.version, hash: sha(payload) });
   }
 
-  out.push({
-    path: `${versionRoot}/${LOGICAL_DIR}/${format}.manifest.json`,
-    content: JSON.stringify({
-      ...(isEvent ? { eventId: e.id, eventVersion: bundle.versionLabel } : { entityId: e.id }),
-      format, ...(targetSpec(isEvent ? "asyncapi" : format) ? { spec: { name: targetSpec(isEvent ? "asyncapi" : format)!.name, version: targetSpec(isEvent ? "asyncapi" : format)!.version } } : {}), artifactVersion: bundle.version,
-      ...(isEvent ? {} : { sourceEntityVersion: bundle.sourceEntityVersion }),
-      contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, payloadFile,
-      files: own.map((f) => ({ path: f.path, hash: sha(f.content) })),
-      ...(isEvent && layout.eventMessages?.length ? { messages: layout.eventMessages } : {}),
-      ...(manifestRefs.length ? { references: manifestRefs } : {}),
-    }, null, 2) + "\n",
-  });
+  // An event version holds one format and its generated document already names every input and payload entity: no manifest.
+  if (!isEvent) {
+    const spec = targetSpec(format);
+    out.push({
+      path: `${versionRoot}/${LOGICAL_DIR}/${format}.manifest.json`,
+      content: JSON.stringify({
+        entityId: e.id, format, ...(spec ? { spec: { name: spec.name, version: spec.version } } : {}), artifactVersion: bundle.version,
+        sourceEntityVersion: bundle.sourceEntityVersion,
+        contentHash: bundle.contentHash, primaryFile: bundle.primaryFile, payloadFile,
+        files: own.map((f) => ({ path: f.path, hash: sha(f.content) })),
+        ...(manifestRefs.length ? { references: manifestRefs } : {}),
+      }, null, 2) + "\n",
+    });
+  }
 
   const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
-  for (const l of levels) out.push({ path: l.path, content: l.content });
+  for (const l of levels) if (l.required) out.push({ path: l.path, content: l.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
   // Last write wins (level files are pushed last), so the root's level file replaces a colliding entry.
   const unique = [...new Map(out.map((f) => [f.path, f])).values()];
   return {
     files: unique.toSorted((a, b) => a.path.localeCompare(b.path)),
     versionRoot,
-    levelFiles: levels.map((l) => ({ path: l.path, kind: l.levelKind })),
+    levelFiles: levels.map((l) => ({ path: l.path, kind: l.levelKind, content: l.content, required: l.required })),
     references: rendered,
     notes,
   };

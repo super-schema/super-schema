@@ -1,11 +1,17 @@
 # Repository layout alignment (Git PR delivery + GitOps storage)
 
+> **Amended 2026-11-27** ([repository-layout.md](../../repository-layout.md)): an event version no longer writes
+> `.superschema/asyncapi.manifest.json` or `.superschema/<event>.event-source.yaml`. Its logical schema is
+> `.superschema/<event>[.<message>].tsp` (the payload entity version's TypeSpec), each message in
+> `generated/asyncapi/<event>.event.yaml` carries `x-superschema-key`, and checks read messages from that document. Tenant, domain,
+> product and `<schema>.yaml` files are created only when they carry configuration; `asyncapi.source: authored` is not written.
+
 Status: proposed · 2026-11-18
 Companion: `event-schema-central/docs/proposal-superschema-layout-alignment.md`
 
 > **Events amended** by [2026-11-18-event-version-inputs-design.md](2026-11-18-event-version-inputs-design.md):
 > event version directories now hold input files (payload per message, `<event>.metadata.yaml`, examples) beside
-> `generated/<event>.event.yaml`; one event = one topic (≤ 1 channel) with N messages; `x-superschema-payload`,
+> `generated/asyncapi/<event>.event.yaml`; one event = one topic (≤ 1 channel) with N messages; `x-superschema-payload`,
 > event-side entity reference contracts and the tenant `eventAuthoring.singleChannel` setting are dropped. The event
 > rows below are superseded.
 
@@ -80,7 +86,7 @@ exact file set. Backward compatibility with previously delivered or stored paths
 |---|---|---|---|
 | `<schema>.schema.<ext>` | ✅ | — | Event payloads are entities; they are not copied into the event dir |
 | `<schema>.example.yaml` | when examples exist | when message examples exist | Event: from `DocMessage.examples`, keyed by message |
-| `generated/<schema>.event.yaml` | — | ✅ | Final AsyncAPI 3.0; payloads embedded; CloudEvents + custom traits included |
+| `generated/asyncapi/<schema>.event.yaml` | — | ✅ | Final AsyncAPI 3.0; payloads embedded; CloudEvents + custom traits included |
 | `generated/<language>/…` | — | when codegen selected | Two generators for one language → `generated/<language>/<role>/` |
 | `.superschema/<schema>.tsp` | ✅ | ✅ | Frozen logical source |
 | `.superschema/<schema>.superschema.yaml` | GitOps only | GitOps only | Canonical document for round-trip |
@@ -104,7 +110,7 @@ traits live in the final AsyncAPI), separate per-reference payload files.
 
 | Artefact | Shared types | Referenced entities | Change needed |
 |---|---|---|---|
-| `generated/<event>.event.yaml` | inlined | embedded payloads | none |
+| `generated/asyncapi/<event>.event.yaml` | inlined | embedded payloads | none |
 | JSON Schema | `$defs` | `$defs` | rename `bundle.json` |
 | Protobuf | single file | single file | rename |
 | Avro | inlined per entity block | **separate `<Model>.avsc.json` files** | merge the closure into one file: referenced records defined inline as nested named types on first use |
@@ -119,7 +125,7 @@ entity) remain an opt-in workflow setting for registries that require them.
 For an entity (or event message) pinned to `<ref>@<ver>`:
 
 1. The payload / AsyncAPI inlines the referenced schema.
-2. Each message in `generated/<event>.event.yaml` carries
+2. Each message in `generated/asyncapi/<event>.event.yaml` carries
    `x-superschema-payload: <tenant>/<domain>/<product>/<entity>/<ver>` (also for
    `headers` and key pins).
 3. `.superschema/<format>.manifest.json` lists every pinned reference:
@@ -206,9 +212,9 @@ Path readers change with it: content-store discovery (`.yaml` filters,
    rename, level files (write-if-changed), `.superschema/` logical files and manifests,
    referenced entity contracts when absent.
 4. **Events** (`src/services/events/event-deployment-artifact.ts`) — bundle =
-   `generated/<schema>.event.yaml` + `.superschema/*` + `<schema>.example.yaml` from
+   `generated/asyncapi/<schema>.event.yaml` + `.superschema/*` + `<schema>.example.yaml` from
    message examples; drop `asyncapi.json`; add `x-superschema-payload`. Codegen reads
-   `generated/<schema>.event.yaml` (`src/lib/codegen/plan.ts:35`,
+   `generated/asyncapi/<schema>.event.yaml` (`src/lib/codegen/plan.ts:35`,
    `src/services/deployment-workflow.service.ts:395`).
 5. **Codegen** (`src/lib/codegen/plan.ts`, `plan-manifest.ts`) — output under
    `generated/<language>/`; manifest `dir` follows (`file-groups.ts` unchanged).
@@ -238,7 +244,7 @@ Decisions taken while implementing, superseding the sections above where they di
   positional path.
 - The frozen bundle keeps its raw closure files (registry and API delivery resolve references between them); the layout
   is applied only when rendering Git files (`renderSchemaLayout`). Event bundles likewise keep `asyncapi.json` and
-  `asyncapi.yaml`; Git receives only `generated/<schema>.event.yaml`.
+  `asyncapi.yaml`; Git receives only `generated/asyncapi/<schema>.event.yaml`.
 - Referenced entity contracts are written from the root's own closure files (same emission as the inlined copy), with
   their `<ref>.yaml` and TypeSpec source but not their tenant/domain/product level files.
 - Event PRs do not add the payload entities' contracts; `x-superschema-payload` names their path.

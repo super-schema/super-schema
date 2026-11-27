@@ -30,7 +30,7 @@ describe("repository layout paths", () => {
     expect(payloadFileName("account", "custom")).toBe("account.custom");
   });
   it("names version-relative files", () => {
-    expect(eventFileName("order-placed")).toBe("generated/order-placed.event.yaml");
+    expect(eventFileName("order-placed")).toBe("generated/asyncapi/order-placed.event.yaml");
     expect(exampleFileName("order-placed")).toBe("order-placed.example.yaml");
     expect(logicalSourceName("account", "tsp")).toBe(".superschema/account.tsp");
     expect(logicalSourceName("account", "superschema")).toBe(".superschema/account.superschema.yaml");

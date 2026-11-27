@@ -47,6 +47,15 @@ describe("groupPlanFiles", () => {
   it("returns one schema group without a manifest", () => {
     expect(groupPlanFiles(files.slice(0, 1))).toEqual([{ key: "schema", label: "Schema files", files: files.slice(0, 1) }]);
   });
+  it("finds an event's version directory from its generated document when there is no manifest", () => {
+    const root = "schemas/t/d/p/order-placed/1.0.0/";
+    const groups = groupPlanFiles([{ path: `${root}generated/asyncapi/order-placed.event.yaml`, content: "" }, { path: `${root}.superschema/order-placed.tsp`, content: "" }, { path: "schemas/t/d/p/p.product.yaml", content: "" }]);
+    expect(groups.map((g) => [g.key, g.files.map((f) => f.path)])).toEqual([
+      ["schema", [`${root}generated/asyncapi/order-placed.event.yaml`]],
+      ["logical", [`${root}.superschema/order-placed.tsp`]],
+      ["configuration", ["schemas/t/d/p/p.product.yaml"]],
+    ]);
+  });
   it("ignores an unreadable manifest", () => {
     expect(groupPlanFiles([{ path: "a/.superschema/codegen.manifest.json", content: "{" }])).toHaveLength(2);
   });

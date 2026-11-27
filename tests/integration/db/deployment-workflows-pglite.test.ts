@@ -6,6 +6,7 @@ import { applyPgliteMigrations } from "@/lib/pglite-migrate";
 import type { ServiceContext } from "@/types/service-context";
 import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
 import { parseTenantCodegen } from "@/lib/codegen/settings";
+import { setGeneratorRunnerForTests } from "@/lib/codegen/runner";
 
 const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_target, property) { const value = Reflect.get(h.db, property); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
@@ -563,6 +564,23 @@ describe("event previews resolve code generators for Git workflows", () => {
     expect(selected.options.role).toBe("client");
   });
 
+  it("generates with every tenant-enabled, installed generator when the delivery does not choose (Publish)", async () => {
+    setGeneratorRunnerForTests({ availability: async (ids) => Object.fromEntries(ids.map((id) => [id, { available: true }])), run: vi.fn() });
+    try {
+      const id = await setup({ code: true }, []);
+      await previewDeployment(subject, input(id), ctx());
+      expect(h.prepare.mock.calls[0][0].codegen.selection.map((s: { entry: { id: string } }) => s.entry.id)).toEqual(["code"]);
+      expect(h.prepare.mock.calls[0][0].settings.codegen).toEqual([{ generatorId: "code", options: {} }]);
+    } finally { setGeneratorRunnerForTests(null); }
+  });
+
+  it("says why a delivery that does not choose carries no generated code", async () => {
+    const id = await setup({}, []);
+    const { plan } = await previewDeployment(subject, input(id), ctx());
+    expect(h.prepare.mock.calls[0][0].codegen).toBeUndefined();
+    expect(plan.validation).toContain("No code generator is enabled for this tenant; this PR carries no generated code (Admin › Code generators)");
+  });
+
   it("refuses a generator the tenant has not enabled", async () => {
     const id = await setup({});
     await expect(previewDeployment(subject, input(id), ctx())).rejects.toThrow(/not enabled in tenant settings/);
@@ -701,10 +719,11 @@ describe("Git previews carry the repository layout context", () => {
     expect(bundle.layout.references).toEqual([{ entityId: "addr", identity: { tenant: "acme", domain: "identity", product: "profile", schema: "address" }, version: "1.0.0", logical: [{ path: ".superschema/address.tsp", content: "model Address { city: string; }\n" }] }]);
     const paths = renderSchemaLayout(bundle, "1.0.0", "schemas").files.map((f) => f.path);
     expect(paths).toEqual(expect.arrayContaining([
-      "schemas/acme/acme.tenant.yaml", "schemas/acme/identity/identity.domain.yaml", "schemas/acme/identity/accounts/accounts.product.yaml",
-      "schemas/acme/identity/accounts/account/account.yaml", "schemas/acme/identity/accounts/account/1.0.0/account.schema.avsc",
+      "schemas/acme/identity/accounts/accounts.product.yaml", "schemas/acme/identity/accounts/account/1.0.0/account.schema.avsc",
       "schemas/acme/identity/accounts/account/1.0.0/.superschema/account.tsp", "schemas/acme/identity/profile/address/1.0.0/address.schema.avsc",
     ]));
+    // Only the product carries configuration (owner team, tier): tenant, domain and schema files hold defaults only and are not created.
+    expect(paths.filter((p) => /\.(?:tenant|domain)\.yaml$|\/account\/account\.yaml$/.test(p))).toEqual([]);
   });
 
   it("I6: an entity's destination version defaults to its own version label, like a reference to it", async () => {
@@ -747,17 +766,18 @@ describe("Git previews carry the repository layout context", () => {
     await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
     const bundle = h.prepare.mock.calls[0][0].bundle;
     expect(bundle.entity.schema).toBe("account-changed");
-    expect(bundle.layout.files.map((f: { path: string }) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/account-changed.event.yaml"]);
+    expect(bundle.layout.files.map((f: { path: string }) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/asyncapi/account-changed.event.yaml"]);
     expect(JSON.parse(bundle.layout.files[0].content)).toEqual(schema2020);
-    expect(bundle.layout.eventMessages).toEqual([{ key: "AccountChanged", message: "AccountChanged", segment: "account-changed", files: { payload: "account-changed.schema.json", example: "account-changed.example.yaml" }, entity: { id: "root", name: "Account", version: "1.0.0" } }]);
-    expect(bundle.layout.logical[0].path).toBe(".superschema/account-changed.event-source.yaml");
+    // The logical schema: the TypeSpec source of the payload entity version the message is pinned to.
+    expect(bundle.layout.logical).toEqual([{ path: ".superschema/account-changed.tsp", content: "model Account { home: Address; }\n" }]);
     expect(bundle.layout.levels.schema).toEqual({ kind: "Event", codegen: { packages: {} } });
     const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files;
-    const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/account-changed.event.yaml")!;
+    const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/asyncapi/account-changed.event.yaml")!;
     expect(event.content).toContain("x-superschema-input:");
     expect(event.content).toContain("x-superschema-entity:");
+    expect(event.content).toContain("x-superschema-key: AccountChanged");
     expect(event.content).not.toContain("x-superschema-payload");
-    expect(files.find((f) => f.path.endsWith("account-changed/account-changed.yaml"))!.content).toContain("source: authored");
+    expect(files.some((f) => f.path.endsWith("account-changed/account-changed.yaml") || f.path.includes("/.superschema/asyncapi.manifest.json"))).toBe(false);
     expect(files.some((f) => f.path.endsWith("asyncapi.json"))).toBe(false);
 
     // One event = one topic: two channels are refused, whatever the tenant settings.

@@ -8,17 +8,16 @@ const directory = mkdtempSync(join(tmpdir(), "super-schema-validator-")),
 const AVRO = "application/vnd.apache.avro+json;version=1.9.0";
 const record = (name) => ({ type: "record", name, fields: [{ name: "id", type: "string" }] });
 const kebab = (key) => key.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
-/** One event version as a deployment PR writes it (payload inputs, metadata, generated AsyncAPI, manifest). */
+/** One event version as a deployment PR writes it (payload inputs, metadata, generated AsyncAPI naming its inputs). */
 function eventVersion(base, event, label, keys) {
   const dir = `${base}/${event}/${label}`;
   const many = keys.length > 1;
   const inputs = keys.map((key) => ({ key, message: key, segment: kebab(key), files: { payload: `${event}${many ? `.${kebab(key)}` : ""}.schema.avsc` } }));
   const yaml = ["asyncapi: 3.0.0", "info:", `  title: ${event}`, `  version: ${label}`, "components:", "  messages:",
-    ...inputs.flatMap((m) => [`    ${m.key}:`, `      name: ${m.key}`, "      payload:", `        schemaFormat: ${AVRO}`, `        schema: ${JSON.stringify(record(m.key))}`, "      x-superschema-input:", `        payload: ${m.files.payload}`])];
+    ...inputs.flatMap((m) => [`    ${m.key}:`, `      name: ${m.key}`, "      payload:", `        schemaFormat: ${AVRO}`, `        schema: ${JSON.stringify(record(m.key))}`, `      x-superschema-key: ${m.key}`, "      x-superschema-input:", `        payload: ${m.files.payload}`])];
   const metadata = many ? ["messages:", ...inputs.flatMap((m) => [`  ${m.segment}:`, `    message: ${m.message}`, `    payload: ${m.files.payload}`])].join("\n") + "\n" : "{}\n";
   return [
-    [`${dir}/.superschema/asyncapi.manifest.json`, JSON.stringify({ eventId: "event", eventVersion: label, messages: inputs }, null, 2) + "\n"],
-    [`${dir}/generated/${event}.event.yaml`, yaml.join("\n") + "\n"],
+    [`${dir}/generated/asyncapi/${event}.event.yaml`, yaml.join("\n") + "\n"],
     [`${dir}/${event}.metadata.yaml`, metadata],
     ...inputs.map((m) => [`${dir}/${m.files.payload}`, JSON.stringify(record(m.key), null, 2) + "\n"]),
   ];
@@ -159,8 +158,8 @@ try {
     writeAll([[drifted, JSON.stringify(record("Other")) + "\n"]]);
     const events1 = run();
     assert.equal(events1.status, 1);
-    assert.match(events1.stderr, /2\.1\.0\/\.superschema\/asyncapi\.manifest\.json: removes message AccountOpened from 2\.0\.0; removing a message is breaking/);
-    assert.match(events1.stderr, /account-closed\.schema\.avsc: differs from the payload embedded in generated\/account-lifecycle\.event\.yaml for message AccountClosed/);
+    assert.match(events1.stderr, /2\.1\.0\/generated\/asyncapi\/account-lifecycle\.event\.yaml: removes message AccountOpened from 2\.0\.0; removing a message is breaking/);
+    assert.match(events1.stderr, /account-closed\.schema\.avsc: differs from the payload embedded in generated\/asyncapi\/account-lifecycle\.event\.yaml for message AccountClosed/);
     results.push({
       root: root || "repository root",
       validTree: true,

@@ -15,7 +15,7 @@ const paths = (files: ArtifactFile[]) => files.map((f) => f.path).sort();
 const V = "schemas/acme/identity/accounts/account/1.0.0";
 
 describe("renderSchemaLayout", () => {
-  it("writes an Avro entity, its manifest, logical source, level files and the referenced contract", () => {
+  it("writes an Avro entity, its manifest, logical source, configured level files and the referenced contract", () => {
     const out = renderSchemaLayout(bundle("avro", [
       { path: "Account.avsc", content: '{"type":"record","name":"Account","fields":[{"name":"home","type":{"type":"record","name":"Address","fields":[]}}]}', entityId: "acc" },
       { path: "Address.avsc", content: '{"type":"record","name":"Address","fields":[]}', entityId: "addr" },
@@ -25,20 +25,18 @@ describe("renderSchemaLayout", () => {
       `${V}/.superschema/account.tsp`,
       `${V}/.superschema/avro.manifest.json`,
       `${V}/account.schema.avsc`,
-      "schemas/acme/identity/accounts/account/account.yaml",
+      // Only the product carries configuration (owners); tenant, domain and schema files would hold defaults only.
       "schemas/acme/identity/accounts/accounts.product.yaml",
       "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/address.tsp",
       "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/avro.reference.json",
       "schemas/acme/identity/customer-profile/address/1.2.0/address.schema.avsc",
-      "schemas/acme/identity/customer-profile/address/address.yaml",
-      "schemas/acme/identity/identity.domain.yaml",
-      "schemas/acme/acme.tenant.yaml",
     ]);
     const manifest = JSON.parse(out.files.find((f) => f.path.endsWith("avro.manifest.json"))!.content);
     expect(manifest).toMatchObject({ entityId: "acc", format: "avro", spec: { name: "Apache Avro", version: "1.12.2" }, payloadFile: "account.schema.avsc", references: [{ path: "schemas/acme/identity/customer-profile/address/1.2.0", version: "1.2.0" }] });
     expect(manifest.references[0].hash).toMatch(/^sha256:/);
-    expect(parse(out.files.find((f) => f.path.endsWith("address/address.yaml"))!.content)).toEqual({ version: "1.0.0", kind: "Entity" });
-    expect(out.levelFiles.map((l) => l.kind)).toEqual(["Tenant", "Domain", "Product", "Entity"]);
+    expect(parse(out.files.find((f) => f.path.endsWith("accounts.product.yaml"))!.content)).toEqual({ version: "1.0.0", kind: "Product", name: "Accounts", owners: { team: "accounts" } });
+    // Every level file is still rendered, so a copy the repository already has is kept in sync.
+    expect(out.levelFiles.map((l) => [l.kind, l.required])).toEqual([["Tenant", false], ["Domain", false], ["Product", true], ["Entity", false]]);
     expect(out.references).toEqual([{ entityId: "addr", versionRoot: "schemas/acme/identity/customer-profile/address/1.2.0", payloadPath: "schemas/acme/identity/customer-profile/address/1.2.0/address.schema.avsc", paths: expect.any(Array) }]);
   });
   it("bundles a JSON Schema closure into one payload and gives the reference its own bundle", () => {
@@ -74,26 +72,24 @@ describe("renderSchemaLayout", () => {
     const out = renderSchemaLayout(bundle("bigquery", [{ path: "account.sql", content: "CREATE TABLE a ();", entityId: "acc" }], "account.sql"), "1.0.0_snapshot");
     expect(paths(out.files)).toEqual(["acme/identity/accounts/account/1.0.0_snapshot/.superschema/bigquery.manifest.json", "acme/identity/accounts/account/1.0.0_snapshot/account.bigquery.sql"]);
   });
-  it("delivers the event's input files and annotated AsyncAPI with message provenance in the manifest", () => {
+  it("delivers the event's input files, its TypeSpec logical schema and annotated AsyncAPI, without a manifest", () => {
     const yaml = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    AccountOpened:\n      payload: {}\n";
     const annotated = "asyncapi: 3.0.0\ncomponents:\n  messages:\n    AccountOpened:\n      payload: {}\n      x-superschema-input:\n        payload: account.schema.avsc\n";
-    const eventMessages = [{ key: "AccountOpened", message: "AccountOpened", segment: "account-opened", files: { payload: "account.schema.avsc" }, entity: { id: "e1", name: "AccountOpenedData", version: "2.0.0" } }];
     const out = renderSchemaLayout({ ...bundle("asyncapi", [{ path: "asyncapi.json", content: "{}" }, { path: "asyncapi.yaml", content: yaml }], "asyncapi.yaml", {
-      files: [{ path: "account.schema.avsc", content: "{}\n" }, { path: "account.metadata.yaml", content: "{}\n" }, { path: "generated/account.event.yaml", content: annotated }],
-      logical: [{ path: ".superschema/account.event-source.yaml", content: "messages: []\n" }], eventMessages, notes: ["Message AccountOpened has no example"], references: [address],
+      levels: { ...levels, product: { name: "Accounts" }, schema: { kind: "Event" } },
+      files: [{ path: "account.schema.avsc", content: "{}\n" }, { path: "account.metadata.yaml", content: "{}\n" }, { path: "generated/asyncapi/account.event.yaml", content: annotated }],
+      logical: [{ path: ".superschema/account.tsp", content: "model AccountOpenedData {}\n" }], notes: ["Message AccountOpened has no example"], references: [address],
     }), subjectKind: "event", versionLabel: "1.0.0" }, "1.0.0", "schemas");
-    expect(paths(out.files)).toEqual([`${V}/.superschema/account.event-source.yaml`, `${V}/.superschema/asyncapi.manifest.json`, `${V}/account.metadata.yaml`, `${V}/account.schema.avsc`, `${V}/generated/account.event.yaml`]);
+    // No configuration at any level: no tenant, domain, product or <event>.yaml file.
+    expect(paths(out.files)).toEqual([`${V}/.superschema/account.tsp`, `${V}/account.metadata.yaml`, `${V}/account.schema.avsc`, `${V}/generated/asyncapi/account.event.yaml`]);
     expect(out.files.find((f) => f.path.endsWith("account.event.yaml"))!.content).toBe(annotated);
-    const manifest = JSON.parse(out.files.find((f) => f.path.endsWith("asyncapi.manifest.json"))!.content);
-    expect(manifest).toMatchObject({ eventId: "acc", eventVersion: "1.0.0", payloadFile: "generated/account.event.yaml", primaryFile: "asyncapi.yaml", messages: eventMessages });
-    expect(manifest).not.toHaveProperty("entityId");
     expect(out.notes).toEqual(["Message AccountOpened has no example"]);
     expect(out.references).toEqual([]);
   });
   it("writes the published AsyncAPI as it is when no event inputs were prepared", () => {
     const yaml = "asyncapi: 3.0.0\n";
     const out = renderSchemaLayout({ ...bundle("asyncapi", [{ path: "asyncapi.yaml", content: yaml }], "asyncapi.yaml"), subjectKind: "event", versionLabel: "1.0.0" }, "1.0.0", "schemas");
-    expect(out.files.find((f) => f.path === `${V}/generated/account.event.yaml`)!.content).toBe(yaml);
+    expect(out.files.find((f) => f.path === `${V}/generated/asyncapi/account.event.yaml`)!.content).toBe(yaml);
   });
   it("skips a reference whose entity has no file in the closure", () => {
     const out = renderSchemaLayout(bundle("avro", [{ path: "Account.avsc", content: "{}", entityId: "acc" }], "Account.avsc", { references: [address] }), "1.0.0", "schemas");

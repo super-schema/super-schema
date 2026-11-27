@@ -1,18 +1,24 @@
 # Event version inputs: payload, envelope and examples beside the generated AsyncAPI
 
+> **Amended 2026-11-27** ([repository-layout.md](../../repository-layout.md)): an event version no longer writes
+> `.superschema/asyncapi.manifest.json` or `.superschema/<event>.event-source.yaml`. Its logical schema is
+> `.superschema/<event>[.<message>].tsp` (the payload entity version's TypeSpec), each message in
+> `generated/asyncapi/<event>.event.yaml` carries `x-superschema-key`, and checks read messages from that document. Tenant, domain,
+> product and `<schema>.yaml` files are created only when they carry configuration; `asyncapi.source: authored` is not written.
+
 Status: implemented in Super Schema 2026-11-19 (steps 1–7, 10; ESC adapter and ESC toolkit changes pending) · revised after review
 Amends: [2026-11-18-repository-layout-alignment-design.md](2026-11-18-repository-layout-alignment-design.md). This
 spec replaces that spec's **Events** section, its event rows of *Version directory contents*, its reference rule 2 and
 its implementation note "Event PRs do not add the payload entities' contracts".
 Companion: `event-schema-central/docs/proposal-superschema-layout-alignment.md` (rewritten in step)
-Trigger: event PR acme/event-schema-central#12 carried only `generated/<event>.event.yaml`. Reviewers could not
+Trigger: event PR acme/event-schema-central#12 carried only `generated/asyncapi/<event>.event.yaml`. Reviewers could not
 see the payload or envelope that produced it, and its `x-superschema-payload` pointed at a contract that is in neither
 the PR nor the repository.
 
 ## Goal
 
 An event's version directory holds the **inputs** a reviewer reads: the payload schema of every message, the CloudEvents
-envelope metadata and examples. All of them sit outside `generated/`. `generated/<event>.event.yaml` is the single,
+envelope metadata and examples. All of them sit outside `generated/`. `generated/asyncapi/<event>.event.yaml` is the single,
 consolidated AsyncAPI document built from the same published event.
 
 - **One event = one topic.** One AsyncAPI event flows on one topic, and the event's directory is that topic's positional
@@ -31,7 +37,7 @@ consolidated AsyncAPI document built from the same published event.
 | D2 | One event maps to one topic. An event delivered to Git has **at most one channel** and **one protocol**. Zero channels is allowed, because the topic is positional. The preview refuses more channels or protocols. This is a new, unconditional check. The tenant `eventAuthoring.singleChannel` guard is dead code (its save schema rejects the key) and is removed. | "A single AsyncAPI event flows under a topic." ESC derives per-platform destinations (Pulsar, Kafka) from the positional identity once the infrastructure workflow declares the platforms. They are never authored as extra channels. |
 | D3 | A topic may carry **N messages**. With N = 1 the files use ESC's names. With N > 1 each message has its own `<event>.<message>.*` files, and `<event>.metadata.yaml` maps each message to its files. Message identity is the message key in every version, never the file name. | This follows the event specification without inventing a container format. A single-message event keeps ESC's names. |
 | D4 | All messages of one event share **one payload format**: Avro or JSON Schema 2020-12. Protobuf events and JSON Schema draft-07 are refused for Git delivery. The generated document is pruned to that format's variant. | One topic has one serializer and registry format. ESC accepts only Avro and `application/schema+json;version=2020-12` (`payload_formats.py:21, 472`). Protobuf cannot be inlined, and the event branch keeps no import support files. |
-| D5 | **Super Schema renders** `generated/<event>.event.yaml` from the published event. `<event>.yaml` declares `asyncapi.source: authored`, so ESC verifies the document against the inputs instead of re-rendering it. | ESC's template renders one `event` message per topic. It cannot express Super Schema's servers, bindings, traits, keys or N messages. |
+| D5 | **Super Schema renders** `generated/asyncapi/<event>.event.yaml` from the published event. `<event>.yaml` declares `asyncapi.source: authored`, so ESC verifies the document against the inputs instead of re-rendering it. | ESC's template renders one `event` message per topic. It cannot express Super Schema's servers, bindings, traits, keys or N messages. |
 | D6 | The generated document **embeds** each payload, so it is self-contained. Each message names its input files with `x-superschema-input` and its source entity with `x-superschema-entity`. | Codegen and consumers need one file. Embedded ≡ input is verifiable. Provenance stays visible to reviewers. |
 | D7 | Payload entities are **inlined into the event's input files**. Event PRs do not write the entities' own contracts. `x-superschema-payload` (a repository path) is removed. The inlined root keeps the entity's name, and ESC accepts it in authored mode (proposal change 2). | This removes the dangling path seen in PR #12, and the event directory is complete on its own. Renaming the root would rename generated classes. Entities deployed on their own still go to their own path. |
 | D8 | The **repository policy owns** the CloudEvents identity attributes `specversion`, `source`, `type`, `dataschema` and policy-valued extensions. Super Schema writes none of them to metadata. In examples it writes them only when the example's headers carry them. ESC fills omitted values in authored mode (proposal change 4). | ESC derives these from the path (`event-policy.yaml:16-18`) and never reads a metadata `source` (`model.py:146`). Writing them would duplicate ESC's derivation, or silently diverge from it. |
@@ -84,7 +90,7 @@ schemas/                                        # workflow gitRoot = repository 
 | `<event>[.<message>].key.schema.<ext>` | **input**, optional | the message's `keyPin` (Kafka key) | The key schema. Registering a `-key` subject is left to the infrastructure workflow. |
 | `<event>.metadata.yaml` | **input** | non-core header properties of the event's message traits; message map | The envelope: the CloudEvents extensions every message carries. For N > 1 it also records which files belong to which message. |
 | `<event>[.<message>].example.yaml` | **input**, when examples exist | first example of each message | A logical CloudEvent: attributes at top level, payload under `data`. It is validated against the payload and the envelope, and drives SDK tests. |
-| `generated/<event>.event.yaml` | **output** | published AsyncAPI, pruned to the event's format, annotated | The one document that consumers, codegen and catalogs read. It is self-contained and must agree with the inputs. |
+| `generated/asyncapi/<event>.event.yaml` | **output** | published AsyncAPI, pruned to the event's format, annotated | The one document that consumers, codegen and catalogs read. It is self-contained and must agree with the inputs. |
 | `generated/<language>/…` | output, optional | code generators | Producer and consumer code. ESC ignores it. |
 | `.superschema/<event>.event-source.yaml` | logical | event source document | Lets Super Schema load the contract back. Nothing else reads it. |
 | `.superschema/asyncapi.manifest.json` | logical | delivery | Content hashes, artifact version, and for each message its key, segment, files and source entity (`id`, `name`, `version`). |
@@ -107,7 +113,7 @@ cloudEvents:
       enum: [AML, FRAUD]
 messages:                                  # only when N > 1
   account-opened:
-    message: AccountOpened                 # components.messages key in generated/<event>.event.yaml
+    message: AccountOpened                 # components.messages key in generated/asyncapi/<event>.event.yaml
     payload: account-lifecycle.account-opened.schema.avsc
     example: account-lifecycle.account-opened.example.yaml
   account-closed:
@@ -147,10 +153,10 @@ data:                                        # the example payload
 # headers carry them; otherwise ESC fills the policy-derived values in authored mode (D8, proposal change 4).
 ```
 
-Only the first example of a message is written. All examples stay in `generated/<event>.event.yaml` and in the source
+Only the first example of a message is written. All examples stay in `generated/asyncapi/<event>.event.yaml` and in the source
 document. When a message has no examples, no file is written and the preview warns.
 
-**`generated/<event>.event.yaml`.** The published AsyncAPI (AsyncAPI 3.0.0, which ESC accepts in authored mode).
+**`generated/asyncapi/<event>.event.yaml`.** The published AsyncAPI (AsyncAPI 3.0.0, which ESC accepts in authored mode).
 Format variants other than the event's format are pruned, and two annotations are added per message:
 
 ```yaml
@@ -255,7 +261,7 @@ schemas/acme/identity/accounts/account-lifecycle/
       asyncapi.manifest.json
 ```
 
-The `generated/account-lifecycle.event.yaml` excerpt:
+The `generated/asyncapi/account-lifecycle.event.yaml` excerpt:
 
 ```yaml
 asyncapi: 3.0.0
@@ -351,7 +357,7 @@ of `acme`.
      to deploy it to Git".
    - `eventPins` is removed.
 4. **Render** (`src/lib/repository-layout/render.ts`, `isEvent` branch). It writes the inputs plus
-   `generated/<event>.event.yaml`. The manifest adds `messages: [{ key, segment, files, entity: { id, name, version } }]`.
+   `generated/asyncapi/<event>.event.yaml`. The manifest adds `messages: [{ key, segment, files, entity: { id, name, version } }]`.
 5. **Preview policy** (`deployment-workflow.service.ts`, before `freezeEventArtifact`).
    - **Refuse:**
      - more than one channel or protocol (D2; delete the `singleChannel` branch at `event-deployment-artifact.ts:42-47`
