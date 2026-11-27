@@ -112,6 +112,7 @@ describe("deliveries record the version on the environment", () => {
 
 /** A second open git run like `run` (same workflow and connection). */
 function failingCopy(run: Awaited<ReturnType<typeof deliver>>) {
-  const { id: _id, createdAt: _c, updatedAt: _u, receipt: _r, snapshot, ...rest } = run;
-  return { ...rest, snapshot: snapshot as object, prState: "open", prCheckedAt: null, prCheckError: null };
+  const copy: Record<string, unknown> = { ...run, snapshot: run.snapshot as object, prState: "open", prCheckedAt: null, prCheckError: null };
+  for (const key of ["id", "createdAt", "updatedAt", "receipt"]) delete copy[key];
+  return copy as Omit<typeof run, "id" | "createdAt" | "updatedAt" | "receipt" | "snapshot"> & { snapshot: object };
 }
