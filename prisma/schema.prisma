@@ -143,6 +143,7 @@ model Tenant {
   deploymentConnections DeploymentConnection[]
   deploymentWorkflows DeploymentWorkflow[]
   deploymentRuns DeploymentRun[]
+  environmentDeployments EnvironmentDeployment[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -251,6 +252,7 @@ model Entity {
   pullRequests          GitPullRequest[]
   deploymentWorkflows   DeploymentWorkflow[]
   deploymentRuns        DeploymentRun[]
+  environmentDeployments EnvironmentDeployment[]
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
 
@@ -406,6 +408,8 @@ model EntityVersion {
   releasedAt          DateTime?
   releasedById        String?
   /// DB default only fills rows written by raw SQL / the migration; Prisma sets it on every write.
+  environmentDeployments EnvironmentDeployment[]
+  deploymentRuns      DeploymentRun[]
   updatedAt           DateTime                @default(now()) @updatedAt
 
   entity          Entity  @relation("EntityVersions", fields: [entityId], references: [id], onDelete: Cascade)
@@ -561,7 +565,7 @@ model EventSpec {
   product               Product?           @relation(fields: [productId], references: [id], onDelete: Cascade)
   versions              EventSpecVersion[] @relation("EventSpecVersions")
   deploymentRuns        DeploymentRun[]
-  deploymentRecords     EventDeploymentRecord[]
+  environmentDeployments EnvironmentDeployment[]
   latestVersion         EventSpecVersion?  @relation("EventSpecLatestVersion", fields: [latestVersionId], references: [id], onDelete: SetNull)
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
@@ -606,7 +610,8 @@ model EventSpecVersion {
   /// DB default only fills rows written by raw SQL / the migration; Prisma sets it on every write.
   updatedAt           DateTime                @default(now()) @updatedAt
   eventSpec           EventSpec               @relation("EventSpecVersions", fields: [eventSpecId], references: [id], onDelete: Cascade)
-  deploymentRecords   EventDeploymentRecord[]
+  environmentDeployments EnvironmentDeployment[]
+  deploymentRuns      DeploymentRun[]
   latestOf            EventSpec?              @relation("EventSpecLatestVersion")
   publishedBy         User                    @relation("EventSpecVersionPublisher", fields: [publishedById], references: [id])
   /// Restrict like publishedBy: SET NULL would be an UPDATE of a released row, which the immutability trigger refuses.
@@ -1117,18 +1122,33 @@ model DeploymentRecord {
   @@map("deployment_records")
 }
 
-model EventDeploymentRecord {
-  id          String           @id @default(cuid())
-  eventSpecId String
-  versionId   String
-  environment String
-  recordedBy  String
-  recordedAt  DateTime         @default(now())
-  eventSpec   EventSpec        @relation(fields: [eventSpecId], references: [id], onDelete: Cascade)
-  version     EventSpecVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+/// Which version of a schema or an event is on an environment (spec 2026-11-26-publish-is-deploy-design.md §Data). Written by deliveries
+/// (a registry run that succeeded, a Git run whose PR merged: source RUN) and by people recording a later environment (MANUAL).
+/// One row per subject and environment (partial unique indexes); history stays in deployment_runs.
+model EnvironmentDeployment {
+  id                 String            @id @default(cuid())
+  tenantId           String
+  entityId           String?
+  eventSpecId        String?
+  environment        String
+  entityVersionId    String?
+  eventSpecVersionId String?
+  /// RUN | MANUAL
+  source             String
+  runId              String?
+  recordedBy         String
+  recordedAt         DateTime          @default(now())
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entity             Entity?           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  eventSpec          EventSpec?        @relation(fields: [eventSpecId], references: [id], onDelete: Cascade)
+  entityVersion      EntityVersion?    @relation(fields: [entityVersionId], references: [id], onDelete: Cascade)
+  eventSpecVersion   EventSpecVersion? @relation(fields: [eventSpecVersionId], references: [id], onDelete: Cascade)
+  run                DeploymentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
 
-  @@unique([eventSpecId, environment])
-  @@map("event_deployment_records")
+  @@unique([entityId, environment], map: "environment_deployments_entity_environment_key", where: raw("\"entityId\" IS NOT NULL"))
+  @@unique([eventSpecId, environment], map: "environment_deployments_event_environment_key", where: raw("\"eventSpecId\" IS NOT NULL"))
+  @@index([tenantId])
+  @@map("environment_deployments")
 }
 
 // Delivery receipts are independent of manually asserted environment deployments.
@@ -1165,7 +1185,8 @@ model DeploymentWorkflow {
   settings     Json
   revision     Int      @default(1)
   active       Boolean  @default(true)
-  /// Preselected on the Deployments tab of the product's schemas and events; at most one per product (partial unique index).
+  /// The default workflow publishing delivers to: at most one per product, and one per tenant for a workflow with neither product nor
+  /// entity (partial unique indexes). A product without one uses the tenant's.
   isDefault    Boolean  @default(false)
   createdBy    String
   createdAt    DateTime @default(now())
@@ -1179,6 +1200,7 @@ model DeploymentWorkflow {
   @@unique([entityId, name])
   @@unique([productId, name])
   @@unique([productId], map: "deployment_workflows_one_default_per_product", where: raw("\"isDefault\" AND \"entityId\" IS NULL"))
+  @@unique([tenantId], map: "deployment_workflows_one_default_per_tenant", where: raw("\"isDefault\" AND \"productId\" IS NULL AND \"entityId\" IS NULL"))
   @@index([tenantId, productId])
   @@index([tenantId, entityId])
   @@map("deployment_workflows")
@@ -1196,6 +1218,13 @@ model DeploymentRun {
   format             String
   artifactVersion    Int
   artifactVersionLabel String?
+  /// The version delivered (exactly the subject's kind); copied into environment_deployments when the delivery is confirmed.
+  entityVersionId    String?
+  eventSpecVersionId String?
+  /// Git only: open | merged | closed. A delivery counts once its PR merges.
+  prState            String?
+  prCheckedAt        DateTime?
+  prCheckError       String?
   environment        String
   status             String   @default("PREVIEWED")
   snapshot           Json
@@ -1217,8 +1246,12 @@ model DeploymentRun {
   workflow           DeploymentWorkflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
   connection         DeploymentConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
   attempts           DeploymentAttempt[]
+  entityVersion      EntityVersion?    @relation(fields: [entityVersionId], references: [id], onDelete: SetNull)
+  eventSpecVersion   EventSpecVersion? @relation(fields: [eventSpecVersionId], references: [id], onDelete: SetNull)
+  environmentDeployments EnvironmentDeployment[]
 
   @@unique([tenantId, idempotencyKey])
+  @@index([method, prState])
   @@index([status, nextAttemptAt])
   @@index([tenantId, entityId, createdAt])
   @@index([tenantId, eventSpecId, createdAt])

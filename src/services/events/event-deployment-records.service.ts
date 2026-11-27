@@ -24,10 +24,12 @@ export async function recordEventDeployment(eventId: string, productId: string, 
     throw new DeliveryError(snapshotInProductionMessage(formatVersionLabel(version, "SNAPSHOT"), input.environment));
   }
   return withAudit({ action: "UPDATE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
-    await ctx.prisma.eventDeploymentRecord.upsert({
-      where: { eventSpecId_environment: { eventSpecId: eventId, environment: input.environment } },
-      create: { eventSpecId: eventId, versionId: version.id, environment: input.environment, recordedBy: ctx.userId },
-      update: { versionId: version.id, recordedBy: ctx.userId, recordedAt: new Date() },
+    // One row per event and environment (a partial unique index, so no Prisma compound key): replace it.
+    await ctx.prisma.$transaction(async (tx) => {
+      await tx.environmentDeployment.deleteMany({ where: { eventSpecId: eventId, environment: input.environment } });
+      await tx.environmentDeployment.create({
+        data: { tenantId: event.tenantId, eventSpecId: eventId, eventSpecVersionId: version.id, environment: input.environment, source: "MANUAL", recordedBy: ctx.userId },
+      });
     });
     return { recorded: true };
   } });
@@ -36,7 +38,7 @@ export async function recordEventDeployment(eventId: string, productId: string, 
 export async function removeEventDeploymentRecord(eventId: string, productId: string, environment: string, ctx: ServiceContext) {
   const event = await ownedEvent(eventId, productId, ctx);
   return withAudit({ action: "DELETE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
-    await ctx.prisma.eventDeploymentRecord.deleteMany({ where: { eventSpecId: eventId, environment } });
+    await ctx.prisma.environmentDeployment.deleteMany({ where: { eventSpecId: eventId, environment } });
     return { removed: true };
   } });
 }

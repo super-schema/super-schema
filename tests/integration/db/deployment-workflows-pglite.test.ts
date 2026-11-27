@@ -384,7 +384,7 @@ describe("event deployments share the durable delivery pipeline", () => {
     expect(h.deliver).toHaveBeenCalledOnce();
     expect(h.deliver.mock.calls[0][2].bundle).toEqual(result.plan.bundle);
     expect(await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } })).toMatchObject({ entityId: null, eventSpecId: "event", status: "SUCCEEDED" });
-    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+    expect(await h.db.environmentDeployment.count()).toBe(0);
     await expect(queueDeployment("root", { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow(/not found/);
   });
   it("previews the snapshot candidate under its _snapshot label", async () => {
@@ -421,7 +421,7 @@ describe("event deployments share the durable delivery pipeline", () => {
     await expect(recordEventDeployment("event", "product", { version: 2, environment: "production" }, ctx())).rejects.toThrow(/v1\.2\.1_snapshot is a snapshot, and production is a production environment/);
     await recordEventDeployment("event", "product", { version: 2, environment: "staging" }, ctx());
     await recordEventDeployment("event", "product", { version: 1, environment: "production" }, ctx());
-    expect(await h.db.eventDeploymentRecord.count()).toBe(2);
+    expect(await h.db.environmentDeployment.count()).toBe(2);
   });
   it("records published versions (release or snapshot) in configured environments, independently of receipts", async () => {
     await setup();
@@ -432,7 +432,7 @@ describe("event deployments share the durable delivery pipeline", () => {
     expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([{ target: "asyncapi", environment: "staging", version: 1, sourceVersion: null }]);
     expect(await h.db.deploymentRecord.count()).toBe(0);
     await removeEventDeploymentRecord("event", "product", "staging", ctx());
-    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+    expect(await h.db.environmentDeployment.count()).toBe(0);
   });
   it("cascades event delivery runs and environment records when the event is deleted", async () => {
     const id = await setup();
@@ -441,7 +441,7 @@ describe("event deployments share the durable delivery pipeline", () => {
     await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
     await h.db.eventSpec.delete({ where: { id: "event" } });
     expect(await h.db.deploymentRun.count()).toBe(0);
-    expect(await h.db.eventDeploymentRecord.count()).toBe(0);
+    expect(await h.db.environmentDeployment.count()).toBe(0);
   });
 });
 

@@ -51,7 +51,7 @@ vi.mock("@/lib/db", () => {
     deploymentRun: { findMany: vi.fn().mockResolvedValue([]) },
     deploymentRecord: { findMany: vi.fn().mockResolvedValue([]) },
     eventSpecVersion: { findMany: vi.fn().mockResolvedValue([]) },
-    eventDeploymentRecord: { findMany: vi.fn().mockResolvedValue([]) },
+    environmentDeployment: { findMany: vi.fn().mockResolvedValue([]) },
     // The guarded delete locks the entity row (`SELECT ... FOR UPDATE`, answered with the id it was given) and runs in one transaction
     // (the callback gets this same client, so every delegate above is what the transaction reads and writes).
     $queryRaw: vi.fn(async (_strings: TemplateStringsArray, id: string) => [{ id }]),
@@ -728,7 +728,7 @@ describe("Entity Service", () => {
         vi.mocked(prisma.entityVersion.findMany).mockResolvedValueOnce([{ id: "ev-2" }] as never);
         vi.mocked(prisma.schemaReference.findMany).mockResolvedValueOnce([{ fromId: "esv-1" }] as never);
         vi.mocked(prisma.eventSpecVersion.findMany).mockResolvedValueOnce([{ id: "esv-1", sequence: 3, eventSpecId: "evt-1", eventSpec: { name: "checkout" } }] as never);
-        vi.mocked(prisma.eventDeploymentRecord.findMany).mockResolvedValueOnce([{ versionId: "esv-1", environment: "production" }] as never);
+        vi.mocked(prisma.environmentDeployment.findMany).mockResolvedValueOnce([{ eventSpecVersionId: "esv-1", environment: "production" }] as never);
         const result = await retire();
         expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("event checkout pins it and runs in production") } });
       });

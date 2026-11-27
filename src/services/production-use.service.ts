@@ -36,7 +36,8 @@ export async function entityProductionUses(db: Db, entity: { id: string; tenantI
         where: { id: { in: pinning }, eventSpec: { tenantId: entity.tenantId } },
         select: { id: true, sequence: true, eventSpecId: true, eventSpec: { select: { name: true } } },
       });
-      const recorded = await db.eventDeploymentRecord.findMany({ where: { versionId: { in: versions.map((v) => v.id) }, environment: { in: production } }, select: { versionId: true, environment: true } });
+      const recorded = (await db.environmentDeployment.findMany({ where: { eventSpecVersionId: { in: versions.map((v) => v.id) }, environment: { in: production } }, select: { eventSpecVersionId: true, environment: true } }))
+        .map((r) => ({ versionId: r.eventSpecVersionId!, environment: r.environment }));
       const delivered = await db.deploymentRun.findMany({
         where: { status: "SUCCEEDED", environment: { in: production }, OR: versions.map((v) => ({ eventSpecId: v.eventSpecId, artifactVersion: v.sequence })) },
         select: { eventSpecId: true, artifactVersion: true, environment: true },
