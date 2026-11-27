@@ -12,21 +12,30 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type ProductDeploymentConfiguration, type WorkflowSettings, type WorkflowView } from "@/lib/deployments/contracts";
-import { getProductDeploymentConfigurationAction, saveProductDeploymentWorkflowAction } from "@/app/(dashboard)/deployments/settings-actions";
+import { getProductDeploymentConfigurationAction, getTenantWorkflowConfigurationAction, saveProductDeploymentWorkflowAction, saveTenantDeploymentWorkflowAction } from "@/app/(dashboard)/deployments/settings-actions";
 import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHODS, targetOptions, targetLabel, WorkflowVariablesFields } from "./DeploymentFields";
 import { Checkbox } from "@/components/ui/checkbox";
 
-export function ProductDeploymentWorkflows({ productId }: { productId: string }) {
+/** Whose workflows the editor shows: a product's, or the tenant's (neither product nor schema; the tenant default lives there). */
+export type WorkflowOwner = { kind: "product"; productId: string } | { kind: "tenant" };
+
+const loadFor = (owner: WorkflowOwner) => (owner.kind === "product" ? getProductDeploymentConfigurationAction(owner.productId) : getTenantWorkflowConfigurationAction());
+const saveFor = (owner: WorkflowOwner, input: unknown) => (owner.kind === "product" ? saveProductDeploymentWorkflowAction(owner.productId, input) : saveTenantDeploymentWorkflowAction(input));
+
+export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) {
+  const ownerKey = owner.kind === "product" ? owner.productId : "tenant";
   const [data, setData] = useState<ProductDeploymentConfiguration | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [method, setMethod] = useState<DeploymentMethod>("git");
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState(0);
   const load = useCallback(async () => {
-    const result = await getProductDeploymentConfigurationAction(productId);
+    const result = await loadFor(owner);
     if ("error" in result) throw new Error(result.error);
     setData(result.data); setError(null);
-  }, [productId]);
+    // `ownerKey` stands for `owner` (a new object each render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerKey]);
   useEffect(() => {
     // The server response updates state asynchronously.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -36,10 +45,10 @@ export function ProductDeploymentWorkflows({ productId }: { productId: string })
     setEditing(workflow?.id ?? "new"); setDraft((value) => value + 1);
     setMethod(data?.connections.find((c) => c.id === workflow?.connectionId)?.method ?? "git");
   }
-  const definition = data && editing ? <DefinitionEditor key={`${editing}:${method}:${draft}`} productId={productId} method={method} data={data} workflow={data.workflows.find((w) => w.id === editing)} saved={async (id) => { await load(); setEditing(id); }} /> : null;
+  const definition = data && editing ? <DefinitionEditor key={`${editing}:${method}:${draft}`} owner={owner} method={method} data={data} workflow={data.workflows.find((w) => w.id === editing)} saved={async (id) => { await load(); setEditing(id); }} /> : null;
   return <div className="flex min-w-0 flex-col gap-4" data-testid="product-deployment-workflows">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">Deployment workflows</h2><p className="text-sm text-muted-foreground">Reusable delivery settings for this product. Select a workflow to view or edit its configuration.</p></div>
+      <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">{owner.kind === "tenant" ? "Tenant deployment workflows" : "Deployment workflows"}</h2><p className="text-sm text-muted-foreground">{owner.kind === "tenant" ? "Publishing delivers to the tenant default workflow for enterprise schemas and for products without a default of their own." : "Reusable delivery settings for this product. Publishing delivers to its default workflow. Select a workflow to view or edit its configuration."}</p></div>
       <div className="flex flex-wrap items-center gap-3"><Link href="/admin/workflows/connections" className="text-sm text-primary underline">Tenant connections and environments</Link><Button disabled={!data?.canManage} onClick={() => open()}>New workflow</Button></div>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -55,7 +64,7 @@ export function ProductDeploymentWorkflows({ productId }: { productId: string })
               <TableCell className="align-top">{workflow.environment}</TableCell><TableCell className="align-top"><Badge variant={workflow.active ? "success" : "secondary"}>{workflow.active ? "Enabled" : "Disabled"}</Badge></TableCell>
               <TableCell className="align-top"><Button size="sm" variant="outline" aria-label={`${data.canManage ? "Edit" : "View"} ${workflow.name}`} onClick={() => open(workflow)}>{data.canManage ? "Edit" : "View"}</Button></TableCell>
             </TableRow>;
-          }) : <TableRow><TableCell colSpan={6} className="text-muted-foreground">No workflows defined. Create a workflow to share it across schemas in this product.</TableCell></TableRow>}</TableBody>
+          }) : <TableRow><TableCell colSpan={6} className="text-muted-foreground">{owner.kind === "tenant" ? "No tenant workflows defined." : "No workflows defined. Create a workflow to share it across schemas in this product."}</TableCell></TableRow>}</TableBody>
         </Table>
       </section>
       {editing && <section className="flex min-w-0 flex-col gap-4" aria-label="Workflow editor">
@@ -66,7 +75,7 @@ export function ProductDeploymentWorkflows({ productId }: { productId: string })
   </div>;
 }
 
-function DefinitionEditor({ productId, method, data, workflow, saved }: { productId: string; method: DeploymentMethod; data: ProductDeploymentConfiguration; workflow?: WorkflowView; saved: (id: string) => Promise<void> }) {
+function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: WorkflowOwner; method: DeploymentMethod; data: ProductDeploymentConfiguration; workflow?: WorkflowView; saved: (id: string) => Promise<void> }) {
   const [name, setName] = useState(workflow?.name ?? "");
   const [connectionId, setConnectionId] = useState(workflow?.connectionId ?? "");
   const [supportedTargets, setSupportedTargets] = useState<string[]>(() => workflow ? [...workflowTargets(workflow)] : []);
@@ -81,7 +90,7 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
   async function save() {
     setBusy(true); setError(null);
     try {
-      const result = await saveProductDeploymentWorkflowAction(productId, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, isDefault: isDefault && active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson), codegen: method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract ? settings.codegen.filter((c) => data.codeGenerators?.some((g) => g.id === c.generatorId)) : [] } });
+      const result = await saveFor(owner, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, isDefault: isDefault && active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson), codegen: method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract ? settings.codegen.filter((c) => data.codeGenerators?.some((g) => g.id === c.generatorId)) : [] } });
       if ("error" in result) throw new Error(result.error);
       await saved(result.data.id); toast.success("Product workflow saved");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not save workflow"); } finally { setBusy(false); }
@@ -104,7 +113,7 @@ function DefinitionEditor({ productId, method, data, workflow, saved }: { produc
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
     <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} editStrategy />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>
-    {workflow?.scope !== "schema" && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={isDefault && active} disabled={!active} onChange={(e) => setIsDefault(e.target.checked)} /><span className="flex flex-col">Default workflow<span className="text-xs text-muted-foreground">Preselected when delivering this product&apos;s schemas and events. Replaces the current default.</span></span></label>}
+    {workflow?.scope !== "schema" && <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={isDefault && active} disabled={!active} onChange={(e) => setIsDefault(e.target.checked)} /><span className="flex flex-col">Default workflow<span className="text-xs text-muted-foreground">{owner.kind === "tenant" ? "Publishing delivers here for enterprise schemas and for products without their own default. Replaces the current tenant default." : "Publishing this product's schemas and events delivers here. Replaces the current default."}</span></span></label>}
     <Button className="self-end" disabled={!name.trim() || !connectionId || !supportedTargets.length || !environment} onClick={() => void save()}>Save workflow</Button>
   </fieldset>;
 }

@@ -81,8 +81,13 @@ async function subjectFor(subject: DeploymentSubject, ctx: ServiceContext, actio
 }
 const subjectWhere = (subject: { id: string; subjectKind: "entity" | "event" }) =>
   subject.subjectKind === "event" ? { eventSpecId: subject.id, entityId: null } : { entityId: subject.id, eventSpecId: null };
-const workflowWhere = (subject: { id: string; productId: string | null; subjectKind: "entity" | "event" }) =>
-  subject.subjectKind === "event" ? { entityId: null, productId: subject.productId ?? "" } : { OR: [{ entityId: subject.id }, ...(subject.productId ? [{ entityId: null, productId: subject.productId }] : [])] };
+/** The workflows a subject may use: its own (schema), its product's, and the tenant's (neither product nor entity). */
+const workflowWhere = (subject: { id: string; productId: string | null; subjectKind: "entity" | "event" }) => {
+  const tenantWide = { entityId: null, productId: null };
+  return subject.subjectKind === "event"
+    ? { OR: [{ entityId: null, productId: subject.productId ?? "" }, tenantWide] }
+    : { OR: [{ entityId: subject.id }, ...(subject.productId ? [{ entityId: null, productId: subject.productId }] : []), tenantWide] };
+};
 
 async function readableBundle(bundle: ArtifactBundle, ctx: Pick<ServiceContext, "assignments">, tenantId: string): Promise<void> {
   const refs = bundle.referenceEntityIds;
@@ -292,7 +297,23 @@ export async function saveCodeGeneratorSettings(tenantId: string, raw: unknown, 
 }
 
 function workflowApplies(workflow: { entityId: string | null; productId: string | null }, entity: { id: string; productId: string | null; subjectKind?: "entity" | "event" }) {
+  if (workflow.entityId === null && workflow.productId === null) return true; // a tenant workflow serves every subject of the tenant
   return (entity.subjectKind !== "event" && workflow.entityId === entity.id) || (workflow.entityId === null && workflow.productId !== null && workflow.productId === entity.productId);
+}
+
+/** The tenant's own workflows (neither product nor schema), in the shape the workflow editor reads. */
+export async function getTenantWorkflowConfiguration(tenantId: string, ctx: ServiceContext) {
+  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
+  const [tenant, connections, workflows] = await Promise.all([
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentEnvironments: true, deploymentEnvironmentDetails: true, deploymentTargetMethods: true, deploymentCodeGenerators: true } }),
+    prisma.deploymentConnection.findMany({ where: { tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
+    prisma.deploymentWorkflow.findMany({ where: { tenantId, productId: null, entityId: null }, orderBy: { name: "asc" } }),
+  ]);
+  if (!tenant) return asError("Tenant not found");
+  return { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
+    workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: "tenant" as const })),
+    codeGenerators: await enabledCodeGenerators(tenant.deploymentCodeGenerators),
+    canManage: ctxCan(ctx, "deploy.run", { tenantId }) };
 }
 
 export async function getTenantDeploymentConfiguration(tenantId: string, ctx: ServiceContext) {
@@ -405,6 +426,39 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
     return asError(/_name_key|`name`|"name"/.test(constraint)
       ? "A workflow with this name already exists for this product"
       : "Another workflow became this product's default at the same time; reload and save again");
+  }) });
+}
+
+/**
+ * A tenant workflow (neither product nor schema): what a product without its own default, and a tenant-level schema, publish to.
+ * Same input and rules as a product workflow; making one the default clears the tenant's previous default.
+ */
+export async function saveTenantDeploymentWorkflow(tenantId: string, raw: unknown, ctx: ServiceContext) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, deploymentEnvironments: true, deploymentTargetMethods: true } });
+  if (!tenant || !ctxCan(ctx, "deploy.run", { tenantId })) return asError("Deployment access to this tenant is required");
+  const input = SaveWorkflowSchema.parse(raw);
+  validateEnvironment(tenant.deploymentEnvironments, input.environment);
+  if (input.supportedTargets.some((key) => key !== "asyncapi" && !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
+  const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
+  if (!connection) return asError("Connection not found");
+  for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), tenant.deploymentTargetMethods);
+  validateCodegenOptions(input.settings.codegen);
+  const tenantWide = { tenantId, productId: null, entityId: null };
+  if (input.id && !(await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, ...tenantWide }, select: { id: true } }))) asError("Workflow not found");
+  if (await prisma.deploymentWorkflow.findFirst({ where: { ...tenantWide, name: input.name, ...(input.id ? { id: { not: input.id } } : {}) }, select: { id: true } })) {
+    return asError("A tenant workflow with this name already exists");
+  }
+  const isDefault = input.isDefault && input.active;
+  const data = { name: input.name, connectionId: input.connectionId, format: input.format, supportedTargets: input.supportedTargets, environment: input.environment, settings: json(input.settings), active: input.active, isDefault };
+  return withAudit({ action: input.id ? "UPDATE" : "CREATE", entityType: "DeploymentWorkflow", entityId: input.id ?? "pending", tenantId, userId: ctx.userId, fn: () => prisma.$transaction(async (tx) => {
+    if (isDefault) await tx.deploymentWorkflow.updateMany({ where: { ...tenantWide, isDefault: true, ...(input.id ? { id: { not: input.id } } : {}) }, data: { isDefault: false } });
+    const row = input.id ? await tx.deploymentWorkflow.update({ where: { id: input.id }, data: { ...data, revision: { increment: 1 } } })
+      : await tx.deploymentWorkflow.create({ data: { ...data, tenantId, createdBy: ctx.userId } });
+    return { id: row.id };
+  }).catch((e: unknown) => {
+    // deployment_workflows_one_default_per_tenant: a concurrent save made another workflow the default first.
+    if (!isUniqueViolation(e)) throw e;
+    return asError("Another workflow became the tenant's default at the same time; reload and save again");
   }) });
 }
 

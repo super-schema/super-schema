@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); try { localStorage.clear(); } catch { /* no storage */ } });
 async function choose(label: string, option: string) { fireEvent.click(screen.getByRole("combobox", { name: label })); const item = await screen.findByRole("option", { name: option }); fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 }); fireEvent.click(item); }
 it("creates a reusable product registry workflow from a tenant connection", async () => {
-  render(<ProductDeploymentWorkflows productId="accounts" />);
+  render(<ProductDeploymentWorkflows owner={{ kind: "product", productId: "accounts" }} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "New workflow" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
   fireEvent.click(await screen.findByRole("tab", { name: "Schema registry" }));
@@ -36,7 +36,7 @@ it("creates a reusable product registry workflow from a tenant connection", asyn
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
 });
 it("New workflow resets a partially entered definition", async () => {
-  render(<ProductDeploymentWorkflows productId="accounts" />);
+  render(<ProductDeploymentWorkflows owner={{ kind: "product", productId: "accounts" }} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "New workflow" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
   const name = await screen.findByLabelText("Workflow name");
@@ -127,7 +127,7 @@ it("configures target methods in tenant settings with registry restricted to sup
 
 it("lists existing workflows and opens their saved values for editing", async () => {
   h.product.mockResolvedValue({ success: true, data: { ...config, canManage: true, workflows: [{ id: "saved", name: "Reusable registry", connectionId: "registry", format: "avro", supportedTargets: ["avro", "json-schema"], environment: "qa", active: true, revision: 1, settings: WorkflowSettingsSchema.parse({ subject: "account-value" }) }] } });
-  render(<ProductDeploymentWorkflows productId="accounts" />);
+  render(<ProductDeploymentWorkflows owner={{ kind: "product", productId: "accounts" }} />);
   expect(await screen.findByTestId("product-workflow-row")).toHaveTextContent("Reusable registry");
   expect(screen.getByTestId("product-workflow-row")).toHaveTextContent("Shared registry");
   expect(screen.queryByLabelText("Workflow name")).not.toBeInTheDocument();
@@ -145,7 +145,7 @@ it("saves default code generators on an AsyncAPI Git workflow", async () => {
   const zen = { id: "code", label: "Code generator", language: "Java", category: "code", engine: "zenwave", version: "2.8.1", available: true, enabled: true, defaults: { role: "provider" }, tenantDefaults: {}, locked: [], fields: [{ key: "role", label: "Role", kind: "select", choices: ["provider", "client"], default: "provider" }] };
   const git = { id: "git", method: "git", name: "Contracts repo", active: true, revision: 1, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false } };
   h.product.mockResolvedValue({ success: true, data: { ...config, connections: [git], workflows: [], canManage: true, codeGenerators: [zen] } });
-  render(<ProductDeploymentWorkflows productId="accounts" />);
+  render(<ProductDeploymentWorkflows owner={{ kind: "product", productId: "accounts" }} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "New workflow" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
   fireEvent.change(screen.getByLabelText("Workflow name"), { target: { value: "Event PR" } });

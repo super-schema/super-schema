@@ -421,7 +421,7 @@ export function DomainWorkspace({
         </TabsList>
 
       <TabsContent value="workflows" className={PANEL_CLASS}>
-        <ProductDeploymentWorkflows productId={productId} />
+        <ProductDeploymentWorkflows owner={{ kind: "product", productId }} />
       </TabsContent>
       {/* Data Types tab */}
       <TabsContent value="data-types" className={PANEL_CLASS}>

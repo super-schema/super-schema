@@ -161,7 +161,7 @@ export interface WorkflowView {
   settings: WorkflowSettings; revision: number; active: boolean;
   /** The product's default workflow: preselected on the Deployments tab. */
   isDefault?: boolean;
-  scope?: "product" | "schema";
+  scope?: "product" | "schema" | "tenant";
 }
 /** Empty arrays on legacy callers are normalized to the original single target. */
 export function workflowTargets(workflow: { format: string; supportedTargets?: readonly string[] }): readonly string[] {

@@ -29,6 +29,8 @@ export async function saveTenantDeploymentConnectionAction(input: unknown) { ret
 export async function verifyTenantDeploymentConnectionAction(connectionId: string) { return call(null, (id, ctx) => service.verifyTenantDeploymentConnection(id, connectionId, ctx)); }
 export async function getProductDeploymentConfigurationAction(productId: string) { return call({ productId, action: "deploy.read" }, (_id, ctx) => service.getProductDeploymentConfiguration(productId, ctx)); }
 export async function saveProductDeploymentWorkflowAction(productId: string, input: unknown) { return call({ productId, action: "deploy.run" }, (_id, ctx) => service.saveProductDeploymentWorkflow(productId, input, ctx)); }
+export async function getTenantWorkflowConfigurationAction() { return call(null, (id, ctx) => service.getTenantWorkflowConfiguration(id, ctx)); }
+export async function saveTenantDeploymentWorkflowAction(input: unknown) { return call(null, (id, ctx) => service.saveTenantDeploymentWorkflow(id, input, ctx)); }
 
 export async function importTenantLegacyGitConnectionAction(connectionId: string) { return call(null, (id, ctx) => service.importTenantLegacyGitConnection(id, connectionId, ctx)); }
 
