@@ -9,12 +9,13 @@ import { assetHref } from "@/lib/navigation/asset-href";
 import { displayLabel, type EnvironmentVersion, type PendingDelivery, type PublishStatus, type PublishSubject } from "@/lib/publish/status";
 
 import { resolveDefaultWorkflow } from "./deployments/default-workflow";
+import { deliveredIsCurrent } from "./deployments/environment-deployments";
 import { refreshSubjectPullRequests } from "./deployments/pr-confirmation";
 import { planEventPublishLabel } from "./events/event-publish.service";
 
-type VersionRow = { major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; sequence: number };
+type VersionRow = { major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; sequence: number; updatedAt: Date };
 const label = (v: VersionRow) => displayLabel(formatVersionLabel(v, v.stage));
-const VERSION = { select: { major: true, minor: true, patch: true, stage: true, sequence: true } } as const;
+const VERSION = { select: { major: true, minor: true, patch: true, stage: true, sequence: true, updatedAt: true } } as const;
 /** The PR of a Git delivery receipt (`DeliveryReceipt`: `prNumber` and the PR's `url`). */
 const prOf = (receipt: unknown) => {
   const r = (receipt ?? {}) as Pick<DeliveryReceipt, "prNumber" | "url">;
@@ -31,7 +32,7 @@ async function setupHrefFor(subject: PublishSubject): Promise<string> {
 export async function getPublishStatus(subject: PublishSubject): Promise<PublishStatus> {
   const bySubject = subject.kind === "event" ? { eventSpecId: subject.id } : { entityId: subject.id };
   // A merge while no worker runs (local setups) shows on the next load.
-  if (await prisma.deploymentRun.count({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: "open" } })) await refreshSubjectPullRequests(subject);
+  if (await prisma.deploymentRun.count({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: { in: ["open", "abandoned"] } } })) await refreshSubjectPullRequests(subject);
 
   const [workflow, setupHref, owner] = await Promise.all([
     resolveDefaultWorkflow(prisma, subject), setupHrefFor(subject),
@@ -46,7 +47,7 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
     : await prisma.entityVersion.findFirst({ where: { entityId: subject.id }, orderBy: { sequence: "desc" }, ...VERSION });
   const rows = await prisma.environmentDeployment.findMany({
     where: bySubject,
-    select: { environment: true, source: true, recordedAt: true, eventSpecVersion: VERSION, entityVersion: VERSION, run: { select: { method: true, receipt: true } } },
+    select: { environment: true, source: true, recordedAt: true, eventSpecVersion: VERSION, entityVersion: VERSION, run: { select: { method: true, receipt: true, createdAt: true } } },
   });
   const rowOf = (env: string) => rows.find((r) => r.environment === env);
   const versionOf = (row: (typeof rows)[number]) => row.eventSpecVersion ?? row.entityVersion;
@@ -68,16 +69,27 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
 
   let pending: PendingDelivery | null = null;
   if (workflow) {
-    const open = await prisma.deploymentRun.findFirst({ where: { ...bySubject, method: "git", status: "SUCCEEDED", prState: "open", environment: workflow.environment }, orderBy: { createdAt: "desc" } });
-    if (open) pending = { runId: open.id, label: displayLabel(open.artifactVersionLabel ?? String(open.artifactVersion)), ...prOf(open.receipt), checkedAt: open.prCheckedAt?.toISOString() ?? null, checkError: open.prCheckError };
+    // The same runs Publish waits for (event-publish-deploy `inFlight`): queued or running, or a Git PR not merged yet.
+    const open = await prisma.deploymentRun.findFirst({
+      where: { ...bySubject, environment: workflow.environment, OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { method: "git", status: "SUCCEEDED", prState: "open" }] },
+      orderBy: { createdAt: "desc" },
+    });
+    if (open) {
+      const stage = open.status === "QUEUED" ? "queued" as const : open.status === "RUNNING" ? "running" as const : "pr" as const;
+      pending = { runId: open.id, stage, label: displayLabel(open.artifactVersionLabel ?? String(open.artifactVersion)), ...prOf(open.receipt), checkedAt: open.prCheckedAt?.toISOString() ?? null, checkError: open.prCheckError };
+    }
   }
 
   const hasChanges = planned?.success ? planned.data.hasChanges : false;
-  const latestOnFirst = !!latest && !!firstVersion && firstVersion.sequence === latest.sequence;
+  // A snapshot rewritten (or released) after its delivery is not on the first environment any more: Publish delivers it again.
+  const latestOnFirst = !!latest && !!firstVersion && !!first && firstVersion.sequence === latest.sequence && deliveredIsCurrent(latest, first);
   // Re-delivering the latest version (no changes, not on the first environment) publishes that version's label.
   const nextLabel = planned?.success ? displayLabel(hasChanges || !latest ? planned.data.label : label(latest)) : latest ? label(latest) : null;
   return {
-    workflow: workflow ? { id: workflow.id, name: workflow.name, environment: workflow.environment } : null,
+    workflow: workflow ? {
+      id: workflow.id, name: workflow.name, environment: workflow.environment,
+      ...(workflow.skippedProductDefault ? { note: `The product's default workflow “${workflow.skippedProductDefault}” does not deliver AsyncAPI, so the tenant default is used` } : {}),
+    } : null,
     setupHref, nextLabel, hasChanges, latestOnFirst, firstLabel: firstVersion ? label(firstVersion) : null, environments, pending,
   };
 }

@@ -1,11 +1,13 @@
 /**
- * Whether an entity is in production: a successful deployment of it to a production environment, a deployment record that says so, or
- * an event whose version pinning it is deployed or recorded there. Retiring what production uses needs care (deprecate with a sunset
+ * Whether an entity is in production: a confirmed delivery of it to a production environment (`environment_deployments`: a registry
+ * or API delivery that succeeded, a Git PR that merged, or a manual record), a deployment record that says so, or an event whose
+ * version pinning it is there. An open or unmerged PR is only a proposal and does not count. Retiring what production uses needs care (deprecate with a sunset
  * date and take it out of production first); retiring what never reached production does not.
  */
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
 import { productionEnvironments } from "@/lib/deployments/environments";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -17,12 +19,11 @@ export async function entityProductionUses(db: Db, entity: { id: string; tenantI
   if (production.length === 0) return [];
   const uses: string[] = [];
 
-  const runs = await db.deploymentRun.findMany({
-    where: { entityId: entity.id, status: "SUCCEEDED", environment: { in: production } },
-    select: { environment: true, format: true, artifactVersionLabel: true, artifactVersion: true },
-    distinct: ["environment", "format"],
+  const delivered = await db.environmentDeployment.findMany({
+    where: { entityId: entity.id, environment: { in: production } },
+    select: { environment: true, entityVersion: { select: { major: true, minor: true, patch: true, stage: true } } },
   });
-  for (const r of runs) uses.push(`${r.format} v${r.artifactVersionLabel ?? r.artifactVersion} was deployed to ${r.environment}`);
+  for (const r of delivered) uses.push(`v${r.entityVersion ? formatVersionLabel(r.entityVersion, r.entityVersion.stage) : "?"} is on ${r.environment}`);
   const records = await db.deploymentRecord.findMany({ where: { entityId: entity.id, status: "DEPLOYED", environment: { in: production } }, select: { environment: true, target: true } });
   for (const r of records) uses.push(`it is recorded as deployed to ${r.environment}`);
 
@@ -38,18 +39,10 @@ export async function entityProductionUses(db: Db, entity: { id: string; tenantI
       });
       const recorded = (await db.environmentDeployment.findMany({ where: { eventSpecVersionId: { in: versions.map((v) => v.id) }, environment: { in: production } }, select: { eventSpecVersionId: true, environment: true } }))
         .map((r) => ({ versionId: r.eventSpecVersionId!, environment: r.environment }));
-      const delivered = await db.deploymentRun.findMany({
-        where: { status: "SUCCEEDED", environment: { in: production }, OR: versions.map((v) => ({ eventSpecId: v.eventSpecId, artifactVersion: v.sequence })) },
-        select: { eventSpecId: true, artifactVersion: true, environment: true },
-      });
       const nameOf = (id: string) => versions.find((v) => v.id === id || v.eventSpecId === id)?.eventSpec.name ?? id;
       const seen = new Set<string>();
       for (const r of recorded) {
         const text = `event ${nameOf(r.versionId)} pins it and runs in ${r.environment}`;
-        if (!seen.has(text)) { seen.add(text); uses.push(text); }
-      }
-      for (const r of delivered) {
-        const text = `event ${nameOf(r.eventSpecId ?? "")} pins it and runs in ${r.environment}`;
         if (!seen.has(text)) { seen.add(text); uses.push(text); }
       }
     }

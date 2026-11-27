@@ -30,6 +30,7 @@ import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHOD
 import { TargetVersionMatrix } from "@/components/custom/deployments/TargetVersionMatrix";
 import { CodegenPicker } from "@/components/custom/deployments/CodegenPicker";
 import { defaultCodegenSelection } from "@/lib/codegen/defaults";
+import { GIT_PAYLOAD_KINDS, type PayloadKind } from "@/lib/event-specs/schema-format";
 import { CodegenPackagesPanel } from "@/components/custom/deployments/CodegenPackagesPanel";
 import type { EventCodegenPackages } from "@/services/codegen-packages.service";
 import type { PackageLanguage } from "@/lib/codegen/packages";
@@ -37,7 +38,8 @@ import { getDeploymentWorkspaceAction, previewDeploymentAction, executeDeploymen
 import { EntityDeploymentsTab } from "./EntityDeploymentsTab";
 import { EventRecordedDeployments } from "@/features/events/event-page/EventRecordedDeployments";
 import { getEventDeploymentWorkspaceAction, previewEventDeploymentAction, executeEventDeploymentAction, refreshEventDeploymentReceiptAction, getEventCodegenPackagesAction } from "../../event-deployment-actions";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { promoteEventAction } from "../../event-actions";
 import { isProductionEnvironment } from "@/lib/deployments/environments";
 
 type DeploymentWorkflowsTabProps = { entityId: string; entityName: string; initialFormat?: string; initialVersion?: string; eventProductId?: string };
@@ -97,7 +99,6 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
   const [workflowId, setWorkflowId] = useState("");
   const [connectionId, setConnectionId] = useState("");
   const [environment, setEnvironment] = useState(data.environments[0] ?? "");
-  const [releaseFirst, setReleaseFirst] = useState(false);
   const [settings, setSettings] = useState<WorkflowSettings>(() => WorkflowSettingsSchema.parse({}));
   const [titleEdited, setTitleEdited] = useState(false);
   const [baseBranchOverride, setBaseBranchOverride] = useState("");
@@ -136,7 +137,7 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
     invalidate(); setWorkflowId(id); setBaseBranchOverride("");
     const w = workflows.find((w) => w.id === id);
     setTitleEdited(!!w?.settings.title.trim());
-    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings(withDefaultCodegen({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), contractVersion: destinationVersion(w?.settings.contractVersion) }, eventProductId ? data.codeGenerators : undefined, data.formats.find((f) => f.key === format)?.payloadLabels?.[version])); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
+    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings(withDefaultCodegen({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), contractVersion: destinationVersion(w?.settings.contractVersion) }, eventProductId ? data.codeGenerators : undefined, data.formats.find((f) => f.key === format)?.payloadKinds?.[version])); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
   }
   // The product's default workflow is preselected when it supports this target and method.
   const defaultWorkflowId = workflows.find((w) => w.isDefault)?.id;
@@ -170,14 +171,23 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
   // installed on this server is shown as skipped, so the preview still runs (schema files only when nothing is left).
   const offeredCodegen = settings.codegen.filter((s) => data.codeGenerators?.some((g) => g.id === s.generatorId && g.available));
   const packageLanguages = [...new Set(offeredCodegen.flatMap((c) => data.codeGenerators?.find((g) => g.id === c.generatorId)?.fields.flatMap((f) => (f.package ? [f.package.language] : [])) ?? []))];
-  // Promoting an event snapshot to a production environment releases it first (production takes releases only): asked, never assumed.
+  // Promoting an event snapshot to a production environment needs a release first (production takes releases only). Releasing is its
+  // own confirmed step, never a side effect of Preview: a cancelled or failed preview must not leave a release behind.
   const selectedLabel = data.formats.find((f) => f.key === format)?.versionLabels?.[version];
   const releaseNeeded = !!eventProductId && !!selectedLabel?.endsWith("_snapshot") && isProductionEnvironment(environment, data.environmentDetails);
+  const { confirm, confirmDialog } = useConfirm();
+  async function release() {
+    const released = selectedLabel?.replace(/_snapshot$/, "");
+    if (!await confirm({ title: `Release v${released}?`, description: `${environment} takes released versions only. Releasing v${selectedLabel} as v${released} cannot be undone.`, confirmLabel: `Release v${released}` })) return;
+    const r = await promoteEventAction(entityId, eventProductId!);
+    if (!r.success) throw new Error(r.error);
+    invalidate(); await load(); toast.success(`Released v${r.data.label}`);
+  }
   async function prepare() {
     const ticket = ++revision.current;
     // Events always send their generator selection (an empty list overrides the workflow default); entities never generate code.
     const variables = { ...deploymentVariables({ ...effectiveSettings, referenceSubjects: JSON.parse(referenceJson) }), ...(eventProductId && method === "git" ? { codegen: offeredCodegen } : {}) };
-    const input = { workflowId, format, version: Number(version), environment, ...(releaseNeeded && releaseFirst ? { releaseFirst: true } : {}), ...(method === "git" ? (baseBranchOverride.trim() && baseBranchOverride.trim() !== gitTarget?.branch ? { baseBranch: baseBranchOverride.trim() } : {}) : { connectionId }), variables, idempotencyKey: crypto.randomUUID() };
+    const input = { workflowId, format, version: Number(version), environment, ...(method === "git" ? (baseBranchOverride.trim() && baseBranchOverride.trim() !== gitTarget?.branch ? { baseBranch: baseBranchOverride.trim() } : {}) : { connectionId }), variables, idempotencyKey: crypto.randomUUID() };
     const r = await (eventProductId ? previewEventDeploymentAction(entityId, eventProductId, input) : previewDeploymentAction(entityId, input));
     if (ticket !== revision.current) return;
     if ("error" in r) throw new Error(r.error);
@@ -202,8 +212,8 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
       {workflow && codegenActive && packages && offeredCodegen.length > 0 && <section aria-label="Packages" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-4"><h3 className="text-sm font-medium">Packages</h3><CodegenPackagesPanel eventId={entityId} productId={eventProductId!} data={packages} languages={packageLanguages} onChanged={async () => { invalidate(); await loadPackages(); }} /></section>}
       {busy === "preview" && eventProductId && method === "git" && offeredCodegen.length > 0 && <ul role="status" aria-label="Code generation progress" className="flex flex-col gap-1 text-sm text-muted-foreground">{offeredCodegen.map((s) => <li key={s.generatorId} className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" aria-hidden="true" />Generating {data.codeGenerators?.find((g) => g.id === s.generatorId)?.label ?? s.generatorId}…</li>)}</ul>}
       {error && !preview && <p role="alert" className="break-words rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
-      {releaseNeeded && <label className="flex items-start gap-2 self-end text-sm"><Checkbox className="mt-0.5" checked={releaseFirst} onChange={(e) => { invalidate(); setReleaseFirst(e.target.checked); }} /><span className="flex flex-col">{`Release v${selectedLabel} first`}<span className="text-xs text-muted-foreground">{`${environment} takes released versions only. Releasing cannot be undone.`}</span></span></label>}
-      <Button className="self-end" disabled={!workflow || !selectedAvailable || !connections.some((c) => c.id === connectionId) || !data.environments.includes(environment) || !deploymentMethodsFor(format, data.targetMethods).includes(method)} onClick={() => void action("preview", prepare)}>{busy === "preview" && <Loader2 className="animate-spin" data-icon="inline-start" />}Validate and preview</Button>
+      {releaseNeeded && <div className="flex flex-wrap items-center justify-end gap-3 self-end text-sm" data-testid="release-before-production"><span className="text-muted-foreground">{`${environment} takes released versions only: release v${selectedLabel} first.`}</span><Button variant="outline" onClick={() => void action("release", release)}>{busy === "release" && <Loader2 className="animate-spin" data-icon="inline-start" />}{`Release v${selectedLabel?.replace(/_snapshot$/, "")}`}</Button></div>}
+      <Button className="self-end" disabled={releaseNeeded || !workflow || !selectedAvailable || !connections.some((c) => c.id === connectionId) || !data.environments.includes(environment) || !deploymentMethodsFor(format, data.targetMethods).includes(method)} onClick={() => void action("preview", prepare)}>{busy === "preview" && <Loader2 className="animate-spin" data-icon="inline-start" />}Validate and preview</Button>
     </fieldset>
       <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !busy) setPreview(null); }}>
         {preview && <DialogContent className="sm:max-w-5xl max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" data-testid="deployment-preview">
@@ -227,6 +237,7 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
           </DialogFooter>
         </DialogContent>}
       </Dialog>
+      {confirmDialog}
       <section className="flex min-w-0 flex-col gap-3" aria-label="Delivery history"><h3 className="text-sm font-semibold">Delivery history</h3>
         {!runs.length && <p className="text-sm text-muted-foreground">No delivery runs yet. Select a product workflow, validate it, then execute the preview.</p>}
         <div className="flex flex-col gap-2">{runs.map((run) => <div key={run.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border p-3" data-testid="deployment-run">
@@ -248,8 +259,6 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
  * Code generation is on by default for an event's Git PR: a workflow that names no generators starts with every tenant-enabled,
  * installed generator selected (tenant defaults apply); the deployer can untick any of them for this PR.
  */
-/** Payload formats a Git delivery of an event accepts (the published version's, not the draft's). */
-const gitEventPayload = (label: string) => label.startsWith("Avro") || label === "JSON Schema 2020-12";
 /**
  * What an event deployment sends: the selected PUBLISHED version, with the payload format it was published with, and a warning when the
  * draft has changes no version carries (a representation changed since is not delivered until a new version is published).
@@ -259,7 +268,8 @@ function EventVersionNotice({ data, version }: { data: DeploymentWorkspace; vers
   const label = asyncapi?.versionLabels?.[version];
   const payload = asyncapi?.payloadLabels?.[version];
   if (!label && !data.unpublishedChanges) return null;
-  const gitReady = !payload || payload.split(", ").every(gitEventPayload);
+  // Payload formats a Git delivery of an event accepts (the published version's, not the draft's).
+  const gitReady = (asyncapi?.payloadKinds?.[version] ?? []).every((kind) => GIT_PAYLOAD_KINDS.has(kind));
   return <div className="flex min-w-0 flex-col gap-1 text-sm" data-testid="event-version-notice">
     {label && payload && <p className="text-muted-foreground">v{label} was published with <span className="font-medium text-foreground">{payload}</span> payloads.{!gitReady && " Git delivery needs Avro or JSON Schema 2020-12."}</p>}
     {data.unpublishedChanges && <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">This event has unpublished changes. Deployment delivers published versions only: publish a new version to deliver them.</p>}
@@ -304,9 +314,9 @@ function BaseBranch({ environment, target, override, onOverride }: { environment
   </div>;
 }
 
-function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean; engine?: string }[] | undefined, payloadLabel?: string): WorkflowSettings {
+function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean; engine?: string }[] | undefined, payloadKinds?: readonly PayloadKind[]): WorkflowSettings {
   if (!generators || settings.codegen.length) return settings;
-  return { ...settings, codegen: defaultCodegenSelection(generators, payloadLabel) };
+  return { ...settings, codegen: defaultCodegenSelection(generators, payloadKinds) };
 }
 
 const PR_STATUS: Record<PullRequestState, { label: string; variant: "success" | "secondary" | "info" | "destructive"; Icon: typeof GitPullRequest }> = {

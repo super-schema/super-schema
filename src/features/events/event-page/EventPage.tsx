@@ -93,6 +93,14 @@ function EventPageBody({ data }: { data: EventPageData }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshPublishStatus();
   }, [refreshPublishStatus]);
+  // While a delivery is pending the header follows it: a queued or running delivery every few seconds, a PR (checked against the
+  // Git host, throttled on the server) less often.
+  const pendingStage = publishStatus?.pending?.stage;
+  useEffect(() => {
+    if (!pendingStage) return;
+    const timer = setInterval(() => { void refreshPublishStatus(); }, pendingStage === "pr" ? 30_000 : 4_000);
+    return () => clearInterval(timer);
+  }, [pendingStage, refreshPublishStatus]);
 
   const onSaved = useCallback(() => {
     toast.success("Draft saved");
@@ -161,12 +169,13 @@ function EventPageBody({ data }: { data: EventPageData }) {
     return result.success ? { success: true as const, data: eventPublishPreview(result.data) } : result;
   }
   async function publishDraft(input: PublishInput) {
-    const result = await publishAndDeployEventAction(event.id, productId, { ...input, title: deliveryTitle.trim() || undefined, ...(publishStatus?.pending ? { pullRequest: prChoice } : {}) });
+    const result = await publishAndDeployEventAction(event.id, productId, { ...input, title: deliveryTitle.trim() || undefined, ...(publishStatus?.pending?.stage === "pr" ? { pullRequest: prChoice } : {}) });
     if (!result.success) return result;
     afterPublish(result.data.deliveryError);
     return { success: true as const, data: { label: result.data.version?.label ?? publishStatus?.nextLabel ?? "" } };
   }
   function afterPublish(deliveryError: string | null) {
+    setDeliveryTitle(""); // a title is for one PR; the next publish starts from the generated one
     if (deliveryError) toast.error(`The version was created, but delivery was refused: ${deliveryError}`);
     else if (publishStatus?.workflow) toast.message(`Delivering to ${publishStatus.workflow.environment}`);
     void refreshPublishStatus();
@@ -368,7 +377,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
             loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish"
             deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
             deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
-            pullRequestChoice={publishStatus?.pending ? { prNumber: publishStatus.pending.prNumber, prUrl: publishStatus.pending.prUrl, value: prChoice, onChange: setPrChoice } : undefined}
+            pullRequestChoice={publishStatus?.pending?.stage === "pr" ? { prNumber: publishStatus.pending.prNumber, prUrl: publishStatus.pending.prUrl, value: prChoice, onChange: setPrChoice } : undefined}
             trigger={(open) => publishStatus ? (
               <PublishSplitButton
                 state={buttonState} status={publishStatus} testId="event-publish" busy={redelivering}

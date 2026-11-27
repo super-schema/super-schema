@@ -4,6 +4,7 @@ import type { TargetMethodMappings } from "./target-methods";
 import { branch as gitBranch } from "@/lib/gitops/contracts";
 import { CodegenSelectionSchema } from "@/lib/codegen/settings";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";
+import type { PayloadKind } from "@/lib/event-specs/schema-format";
 
 export const METHODS = ["git", "http", "registry"] as const;
 export type DeploymentMethod = typeof METHODS[number];
@@ -121,8 +122,6 @@ export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ descript
 // Only deployment variables may override a centrally defined workflow.
 export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
 export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional(),
-  /** Promoting an event snapshot to a production environment: release it first (production takes releases only), then deliver the release. */
-  releaseFirst: z.boolean().optional(),
   /** Publishing while an earlier delivery's PR is open: add a commit to that PR, or open a new one (the earlier run is no longer waited on). */
   pullRequest: z.object({ mode: z.enum(["append", "new"]), runId: identifier }).strict().optional() }).strict();
 export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
@@ -160,7 +159,10 @@ export interface PreparedPlan {
   pullRequest?: { number: number; headSha: string };
   /** The open-PR run this delivery replaces (a commit on its PR, or a new PR the publisher chose instead): no longer waited on once this succeeds. */
   supersedesRunId?: string;
-  fileChanges?: { path: string; status: "added" | "modified" | "unchanged"; before?: string }[];
+  /** Set when code generation failed: the plan carries the contract without generated code, and the review shows why. */
+  codegenSkipped?: string;
+  /** Every planned file against the base commit, plus `deleted` entries: files a replaced event snapshot folder no longer has. */
+  fileChanges?: { path: string; status: "added" | "modified" | "unchanged" | "deleted"; before?: string }[];
   validation: string[];
   requestHash?: string;
 }
@@ -205,8 +207,11 @@ export interface DeploymentWorkspace {
   legacyGit?: { id: string; name: string }[];
   legacyMarkers?: { format: string; version: number; deployedAt?: string }[];
   connections: ConnectionView[]; workflows: WorkflowView[]; runs: RunView[];
-  /** `payloadLabels` (events): the payload format each version was published with, by version ("Avro", "JSON Schema draft-07"). */
-  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string>; payloadLabels?: Record<string, string> }[]; canConfigure: boolean; canRun: boolean;
+  /**
+   * `payloadLabels` (events): the payload format each version was published with, by version ("Avro 1.12.2", "JSON Schema draft-07"),
+   * to show; `payloadKinds`: the same as format kinds, to decide with.
+   */
+  formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string>; payloadLabels?: Record<string, string>; payloadKinds?: Record<string, PayloadKind[]> }[]; canConfigure: boolean; canRun: boolean;
   /** Entities only: the label of each entity version ("1.0.0", "1.1.0_snapshot") by its sequence, the number `sourceVersions` holds. */
   entityVersionLabels?: Record<string, string>;
   environments: string[];
@@ -221,7 +226,8 @@ export interface DeploymentWorkspace {
   unpublishedChanges?: boolean;
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */
   gitDestinations?: Record<string, Record<string, GitDestinationView>>;
-  recorded: { target: string; environment: string; version: number; sourceVersion: number | null }[];
+  /** `source` (events): `RUN` rows were written by a delivery and only another delivery changes them; `MANUAL` rows can be removed. */
+  recorded: { target: string; environment: string; version: number; sourceVersion: number | null; source?: "RUN" | "MANUAL" }[];
 }
 export interface GitDestinationView {
   url: string; branch: string; gitRoot?: string;

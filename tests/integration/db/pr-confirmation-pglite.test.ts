@@ -103,6 +103,27 @@ describe("deliveries record the version on the environment", () => {
     expect(await confirmPullRequest(run.id)).toBe(false);
   });
 
+  it("still records an abandoned PR (Stop waiting) when it merges later", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 46 });
+    const run = await deliver("git");
+    await h.db.deploymentRun.update({ where: { id: run.id }, data: { prState: "abandoned" } });
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    expect(await confirmPullRequests()).toBe(1);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
+    expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
+  });
+
+  it("does not let a late merge replace a newer delivery's record", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 47 });
+    const run = await deliver("git");
+    await h.db.deploymentRun.update({ where: { id: run.id }, data: { prState: "abandoned" } });
+    const newer = await h.db.environmentDeployment.create({ data: { tenantId: "tenant", entityId: "root", entityVersionId, environment: "development", source: "MANUAL", recordedBy: "actor", recordedAt: new Date(Date.now() + 1000) } });
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    await confirmPullRequests();
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
+    expect((await h.db.environmentDeployment.findMany()).map((r) => r.id)).toEqual([newer.id]);
+  });
+
   it("marks a closed PR closed and records nothing", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 43 });
     const run = await deliver("git");

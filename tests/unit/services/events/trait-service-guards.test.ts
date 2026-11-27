@@ -74,6 +74,8 @@ describe("trait service never throws on untrusted input", () => {
       { ...TRAIT, headers: "e1" }, { ...TRAIT, headers: [] }, { ...TRAIT, headers: {} }, { ...TRAIT, headers: { entityId: 5 } },
       { ...TRAIT, headers: { entityId: "" } }, { ...TRAIT, headers: { entityId: "e1", entityVersionId: 3 } },
       { ...TRAIT, headers: { entityId: "e1", entityVersionId: "" } },
+      // What the event document parser reports for a trait spec (the trait page marks the same field).
+      { ...TRAIT, spec: { correlationId: { description: "no location" } } },
     ];
     for (const input of bads) {
       const r = await createTrait(target, input as never, ctx);

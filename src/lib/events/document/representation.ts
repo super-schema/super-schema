@@ -78,7 +78,8 @@ const protocolLabel = (protocol: string): string => PROTOCOL_LABELS[protocol.toL
 
 /**
  * The JSON Schema dialect an entity's payload is rendered in (`artifact-renderer.ts` emits every entity's JSON Schema as 2020-12). A message
- * whose channel names no dialect follows it, so its payload is the entity's schema as published, not a down-conversion.
+ * whose channel names no dialect follows it, so its payload is the entity's schema as published, not a down-conversion. A literal, as
+ * `JsonSchemaDialect` is a union; `spec-versions.test.ts` ties it to the registry's JSON Schema version.
  */
 export const ENTITY_JSON_SCHEMA_DIALECT: JsonSchemaDialect = "2020-12";
 

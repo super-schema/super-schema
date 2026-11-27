@@ -87,8 +87,17 @@ describe("buildEventInputs", () => {
       /Trait Routing, header priority: CloudEvents extensions are strings/],
     ["clashing segments", doc({ OrderPlaced: { name: "OrderPlaced", payload: { schemaFormat: AVRO, schema: avro("A") } }, "Order-Placed": { name: "Order-Placed", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
       spec([message("OrderPlaced", [{ format: "avro", schema: avro("A") }]), message("Order-Placed", [{ format: "avro", schema: avro("B") }])]), /same file name segment "order-placed"/],
+    ["a message key with no kebab-case form among several", doc({ _: { name: "_", payload: { schemaFormat: AVRO, schema: avro("A") } }, B: { name: "B", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
+      spec([message("_", [{ format: "avro", schema: avro("A") }]), message("B", [{ format: "avro", schema: avro("B") }])]), /Message key "_" needs a kebab-case name/],
   ])("refuses %s", (_, yaml, resolved, error) => {
     expect(() => buildEventInputs({ event: "e", yaml, resolved, entities: {} })).toThrow(error);
+  });
+
+  it("accepts a single message whose key has no kebab-case form: its key names no file", () => {
+    const yaml = doc({ _: { name: "_", payload: { schemaFormat: AVRO, schema: avro("A") } } });
+    const resolved = spec([message("_", [{ format: "avro", schema: avro("A") }])]);
+    expect(gitDeliveryIssues(parse(yaml), resolved)).toEqual([]);
+    expect(buildEventInputs({ event: "e", yaml, resolved, entities: {} }).files.map((f) => f.path)).toContain("e.schema.avsc");
   });
 
   describe("headerExtensions with header sources", () => {

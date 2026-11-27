@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { requestExternal, WebhookTargetError } from "@/lib/webhook-transport";
 import { DELIVERY_LIMITS, gitManifestPath, validateFiles } from "./artifact";
 import { eventFileName, mergeLevelFile, renderSchemaLayout, type LevelFileKind } from "@/lib/repository-layout";
-import { codegenTotals, generateCodeFiles } from "@/lib/codegen/plan";
+import { CODEGEN_DIR, CODEGEN_MANIFEST, codegenTotals, generateCodeFiles } from "@/lib/codegen/plan";
 import type { GeneratorRunner } from "@/lib/codegen/runner";
 import type { ResolvedCodegen } from "@/lib/codegen/settings";
 import { branchDate, deliveryBranchName } from "./git-branch";
@@ -44,6 +44,7 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       plan.branch = await availableBranch(client, { schema: input.bundle.entity.schema, contractVersion: plan.settings.contractVersion, date: branchDate() });
     }
     const existing = await client.tree(plan.baseSha);
+    let stale: string[] = [];
     // Event Schema Central catalogs live under `schemas/`; its gates validate the same layout-rendered files.
     if (input.settings.eventContract && (input.config.gitRoot ?? "schemas") !== "schemas") throw new DeliveryError("Event Schema Central validation requires the repository root schemas/");
     {
@@ -53,11 +54,20 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       plan.validation.push(...layout.notes);
       const root = layout.versionRoot;
       // Generated code joins the same file set before the immutability, collision and diff checks below.
+      // Generated code is an extra: when it fails (a generator error, a timeout, a limit, a missing package), the PR still carries the
+      // contract, without generated code, and the review says why. Code can be generated afterwards.
       if (input.codegen?.selection.length && input.bundle.subjectKind === "event") {
-        const generated = await generateCodeFiles({ bundle: input.bundle, root, selection: input.codegen.selection, runner: input.codegen.runner, sourceDateEpoch: input.codegen.sourceDateEpoch });
-        validateFiles(generated.files, codegenTotals());
-        plan.files = [...plan.files, ...generated.files];
-        plan.validation.push(...generated.validation);
+        try {
+          const generated = await generateCodeFiles({ bundle: input.bundle, root, selection: input.codegen.selection, runner: input.codegen.runner, sourceDateEpoch: input.codegen.sourceDateEpoch });
+          validateFiles(generated.files, codegenTotals());
+          plan.files = [...plan.files, ...generated.files];
+          plan.validation.push(...generated.validation);
+        } catch (e) {
+          const reason = e instanceof DeliveryError ? e.message : "an unexpected generator error";
+          if (!(e instanceof DeliveryError)) console.error("[codegen] generation failed", e);
+          plan.codegenSkipped = `Code generation failed (${reason}); this PR carries the contract without generated code`;
+          plan.validation.push(plan.codegenSkipped);
+        }
       }
       const blobs = new Set(existing.filter((f) => f.type === "blob").map((f) => f.path));
       // A destination version is immutable per target format: once this format's marker exists there (an entity format's manifest,
@@ -66,9 +76,22 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       const versionFiles = plan.files.filter((f) => f.path.startsWith(`${root}/`));
       const versionPaths = new Set(versionFiles.map((f) => f.path));
       const marker = input.bundle.subjectKind === "event" ? `${root}/${eventFileName(input.bundle.entity.schema)}` : gitManifestPath(root, input.bundle.format);
-      if (blobs.has(marker)) {
-        const current = await client.readFiles(plan.baseSha, (p) => versionPaths.has(p));
-        if (current.length !== versionFiles.length || current.some((f) => !versionFiles.some((planned) => planned.path === f.path && planned.content === f.content))) throw new DeliveryError("This destination version already contains different artifacts; choose a new contract version");
+      // An event snapshot changes in place until it is released, so its folder is replaced: files it no longer has are deleted.
+      // (An entity version folder can hold several target formats, so it stays immutable.)
+      const replaceable = input.bundle.subjectKind === "event" && plan.settings.contractVersion.endsWith("_snapshot");
+      if (blobs.has(marker) && replaceable) {
+        stale = [...blobs].filter((p) => p.startsWith(`${root}/`) && !versionPaths.has(p)).sort();
+        plan.validation.push(`Replaces snapshot ${plan.settings.contractVersion}${stale.length ? `; removes ${stale.length} ${stale.length === 1 ? "file" : "files"} it no longer has` : ""}`);
+      } else if (blobs.has(marker)) {
+        const current = new Map((await client.readFiles(plan.baseSha, (p) => versionPaths.has(p))).map((f) => [f.path, f.content]));
+        const differing = versionFiles.filter((f) => current.get(f.path) !== f.content).map((f) => f.path);
+        if (differing.length) {
+          // Generated code (and its manifest) differing alone means another generator selection or version, not another contract.
+          const codegenOnly = differing.every((p) => p.endsWith(`/${CODEGEN_MANIFEST}`) || (p.startsWith(`${root}/${CODEGEN_DIR}/`) && !p.startsWith(`${root}/${CODEGEN_DIR}/asyncapi/`)));
+          throw new DeliveryError(codegenOnly
+            ? `Version ${plan.settings.contractVersion} is already in the repository with other generated code (different generators, options or generator versions); select the same code generators, or choose a new contract version`
+            : "This destination version already contains different artifacts; choose a new contract version");
+        }
       } else if (versionFiles.some((f) => blobs.has(f.path)) && !blobs.has(`${root}/.superschema/${input.bundle.format}.reference.json`)) {
         // A contract a referencing schema wrote on this schema's behalf (marker, no manifest) is superseded by its own deployment.
         // No manifest for this format, yet a planned file exists: e.g. bigquery and postgresql both write `<schema>.sql`.
@@ -123,10 +146,11 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
     const existingPaths = new Set(existing.filter((file) => file.type === "blob" && plannedPaths.has(file.path)).map((file) => file.path));
     const baseline = existingPaths.size ? await client.readFiles(plan.baseSha, (path) => existingPaths.has(path)) : [];
     const baselineByPath = new Map(baseline.map((old) => [old.path, old.content]));
-    plan.fileChanges = plan.files.map((file) => {
+    const changes: NonNullable<PreparedPlan["fileChanges"]> = plan.files.map((file) => {
       const before = baselineByPath.get(file.path);
-      return { path: file.path, status: before === undefined ? "added" : before === file.content ? "unchanged" : "modified", ...(before === undefined ? {} : { before }) };
+      return { path: file.path, status: before === undefined ? "added" as const : before === file.content ? "unchanged" as const : "modified" as const, ...(before === undefined ? {} : { before }) };
     });
+    plan.fileChanges = [...changes, ...stale.map((path) => ({ path, status: "deleted" as const }))];
     plan.validation.push("Remote base commit pinned; no repository writes performed during preview");
   } else if (input.method === "registry") plan.validation.push(...await new RegistryClient(input.config.url, credentials).preview(input.bundle, input.settings));
   else {
@@ -143,15 +167,17 @@ export async function deliverPrepared(id: string, method: DeploymentMethod, plan
     if (!plan.baseSha || !plan.branch || !plan.files) throw new DeliveryError("The Git preview is incomplete");
     if (plan.fileChanges?.every((file) => file.status === "unchanged")) throw new DeliveryError("The preview contains no file changes");
     const client = new GitHubClient(plan.connectionConfig.url, credentials);
+    // A replaced event snapshot folder: files the new snapshot no longer has are deleted in the same commit.
+    const deletions = plan.fileChanges?.filter((file) => file.status === "deleted").map((file) => file.path) ?? [];
     const message = {
       title: plan.settings.title || generatedGitPrTitle({ schema: plan.bundle.subjectKind === "event" ? plan.bundle.entity.name : plan.bundle.entity.schema, format: plan.bundle.format, version: plan.bundle.versionLabel ?? plan.bundle.version, environment: plan.environment, contractVersion: plan.settings.contractVersion }),
       body: `Schema artifact ${plan.bundle.format} v${plan.bundle.versionLabel ?? plan.bundle.version}\n\nContract version: ${plan.settings.contractVersion}\n\nContent hash: ${plan.bundle.contentHash}\n\nEnvironment: ${plan.environment}\n\nValidation:\n${plan.validation.map((v) => `- ${v}`).join("\n")}\n\nSuper Schema run: ${id}`,
       marker: `SuperSchema-Delivery: ${id} ${plan.bundle.contentHash}`,
     };
     if (plan.pullRequest) {
-      return client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, ...message });
+      return client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, deletions, ...message });
     }
-    return client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, ...message });
+    return client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, deletions, ...message });
   }
   if (method === "registry") return new RegistryClient(plan.connectionConfig.url, credentials).deliver(plan.bundle, plan.settings);
   const body = JSON.stringify({ payloadVersion: "1", event: "schema.deployment.requested", runId: id, idempotencyKey, ...(plan.bundle.subjectKind === "event" ? { subjectKind: "event", eventContract: plan.bundle.entity } : { entity: plan.bundle.entity }), environment: plan.environment,

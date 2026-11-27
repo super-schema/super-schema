@@ -108,10 +108,12 @@ export class GitHubClient {
   /**
    * Adds one commit to an open PR's branch: the delivered files on the merge base's tree (files of an earlier delivery the new one no longer
    * has are dropped), parented on the head the preview saw. A head that moved since is refused rather than overwritten; a head that already
-   * is this run's commit (a retry) is returned as it is. The PR's title and body follow the new delivery.
+   * is this run's commit (a retry) is returned as it is. The PR's title and body follow the new delivery. `deletions`: merge-base files the
+   * change removes (a replaced event snapshot folder's files it no longer has), deleted in the same commit.
    */
-  async appendToPullRequest(input: { prNumber: number; branch: string; baseBranch: string; mergeBase: string; expectedHead: string; files: ArtifactFile[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
+  async appendToPullRequest(input: { prNumber: number; branch: string; baseBranch: string; mergeBase: string; expectedHead: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
     validateFiles(input.files);
+    const deletions = input.deletions ?? [];
     const ref = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(input.branch)}`, undefined, true);
     if (!ref) throw new DeliveryError(`The branch of PR #${input.prNumber} was deleted; open a new PR instead`);
     let commitSha = ref.object.sha;
@@ -120,7 +122,7 @@ export class GitHubClient {
       if (commitSha !== input.expectedHead) throw new DeliveryError(`PR #${input.prNumber} changed since the preview; publish again`);
       const base = await this.request<{ tree: { sha: string } }>("GET", `/git/commits/${input.mergeBase}`);
       if (!base) throw new DeliveryError("The pull request's merge base was not found");
-      const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })) });
+      const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: [...input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })), ...deletions.map((path) => ({ path, mode: "100644", type: "blob", sha: null }))] });
       if (!tree?.sha) throw new DeliveryError("GitHub did not return a tree");
       if (tree.sha === head?.tree.sha) throw new DeliveryError(`PR #${input.prNumber} already has exactly these files`);
       const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}`, tree: tree.sha, parents: [commitSha] });
@@ -133,8 +135,10 @@ export class GitHubClient {
     if (!pr?.number || !pr.html_url) throw new DeliveryError("GitHub did not return the pull request", false, true);
     return { outcome: "pr-updated", url: pr.html_url, prNumber: pr.number, branch: input.branch, commitSha, state: pullRequestState(pr) };
   }
-  async deliver(input: { baseBranch: string; baseSha: string; branch: string; files: ArtifactFile[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
+  /** `deletions`: base-commit files the change removes (a replaced event snapshot folder's files it no longer has). */
+  async deliver(input: { baseBranch: string; baseSha: string; branch: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
     validateFiles(input.files);
+    const deletions = input.deletions ?? [];
     const branchPath = `/git/ref/heads/${encodeURIComponent(input.branch)}`;
     const existing = await this.request<{ object: { sha: string } }>("GET", branchPath, undefined, true);
     let commitSha: string;
@@ -145,13 +149,14 @@ export class GitHubClient {
       // A marker alone is insufficient after a user edits the branch. Verify every intended file.
       const tree = await this.tree(existing.object.sha);
       const baseTree = await this.tree(input.baseSha);
-      const intended = new Set(input.files.map((f) => f.path));
+      const intended = new Set([...input.files.map((f) => f.path), ...deletions]);
       const originals = new Map(baseTree.filter((e) => e.type !== "tree").map((e) => [e.path, e]));
       const remaining = tree.filter((e) => e.type !== "tree" && !intended.has(e.path));
       if (remaining.length !== [...originals.keys()].filter((p) => !intended.has(p)).length || remaining.some((e) => {
         const original = originals.get(e.path);
         return !original || original.sha !== e.sha || original.mode !== e.mode || original.type !== e.type;
       })) throw new DeliveryError("The delivery branch contains unrelated changes; review a new preview");
+      if (deletions.some((path) => tree.some((e) => e.path === path))) throw new DeliveryError("The delivery branch changed; review a new preview");
       for (const file of input.files) {
         const entry = tree.find((e) => e.path === file.path && e.type === "blob" && e.mode === "100644");
         if (!entry || await this.blob(entry.sha) !== file.content) throw new DeliveryError("The delivery branch changed; review a new preview");
@@ -161,7 +166,7 @@ export class GitHubClient {
       if (await this.base(input.baseBranch) !== input.baseSha) throw new DeliveryError("The base branch changed; create a new validated preview");
       const base = await this.request<{ tree: { sha: string } }>("GET", `/git/commits/${input.baseSha}`);
       if (!base) throw new DeliveryError("Base commit not found");
-      const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })) });
+      const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: [...input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })), ...deletions.map((path) => ({ path, mode: "100644", type: "blob", sha: null }))] });
       const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}`, tree: tree?.sha, parents: [input.baseSha] });
       if (!commit?.sha) throw new DeliveryError("GitHub did not return a commit");
       commitSha = commit.sha;

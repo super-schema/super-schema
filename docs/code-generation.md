@@ -17,11 +17,15 @@ published contract. Consumers then get schema and code together, reviewed togeth
 5. The review modal lists **every** file in the PR: schema files first, then one collapsible group per generator, with a
    path filter and a **Changed only** toggle. Nothing is written until you confirm.
 
-If any generator fails, times out or exceeds a limit, the whole preview fails and names it. A PR never ships partial
-generated code. The server re-checks that every generator is still enabled when the delivery is queued and when it executes.
+Generated code is an extra, never a gate. If any generator fails, times out or exceeds a limit (or a generator package is missing),
+the preview still succeeds without generated code: the review shows a warning naming the cause, and you can create the PR with the
+contract alone (Publish does the same, and the PR's validation notes say why). A PR never ships partial generated code. Code can be
+generated afterwards. The server re-checks that every generator is still enabled when the delivery is queued and when it executes.
 
-Generated files follow the same immutability rule as schema files: once a contract version exists in the repository, only an
-identical file set can be delivered there again. Choose a new contract version to change generators or options.
+Generated files follow the same immutability rule as schema files: once a released contract version exists in the repository,
+only an identical file set can be delivered there again. Choose a new contract version to change generators or options. An
+event snapshot (`<version>_snapshot`) is the exception: it changes until it is released, so a delivery replaces its folder,
+deleting files the new snapshot no longer has (the review lists them).
 
 ## Options: where each setting lives
 
@@ -61,7 +65,7 @@ Limits today:
 
 | Id | Engine | Language | Notes |
 |----|--------|----------|-------|
-| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, steps into one folder: payload models, then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). JSON Schema payloads become POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type). Avro payloads become Avro `SpecificRecord` classes from the official Avro compiler (`avro-schema-compiler`, Avro 1.12), in each record's **Avro namespace** (a deserializer maps the writer schema's full name to a class, so the package table does not apply), with `String` strings and `BigDecimal` decimals; each named type is compiled once even when several messages embed it, and one name defined two ways (two versions of one entity) is refused. Protobuf payloads get no Java. Verified. ZenWave is an implementation detail and is not named in the UI. |
+| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, steps into one folder: payload models, then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). JSON Schema payloads become POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type). Avro payloads become Avro `SpecificRecord` classes from the official Avro compiler (`avro-schema-compiler`, Avro 1.12), in its entity's **Java package**: event payloads are published with each entity's Java package as the Avro namespace of its records (the same package table as JSON Schema payloads: an override, else the tenant's pattern; nested types follow their entity), so the published full name, the registry's schema and the class agree. The former level namespace (e.g. `Acme.Payments.Checkout`) stays on each record as an alias, so a version published before stays compatible. A package change reaches Avro when a new version is published, with `String` strings and `BigDecimal` decimals; each named type is compiled once even when several messages embed it, and one name defined two ways (two versions of one entity) is refused. Protobuf payloads get no Java. Verified. ZenWave is an implementation detail and is not named in the UI. |
 | `asyncapi-nodejs`, `asyncapi-nodejs-ws` | AsyncAPI template | Node.js | Official templates. |
 | `asyncapi-java-spring`, `asyncapi-java-spring-cloud-stream` | AsyncAPI template | Java | Official templates. |
 | `asyncapi-python-paho` | AsyncAPI template | Python | MQTT (Paho). |

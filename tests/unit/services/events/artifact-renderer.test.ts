@@ -94,6 +94,26 @@ describe("artifact renderer", () => {
     expect(source.indexOf("model Order")).toBeLessThan(source.indexOf("model Address"));
   });
 
+  it("puts each entity's Avro records in its Java package, keeping the level namespace as an alias", async () => {
+    const emitFiles = vi.fn<EmitFiles>(async () => ({
+      success: true,
+      data: [{ relativePath: "Order.avsc.json", content: JSON.stringify({ type: "record", name: "Order", namespace: "Acme.Payments.Checkout", fields: [
+        { name: "home", type: { type: "record", name: "Address", fields: [] } },
+        { name: "status", type: { type: "enum", name: "Status", symbols: ["A"] } },
+      ] }) }],
+    }));
+    const javaPackages = vi.fn(async (_tenant: string, ids: string[]) => new Map(ids.map((id) => [id, `com.acme.${id.toLowerCase()}`])));
+    const renderer = createArtifactRenderer({ db: fakeDb() as never, emitFiles, javaPackages });
+    const r = await renderer.render(order, "avro");
+    if (!r.success) throw new Error(r.error.message);
+    const schema = r.data.artifact.schema as { name: string; namespace: string; aliases: string[]; fields: Array<{ type: { namespace: string; aliases: string[] } }> };
+    const [orderEntity, addressEntity] = javaPackages.mock.calls[0][1];
+    expect(schema).toMatchObject({ name: "Order", namespace: `com.acme.${orderEntity.toLowerCase()}`, aliases: ["Acme.Payments.Checkout.Order"] });
+    expect(schema.fields[0].type).toMatchObject({ namespace: `com.acme.${addressEntity.toLowerCase()}`, aliases: ["Acme.Payments.Checkout.Address"] });
+    // A nested type that is not an entity follows its entity.
+    expect(schema.fields[1].type).toMatchObject({ namespace: `com.acme.${orderEntity.toLowerCase()}` });
+  });
+
   it("also finds the root's file when the emitter qualified every file name by namespace (closure emission's `qualified-file-names`)", async () => {
     const qualified = (names: string[]): EmitFiles => async () => ({
       success: true,

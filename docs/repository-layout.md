@@ -71,19 +71,22 @@ Code: `src/lib/repository-layout/`.
 
 Each level file holds the contract settings set in Super Schema at that level; lower levels override higher ones. A level
 file is **created only when it carries configuration** (the keys in the last column). Without any, every value is the
-default and the file is left out: the display name comes from the directory slug, nothing is inherited, and Event Schema
-Central treats a committed `generated/asyncapi/<event>.event.yaml` as authored. A name and description on their own never create a
-file. A file the repository already has is kept in sync: the PR merges into it (keys Super Schema manages are replaced,
-every other key — hand edits, other tools — is kept), and an unchanged file is left out of the PR.
+default and the file is left out: the display name comes from the directory slug and nothing is inherited. Event Schema
+Central treats a committed `generated/asyncapi/<event>.event.yaml` as authored when the event has no `<event>.yaml`, or one
+with `kind: Event` (which Super Schema always writes), so `asyncapi.source` is never needed. A name and description on their own never create a
+file. A file the repository already has is kept in sync: the PR merges into it (a key Super Schema manages is replaced when
+Super Schema sets it and otherwise left as it is, except `codegen`, which only Super Schema writes and which goes once no
+override is left; every other key — hand edits, other tools — is kept), and an unchanged file is left out of the PR.
 
 | File | Keys Super Schema manages | Configuration (creates the file) |
 |---|---|---|
 | `<tenant>.tenant.yaml` | `name`, `description` | none: never created, only kept in sync |
 | `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` | `policyTemplate` |
 | `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` | `owners`, `tier` |
-| `<schema>/<schema>.yaml` | `codegen.packages` | `codegen.packages` |
+| `<schema>/<schema>.yaml` | `codegen.packages` | `codegen.packages`; for an entity always (`kind: Entity`) |
 
-A contract written for a referenced entity gets no `<schema>.yaml` either.
+An entity's `<schema>.yaml`, and one for each referenced entity's contract, is always written with `kind: Entity`: Event Schema
+Central reads a schema directory without one as a topic. A referenced entity's existing file is left as it is.
 
 Code generation is not a level setting: an event's Git PR selects every tenant-enabled, installed generator by default (the
 deployer can untick any for that PR; Publish, which does not ask, always uses the default), and the choice is recorded in the

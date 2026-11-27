@@ -57,7 +57,7 @@ describe("resolveDefaultWorkflow", () => {
     await workflow({ name: "Product avro", productId: "product", isDefault: true, targets: ["avro"] });
     expect(await resolveDefaultWorkflow(h.db, event)).toBeNull();
     const tenant = await workflow({ name: "Tenant", isDefault: true });
-    expect(await resolveDefaultWorkflow(h.db, event)).toMatchObject({ id: tenant.id, source: "tenant" });
+    expect(await resolveDefaultWorkflow(h.db, event)).toMatchObject({ id: tenant.id, source: "tenant", skippedProductDefault: "Product avro" });
   });
 
   it("returns null when neither exists", async () => {

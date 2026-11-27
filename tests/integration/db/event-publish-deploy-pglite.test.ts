@@ -16,7 +16,9 @@ import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
 import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
 import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
 import { previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
-import { recordEventDeployment } from "@/services/events/event-deployment-records.service";
+import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
+import { promoteEvent } from "@/services/events/event-publish.service";
+import { getPublishStatus } from "@/services/publish-status.service";
 import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
 import { ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
@@ -143,9 +145,10 @@ describe("publishAndDeployEvent", () => {
     expect(second.run).toMatchObject({ status: "QUEUED" });
   });
 
-  it("returns PUBLISH_PENDING while the first delivery is still queued (a double click)", async () => {
+  it("returns PUBLISH_PENDING while the first delivery is still queued (a double click), and the header shows it as pending", async () => {
     const sc = await scope("http");
-    unwrap(await sc.publish());
+    const first = unwrap(await sc.publish());
+    expect((await getPublishStatus({ kind: "event", id: sc.event.id, productId: sc.product.id })).pending).toMatchObject({ runId: first.run!.id, stage: "queued", label: "1.0.0" });
     expect(codeOf(await sc.publish())).toBe("PUBLISH_PENDING");
     expect(await sc.versions()).toHaveLength(1);
     expect(await sc.runs()).toHaveLength(1);
@@ -177,36 +180,70 @@ describe("publishAndDeployEvent", () => {
     const first = unwrap(await sc.publish());
     await processDeploymentRun(first.run!.id);
     unwrap(await stopWaiting({ kind: "event", id: sc.event.id, productId: sc.product.id }, first.run!.id, ctx));
-    expect((await prisma().deploymentRun.findUniqueOrThrow({ where: { id: first.run!.id } })).prState).toBe("closed");
+    expect((await prisma().deploymentRun.findUniqueOrThrow({ where: { id: first.run!.id } })).prState).toBe("abandoned");
     const again = unwrap(await sc.publish());
     expect(again.version).toBeNull(); // nothing changed: the same version goes out again
     expect(again.run).toMatchObject({ artifactVersion: 1 });
   });
+
+  it("delivers an edited snapshot again even when its new delivery was refused, and the header no longer says up to date", async () => {
+    const sc = await scope("http");
+    holder.deliver.mockResolvedValue({ outcome: "delivered", httpStatus: 200 });
+    const first = unwrap(await sc.publish());
+    await processDeploymentRun(first.run!.id); // registry/API deliveries record the environment at once
+    await sc.edit("edited after delivery");
+    holder.prepare.mockRejectedValueOnce(new DeliveryError("refused"));
+    const edited = unwrap(await sc.publish());
+    expect(edited).toMatchObject({ run: null, deliveryError: "refused" });
+    expect(edited.version).toMatchObject({ label: "1.0.0_snapshot", sequence: 1 }); // rewritten in place
+    expect(await getPublishStatus({ kind: "event", id: sc.event.id, productId: sc.product.id })).toMatchObject({ hasChanges: false, latestOnFirst: false });
+    const again = unwrap(await sc.publish());
+    expect(again.run).toMatchObject({ artifactVersion: 1, status: "QUEUED" });
+  });
+
+  it("stopWaiting cancels a delivery still queued (no worker picked it up), and the next publish delivers again", async () => {
+    const sc = await scope("http");
+    const first = unwrap(await sc.publish());
+    unwrap(await stopWaiting({ kind: "event", id: sc.event.id, productId: sc.product.id }, first.run!.id, ctx));
+    expect(await prisma().deploymentRun.findUniqueOrThrow({ where: { id: first.run!.id } })).toMatchObject({ status: "FAILED", error: "Cancelled before delivery started" });
+    await processDeploymentRun(first.run!.id); // a late worker no longer claims it
+    expect(holder.deliver).not.toHaveBeenCalled();
+    const again = unwrap(await sc.publish());
+    expect(again.run).toMatchObject({ artifactVersion: 1, status: "QUEUED" });
+  });
 });
 
-describe("promotion to production releases; manual records skip the first environment", () => {
+describe("promotion to production takes releases; manual records skip the first environment", () => {
   async function productionWorkflow(productId: string) {
     const connection = await saveTenantDeploymentConnection(TENANT, { name: `Prod API ${++n}`, method: "http", config: { url: `https://prod.example/${n}`, supportsIdempotency: false }, credentials: { authType: "bearer", token: "secret-token" } }, ctx);
     return (await saveProductDeploymentWorkflow(productId, { name: `Prod ${n}`, connectionId: connection.id, supportedTargets: ["asyncapi"], environment: "production", settings: {} }, ctx)).id;
   }
 
-  it("releases the snapshot and delivers the release when promoted to production with releaseFirst", async () => {
-    const sc = await scope("http");
-    unwrap(await sc.publish());
-    const prod = await productionWorkflow(sc.product.id);
-    const subject = { kind: "event" as const, id: sc.event.id, productId: sc.product.id };
-    const { run } = await previewDeployment(subject, { workflowId: prod, format: "asyncapi", version: 1, environment: "production", releaseFirst: true, idempotencyKey: crypto.randomUUID() }, ctx);
-    expect(run.artifactVersionLabel).toBe("1.0.0");
-    expect((await sc.versions()).map((v) => v.stage)).toEqual(["RELEASED"]);
-  });
-
-  it("still refuses a snapshot to production without releaseFirst", async () => {
+  it("refuses a snapshot to production without releasing it: a preview never releases", async () => {
     const sc = await scope("http");
     unwrap(await sc.publish());
     const prod = await productionWorkflow(sc.product.id);
     await expect(previewDeployment({ kind: "event", id: sc.event.id, productId: sc.product.id }, { workflowId: prod, format: "asyncapi", version: 1, environment: "production", idempotencyKey: crypto.randomUUID() }, ctx))
       .rejects.toThrow(/v1\.0\.0_snapshot is a snapshot, and production is a production environment/);
     expect((await sc.versions()).map((v) => v.stage)).toEqual(["SNAPSHOT"]);
+  });
+
+  it("delivers the release to production once the snapshot is released", async () => {
+    const sc = await scope("http");
+    unwrap(await sc.publish());
+    unwrap(await promoteEvent(sc.event.id, sc.product.id, ctx));
+    const prod = await productionWorkflow(sc.product.id);
+    const { run } = await previewDeployment({ kind: "event", id: sc.event.id, productId: sc.product.id }, { workflowId: prod, format: "asyncapi", version: 1, environment: "production", idempotencyKey: crypto.randomUUID() }, ctx);
+    expect(run.artifactVersionLabel).toBe("1.0.0");
+  });
+
+  it("removes manual records only: a delivery's record stays", async () => {
+    const sc = await scope("http");
+    holder.deliver.mockResolvedValue({ outcome: "delivered", httpStatus: 200 });
+    const first = unwrap(await sc.publish());
+    await processDeploymentRun(first.run!.id);
+    await expect(removeEventDeploymentRecord(sc.event.id, sc.product.id, "development", ctx)).rejects.toThrow(/recorded by a delivery/);
+    expect(await prisma().environmentDeployment.count({ where: { eventSpecId: sc.event.id, environment: "development" } })).toBe(1);
   });
 
   it("refuses a manual record on the first environment, and accepts a later one", async () => {

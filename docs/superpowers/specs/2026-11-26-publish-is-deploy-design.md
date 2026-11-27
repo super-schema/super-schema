@@ -130,7 +130,9 @@ tenant's workflows. Delivery of a tenant-level entity uses the tenant layout the
 ### Promotion
 
 Promotion stays on the Deployments tab (deliver an existing version to the next environment). Promoting a snapshot to a
-production environment first runs the release (`promoteEntityVersion` / `promoteEvent`), then delivers the released version.
+production environment first runs the release (`promoteEntityVersion` / `promoteEvent`) as its own confirmed step in the panel,
+then delivers the released version. Preview never releases: the release rewrites the version's label and `info.version`, so a
+release at Execute would deliver files the preview did not show, and a release at Preview would outlive a cancelled preview.
 The Versions tab "Release" button is removed.
 
 ### Pins
@@ -187,8 +189,9 @@ AsyncAPI 3.0 · ● Unpublished changes                       dev has 1.0.0
   delivery); the version is published when that run is confirmed.
 - **Runs point at their version.** `DeploymentRun` gains `entityVersionId?` / `eventSpecVersionId?`; the record copies it.
 - **No second Publish while a PR is open** for the subject on its first environment: the button shows "Publishing 1.1.0" with a
-  link to the PR and a "Stop waiting" action. "Stop waiting" marks the run `prState = closed` (the PR itself is left for the user
-  to close; the menu says so). This also prevents the open snapshot from being updated in place under an open PR.
+  link to the PR and a "Stop waiting" action. "Stop waiting" marks the run `prState = abandoned` (the PR itself is left for the user
+  to close; the menu says so). An abandoned PR is still checked: a later merge is recorded unless a newer delivery reached the
+  environment first. A queued delivery (no worker picked it up) is pending too, and Stop waiting cancels it. This also prevents the open snapshot from being updated in place under an open PR.
 - **PR status is refreshed two ways:** by the worker (`scripts/deployment-worker.mjs` → `processDueDeployments`, bounded batch,
   oldest first), and on demand when the subject's page loads and a PR is open (as `refreshDeploymentReceipt` does today, with
   the viewer's credentials), so local setups without the worker still see merges. A failed check keeps the run open and the

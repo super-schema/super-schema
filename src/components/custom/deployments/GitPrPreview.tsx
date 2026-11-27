@@ -31,6 +31,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
   const change = plan.fileChanges?.find((file) => file.path === selected?.path);
   const diff = useMemo(() => selected && change ? fileDiff(change.before ?? "", selected.content) : null, [selected, change]);
   const count = plan.fileChanges?.filter((file) => file.status !== "unchanged").length;
+  const deleted = useMemo(() => plan.fileChanges?.filter((file) => file.status === "deleted").map((file) => file.path) ?? [], [plan.fileChanges]);
   const groups = useMemo(() => groupPlanFiles(files), [files]);
   const generated = groups.filter(isGeneratorGroup);
   const generatedCount = generated.reduce((n, g) => n + g.files.length, 0);
@@ -76,6 +77,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
     <div className="flex min-w-0 flex-col gap-2"><p className="break-words text-sm font-medium" data-testid="git-preview-title">{plan.settings.title}</p><p className="break-all text-sm text-muted-foreground">{plan.connectionConfig.url}</p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="outline">{plan.connectionConfig.baseBranch}</Badge><span>←</span><span className="break-all font-mono">{plan.branch}</span><span>Base {plan.baseSha?.slice(0, 12)}</span>{generated.length ? <span>{`${files.length} files${count !== undefined ? ` · ${count} changed` : ""} · schema ${files.length - generatedCount} · generated ${generatedCount} (${generated.length} ${generated.length === 1 ? "generator" : "generators"})`}</span> : <span>{files.length} files{count !== undefined ? ` · ${count} changed` : ""}</span>}</div>
     </div>
+    {plan.codegenSkipped && <p role="status" data-testid="git-codegen-skipped" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">{plan.codegenSkipped}. You can still create the PR.</p>}
     {!files.length ? <p role="alert" className="text-sm text-destructive">The Git preview has no prepared files. Validate the workflow again.</p> : <div className="grid min-w-0 overflow-hidden rounded-lg border border-border lg:grid-cols-[minmax(18rem,0.42fr)_minmax(0,1fr)]">
       <nav aria-label="Files in Git PR" className="flex min-w-0 flex-col gap-2 border-b border-border bg-muted/15 p-2 lg:border-r lg:border-b-0">
         {common && <p className="px-1 font-mono text-[11px] leading-snug text-muted-foreground" title="Common folder of every file in this PR" data-testid="git-tree-root"><PathText path={`${common}/`} /></p>}
@@ -99,6 +101,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
         </Tabs>
       </div>}
     </div>}
+    {!!deleted.length && <details data-testid="git-deleted-files" open={deleted.length <= 10}><summary className="cursor-pointer text-sm">{`Removed from the snapshot: ${deleted.length} ${deleted.length === 1 ? "file" : "files"}`}</summary><ul className="mt-2 flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">{deleted.map((p) => <li key={p} className="break-all"><PathText path={p} /></li>)}</ul></details>}
     {count === 0 && <p role="status" className="text-sm text-muted-foreground">No file changes against the selected base commit.</p>}
     <details><summary className="cursor-pointer text-sm text-muted-foreground">Validation details</summary><ul className="mt-2 list-inside list-disc text-xs text-muted-foreground">{plan.validation.map((entry) => <li key={entry}>{entry}</li>)}</ul></details>
   </div>;
@@ -121,7 +124,7 @@ function PathText({ path, emphasizeName = false }: { path: string; emphasizeName
   return <>{parts.map((part, i) => <span key={i} className={emphasizeName ? "text-muted-foreground" : undefined}>{part}/<wbr /></span>)}<span className={emphasizeName ? "font-semibold text-foreground" : undefined}>{name}</span></>;
 }
 
-function StatusIcon({ status }: { status?: "added" | "modified" | "unchanged" }) {
+function StatusIcon({ status }: { status?: NonNullable<PreparedPlan["fileChanges"]>[number]["status"] }) {
   if (status === "added") return <span className="ml-auto flex shrink-0 pl-1" title="Added"><SquarePlus className="size-3.5 text-success" aria-hidden="true" /><span className="sr-only">added</span></span>;
   if (status === "modified") return <span className="ml-auto flex shrink-0 pl-1" title="Modified"><SquareDot className="size-3.5 text-warning" aria-hidden="true" /><span className="sr-only">modified</span></span>;
   return null;

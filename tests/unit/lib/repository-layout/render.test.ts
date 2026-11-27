@@ -25,18 +25,23 @@ describe("renderSchemaLayout", () => {
       `${V}/.superschema/account.tsp`,
       `${V}/.superschema/avro.manifest.json`,
       `${V}/account.schema.avsc`,
-      // Only the product carries configuration (owners); tenant, domain and schema files would hold defaults only.
+      // An entity's schema file says `kind: Entity` (Event Schema Central reads a directory without one as a topic).
+      "schemas/acme/identity/accounts/account/account.yaml",
+      // Only the product carries configuration (owners); tenant and domain files would hold defaults only.
       "schemas/acme/identity/accounts/accounts.product.yaml",
       "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/address.tsp",
       "schemas/acme/identity/customer-profile/address/1.2.0/.superschema/avro.reference.json",
       "schemas/acme/identity/customer-profile/address/1.2.0/address.schema.avsc",
+      // So does a referenced entity's contract.
+      "schemas/acme/identity/customer-profile/address/address.yaml",
     ]);
+    expect(parse(out.files.find((f) => f.path.endsWith("address/address.yaml"))!.content)).toEqual({ version: "1.0.0", kind: "Entity" });
     const manifest = JSON.parse(out.files.find((f) => f.path.endsWith("avro.manifest.json"))!.content);
     expect(manifest).toMatchObject({ entityId: "acc", format: "avro", spec: { name: "Apache Avro", version: "1.12.2" }, payloadFile: "account.schema.avsc", references: [{ path: "schemas/acme/identity/customer-profile/address/1.2.0", version: "1.2.0" }] });
     expect(manifest.references[0].hash).toMatch(/^sha256:/);
     expect(parse(out.files.find((f) => f.path.endsWith("accounts.product.yaml"))!.content)).toEqual({ version: "1.0.0", kind: "Product", name: "Accounts", owners: { team: "accounts" } });
     // Every level file is still rendered, so a copy the repository already has is kept in sync.
-    expect(out.levelFiles.map((l) => [l.kind, l.required])).toEqual([["Tenant", false], ["Domain", false], ["Product", true], ["Entity", false]]);
+    expect(out.levelFiles.map((l) => [l.kind, l.required])).toEqual([["Tenant", false], ["Domain", false], ["Product", true], ["Entity", true]]);
     expect(out.references).toEqual([{ entityId: "addr", versionRoot: "schemas/acme/identity/customer-profile/address/1.2.0", payloadPath: "schemas/acme/identity/customer-profile/address/1.2.0/address.schema.avsc", paths: expect.any(Array) }]);
   });
   it("bundles a JSON Schema closure into one payload and gives the reference its own bundle", () => {

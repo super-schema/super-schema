@@ -6,7 +6,7 @@ import {
   loadEventSnapshot,
   resolveEventSnapshot,
 } from "@/services/events/event-snapshot";
-import { createArtifactRenderer } from "@/services/events/artifact-renderer";
+import { createArtifactRenderer, javaPackagesOn } from "@/services/events/artifact-renderer";
 import { replaceReferences } from "@/services/events/schema-references";
 import { emitResolved, withInternalKeys } from "@/services/events/event-emit.service";
 import { compareVersion, stableVersionId } from "./canonical";
@@ -19,7 +19,7 @@ export async function projectEventVersions(
   documents: CanonicalDocument[],
   fallbackUserId: string,
 ) {
-  const renderer = createArtifactRenderer({ db: tx });
+  const renderer = createArtifactRenderer({ db: tx, javaPackages: javaPackagesOn(tx) });
   const events = documents.filter((d) => d.kind === "Event"),
     byId = new Map(
       events.map((d) => [

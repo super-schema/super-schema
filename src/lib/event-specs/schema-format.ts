@@ -15,6 +15,24 @@ export const SCHEMA_FORMATS = {
   jsonSchema202012: `application/schema+json;version=${requireTargetSpec("json-schema").version}`,
 } as const;
 
+/**
+ * A published payload's format, from its `schemaFormat`: `json-schema` is the dialect payloads are published in now
+ * ({@link SCHEMA_FORMATS.jsonSchema202012}); an absent `schemaFormat` is AsyncAPI's default, JSON Schema draft-07.
+ * Decisions read this, never display labels, so a label or registry version change cannot flip them.
+ */
+export type PayloadKind = "avro" | "json-schema" | "json-schema-draft-07" | "protobuf" | "other";
+export function payloadKindOf(schemaFormat: unknown): PayloadKind {
+  if (schemaFormat === undefined || schemaFormat === SCHEMA_FORMATS.jsonSchemaDraft07) return "json-schema-draft-07";
+  if (typeof schemaFormat !== "string") return "other";
+  if (schemaFormat.startsWith("application/vnd.apache.avro")) return "avro";
+  if (schemaFormat.startsWith("application/vnd.google.protobuf")) return "protobuf";
+  return schemaFormat === SCHEMA_FORMATS.jsonSchema202012 ? "json-schema" : "other";
+}
+/** Payloads an event delivered to Git may carry (`event-inputs.ts` refuses the others). */
+export const GIT_PAYLOAD_KINDS: ReadonlySet<PayloadKind> = new Set(["avro", "json-schema"]);
+/** Payloads the Code generator (ZenWave) writes Java from. */
+export const JAVA_CODEGEN_PAYLOAD_KINDS: ReadonlySet<PayloadKind> = new Set(["avro", "json-schema", "json-schema-draft-07"]);
+
 /** Fill the JSON Schema dialect default; drop a dialect on non-JSON formats. */
 export function normalizeProfile(profile: FormatProfile): FormatProfile {
   return profile.format === "json-schema"

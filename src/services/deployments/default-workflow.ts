@@ -18,6 +18,8 @@ export type DefaultWorkflow = {
   source: "product" | "tenant";
   /** Every environment in delivery order: the GitOps stages of a GitOps-managed workflow, else the tenant's environments. */
   environments: string[];
+  /** The product's default, when it cannot deliver this subject and the tenant default is used instead (said, never refused). */
+  skippedProductDefault?: string;
 };
 
 export async function resolveDefaultWorkflow(db: Db, subject: PublishSubject): Promise<DefaultWorkflow | null> {
@@ -41,5 +43,6 @@ export async function resolveDefaultWorkflow(db: Db, subject: PublishSubject): P
   return {
     id: row.id, name: row.name, environment: row.environment, method: row.connection.method, source: product ? "product" : "tenant",
     environments: stages ? Object.keys(stages.branches) : [...owner.tenant.deploymentEnvironments],
+    ...(productRow && !product ? { skippedProductDefault: productRow.name } : {}),
   };
 }

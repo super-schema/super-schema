@@ -3,6 +3,7 @@ import { resolveScope, type ScopeTarget } from "@/lib/asset-scope";
 import type { LevelScope } from "@/lib/levels";
 import { BUNDLED_MARKER_KEY, bundledMarker, inlineHeadersProblem } from "@/lib/events/bundled-traits";
 import { isJsonObject, normalizeCatalogName } from "@/lib/events/inputs";
+import { traitSpecProblems } from "@/lib/events/document/trait-spec-problems";
 import type { EntityPin, JsonObject, TraitDetail, TraitKind } from "@/lib/events/types";
 import { createInScope, writeWithUniqueName } from "@/services/scoped-create.service";
 import { auditedWrite } from "@/services/events/audited";
@@ -82,17 +83,21 @@ const builtInRefusal = (name: string, marker: string, verb: "modified" | "delete
 /**
  * What a caller-supplied `spec` may not contain: the built-in marker (only `ensureBundledTraits` writes it, so a user cannot forge a
  * read-only trait or make an editable one look built in), and an inline `headers` schema that is not a well-formed object schema
- * (MESSAGE traits only: an operation trait has no headers, so the assembler would silently drop them).
+ * (MESSAGE traits only: an operation trait has no headers, so the assembler would silently drop them), and anything the event document
+ * parser reports for a trait's spec (`traitSpecProblems`: the trait page marks the same fields), which every event using it would carry.
  */
 function checkSpec(kind: TraitKind, spec: JsonObject): Result<void> {
   if (Object.hasOwn(spec, BUNDLED_MARKER_KEY)) {
     return invalid(`The "${BUNDLED_MARKER_KEY}" key is reserved for built-in message properties`, `Remove "${BUNDLED_MARKER_KEY}" from the spec.`);
   }
-  if (spec.headers === undefined) return ok(undefined);
-  if (kind !== "MESSAGE") return invalid("Only MESSAGE traits can carry headers", "Remove the headers or create a MESSAGE trait.");
-  const problem = inlineHeadersProblem(spec.headers);
-  return problem
-    ? invalid(problem, 'Describe the headers as an object schema: { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }.')
+  if (spec.headers !== undefined) {
+    if (kind !== "MESSAGE") return invalid("Only MESSAGE traits can carry headers", "Remove the headers or create a MESSAGE trait.");
+    const problem = inlineHeadersProblem(spec.headers);
+    if (problem) return invalid(problem, 'Describe the headers as an object schema: { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }.');
+  }
+  const problems = traitSpecProblems(kind, spec);
+  return problems.length
+    ? invalid(problems.map((p) => (p.pointer ? `${p.pointer}: ${p.message}` : p.message)).join("; "), "Fix the fields marked on the trait's page.")
     : ok(undefined);
 }
 

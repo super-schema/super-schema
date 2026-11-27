@@ -431,7 +431,7 @@ describe("event deployments share the durable delivery pipeline", () => {
     await expect(recordEventDeployment("event", "product", { version: 1, environment: "invented" }, ctx())).rejects.toThrow(/configured/);
     await expect(recordEventDeployment("event", "foreign", { version: 1, environment: "staging" }, ctx())).rejects.toThrow(/not found/);
     await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
-    expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([{ target: "asyncapi", environment: "staging", version: 1, sourceVersion: null }]);
+    expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([{ target: "asyncapi", environment: "staging", version: 1, sourceVersion: null, source: "MANUAL" }]);
     expect(await h.db.deploymentRecord.count()).toBe(0);
     await removeEventDeploymentRecord("event", "product", "staging", ctx());
     expect(await h.db.environmentDeployment.count()).toBe(0);
@@ -722,8 +722,8 @@ describe("Git previews carry the repository layout context", () => {
       "schemas/acme/identity/accounts/accounts.product.yaml", "schemas/acme/identity/accounts/account/1.0.0/account.schema.avsc",
       "schemas/acme/identity/accounts/account/1.0.0/.superschema/account.tsp", "schemas/acme/identity/profile/address/1.0.0/address.schema.avsc",
     ]));
-    // Only the product carries configuration (owner team, tier): tenant, domain and schema files hold defaults only and are not created.
-    expect(paths.filter((p) => /\.(?:tenant|domain)\.yaml$|\/account\/account\.yaml$/.test(p))).toEqual([]);
+    // Tenant and domain files carry no configuration; the entity's schema file always says kind: Entity.
+    expect(paths.filter((p) => /\.(?:tenant|domain)\.yaml$|\/account\/account\.yaml$/.test(p))).toEqual(["schemas/acme/identity/accounts/account/account.yaml"]);
   });
 
   it("I6: an entity's destination version defaults to its own version label, like a reference to it", async () => {

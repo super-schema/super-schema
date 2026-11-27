@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { freezeArtifact } from "@/lib/deployments/artifact";
-import { WorkflowSettingsSchema } from "@/lib/deployments/contracts";
+import { DeliveryError, WorkflowSettingsSchema } from "@/lib/deployments/contracts";
 const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), event: vi.fn() }));
 vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; } }));
 vi.mock("@/lib/deployments/event-contract", () => ({ prepareEventContract: h.event }));
@@ -103,13 +103,14 @@ describe("layout files outside the version directory", () => {
     expect(plan.files!.some((f) => f.path === tenantFile)).toBe(false);
     // A level file without configuration is never created, but the repository's copy is kept in sync.
     expect(plan.files!.find((f) => f.path === domainFile)!.content).toBe("version: 1.0.0\nkind: Domain\nname: Identity\nteam: id\n");
-    expect(plan.files!.some((f) => f.path.endsWith("account/account.yaml"))).toBe(false);
+    expect(plan.files!.find((f) => f.path.endsWith("account/account.yaml"))?.content).toBe("version: 1.0.0\nkind: Entity\n");
   });
 
   it("creates only the level files that carry configuration", async () => {
     h.tree.mockResolvedValue([]);
     const plan = await run();
-    expect(plan.files!.filter((f) => /\.(?:tenant|domain|product)\.yaml$|\/account\.yaml$/.test(f.path)).map((f) => f.path)).toEqual([product]);
+    // The product carries configuration; an entity's schema file always does (`kind: Entity`).
+    expect(plan.files!.filter((f) => /\.(?:tenant|domain|product)\.yaml$|\/account\.yaml$/.test(f.path)).map((f) => f.path)).toEqual([expect.stringMatching(/\/account\/account\.yaml$/), product]);
   });
 
   it("does not rewrite a referenced contract that already exists", async () => {
@@ -177,6 +178,36 @@ describe("generated code in Git PR plans", () => {
     h.tree.mockResolvedValue([{ path: `${root}/generated/asyncapi/account.event.yaml`, sha: "m", type: "blob", mode: "100644" }]);
     h.readFiles.mockResolvedValue([]);
     await expect(prepareGeneric(eventBundle())).rejects.toThrow(/already contains different artifacts/);
+  });
+
+  it("still prepares the PR when code generation fails, without generated code, and says why", async () => {
+    h.tree.mockResolvedValue([]);
+    runner.run.mockRejectedValueOnce(new DeliveryError("Code generator failed: missing package"));
+    const plan = await prepareGeneric(eventBundle());
+    expect(plan.files!.map((f) => f.path)).toEqual(["tenant/identity/accounts/account/1.2.0/generated/asyncapi/account.event.yaml"]);
+    expect(plan.codegenSkipped).toBe("Code generation failed (Code generator failed: missing package); this PR carries the contract without generated code");
+    expect(plan.validation).toContain(plan.codegenSkipped);
+  });
+
+  it("says so when only the generated code differs at a released version", async () => {
+    const root = "tenant/identity/accounts/account/1.2.0";
+    const planned = await (h.tree.mockResolvedValue([]), prepareGeneric(eventBundle()));
+    const existing = planned.files!.map((f) => (f.path.endsWith("Main.java") ? { ...f, content: "class Other {}\n" } : f));
+    h.tree.mockResolvedValue(existing.map((f) => ({ path: f.path, sha: f.path, type: "blob", mode: "100644" })));
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => existing.filter((f) => select(f.path)));
+    await expect(prepareGeneric(eventBundle())).rejects.toThrow(/Version 1\.2\.0 is already in the repository with other generated code/);
+    expect(existing.some((f) => f.path === `${root}/generated/asyncapi/account.event.yaml`)).toBe(true);
+  });
+
+  it("replaces an event snapshot folder: changed files are modified, files it no longer has are deleted", async () => {
+    const root = "tenant/identity/accounts/account/1.2.0_snapshot";
+    const at = (path: string) => ({ path, sha: path, type: "blob", mode: "100644" });
+    h.tree.mockResolvedValue([at(`${root}/generated/asyncapi/account.event.yaml`), at(`${root}/account.old-message.example.yaml`), at("tenant/identity/accounts/other/1.0.0/x.yaml")]);
+    h.readFiles.mockImplementation(async (_b, select: (p: string) => boolean) => [{ path: `${root}/generated/asyncapi/account.event.yaml`, content: "old\n" }].filter((f) => select(f.path)));
+    const plan = await prepareDelivery({ id: "run", method: "git", bundle: { ...eventBundle(), versionLabel: "1.2.0_snapshot" }, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ contractVersion: "1.2.0_snapshot" }), revision: 1, environment: "development" }, { authType: "none" });
+    expect(plan.fileChanges).toContainEqual(expect.objectContaining({ path: `${root}/generated/asyncapi/account.event.yaml`, status: "modified" }));
+    expect(plan.fileChanges!.filter((c) => c.status === "deleted")).toEqual([{ path: `${root}/account.old-message.example.yaml`, status: "deleted" }]);
+    expect(plan.validation).toContain("Replaces snapshot 1.2.0_snapshot; removes 1 file it no longer has");
   });
 
   it("never runs generators for entity bundles", async () => {

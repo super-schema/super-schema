@@ -29,9 +29,10 @@ export function DeployedVersionsMenu({ status, onStopWaiting, onOpenDeployments 
         <>
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-caption text-muted-foreground">
-              {`${displayLabel(status.pending.label)} waiting for ${status.pending.prNumber !== null ? `PR #${status.pending.prNumber}` : "its PR"} to merge`}
+              {status.pending.stage !== "pr" ? `${displayLabel(status.pending.label)} ${status.pending.stage === "queued" ? "queued for" : "being delivered to"} ${status.workflow?.environment ?? "its environment"}` : `${displayLabel(status.pending.label)} waiting for ${status.pending.prNumber !== null ? `PR #${status.pending.prNumber}` : "its PR"} to merge`}
             </DropdownMenuLabel>
-            <DropdownMenuItem data-testid="publish-stop-waiting" onClick={() => onStopWaiting(status.pending!.runId)}>Stop waiting</DropdownMenuItem>
+            {/* A running delivery cannot be stopped; a queued one is cancelled, a PR is no longer waited for. */}
+            {status.pending.stage !== "running" && <DropdownMenuItem data-testid="publish-stop-waiting" onClick={() => onStopWaiting(status.pending!.runId)}>Stop waiting</DropdownMenuItem>}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
         </>
@@ -51,6 +52,7 @@ export function DeployedVersionsMenu({ status, onStopWaiting, onOpenDeployments 
             <span className="text-caption text-muted-foreground">{e.at ? compactAge(e.at) : ""}</span>
           </div>
         ))}
+        {status.workflow?.note && <p data-testid="publish-workflow-note" className="max-w-80 px-2 py-1.5 text-caption text-muted-foreground">{status.workflow.note}</p>}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={onOpenDeployments}>Promote from the Deployments tab →</DropdownMenuItem>

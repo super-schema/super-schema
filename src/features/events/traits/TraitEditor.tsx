@@ -152,7 +152,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
         {!builtIn && (
           <div className="flex gap-space-2">
             <Button variant="outline" onClick={() => { void remove(); }} disabled={busy} data-testid="trait-delete" className="gap-1.5 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /> Delete</Button>
-            <Button onClick={save} disabled={busy || !!nameProblem} data-testid="trait-save" className="gap-1.5">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save</Button>
+            <Button onClick={save} disabled={busy || !!nameProblem || specProblems.length > 0} data-testid="trait-save" className="gap-1.5">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save</Button>
           </div>
         )}
       </div>

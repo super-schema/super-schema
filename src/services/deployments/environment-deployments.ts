@@ -30,3 +30,12 @@ export function runRecord(run: { tenantId: string; id: string; entityId: string 
   if (run.entityId && run.entityVersionId) return { tenantId: run.tenantId, subject: { entityId: run.entityId }, environment: run.environment, versionId: run.entityVersionId, source: "RUN", runId: run.id, userId: run.createdBy };
   return null;
 }
+
+/**
+ * Whether an environment still has the version's current content. A snapshot is rewritten in place (same row, same label), and a
+ * release rewrites its label: a version changed after the delivery was prepared (or after a manual record) is not on the environment
+ * any more, so the header offers it again and Publish re-delivers it.
+ */
+export function deliveredIsCurrent(version: { updatedAt: Date }, row: { recordedAt: Date; run?: { createdAt: Date } | null }): boolean {
+  return version.updatedAt.getTime() <= (row.run?.createdAt ?? row.recordedAt).getTime();
+}

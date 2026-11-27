@@ -10,7 +10,12 @@ pin rule follow in Plan 2.
 
 - **Default workflow.** The product's default workflow (**Product → Workflows**, "Default workflow"), else the tenant's (**Admin →
   Workflows → Default workflow**, `/admin/workflows/default`). Its environment is the first environment. Without one the event's
-  Publish button reads **Set up deployment** and links there.
+  Publish button reads **Set up deployment** and links there. The tenant default is the usual setup; a product default is an
+  optional override. A product default that cannot deliver events (no AsyncAPI target) is skipped for events, and the Publish menu
+  says the tenant default is used instead; nothing is refused.
+- **Production use.** Only confirmed deliveries count as being on an environment (`environment_deployments`): a registry or API
+  delivery that succeeded, a Git PR that **merged**, or a manual record. An open, abandoned or closed PR is a proposal, so it never
+  makes a version "in production" (for example when deciding whether an entity can be retired).
 - **Publish.** The event header's **Publish {version}** versions the saved draft (a snapshot, as before) and queues delivery to the
   default workflow in one action. The dialog says where it goes and offers the PR title under "Delivery settings". A refused delivery
   keeps the version; the next Publish delivers it again without a new one. A second Publish while a delivery is queued, running or
@@ -19,14 +24,16 @@ pin rule follow in Plan 2.
   `<event>.yaml` files are written only when they carry configuration ([repository layout](repository-layout.md#level-configuration-files)).
 - **When it counts.** A registry or API delivery counts when its run succeeds. A Git delivery counts when its PR **merges**: the worker
   (`npm run deployments:worker`) checks open PRs on every pass, and the event page checks its own on load, so a merge shows even without
-  the worker. A PR closed unmerged leaves the version off the first environment. **Stop waiting** (in the button's menu) stops tracking a
-  PR that will never merge; close the PR on GitHub yourself.
+  the worker. A PR closed unmerged leaves the version off the first environment. **Stop waiting** (in the button's menu) lets you
+  publish again without waiting for a PR (close it on GitHub yourself if it will never merge; if it merges later, the merge is still
+  recorded unless a newer delivery reached the environment first), and cancels a delivery still queued. While a delivery is pending
+  the header follows it.
 - **Where versions are.** Each confirmed delivery writes one row per subject and environment (`environment_deployments`, source
   `RUN`). Manual records (source `MANUAL`) are for later environments only. The caret of the Publish button lists every environment of
   the default workflow with its version.
 - **Promotion.** Deliver an existing version to later environments from **Deployments**. Delivering an event snapshot to a production
-  environment requires ticking **Release v… first**, which releases it (irreversibly) and delivers the release; the Versions tab then
-  offers no separate Release.
+  environment needs a release first: the panel offers **Release v…** (confirmed, irreversible), then Preview delivers the release.
+  Preview never releases, so a cancelled or failed preview leaves nothing behind. The Versions tab offers no separate Release.
 
 ## Use the two tabs
 
@@ -103,7 +110,7 @@ The generic artifact layout is opinionated:
   .superschema/<format>.manifest.json        # entities; an event version is marked by generated/asyncapi/<event>.event.yaml
 ```
 
-`<repository-root>` is the tenant-level **Repository root path** of the Git connection (or the GitOps binding's base path for GitOps-managed workflows); empty means the repository root. The tenant is implied by that root and the format by the file extension, so neither is a directory. Each target keeps its own manifest under `.superschema/`. Targets that share an extension (for example BigQuery and PostgreSQL DDL both write `<schema>.sql`) cannot both be delivered to one contract version: preview refuses a different file at the same path. Identity comes from saved Super Schema slugs. The entity must belong to a domain/product; destination segments must be lowercase kebab-case. Choose destination SemVer explicitly, such as `1.0.0_snapshot`. Source artifact `v4` does not imply destination `4.0.0`. A target's files at a version are immutable in generic exports; different bytes require a new destination version.
+`<repository-root>` is the tenant-level **Repository root path** of the Git connection (or the GitOps binding's base path for GitOps-managed workflows); empty means the repository root. The tenant is implied by that root and the format by the file extension, so neither is a directory. Each target keeps its own manifest under `.superschema/`. Targets that share an extension (for example BigQuery and PostgreSQL DDL both write `<schema>.sql`) cannot both be delivered to one contract version: preview refuses a different file at the same path. Identity comes from saved Super Schema slugs. The entity must belong to a domain/product; destination segments must be lowercase kebab-case. Choose destination SemVer explicitly, such as `1.0.0_snapshot`. Source artifact `v4` does not imply destination `4.0.0`. A target's files at a version are immutable in generic exports; different bytes require a new destination version. An event snapshot folder (`<version>_snapshot`) is replaced instead: the PR rewrites it and deletes files the snapshot no longer has, and a snapshot edited after its delivery is published again.
 
 ### Environments and base branches
 
@@ -215,3 +222,10 @@ Live credentials, a compatible remote contract base, the independent worker, and
 - TypeScript, scoped ESLint, webpack production build and `git diff --check` passed. The build used Node 22.22.2 with an isolated database configuration.
 - Chromium checked the real product navigation, schema toolbar, workflow editor and Git preview at 2313×1322, 1512×861 and 390×844, with controlled data/server-action responses. The checks covered light/dark rendering, file content/diffs, multiple targets, inherited repository, generated/edited/reset titles, workflow list/edit, URL state and no document overflow. Authenticated live-page coverage was unavailable; no external PR was created.
 - The additive migration was tested on a stopped-database copy, then applied locally. Counts and content hashes remained equal: 90 entities, zero workflows/runs/recorded deployments. The untouched backup is `data/backups/pglite-before-multi-target-workflows-20261110T220524Z/original/`. The restarted app's health endpoint reported the database, compiler and all eight emitter packages healthy.
+
+## Product notes
+
+- **Who may change the tenant default workflow** (2026-11-27). Saving the tenant default needs the deploy permission (`deploy.run`,
+  stewards) at tenant scope, the same permission as saving a product's workflows; reading the tenant workflow settings page needs
+  `deploy.configure` (admins). A tenant-level steward can therefore re-point the default for every product without its own. This is
+  deliberate for now, to keep the permission model simple; revisit (require `deploy.configure` to save) if tenants need it.

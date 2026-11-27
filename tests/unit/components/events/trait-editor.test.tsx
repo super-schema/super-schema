@@ -278,6 +278,13 @@ describe("TraitEditor: a built-in set is read-only", () => {
   });
 });
 
+describe("TraitEditor: spec problems", () => {
+  it("blocks Save while a field has a problem the service would refuse", () => {
+    render(<TraitEditor {...base} trait={{ ...messageTrait, spec: { correlationId: { description: "no location" } } }} />);
+    expect((id("trait-save") as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("TraitEditor: errors and delete", () => {
   it("shows service errors with their fix, but never database error text", async () => {
     render(<TraitEditor {...base} trait={messageTrait} />);

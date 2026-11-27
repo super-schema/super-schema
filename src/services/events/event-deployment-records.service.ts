@@ -39,10 +39,13 @@ export async function recordEventDeployment(eventId: string, productId: string, 
   } });
 }
 
+/** Removes a manual record. A delivery's record (`RUN`) is the proof of that delivery: only another delivery replaces it. */
 export async function removeEventDeploymentRecord(eventId: string, productId: string, environment: string, ctx: ServiceContext) {
   const event = await ownedEvent(eventId, productId, ctx);
+  const row = await ctx.prisma.environmentDeployment.findFirst({ where: { eventSpecId: eventId, environment }, select: { source: true } });
+  if (row && row.source !== "MANUAL") throw new DeliveryError(`${environment} was recorded by a delivery; only another delivery replaces it`);
   return withAudit({ action: "DELETE", entityType: "EventDeploymentRecord", entityId: eventId, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
-    await ctx.prisma.environmentDeployment.deleteMany({ where: { eventSpecId: eventId, environment } });
+    await ctx.prisma.environmentDeployment.deleteMany({ where: { eventSpecId: eventId, environment, source: "MANUAL" } });
     return { removed: true };
   } });
 }

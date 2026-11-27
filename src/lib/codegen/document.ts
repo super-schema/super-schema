@@ -26,13 +26,18 @@ function decodeRefName(raw: string): string {
  */
 const DEFINITION_REF = /^#\/(?:components\/messages\/[^/]+\/payload(?:\/schema)?\/)?(?:\$defs|definitions)\/([^/]+)$/;
 
-function rewriteRefs(node: Json, target: (name: string) => string): Json {
-  if (Array.isArray(node)) return node.map((n) => rewriteRefs(n, target));
+/** A ref to the payload schema itself (a recursive root): `#`, or `#/components/messages/<m>/payload[/schema]` once rebased. */
+const rootRef = (ref: string, message: string) => ref === "#" || ref === `#/components/messages/${message}/payload` || ref === `#/components/messages/${message}/payload/schema`;
+
+/** `root`: the message whose payload is being hoisted, and where its schema goes, so a ref back to the root follows it. */
+function rewriteRefs(node: Json, target: (name: string) => string, root?: { message: string; ref: string }): Json {
+  if (Array.isArray(node)) return node.map((n) => rewriteRefs(n, target, root));
   if (!isObj(node)) return node;
   const out: Obj = {};
   for (const [k, v] of Object.entries(node)) {
+    if (k === "$ref" && typeof v === "string" && root && rootRef(v, root.message)) { out[k] = root.ref; continue; }
     const m = k === "$ref" && typeof v === "string" ? DEFINITION_REF.exec(v) : null;
-    out[k] = m ? target(decodeRefName(m[1])) : rewriteRefs(v, target);
+    out[k] = m ? target(decodeRefName(m[1])) : rewriteRefs(v, target, root);
   }
   return out;
 }
@@ -41,7 +46,8 @@ function rewriteRefs(node: Json, target: (name: string) => string): Json {
  * The AsyncAPI document code generators receive (ZenWave). Equivalent to the published contract, reshaped the way generators
  * expect: each JSON Schema message payload and its `$defs` become named `components.schemas` (generators cannot name inline
  * multi-format payloads), and an owned schema gets `javaType` = its owner's package + class, so shared entities are generated
- * in their owner's package. Non-JSON-Schema payloads (Avro, Protobuf) are left as published.
+ * in their owner's package. Non-JSON-Schema payloads (Avro, Protobuf) are left as published: an Avro record's namespace already is its
+ * entity's Java package (artifact-renderer), so its class keeps the published full name.
  */
 export function prepareCodegenDocument(yaml: string, opts: { payloadNames?: Record<string, string>; javaPackages?: Record<string, string> }): { yaml: string; payloadSchemas: Record<string, string> } {
   const doc = parse(yaml) as Obj;
@@ -70,9 +76,10 @@ export function prepareCodegenDocument(yaml: string, opts: { payloadNames?: Reco
       else kept[def] = value;
     }
     const target = (def: string) => (hoisted.has(def) ? `#/components/schemas/${def}` : `#/components/schemas/${name}/$defs/${def}`);
-    for (const def of hoisted) schemas[def] = rewriteRefs(defs[def], target);
-    const rewritten = rewriteRefs(root, target) as Obj;
-    if (Object.keys(kept).length) rewritten.$defs = rewriteRefs(kept, target);
+    const self = { message: key, ref: `#/components/schemas/${name}` };
+    for (const def of hoisted) schemas[def] = rewriteRefs(defs[def], target, self);
+    const rewritten = rewriteRefs(root, target, self) as Obj;
+    if (Object.keys(kept).length) rewritten.$defs = rewriteRefs(kept, target, self);
     schemas[name] = rewritten;
     message.payload = { $ref: `#/components/schemas/${name}` };
     payloadSchemas[key] = name;

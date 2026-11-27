@@ -716,11 +716,13 @@ describe("Entity Service", () => {
         expect(prisma.entity.update).toHaveBeenCalled();
       });
 
-      it("refuses IN_PRODUCTION when it was deployed to a production environment, naming the use; nothing is written", async () => {
-        vi.mocked(prisma.deploymentRun.findMany).mockResolvedValueOnce([{ environment: "production", format: "avro", artifactVersionLabel: "2.0.0", artifactVersion: 4 }] as never);
+      it("refuses IN_PRODUCTION when a confirmed delivery put it on a production environment, naming the use; nothing is written", async () => {
+        vi.mocked(prisma.environmentDeployment.findMany).mockResolvedValueOnce([{ environment: "production", entityVersion: { major: 2, minor: 0, patch: 0, stage: "RELEASED" } }] as never);
         const result = await retire();
-        expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("avro v2.0.0 was deployed to production") } });
-        expect(prisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ entityId: "ent-1", status: "SUCCEEDED", environment: { in: ["production"] } }) }));
+        expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("v2.0.0 is on production") } });
+        expect(prisma.environmentDeployment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { entityId: "ent-1", environment: { in: ["production"] } } }));
+        // Runs are not read: an open or unmerged PR is a proposal, not production.
+        expect(prisma.deploymentRun.findMany).not.toHaveBeenCalled();
         expect(prisma.entity.update).not.toHaveBeenCalled();
       });
 
@@ -728,26 +730,25 @@ describe("Entity Service", () => {
         vi.mocked(prisma.entityVersion.findMany).mockResolvedValueOnce([{ id: "ev-2" }] as never);
         vi.mocked(prisma.schemaReference.findMany).mockResolvedValueOnce([{ fromId: "esv-1" }] as never);
         vi.mocked(prisma.eventSpecVersion.findMany).mockResolvedValueOnce([{ id: "esv-1", sequence: 3, eventSpecId: "evt-1", eventSpec: { name: "checkout" } }] as never);
-        vi.mocked(prisma.environmentDeployment.findMany).mockResolvedValueOnce([{ eventSpecVersionId: "esv-1", environment: "production" }] as never);
+        vi.mocked(prisma.environmentDeployment.findMany).mockResolvedValueOnce([] as never).mockResolvedValueOnce([{ eventSpecVersionId: "esv-1", environment: "production" }] as never);
         const result = await retire();
         expect(result).toMatchObject({ success: false, error: { code: "IN_PRODUCTION", message: expect.stringContaining("event checkout pins it and runs in production") } });
       });
 
       it("follows the tenant's own production marks: a staging deployment does not count, an environment marked production does", async () => {
         vi.mocked(prisma.tenant.findUnique).mockResolvedValueOnce({ deploymentEnvironments: ["staging", "live"], deploymentEnvironmentDetails: { live: { production: true } } } as never);
-        vi.mocked(prisma.deploymentRun.findMany).mockResolvedValueOnce([] as never);
         expect((await retire()).success).toBe(true);
-        expect(prisma.deploymentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ environment: { in: ["live"] } }) }));
+        expect(prisma.environmentDeployment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ environment: { in: ["live"] } }) }));
       });
 
       it("keeps the transition rules first: a retire that is not allowed reports the transition", async () => {
         vi.mocked(prisma.entity.findUnique).mockResolvedValue({ ...existing, status: "ACTIVE", latestVersionId: "ev-2" } as never);
         expect(await retire()).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
-        expect(prisma.deploymentRun.findMany).not.toHaveBeenCalled();
+        expect(prisma.environmentDeployment.findMany).not.toHaveBeenCalled();
       });
 
       it("a failing lookup is a DB_ERROR with the generic message, not a throw", async () => {
-        vi.mocked(prisma.deploymentRun.findMany).mockRejectedValueOnce(new Error("connection lost to 10.0.0.5:5432"));
+        vi.mocked(prisma.environmentDeployment.findMany).mockRejectedValueOnce(new Error("connection lost to 10.0.0.5:5432"));
         expect(await retire()).toEqual({ success: false, error: { code: "DB_ERROR", message: GENERIC_ACTION_ERROR } });
         expect(prisma.entity.update).not.toHaveBeenCalled();
       });

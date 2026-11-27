@@ -25,6 +25,7 @@ import { err, ok, type Result, type ServiceError } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { publishAndDeployEvent, stopWaiting, type PublishAndDeployResult, type PullRequestChoice } from "@/services/events/event-publish-deploy.service";
 import { getPublishStatus } from "@/services/publish-status.service";
+import { processDeploymentRun } from "@/services/deployment-workflow.service";
 import { assertOwnedEvent } from "@/services/events/service-guards";
 import type { PublishStatus } from "@/lib/publish/status";
 
@@ -185,7 +186,13 @@ export async function publishEventAction(eventId: string, productId: string, inp
  * returns the version, with `deliveryError`.
  */
 export async function publishAndDeployEventAction(eventId: string, productId: string, input: PublishInput & { title?: string; pullRequest?: PullRequestChoice }): Promise<ActionResult<PublishAndDeployResult>> {
-  return mutation("publishAndDeployEventAction", "event.publish", productId, (ctx) => publishAndDeployEvent(eventId, productId, input, ctx));
+  return mutation("publishAndDeployEventAction", "event.publish", productId, async (ctx) => {
+    const result = await publishAndDeployEvent(eventId, productId, input, ctx);
+    // Like Execute on the Deployments tab: the queued delivery starts once the response is sent, so publishing needs no worker.
+    const run = result.success ? result.data.run : null;
+    if (run?.status === "QUEUED") runAfterResponse("Event publish delivery", () => processDeploymentRun(run.id));
+    return result;
+  });
 }
 
 /** The header's publish state: default workflow, next label, version per environment, a delivery waiting for its PR. Never compiles. */
@@ -197,7 +204,7 @@ export async function getEventPublishStatusAction(eventId: string, productId: st
   });
 }
 
-/** Stops waiting for the PR of a Git delivery of this event, so it can be published again (the PR itself stays open). */
+/** Stops waiting for a delivery of this event (a Git PR, which stays open, or a run still queued), so it can be published again. */
 export async function stopWaitingEventDeliveryAction(eventId: string, productId: string, runId: string): Promise<ActionResult<void>> {
   return mutation("stopWaitingEventDeliveryAction", "event.publish", productId, (ctx) => stopWaiting({ kind: "event", id: eventId, productId }, runId, ctx));
 }

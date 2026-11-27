@@ -39,7 +39,7 @@ export function EventRecordedDeployments({ eventId, productId, data, onRecorded 
     {data.recorded.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border">
       {data.recorded.map((r) => <li key={r.environment} className="flex flex-wrap items-center gap-2 p-3 text-sm">
         <span className="font-medium">{r.environment}</span><span className="text-muted-foreground">v{target?.versionLabels?.[String(r.version)] ?? r.version}</span>
-        <Button type="button" size="xs" variant="ghost" className="ml-auto" disabled={busy || !data.canRun} aria-label={`Remove ${r.environment} deployment record`} onClick={() => void record(() => removeEventDeploymentRecordAction(eventId, productId, r.environment))}>Remove record</Button>
+        {r.source === "RUN" ? <span className="ml-auto text-xs text-muted-foreground">delivered</span> : <Button type="button" size="xs" variant="ghost" className="ml-auto" disabled={busy || !data.canRun} aria-label={`Remove ${r.environment} deployment record`} onClick={() => void record(() => removeEventDeploymentRecordAction(eventId, productId, r.environment))}>Remove record</Button>}
       </li>)}
     </ul>}
   </div>;

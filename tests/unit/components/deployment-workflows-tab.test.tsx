@@ -4,7 +4,8 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowSettingsSchema, type DeploymentWorkspace } from "@/lib/deployments/contracts";
 
-const h = vi.hoisted(() => ({ packages: vi.fn(), saveOverride: vi.fn(), load: vi.fn(), preview: vi.fn(), execute: vi.fn(), eventLoad: vi.fn(), eventPreview: vi.fn(), eventExecute: vi.fn(), recordEvent: vi.fn(), removeEvent: vi.fn() }));
+const h = vi.hoisted(() => ({ packages: vi.fn(), saveOverride: vi.fn(), load: vi.fn(), preview: vi.fn(), execute: vi.fn(), eventLoad: vi.fn(), eventPreview: vi.fn(), eventExecute: vi.fn(), recordEvent: vi.fn(), removeEvent: vi.fn(), promote: vi.fn() }));
+vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({ promoteEventAction: h.promote }));
 vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions", () => ({
   getEventDeploymentWorkspaceAction: h.eventLoad, previewEventDeploymentAction: h.eventPreview, executeEventDeploymentAction: h.eventExecute,
   refreshEventDeploymentReceiptAction: vi.fn(), recordEventDeploymentAction: h.recordEvent, removeEventDeploymentRecordAction: h.removeEvent,
@@ -65,7 +66,7 @@ describe("event deployment workflow", () => {
 
   it("names the published payload format of the selected version and warns about unpublished draft changes", async () => {
     const base = eventWorkspace();
-    h.eventLoad.mockResolvedValue({ success: true, data: { ...base, unpublishedChanges: true, formats: [{ ...base.formats[0], payloadLabels: { "3": "Avro", "1": "JSON Schema draft-07" } }] } });
+    h.eventLoad.mockResolvedValue({ success: true, data: { ...base, unpublishedChanges: true, formats: [{ ...base.formats[0], payloadLabels: { "3": "Avro", "1": "JSON Schema draft-07" }, payloadKinds: { "3": ["avro"], "1": ["json-schema-draft-07"] } }] } });
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
     const notice = await screen.findByTestId("event-version-notice");
     expect(notice).toHaveTextContent("v1.2.0 was published with JSON Schema draft-07 payloads. Git delivery needs Avro or JSON Schema 2020-12.");
@@ -80,20 +81,22 @@ describe("event deployment workflow", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Base branch dev was not found");
   });
 
-  it("asks to release a snapshot first when it is promoted to a production environment, and sends releaseFirst only when ticked", async () => {
+  it("asks to release a snapshot before it is promoted to a production environment, as its own confirmed step; Preview never releases", async () => {
     h.eventLoad.mockResolvedValue({ success: true, data: { ...eventWorkspace(), environments: ["production"],
       formats: [{ key: "asyncapi", versions: [3, 1], versionLabels: { "3": "2.0.0_snapshot", "1": "1.2.0" } }],
       workflows: [{ ...eventWorkspace().workflows[0], name: "Staging PR", environment: "production" }] } });
+    h.promote.mockResolvedValue({ success: true, data: { label: "2.0.0", sequence: 3 } });
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="2.0.0_snapshot" />);
     await selectWorkflow();
-    const release = screen.getByRole("checkbox", { name: /Release v2\.0\.0_snapshot first/ });
-    fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
-    await waitFor(() => expect(h.eventPreview).toHaveBeenCalledTimes(1));
-    expect(h.eventPreview.mock.calls[0][2]).not.toHaveProperty("releaseFirst");
-    fireEvent.click(release);
-    fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
-    await waitFor(() => expect(h.eventPreview).toHaveBeenCalledTimes(2));
-    expect(h.eventPreview.mock.calls[1][2]).toMatchObject({ releaseFirst: true, environment: "production", version: 3 });
+    expect(screen.getByRole("button", { name: "Validate and preview" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Release v2.0.0" }));
+    fireEvent.click(await screen.findByTestId("confirm-dialog-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("confirm-dialog")).not.toBeInTheDocument());
+    expect(h.promote).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Release v2.0.0" }));
+    fireEvent.click(await screen.findByTestId("confirm-dialog-confirm"));
+    await waitFor(() => expect(h.promote).toHaveBeenCalledWith("event", "product"));
+    expect(h.eventPreview).not.toHaveBeenCalled();
   });
   it("keeps the requested semantic version, previews via the event endpoint, and waits for execution", async () => {
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
@@ -135,9 +138,9 @@ describe("event deployment workflow", () => {
     expect(h.eventPreview).toHaveBeenCalledWith("event", "product", expect.objectContaining({ variables: expect.objectContaining({ codegen: [{ generatorId: "code", options: { role: "client" } }, { generatorId: "modelina-typescript", options: {} }] }) }));
     expect(within(picker).getByTestId("provenance-code-role")).toHaveTextContent("Custom");
   });
-  it.each([["Protobuf proto3", false], ["Avro 1.12.2", true], ["JSON Schema 2020-12", true]])("with %s payloads the Code generator starts ticked: %s (it writes Java from JSON Schema and Avro)", async (payload, ticked) => {
+  it.each([["protobuf", false], ["avro", true], ["json-schema", true]] as const)("with %s payloads the Code generator starts ticked: %s (it writes Java from JSON Schema and Avro)", async (kind, ticked) => {
     const base = eventWorkspace();
-    const data = { ...base, codeGenerators: [zenView, tsView], formats: [{ ...base.formats[0], payloadLabels: { "1": payload } }] };
+    const data = { ...base, codeGenerators: [zenView, tsView], formats: [{ ...base.formats[0], payloadKinds: { "1": [kind] } }] };
     h.eventLoad.mockResolvedValue({ success: true, data });
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
     await selectWorkflow();

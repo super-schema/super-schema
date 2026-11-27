@@ -337,7 +337,7 @@ async function renderEvent(
   ]);
   // The projection DB holds no metadata attribute dictionary: the tenant's comes from the live DB, injected into a renderer of this call only
   // (never the process-wide one, which keeps the first client it was given).
-  const [{ loadMetadataEmission }, { createArtifactRenderer, getSharedRenderQueue }] = await Promise.all([
+  const [{ loadMetadataEmission }, { createArtifactRenderer, getSharedRenderQueue, javaPackagesOn }] = await Promise.all([
     import("@/services/metadata-emission.service"),
     import("@/services/events/artifact-renderer"),
   ]);
@@ -363,7 +363,7 @@ async function renderEvent(
       }),
       // Its compiles share the process-wide limit: N GitOps renders never run more than it at once.
       {
-        renderer: createArtifactRenderer({ db, loadMetadata: async () => metadata, queue: getSharedRenderQueue() }),
+        renderer: createArtifactRenderer({ db, loadMetadata: async () => metadata, queue: getSharedRenderQueue(), javaPackages: javaPackagesOn(db) }),
         // The projection DB holds no dictionary: the tenant's `internal` keys come from the one loaded above.
         internalKeys: internalKeySet(metadata?.definitions) ?? new Set<string>(),
       },

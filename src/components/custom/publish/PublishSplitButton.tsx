@@ -4,7 +4,7 @@
 // The header's Publish button (spec 2026-11-26-publish-is-deploy-design.md §Header, mockup A): the main part says what publishing
 // produces and what the first environment has; the caret opens the deployed versions per environment. Publishing = delivering.
 import Link from "next/link";
-import { ChevronDown, GitPullRequest, Settings2, Upload, Check } from "lucide-react";
+import { ChevronDown, GitPullRequest, Loader2, Settings2, Upload, Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { ButtonState, PublishStatus } from "@/lib/publish/status";
@@ -14,11 +14,11 @@ import { DeployedVersionsMenu } from "./DeployedVersionsMenu";
 const MAIN = "h-auto min-h-9 flex-col items-start gap-0 rounded-r-none px-3 py-1 text-left leading-tight";
 
 function Face({ state }: { state: ButtonState }) {
-  const Icon = state.kind === "setup" ? Settings2 : state.kind === "pending" ? GitPullRequest : state.kind === "upToDate" ? Check : Upload;
+  const Icon = state.working ? Loader2 : state.kind === "setup" ? Settings2 : state.kind === "pending" ? GitPullRequest : state.kind === "upToDate" ? Check : Upload;
   return (
     <>
       <span className="flex items-center gap-1.5 text-body-small font-semibold">
-        <Icon aria-hidden="true" className="size-4" />
+        <Icon aria-hidden="true" className={cn("size-4", state.working && "animate-spin")} />
         {state.label}
       </span>
       <span className="text-caption font-normal opacity-80">{state.sub}</span>

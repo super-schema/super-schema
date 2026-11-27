@@ -1,4 +1,5 @@
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
+import { ENTITY_JSON_SCHEMA_DIALECT } from "@/lib/events/document/representation";
 import { protobufReserved, type ProtobufReserved } from "@/lib/entity-versioning/field-numbers";
 import { compareVersions } from "@/lib/entity-versioning/version-math";
 import { entityPlaceOf, type PlaceReader } from "@/lib/access/entity-reader";
@@ -40,6 +41,8 @@ import { MetadataStripError, modelExtensionsInSource, stripExtensionDecorators }
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
 import type { SuperSchemaModel } from "@/types/super-schema-model";
 import { loadMetadataEmission } from "@/services/metadata-emission.service";
+import { entityJavaPackages } from "@/services/entity-java-packages";
+import { withJavaPackages } from "@/lib/codegen/avro-files";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -417,7 +420,7 @@ export function pickEmittedArtifact(format: PayloadFormat, files: EmittedFile[],
     const json = parseJsonFile(file);
     if (!json.success) return json;
     const inlined = inlineJsonSchemaBundle(json.data, rootModel);
-    return inlined.success ? ok({ format: "json-schema", dialect: "2020-12", schema: inlined.data }) : inlined;
+    return inlined.success ? ok({ format: "json-schema", dialect: ENTITY_JSON_SCHEMA_DIALECT, schema: inlined.data }) : inlined;
   }
   const protos = files.filter((f) => f.relativePath.endsWith(".proto"));
   if (protos.length !== 1) return err({ code: "PROTO_NOT_SELF_CONTAINED", message: `Expected one .proto file, got ${protos.length}` });
@@ -481,7 +484,15 @@ export interface ArtifactRendererOptions {
   queue?: Semaphore;
   /** The tenant's metadata attribute dictionary (default: `loadMetadataEmission` on `db`); undefined = none, the render is today's. */
   loadMetadata?: (tenantId: string) => Promise<MetadataEmissionContext | undefined>;
+  /**
+   * Each entity's Java package (`entityJavaPackages` on `db` in every app renderer): an Avro payload's records take it as their namespace,
+   * keeping the emitter's level namespace as an alias. Undefined: the emitter's namespace (unit tests of the render itself).
+   */
+  javaPackages?: (tenantId: string, entityIds: string[]) => Promise<Map<string, string>>;
 }
+
+/** The app's package lookup for a renderer on `db` (see `ArtifactRendererOptions.javaPackages`). */
+export const javaPackagesOn = (db: Db) => (tenantId: string, entityIds: string[]) => entityJavaPackages(db, tenantId, entityIds);
 
 /** The emitter kills its own process at `emitTimeoutMs`; this guard only frees the slot if an emitter fails to honour it. */
 const EMIT_TIMEOUT_GRACE_MS = 5_000;
@@ -655,6 +666,12 @@ export function createArtifactRenderer(options: ArtifactRendererOptions): Artifa
     // R10: the defensive last pass. A key the decorator strip cannot see (nested in another extension's value, e.g. an `items` extension)
     // never reaches the payload either. The same artifact when nothing matched.
     const artifact = { ...picked, data: deepStripInternal(picked.data, internalKeys) };
+    // Avro records live in their entity's Java package (override, else the tenant pattern), so the published full name, the registry's
+    // schema and the generated class agree; the level namespace the emitter wrote stays an alias (earlier versions still resolve).
+    if (artifact.data.format === "avro" && options.javaPackages) {
+      const packages = await avroPackages(subject.tenantId, parts);
+      artifact.data = { ...artifact.data, schema: withJavaPackages(artifact.data.schema, (name) => packages.get(name)).schema as typeof artifact.data.schema };
+    }
     const notes = (avro?.warnings ?? []).map((message) => ({ code: "AVRO_ENUM_SYMBOL_RENAMED", message }));
     const skipped = metadata && format === "protobuf" ? await protobufSkippedNote(parts, metadata) : undefined;
     if (skipped) notes.push(skipped);
@@ -670,14 +687,22 @@ export function createArtifactRenderer(options: ArtifactRendererOptions): Artifa
     }
   }
 
+  /** Each part's root model → its entity's Java package (the Avro namespace of its records). */
+  async function avroPackages(tenantId: string, parts: ProgramPart[]): Promise<Map<string, string>> {
+    if (!options.javaPackages) return new Map();
+    const byEntity = await options.javaPackages(tenantId, parts.map((p) => p.entityId));
+    return new Map(parts.flatMap((p) => (byEntity.has(p.entityId) ? [[p.rootModel, byEntity.get(p.entityId)!] as const] : [])));
+  }
+
   /** Authorize the entire closure before consulting the cache. Snapshot rows, including dependencies, can change under the same ID. */
   async function versionCacheKey(subject: Extract<ArtifactSubject, { kind: "version" }>, format: PayloadFormat, canRead?: PlaceReader): Promise<Result<string | null>> {
     const program = await loadProgram(options.db, subject, canRead);
     if (!program.success) return program;
     const parts = [program.data.root, ...program.data.deps];
     if (parts.some((part) => part.versionStage !== "RELEASED")) return ok(null);
-    // Placement still affects the namespace of a released version.
-    return ok(`${subject.entityVersionId}:${format}:${program.data.namespace}`);
+    // Placement still affects the namespace of a released version, and an Avro payload's Java packages its records' namespaces.
+    const packages = format === "avro" ? [...(await avroPackages(subject.tenantId, parts))].sort().join(",") : "";
+    return ok(`${subject.entityVersionId}:${format}:${program.data.namespace}:${packages}`);
   }
 
   return {
@@ -751,6 +776,6 @@ export function getSharedRenderQueue(): Semaphore {
 
 /** Process-wide renderer (D9 cache) for server code; tests construct their own. */
 export function getSharedArtifactRenderer(db: PrismaClient): ArtifactRenderer {
-  shared ??= createArtifactRenderer({ db, queue: getSharedRenderQueue() });
+  shared ??= createArtifactRenderer({ db, queue: getSharedRenderQueue(), javaPackages: javaPackagesOn(db) });
   return shared;
 }

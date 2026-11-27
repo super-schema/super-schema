@@ -24,12 +24,15 @@ export type EnvironmentVersion = {
 /** Publishing while a delivery's PR is still open: add a commit to that PR, or open a new one. */
 export type PullRequestChoice = "append" | "new";
 
-/** A Git delivery to the first environment waiting for its PR to merge. */
-export type PendingDelivery = { runId: string; label: string; prNumber: number | null; prUrl: string | null; checkedAt: string | null; checkError: string | null };
+/**
+ * A delivery to the first environment not finished yet: `queued` (waiting for a worker or a retry; Stop waiting cancels it), `running`
+ * (under way), or `pr` (a Git delivery waiting for its PR to merge).
+ */
+export type PendingDelivery = { runId: string; stage: "queued" | "running" | "pr"; label: string; prNumber: number | null; prUrl: string | null; checkedAt: string | null; checkError: string | null };
 
 export type PublishStatus = {
   /** The default workflow; null = publishing is impossible until one is set up. */
-  workflow: { id: string; name: string; environment: string } | null;
+  workflow: { id: string; name: string; environment: string; /** Why this workflow, when it is not the obvious one (a product default that cannot deliver events). */ note?: string } | null;
   /** Where to set up a default workflow (the product's workflows tab, or Admin › Workflows › Default workflow). */
   setupHref: string;
   /** What publishing now would produce, without the `_snapshot` suffix; null when unknown. */
@@ -50,6 +53,8 @@ export type ButtonState = {
   sub: string;
   enabled: boolean;
   href?: string;
+  /** The app is delivering (queued or running): the button shows a spinner. A PR waiting for a person shows none. */
+  working?: boolean;
 };
 
 /** "1.1.0_snapshot" → "1.1.0": the button shows the version number, the snapshot state is implied. */
@@ -61,17 +66,20 @@ export function publishButtonState(status: PublishStatus, local: { dirty: boolea
   const env = status.workflow.environment;
   const onFirst = status.firstLabel ? `${env} has ${status.firstLabel}` : `not on ${env} yet`;
   const pending = status.pending;
-  const prName = pending?.prNumber != null ? `PR #${pending.prNumber}` : "PR";
+  // A delivery queued or running: the app is at work, and Publish refuses another until it ends (event-publish-deploy `inFlight`).
+  if (pending && pending.stage !== "pr") return { kind: "pending", label: `Publishing ${displayLabel(pending.label)}`, sub: `delivering to ${env}`, enabled: false, working: true };
+  const prPending = pending?.stage === "pr" ? pending : null;
+  const prName = prPending?.prNumber != null ? `PR #${prPending.prNumber}` : "PR";
   // Waiting on a person, not on the app: no spinner. New changes can still be published (into that PR or a new one, chosen in the dialog).
-  if (pending && !status.hasChanges && !local.dirty) {
-    const sub = pending.checkError ? `couldn't check ${prName}` : `${prName} · ${displayLabel(pending.label)} → ${env}`;
-    return { kind: "pending", label: "Waiting for merge", sub, enabled: false, ...(pending.prUrl ? { href: pending.prUrl } : {}) };
+  if (prPending && !status.hasChanges && !local.dirty) {
+    const sub = prPending.checkError ? `couldn't check ${prName}` : `${prName} · ${displayLabel(prPending.label)} → ${env}`;
+    return { kind: "pending", label: "Waiting for merge", sub, enabled: false, ...(prPending.prUrl ? { href: prPending.prUrl } : {}) };
   }
   const publishLabel = `Publish ${status.nextLabel ?? ""}`.trim();
   // Problems first: a draft with problems cannot be saved, so "save first" would send the user in a circle.
   const reason = local.problems > 0 ? `${local.problems} problem${local.problems === 1 ? "" : "s"}` : local.saving ? "saving…" : local.dirty ? "save first" : null;
   if (reason && (status.hasChanges || local.dirty)) return { kind: "blocked", label: publishLabel, sub: reason, enabled: false };
-  if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: pending ? `${prName} open · ${onFirst}` : onFirst, enabled: true };
+  if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: prPending ? `${prName} open · ${onFirst}` : onFirst, enabled: true };
   if (!status.latestOnFirst && status.nextLabel) return { kind: "redeliver", label: publishLabel, sub: onFirst, enabled: true };
   return { kind: "upToDate", label: "Up to date", sub: onFirst, enabled: false };
 }

@@ -75,7 +75,20 @@ describe("prepareCodegenDocument", () => {
     expect(payloadSchemas).toEqual({ OrderPlaced: "OrderPlaced" });
   });
 
-  it("leaves non-JSON-Schema payloads alone", () => {
+  it("points a recursive root's self-reference at its hoisted schema (#, or the rebased payload pointer)", () => {
+    const yaml = stringify({ asyncapi: "3.0.0", components: { messages: { Cat: { name: "Cat", payload: { schemaFormat: "application/schema+json;version=2020-12", schema: {
+      title: "Node", type: "object",
+      properties: { root: { $ref: "#/components/messages/Cat/payload/schema" }, parent: { $ref: "#" }, kids: { type: "array", items: { $ref: "#/components/messages/Cat/payload/schema/$defs/Leaf" } } },
+      $defs: { Leaf: { type: "object", properties: { up: { $ref: "#/components/messages/Cat/payload/schema" } } } },
+    } } } } } });
+    const schemas = (parse(prepareCodegenDocument(yaml, {}).yaml) as { components: { schemas: Record<string, { properties: Record<string, { $ref?: string; items?: { $ref: string } }> }> } }).components.schemas;
+    expect(schemas.Node.properties.root.$ref).toBe("#/components/schemas/Node");
+    expect(schemas.Node.properties.parent.$ref).toBe("#/components/schemas/Node");
+    expect(schemas.Node.properties.kids.items!.$ref).toBe("#/components/schemas/Leaf");
+    expect(schemas.Leaf.properties.up.$ref).toBe("#/components/schemas/Node");
+  });
+
+  it("keeps non-JSON-Schema payloads in their format", () => {
     const doc = parse(prepareCodegenDocument(published, {}).yaml);
     expect(doc.components.messages.Legacy.payload.schemaFormat).toMatch(/avro/);
   });

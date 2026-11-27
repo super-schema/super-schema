@@ -1,6 +1,7 @@
 import type { ServiceContext } from "@/types/service-context";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
+import { payloadKindOf, type PayloadKind } from "@/lib/event-specs/schema-format";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { DeliveryError, type ArtifactBundle } from "@/lib/deployments/contracts";
 import { prisma } from "@/lib/db";
@@ -47,16 +48,21 @@ export function payloadFormatLabel(schemaFormat: unknown): string {
 }
 
 /**
- * The payload format(s) each deployable version was published with, by version sequence ("Avro", "JSON Schema draft-07", ...; several
- * joined with ", "). The deploy panel shows it next to the version: delivery sends the published version, not the draft.
+ * The payload format(s) each deployable version was published with, by version sequence: `labels` to show ("Avro 1.12.2",
+ * "JSON Schema draft-07", ...; several joined with ", ") and `kinds` to decide with. The deploy panel shows the label next to the
+ * version: delivery sends the published version, not the draft.
  */
-export async function eventVersionPayloadLabels(eventId: string, ctx: ServiceContext): Promise<Record<string, string>> {
+export async function eventVersionPayloads(eventId: string, ctx: ServiceContext): Promise<{ labels: Record<string, string>; kinds: Record<string, PayloadKind[]> }> {
   const rows = await ctx.prisma.eventSpecVersion.findMany({ where: { eventSpecId: eventId, stage: { in: ["RELEASED", "SNAPSHOT"] } }, select: { sequence: true, document: true } });
-  return Object.fromEntries(rows.map((r) => {
+  const labels: Record<string, string> = {}, kinds: Record<string, PayloadKind[]> = {};
+  for (const r of rows) {
     const messages = (r.document as { components?: { messages?: Record<string, { payload?: { schemaFormat?: unknown } }> } } | null)?.components?.messages ?? {};
-    const labels = [...new Set(Object.values(messages).filter((m) => m?.payload).map((m) => payloadFormatLabel(m.payload?.schemaFormat)))];
-    return [String(r.sequence), labels.join(", ")];
-  }).filter(([, label]) => label));
+    const formats = Object.values(messages).filter((m) => m?.payload).map((m) => m.payload?.schemaFormat);
+    if (!formats.length) continue;
+    labels[String(r.sequence)] = [...new Set(formats.map(payloadFormatLabel))].join(", ");
+    kinds[String(r.sequence)] = [...new Set(formats.map(payloadKindOf))];
+  }
+  return { labels, kinds };
 }
 
 /** Deploy the frozen published (release or snapshot) AsyncAPI, with current internal-attribute filtering, never the working draft. */

@@ -18,7 +18,12 @@ const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 const exists = (p: string, mode = constants.F_OK) => access(p, mode).then(() => true, () => false);
 const notInstalled = (entry: CodegenEntry) => `${entry.label} is not installed on this server`;
 
-const zenwaveInstalled = (lib: string) => readdir(lib).then((names) => names.some((n) => /^zenwave-sdk-cli-.*\.jar$/.test(n)), () => false);
+/**
+ * Every jar `tools/codegen/zenwave/pom.xml` installs that a run needs: the CLI, and the Avro schema compiler (Avro payloads). A toolkit
+ * installed before a jar was added counts as not installed, so the UI offers to install it again instead of failing at generation.
+ */
+const ZENWAVE_JARS = [/^zenwave-sdk-cli-.*\.jar$/, /^avro-schema-compiler-.*\.jar$/];
+const zenwaveInstalled = (lib: string) => readdir(lib).then((names) => ZENWAVE_JARS.every((jar) => names.some((n) => jar.test(n))), () => false);
 
 // Generators that stamp wall-clock time (e.g. ZenWave's @Generated(date = "…")) get the version's publish time instead,
 // so a re-preview of the same version and options produces identical files.

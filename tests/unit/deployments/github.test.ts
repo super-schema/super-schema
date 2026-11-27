@@ -41,6 +41,12 @@ describe("real GitHub API protocol", () => {
     expect(writes[1].body?.parents).toEqual(["base"]);
     expect(writes[2].body?.ref).toBe("refs/heads/superschema/account-123");
   });
+  it("deletes the files a replaced snapshot folder no longer has, in the same commit", async () => {
+    const state = remote();
+    await new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" }).deliver({ ...input(), deletions: ["schemas/acme/old.example.yaml"] });
+    const [tree] = state.calls.filter((c) => c.method === "POST");
+    expect(tree.body?.tree).toContainEqual({ path: "schemas/acme/old.example.yaml", mode: "100644", type: "blob", sha: null });
+  });
   it("reconciles a previously created branch and PR without another write", async () => {
     const state = remote(); const client = new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" });
     const first = await client.deliver(input()); const writeCount = state.calls.filter((c) => c.method === "POST").length;
@@ -134,6 +140,13 @@ describe("adding a commit to an open pull request", () => {
     expect(writes[1].body).toMatchObject({ parents: ["head"], message: "Publish 1.0.1\n\nSuperSchema-Delivery: run-1 hash1" });
     expect(writes[2].body).toEqual({ sha: "new-commit", force: false });
     expect(writes[3].body).toEqual({ title: "Publish 1.0.1", body: "body" });
+  });
+
+  it("deletes the files a replaced snapshot folder no longer has, in the appended commit", async () => {
+    const state = remote();
+    await append({ deletions: ["schemas/a/1.0.0_snapshot/a.old.example.yaml"] });
+    const [tree] = state.calls.filter((c) => c.method === "POST");
+    expect(tree.body?.tree).toContainEqual({ path: "schemas/a/1.0.0_snapshot/a.old.example.yaml", mode: "100644", type: "blob", sha: null });
   });
 
   it("refuses when someone pushed to the PR since the preview, rather than overwrite it", async () => {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { LocalGeneratorRunner } from "@/lib/codegen/local-runner";
 import { createSemaphore } from "@/lib/codegen/semaphore";
+import { ZENWAVE_LIB } from "@/lib/codegen/commands";
 
 // A fake `asyncapi` CLI: behaviour is chosen by a `# mode:` line in the AsyncAPI input, so the runner is exercised for real.
 const FAKE_CLI = `#!/usr/bin/env node
@@ -119,6 +120,15 @@ describe("LocalGeneratorRunner", () => {
     expect(result["asyncapi-html"]).toEqual({ available: false, reason: "HTML documentation is not installed on this server" });
     expect(result["code"]).toEqual({ available: false, reason: "Code generator is not installed on this server", installable: true });
     expect(result["modelina-typescript"].available).toBe(false);
+  });
+
+  it("counts a ZenWave toolkit installed before the Avro compiler jar as not installed, so it can be installed again", async () => {
+    const lib = path.join(toolkit, ZENWAVE_LIB);
+    await mkdir(lib, { recursive: true });
+    await writeFile(path.join(lib, "zenwave-sdk-cli-2.8.1.jar"), "");
+    try {
+      expect((await runner().availability(["code"]))["code"]).toEqual({ available: false, reason: "Code generator is not installed on this server", installable: true });
+    } finally { await rm(path.join(toolkit, ZENWAVE_LIB.split("/")[0]), { recursive: true, force: true }); }
   });
 
   it("reports everything unavailable without a toolkit", async () => {

@@ -38,7 +38,15 @@ describe("level files", () => {
   it("keeps keys it does not manage and replaces the ones it does", () => {
     const existing = "version: 1.0.0\nkind: Product\nname: Old\nownership:\n  team: onescm\ncriticalityTier: 1\nowners:\n  team: old\ntier: TIER_3\n";
     const merged = parse(mergeLevelFile(existing, renderLevelFile("Product", { name: "OneSCM", owners: { team: "onescm" } }), "Product", "p.yaml"));
-    expect(merged).toEqual({ version: "1.0.0", kind: "Product", name: "OneSCM", ownership: { team: "onescm" }, criticalityTier: 1, owners: { team: "onescm" } });
+    expect(merged).toEqual({ version: "1.0.0", kind: "Product", name: "OneSCM", ownership: { team: "onescm" }, criticalityTier: 1, owners: { team: "onescm" }, tier: "TIER_3" });
+  });
+  it("keeps values Super Schema does not set (tier, owners, policy template), and removes a cleared codegen override", () => {
+    const product = "version: 1.0.0\nkind: Product\nname: OneSCM\ntier: TIER_1\nowners:\n  team: onescm\n";
+    expect(mergeLevelFile(product, renderLevelFile("Product", { name: "OneSCM" }), "Product", "p.yaml")).toBe(product);
+    const domain = "version: 1.0.0\nkind: Domain\nname: Compliance\npolicyTemplate:\n  classification: restricted\n";
+    expect(parse(mergeLevelFile(domain, renderLevelFile("Domain", { name: "Compliance", description: "New" }), "Domain", "d.yaml"))).toEqual({ version: "1.0.0", kind: "Domain", name: "Compliance", policyTemplate: { classification: "restricted" }, description: "New" });
+    const schema = renderLevelFile("Event", configs.schema);
+    expect(parse(mergeLevelFile(schema, renderLevelFile("Event", { kind: "Event" }), "Event", "s.yaml"))).toEqual({ version: "1.0.0", kind: "Event" });
   });
   it("returns the rendered file when nothing exists and rejects invalid YAML", () => {
     const rendered = renderLevelFile("Domain", configs.domain);

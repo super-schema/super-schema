@@ -1225,7 +1225,8 @@ model DeploymentRun {
   /// The version delivered (exactly the subject's kind); copied into environment_deployments when the delivery is confirmed.
   entityVersionId    String?
   eventSpecVersionId String?
-  /// Git only: open | merged | closed. A delivery counts once its PR merges.
+  /// Git only: open | abandoned | merged | closed. A delivery counts once its PR merges; `abandoned` (Stop waiting) is no longer waited
+  /// for, but still checked, so a later merge is recorded.
   prState            String?
   prCheckedAt        DateTime?
   prCheckError       String?

@@ -1,7 +1,8 @@
 // src/services/deployments/pr-confirmation.ts
 // A Git delivery counts once its PR merges (spec docs/superpowers/specs/2026-11-26-publish-is-deploy-design.md §When a record is
-// written): open Git runs are checked by the deployment worker and, for one subject, when its page loads. A merge writes the
-// environment row; a closed PR writes nothing; a failed check keeps the run open and says so.
+// written): open Git runs (and abandoned ones: Stop waiting) are checked by the deployment worker and, for one subject, when its page
+// loads. A merge writes the environment row unless a newer delivery already did; a closed PR writes nothing; a failed check keeps the
+// run open and says so.
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PullRequestState } from "@/lib/deployments/contracts";
@@ -13,7 +14,8 @@ import { recordEnvironmentDeployment, runRecord } from "./environment-deployment
 const CHECK_FAILED = "Could not check the pull request status";
 /** A page load does not ask GitHub again about a run checked this recently (the worker keeps its own pace). */
 const RECHECK_AFTER_MS = 15_000;
-const OPEN_GIT = { method: "git", status: "SUCCEEDED", prState: "open" } as const;
+const WATCHED = ["open", "abandoned"];
+const OPEN_GIT = { method: "git", status: "SUCCEEDED", prState: { in: WATCHED } } as const;
 const RUN_INCLUDE = { connection: true } as const;
 type OpenRun = NonNullable<Awaited<ReturnType<typeof prisma.deploymentRun.findFirst<{ include: typeof RUN_INCLUDE }>>>>;
 
@@ -46,12 +48,15 @@ async function check(run: OpenRun): Promise<void> {
   const checked = { prCheckedAt: new Date(), prCheckError: null, receipt };
   if (state === "merged") {
     await prisma.$transaction(async (tx) => {
-      const changed = await tx.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "merged", ...checked } });
+      const changed = await tx.deploymentRun.updateMany({ where: { id: run.id, prState: { in: WATCHED } }, data: { prState: "merged", ...checked } });
       const record = runRecord(run);
-      if (changed.count === 1 && record) await recordEnvironmentDeployment(tx, record);
+      // A PR merged after a newer delivery reached the environment (an abandoned PR merged late) does not replace that delivery.
+      const subject = run.eventSpecId ? { eventSpecId: run.eventSpecId } : { entityId: run.entityId };
+      const newer = record && await tx.environmentDeployment.findFirst({ where: { ...subject, environment: run.environment, recordedAt: { gt: run.createdAt } }, select: { id: true } });
+      if (changed.count === 1 && record && !newer) await recordEnvironmentDeployment(tx, record);
     });
   } else if (state === "closed") {
-    await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "closed", ...checked } });
+    await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: { in: WATCHED } }, data: { prState: "closed", ...checked } });
   } else {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: checked });
   }

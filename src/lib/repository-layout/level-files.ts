@@ -1,9 +1,9 @@
 /**
  * Level configuration files: the settings a user sets in Super Schema at each level of the hierarchy, overridden by lower levels.
  * Only contract-relevant settings; operational connection data (environments, target methods, credentials) never goes here.
- * A level file is created only when it carries configuration ({@link CONFIG_KEYS}); without one, every value is the default
- * (display name from the directory slug, nothing inherited) and the file is left out. A file the repository already has is kept
- * in sync: deployment PRs merge into it, managed keys are replaced, every other key (hand edits, other tools) is kept.
+ * A level file is created only when it carries configuration ({@link CONFIG_KEYS}; an entity's schema file always, for its
+ * `kind`); without one, every value is the default (display name from the directory slug, nothing inherited) and the file is left
+ * out. A file the repository already has is kept in sync: deployment PRs merge into it (see {@link mergeLevelFile}).
  */
 import { isDeepStrictEqual } from "node:util";
 import { parseDocument, stringify } from "yaml";
@@ -21,8 +21,9 @@ export type TenantLevel = { name: string; description?: string | null };
 export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
 export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
 /**
- * The schema-level `<schema>/<schema>.yaml`. Event Schema Central treats a committed `generated/asyncapi/<event>.event.yaml` as authored by
- * default, so `asyncapi.source: authored` is not written.
+ * The schema-level `<schema>/<schema>.yaml`. `asyncapi.source: authored` is not written: Event Schema Central treats a committed
+ * `generated/asyncapi/<event>.event.yaml` as authored when the topic has no `<topic>.yaml`, or one with `kind: Event` (ESC `model.py`
+ * `asyncapi_source`).
  */
 export type SchemaLevel = { kind: "Entity" | "Event"; codegen?: { packages?: Record<string, unknown> } };
 export type LevelConfigs = { tenant: TenantLevel; domain: DomainLevel; product: ProductLevel; schema: SchemaLevel };
@@ -74,6 +75,8 @@ function managedBody(kind: LevelFileKind, body: object): Record<string, unknown>
 
 /** True when `body` sets a configuration key of its level, so its file must exist. */
 export function hasLevelConfiguration(kind: LevelFileKind, body: object): boolean {
+  // An entity's `kind` is itself configuration: Event Schema Central reads a schema directory without `<schema>.yaml` as a topic.
+  if (kind === "Entity") return true;
   const managed = managedBody(kind, body);
   return CONFIG_KEYS[kind].some((key) => key in managed);
 }
@@ -83,8 +86,16 @@ export function renderLevelFile(kind: LevelFileKind, body: object): string {
 }
 
 /**
- * Merge a rendered level file into the destination's copy. Managed keys take the rendered value (or are removed when no longer
- * set); unmanaged keys, comments and order are kept. Returns `existing` byte-for-byte when nothing changes.
+ * Keys only Super Schema writes: removed from the destination's copy once Super Schema no longer sets them (an override cleared).
+ * Every other managed key (name, description, owners, tier, policyTemplate) may also be set by hand or by Event Schema Central, so
+ * a PR replaces it when Super Schema has a value and otherwise leaves it as the repository has it.
+ */
+const SUPER_SCHEMA_ONLY_KEYS: ReadonlySet<string> = new Set(["codegen"]);
+
+/**
+ * Merge a rendered level file into the destination's copy. Managed keys take the rendered value; one Super Schema no longer sets
+ * is removed only when Super Schema alone writes it ({@link SUPER_SCHEMA_ONLY_KEYS}). Unmanaged keys, comments and order are
+ * kept. Returns `existing` byte-for-byte when nothing changes.
  */
 export function mergeLevelFile(existing: string | undefined, rendered: string, kind: LevelFileKind, path: string): string {
   if (existing === undefined) return rendered;
@@ -94,7 +105,7 @@ export function mergeLevelFile(existing: string | undefined, rendered: string, k
   const next = parseDocument(rendered).toJS() as Record<string, unknown>;
   for (const key of ["version", "kind", ...MANAGED_KEYS[kind]]) {
     if (key in next) { if (!isDeepStrictEqual(current[key], next[key])) doc.set(key, doc.createNode(next[key])); }
-    else if (key in current && key !== "version" && key !== "kind") doc.delete(key);
+    else if (key in current && SUPER_SCHEMA_ONLY_KEYS.has(key)) doc.delete(key);
   }
   if (isDeepStrictEqual(doc.toJS(), current)) return existing;
   return doc.toString({ lineWidth: 0 });

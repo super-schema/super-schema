@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { avroNamedTypeFiles, avroPayloads } from "@/lib/codegen/avro-files";
+import { avroNamedTypeFiles, avroPayloads, withJavaPackages } from "@/lib/codegen/avro-files";
 
 const orderLine = { type: "record", name: "OrderLine", fields: [{ name: "sku", type: "string" }] };
 const order = {
@@ -42,6 +42,39 @@ describe("avroNamedTypeFiles", () => {
     ]) {
       expect(files(payloads)["com.acme.orders.order.OrderLine.avsc"].doc).toBe("One product line on an order.");
     }
+  });
+
+  it("honours an explicit empty (null) namespace and qualifies { type: Name } references", () => {
+    const files = avroNamedTypeFiles([{ message: "M", schema: { type: "record", name: "Outer", namespace: "x.y", fields: [
+      { name: "plain", type: { type: "record", name: "Plain", namespace: "", fields: [] } },
+      { name: "again", type: { type: "Outer" } },
+    ] } }]);
+    expect([...files.keys()].sort()).toEqual(["Plain.avsc", "x.y.Outer.avsc"]);
+    const outer = JSON.parse(files.get("x.y.Outer.avsc")!);
+    expect(outer.fields).toEqual([{ name: "plain", type: "Plain" }, { name: "again", type: { type: "x.y.Outer" } }]);
+    expect(JSON.parse(files.get("Plain.avsc")!)).not.toHaveProperty("namespace");
+  });
+
+  it("refuses a type name that is not an Avro name (it would become a file path)", () => {
+    expect(() => avroNamedTypeFiles([{ message: "M", schema: { type: "record", name: "Evil", namespace: "../../tmp", fields: [] } }])).toThrow(/not a valid Avro full name/);
+  });
+
+  it("moves each entity's records to its Java package, nested types with it, keeping the published name as an alias", () => {
+    const schema = { type: "record", name: "Order", namespace: "Acme.Payments.Checkout", fields: [
+      { name: "line", type: { type: "record", name: "OrderLine", fields: [{ name: "tier", type: { type: "enum", name: "Tier", symbols: ["A"] } }] } },
+      { name: "again", type: ["null", "OrderLine"] },
+      { name: "money", type: { type: "record", name: "Money", namespace: "Acme.Shared", fields: [] } },
+      { name: "other", type: { type: "record", name: "Unowned", namespace: "org.ext", fields: [] } },
+    ] };
+    const packages: Record<string, string> = { Order: "com.acme.payments.checkout.order", Money: "com.acme.shared.money" };
+    const { schema: out, renamed } = withJavaPackages(schema, (n) => packages[n]);
+    const files = avroNamedTypeFiles([{ message: "M", schema: out }]);
+    expect([...files.keys()].sort()).toEqual(["com.acme.payments.checkout.order.Order.avsc", "com.acme.payments.checkout.order.OrderLine.avsc", "com.acme.payments.checkout.order.Tier.avsc", "com.acme.shared.money.Money.avsc", "org.ext.Unowned.avsc"]);
+    const order = JSON.parse(files.get("com.acme.payments.checkout.order.Order.avsc")!);
+    expect(order.aliases).toEqual(["Acme.Payments.Checkout.Order"]);
+    expect(order.fields[1].type).toEqual(["null", "com.acme.payments.checkout.order.OrderLine"]);
+    expect(renamed).toContainEqual(["Acme.Shared.Money", "com.acme.shared.money.Money"]);
+    expect(renamed.some(([from]) => from === "org.ext.Unowned")).toBe(false);
   });
 
   it("refuses one full name defined two ways, naming both messages", () => {

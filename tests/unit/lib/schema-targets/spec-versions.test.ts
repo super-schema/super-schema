@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { requireTargetSpec, targetSpec } from "@/lib/schema-targets/spec-versions";
 import { SCHEMA_FORMATS } from "@/lib/event-specs/schema-format";
+import { ENTITY_JSON_SCHEMA_DIALECT } from "@/lib/events/document/representation";
 import { ASYNCAPI_VERSION } from "@/lib/event-specs/assemble";
 import { buildEmitterOptions } from "@/lib/typespec-official/emitter.service";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
@@ -29,6 +30,10 @@ function readDirText(dir: string): string {
 const require = createRequire(import.meta.url);
 
 describe("target specification versions", () => {
+  it("the entity JSON Schema dialect (payloads, the renderer) is the registry's JSON Schema version", () => {
+    expect(ENTITY_JSON_SCHEMA_DIALECT).toBe(requireTargetSpec("json-schema").version);
+  });
+
   it("every target the Schemas tab generates names its specification version", () => {
     for (const t of getSchemaTargetCatalog().filter((t) => t.enabledInSchemaTab)) {
       expect(targetSpec(t.key), t.key).toMatchObject({ name: expect.any(String), version: expect.any(String), label: expect.any(String), docsUrl: expect.stringMatching(/^https:\/\//), basis: expect.any(String) });

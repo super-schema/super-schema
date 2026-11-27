@@ -13,8 +13,8 @@ import { createHash } from "node:crypto";
 import { targetSpec } from "@/lib/schema-targets/spec-versions";
 import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
-import { LOGICAL_DIR, eventFileName, payloadFileName, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
-import { levelFiles, type LevelConfigs, type LevelFileKind } from "./level-files";
+import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
+import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
 
 export type ReferenceContext = { entityId: string; identity: SchemaIdentity; version: string; logical?: ArtifactFile[] };
@@ -138,6 +138,8 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
     const files = [
       { path: payloadPath, content: payload },
       ...(ref.logical ?? []).map((f) => ({ path: `${refRoot}/${f.path}`, content: f.content })),
+      // `kind: Entity`, so Event Schema Central does not read the referenced schema's directory as a topic (kept if the repository has one).
+      { path: schemaConfigPath(gitRoot, ref.identity), content: renderLevelFile("Entity", {}) },
       // Marks a contract written on behalf of a referencing schema: that entity's own deployment may supersede it.
       { path: `${refRoot}/${LOGICAL_DIR}/${format}.reference.json`, content: JSON.stringify({ referencedBy: versionRoot, entityId: ref.entityId, format, version: ref.version }, null, 2) + "\n" },
     ];

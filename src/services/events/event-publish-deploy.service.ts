@@ -14,6 +14,7 @@ import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { previewDeployment, queueDeployment } from "../deployment-workflow.service";
 import { resolveDefaultWorkflow } from "../deployments/default-workflow";
+import { deliveredIsCurrent } from "../deployments/environment-deployments";
 import type { EmitDeps } from "./event-emit.service";
 import { planEventPublishLabel, publishEvent } from "./event-publish.service";
 import { assertOwnedEvent } from "./service-guards";
@@ -82,8 +83,10 @@ async function publishAndDeploy(
     sequence = published.data.sequence;
   } else {
     // No changes: the latest version goes out again when the first environment does not have it (a refused delivery, a closed PR).
-    const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId }, orderBy: { sequence: "desc" }, select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true } });
-    const there = latest && await prisma.environmentDeployment.findFirst({ where: { eventSpecId: eventId, environment: workflow.environment, eventSpecVersionId: latest.id }, select: { id: true } });
+    const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId }, orderBy: { sequence: "desc" }, select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true } });
+    const row = latest && await prisma.environmentDeployment.findFirst({ where: { eventSpecId: eventId, environment: workflow.environment, eventSpecVersionId: latest.id }, select: { recordedAt: true, run: { select: { createdAt: true } } } });
+    // A snapshot rewritten after its delivery goes out again (its Git folder is replaced; see prepareDelivery).
+    const there = latest && row && deliveredIsCurrent(latest, row);
     if (!latest || there) return err({ code: "NO_CHANGES", message: latest ? `Nothing to publish: ${workflow.environment} already has v${displayLabel(formatVersionLabel(latest, latest.stage))}` : "Nothing to publish yet" });
     sequence = latest.sequence;
   }
@@ -98,15 +101,25 @@ async function publishAndDeploy(
   }
 }
 
-/** Stops waiting for a Git delivery's PR: the run is closed (the PR itself is left on the repository) and publishing works again. */
+/**
+ * Stops waiting for a delivery so publishing works again: a Git delivery's PR is no longer waited for (the PR itself is left on the
+ * repository), and a delivery still queued (no worker picked it up, or a retry waits for its backoff) is cancelled before it starts.
+ */
 export async function stopWaiting(subject: PublishSubject, runId: string, ctx: ServiceContext): Promise<Result<void>> {
   const where = subject.kind === "event" ? { eventSpecId: subject.id } : { entityId: subject.id };
-  const run = await prisma.deploymentRun.findFirst({ where: { id: runId, ...where, prState: "open" }, select: { id: true, tenantId: true, eventSpec: { select: { domainId: true, productId: true } }, entity: { select: { domainId: true, productId: true } } } });
-  if (!run) return err({ code: "NOT_FOUND", message: "No delivery is waiting for a pull request" });
+  const run = await prisma.deploymentRun.findFirst({ where: { id: runId, ...where, OR: [{ prState: "open" }, { status: "QUEUED" }] }, select: { id: true, tenantId: true, status: true, eventSpec: { select: { domainId: true, productId: true } }, entity: { select: { domainId: true, productId: true } } } });
+  if (!run) return err({ code: "NOT_FOUND", message: "No delivery is waiting" });
   const place = run.eventSpec ?? run.entity;
   if (!ctxCan(ctx, "deploy.run", { tenantId: run.tenantId, domainId: place?.domainId ?? undefined, productId: place?.productId ?? undefined })) {
     return err({ code: "FORBIDDEN", message: "Deployment access to this product is required" });
   }
-  await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "closed", prCheckError: null } });
+  if (run.status === "QUEUED") {
+    // Only an unclaimed run: a worker claims QUEUED → RUNNING atomically, so a delivery already under way is never cut off.
+    const cancelled = await prisma.deploymentRun.updateMany({ where: { id: run.id, status: "QUEUED" }, data: { status: "FAILED", error: "Cancelled before delivery started", nextAttemptAt: new Date() } });
+    if (cancelled.count === 1) return ok(undefined);
+    return err({ code: "PUBLISH_PENDING", message: "The delivery has started; wait for it to finish" });
+  }
+  // `abandoned`, not `closed`: Publish stops waiting for the PR, but it is still checked, so a merge later is still recorded.
+  await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "abandoned", prCheckError: null } });
   return ok(undefined);
 }
