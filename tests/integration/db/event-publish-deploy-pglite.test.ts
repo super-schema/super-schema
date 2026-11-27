@@ -1,0 +1,141 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import type { TestDb } from "../../helpers/pglite-db";
+
+// Publish = deploy for events (spec 2026-11-26-publish-is-deploy-design.md §Publish).
+const holder = vi.hoisted(() => ({ db: undefined as undefined | TestDb, prepare: vi.fn(), deliver: vi.fn() }));
+vi.mock("@/lib/db", async () => {
+  holder.db = await (await import("../../helpers/pglite-db")).createPgliteDb();
+  return { prisma: holder.db.prisma };
+});
+vi.mock("@/lib/event-specs/validation/asyncapi-parser-validator", () => ({ AsyncApiParserValidator: class {} }));
+vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: holder.prepare, deliverPrepared: holder.deliver }));
+
+import type { Prisma } from "@/generated/prisma/client";
+import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
+import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
+import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
+import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
+import { processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
+import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
+import { ok, type Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
+
+const TENANT = "tenant_default";
+const originalKey = process.env.SECRETS_ENCRYPTION_KEY;
+let ctx: ServiceContext;
+let n = 0;
+const prisma = () => holder.db!.prisma;
+const renderer: ArtifactRenderer = {
+  async render(_subject, format) {
+    if (format !== "avro") return ok({ artifact: { format: "json-schema", dialect: "draft-07", schema: { type: "object" } }, warnings: [] });
+    return ok({ artifact: { format: "avro", schema: { type: "record", name: "Order", fields: [{ name: "id", type: "string" }] } }, warnings: [] });
+  },
+};
+const deps = { renderer, validators: [new StructuralAsyncApi3Validator()] };
+const unwrap = <T,>(r: Result<T>): T => { if (!r.success) throw new Error(`${r.error.code}: ${r.error.message}`); return r.data; };
+const codeOf = (r: Result<unknown>) => (r.success ? "OK" : r.error.code);
+
+beforeAll(async () => {
+  process.env.SECRETS_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64");
+  const user = await prisma().user.create({ data: { email: "publish-deploy@example.test" } });
+  // The worker re-checks the run creator's stored roles before delivering.
+  await prisma().userRole.create({ data: { userId: user.id, role: "ADMIN", scopeKey: `T:${TENANT}`, tenantId: TENANT } });
+  ctx = { userId: user.id, userRole: "AUTHOR", assignments: [{ role: "ADMIN", scope: { kind: "GLOBAL" } }], tenantId: TENANT, prisma: prisma() };
+}, 120_000);
+afterAll(async () => { await holder.db?.close(); if (originalKey === undefined) delete process.env.SECRETS_ENCRYPTION_KEY; else process.env.SECRETS_ENCRYPTION_KEY = originalKey; });
+beforeEach(() => {
+  holder.prepare.mockReset(); holder.deliver.mockReset();
+  holder.prepare.mockImplementation(async (input) => ({ bundle: input.bundle, connectionConfig: input.config, settings: input.settings, environment: input.environment, workflowRevision: input.revision, validation: ["prepared"], fileChanges: [{ path: "a", status: "added" }] } as PreparedPlan));
+});
+
+/** A product with an event pinned to a released entity version, and optionally a default workflow of `method`. */
+async function scope(method: "http" | "git" | null) {
+  const s = `pd${++n}`;
+  const domain = await prisma().domain.create({ data: { name: `dom-${s}`, slug: `dom-${s}`, tenantId: TENANT } });
+  const product = await prisma().product.create({ data: { domainId: domain.id, name: "P", slug: `p-${s}` } });
+  const entity = await prisma().entity.create({ data: { name: "Order", slug: `order-${s}`, tenantId: TENANT, domainId: domain.id, productId: product.id, ownerId: ctx.userId } });
+  const ev = await prisma().entityVersion.create({ data: { entityId: entity.id, major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", changeKind: "INITIAL", publishedById: ctx.userId, releasedAt: new Date(), resolvedSource: "model Order { id: string; }", fieldSnapshot: [] } });
+  await prisma().entity.update({ where: { id: entity.id }, data: { latestVersionId: ev.id, hasUnpublishedChanges: false } });
+  const doc = (title = `orders-${s}`): EventDocument => ({
+    ...emptyEventDocument(title),
+    servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }],
+    channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["created"] }],
+    messages: [{ key: "created", contentType: "avro/binary", payload: { entityId: entity.id, entityVersionId: ev.id }, traitKeys: [] }],
+    operations: [{ key: "send", action: "send", channelKey: "orders", messageKeys: ["created"], traitKeys: [] }],
+  });
+  const event = await prisma().eventSpec.create({ data: { name: `orders-${s}`, tenantId: TENANT, domainId: domain.id, productId: product.id, document: doc() as unknown as Prisma.InputJsonValue } });
+  let workflowId: string | null = null;
+  if (method) {
+    const connection = await saveTenantDeploymentConnection(TENANT, method === "git"
+      ? { name: `Git ${s}`, method: "git", config: { url: `https://github.com/acme/${s}` }, credentials: { authType: "bearer", token: "t" } }
+      : { name: `API ${s}`, method: "http", config: { url: `https://receiver.example/${s}`, supportsIdempotency: false }, credentials: { authType: "bearer", token: "secret-token" } }, ctx);
+    workflowId = (await saveProductDeploymentWorkflow(product.id, { name: `Dev ${s}`, connectionId: connection.id, supportedTargets: ["asyncapi"], environment: "development", isDefault: true, settings: {} }, ctx)).id;
+  }
+  const edit = (title: string) => prisma().eventSpec.update({ where: { id: event.id }, data: { document: doc(title) as unknown as Prisma.InputJsonValue, hasUnpublishedChanges: true } });
+  const publish = () => publishAndDeployEvent(event.id, product.id, {}, ctx, deps);
+  const versions = () => prisma().eventSpecVersion.findMany({ where: { eventSpecId: event.id }, orderBy: { sequence: "asc" } });
+  const runs = () => prisma().deploymentRun.findMany({ where: { eventSpecId: event.id }, orderBy: { createdAt: "asc" } });
+  return { product, event, workflowId, edit, publish, versions, runs };
+}
+
+describe("publishAndDeployEvent", () => {
+  it("refuses with NO_DEFAULT_WORKFLOW when no default workflow exists", async () => {
+    const sc = await scope(null);
+    expect(codeOf(await sc.publish())).toBe("NO_DEFAULT_WORKFLOW");
+    expect(await sc.versions()).toEqual([]);
+  });
+
+  it("creates the snapshot and queues delivery to the default workflow's environment", async () => {
+    const sc = await scope("http");
+    const result = unwrap(await sc.publish());
+    expect(result.version).toMatchObject({ label: "1.0.0_snapshot", sequence: 1 });
+    expect(result.deliveryError).toBeNull();
+    const [version] = await sc.versions();
+    expect(await sc.runs()).toEqual([expect.objectContaining({ workflowId: sc.workflowId, environment: "development", status: "QUEUED", eventSpecVersionId: version.id, artifactVersion: 1 })]);
+  });
+
+  it("returns PUBLISH_PENDING on a second publish while the PR is open", async () => {
+    const sc = await scope("git");
+    holder.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, prUrl: "https://github.com/acme/x/pull/42" });
+    const first = unwrap(await sc.publish());
+    await processDeploymentRun(first.run!.id);
+    await sc.edit("changed title");
+    const second = await sc.publish();
+    expect(codeOf(second)).toBe("PUBLISH_PENDING");
+    expect(second.success ? "" : second.error.message).toBe("Version 1.0.0 is waiting for PR #42 to merge");
+    expect(await sc.versions()).toHaveLength(1);
+    expect(await sc.runs()).toHaveLength(1);
+  });
+
+  it("returns PUBLISH_PENDING while the first delivery is still queued (a double click)", async () => {
+    const sc = await scope("http");
+    unwrap(await sc.publish());
+    expect(codeOf(await sc.publish())).toBe("PUBLISH_PENDING");
+    expect(await sc.versions()).toHaveLength(1);
+    expect(await sc.runs()).toHaveLength(1);
+  });
+
+  it("keeps the version when delivery is refused, and delivers that version on the next publish without a new one", async () => {
+    const sc = await scope("http");
+    holder.prepare.mockRejectedValueOnce(new DeliveryError("Rename this event before deploying"));
+    const refused = unwrap(await sc.publish());
+    expect(refused).toMatchObject({ run: null, deliveryError: "Rename this event before deploying" });
+    expect(refused.version).toMatchObject({ sequence: 1 });
+    const retried = unwrap(await sc.publish());
+    expect(retried.version).toBeNull();
+    expect(retried.run).toMatchObject({ artifactVersion: 1, status: "QUEUED" });
+    expect(await sc.versions()).toHaveLength(1);
+  });
+
+  it("stopWaiting closes the pending run so publishing works again", async () => {
+    const sc = await scope("git");
+    holder.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 7 });
+    const first = unwrap(await sc.publish());
+    await processDeploymentRun(first.run!.id);
+    unwrap(await stopWaiting({ kind: "event", id: sc.event.id, productId: sc.product.id }, first.run!.id, ctx));
+    expect((await prisma().deploymentRun.findUniqueOrThrow({ where: { id: first.run!.id } })).prState).toBe("closed");
+    const again = unwrap(await sc.publish());
+    expect(again.version).toBeNull(); // nothing changed: the same version goes out again
+    expect(again.run).toMatchObject({ artifactVersion: 1 });
+  });
+});

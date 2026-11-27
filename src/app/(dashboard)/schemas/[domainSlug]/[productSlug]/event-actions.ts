@@ -23,6 +23,10 @@ import { requireOwnedEvent } from "@/services/events/service-guards";
 import { GENERIC_ACTION_ERROR, type ActionResult } from "@/types/action-result";
 import { err, ok, type Result, type ServiceError } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
+import { publishAndDeployEvent, stopWaiting, type PublishAndDeployResult } from "@/services/events/event-publish-deploy.service";
+import { getPublishStatus } from "@/services/publish-status.service";
+import { assertOwnedEvent } from "@/services/events/service-guards";
+import type { PublishStatus } from "@/lib/publish/status";
 
 const productOwner = (productId: string) => ({ level: "PRODUCT" as const, productId });
 
@@ -173,6 +177,29 @@ export async function previewEventPublishAction(eventId: string, productId: stri
  */
 export async function publishEventAction(eventId: string, productId: string, input: PublishInput): Promise<ActionResult<EventVersionSummary>> {
   return mutation("publishEventAction", "event.publish", productId, (ctx) => publishEvent(eventId, productId, input, ctx));
+}
+
+/**
+ * Publish = deploy (spec 2026-11-26-publish-is-deploy-design.md): versions the saved draft and delivers it to the default workflow's
+ * first environment. NO_DEFAULT_WORKFLOW when none is set up, PUBLISH_PENDING while a delivery is in flight; a refused delivery still
+ * returns the version, with `deliveryError`.
+ */
+export async function publishAndDeployEventAction(eventId: string, productId: string, input: PublishInput & { title?: string }): Promise<ActionResult<PublishAndDeployResult>> {
+  return mutation("publishAndDeployEventAction", "event.publish", productId, (ctx) => publishAndDeployEvent(eventId, productId, input, ctx));
+}
+
+/** The header's publish state: default workflow, next label, version per environment, a delivery waiting for its PR. Never compiles. */
+export async function getEventPublishStatusAction(eventId: string, productId: string): Promise<ActionResult<PublishStatus>> {
+  return readAction("event.read", productId, "getEventPublishStatusAction", async ({ ctx }) => {
+    const owned = await assertOwnedEvent(ctx.prisma, eventId, productId);
+    if (!owned.success) return owned;
+    return ok(await getPublishStatus({ kind: "event", id: eventId, productId }, ctx));
+  });
+}
+
+/** Stops waiting for the PR of a Git delivery of this event, so it can be published again (the PR itself stays open). */
+export async function stopWaitingEventDeliveryAction(eventId: string, productId: string, runId: string): Promise<ActionResult<void>> {
+  return mutation("stopWaitingEventDeliveryAction", "event.publish", productId, (ctx) => stopWaiting({ kind: "event", id: eventId, productId }, runId, ctx));
 }
 
 /**

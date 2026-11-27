@@ -1,0 +1,88 @@
+// src/services/events/event-publish-deploy.service.ts
+// Publish = deploy for events (spec docs/superpowers/specs/2026-11-26-publish-is-deploy-design.md §Publish): one action versions the
+// saved draft (the existing publish) and delivers that version to the first environment of the default workflow (the existing
+// preview + queue). A version counts as published once that delivery is confirmed (pr-confirmation, processDeploymentRun).
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/db";
+import { ctxCan } from "@/lib/access/context";
+import { DeliveryError, type RunView } from "@/lib/deployments/contracts";
+import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
+import type { PublishInput } from "@/lib/entity-versioning/types";
+import type { EventVersionSummary } from "@/lib/events/types";
+import { displayLabel, type PublishSubject } from "@/lib/publish/status";
+import { err, ok, type Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
+import { previewDeployment, queueDeployment } from "../deployment-workflow.service";
+import { resolveDefaultWorkflow } from "../deployments/default-workflow";
+import type { EmitDeps } from "./event-emit.service";
+import { planEventPublishLabel, publishEvent } from "./event-publish.service";
+import { assertOwnedEvent } from "./service-guards";
+
+export type PublishAndDeployResult = { version: EventVersionSummary | null; run: RunView | null; deliveryError: string | null };
+
+/** A delivery of this event to `environment` still in flight: queued or running, or a Git PR not merged yet. */
+async function inFlight(eventId: string, environment: string) {
+  return prisma.deploymentRun.findFirst({
+    where: { eventSpecId: eventId, environment, OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { method: "git", status: "SUCCEEDED", prState: "open" }] },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function publishAndDeployEvent(
+  eventId: string, productId: string, input: PublishInput & { title?: string }, ctx: ServiceContext, deps: EmitDeps = {},
+): Promise<Result<PublishAndDeployResult>> {
+  const owned = await assertOwnedEvent(prisma, eventId, productId);
+  if (!owned.success) return owned;
+  const subject = { kind: "event" as const, id: eventId, productId };
+  const workflow = await resolveDefaultWorkflow(prisma, subject);
+  if (!workflow) return err({ code: "NO_DEFAULT_WORKFLOW", message: "Set up a default deployment workflow to publish", suggestedFix: "Choose a default workflow for this product, or a tenant default workflow." });
+
+  const pending = await inFlight(eventId, workflow.environment);
+  if (pending) {
+    const label = displayLabel(pending.artifactVersionLabel ?? String(pending.artifactVersion));
+    const prNumber = (pending.receipt as { prNumber?: unknown } | null)?.prNumber;
+    return err({
+      code: "PUBLISH_PENDING",
+      message: pending.prState === "open" && typeof prNumber === "number" ? `Version ${label} is waiting for PR #${prNumber} to merge` : `Version ${label} is being delivered to ${workflow.environment}`,
+    });
+  }
+
+  const planned = await planEventPublishLabel(prisma, eventId);
+  if (!planned.success) return planned;
+  let version: EventVersionSummary | null = null;
+  let sequence: number;
+  if (planned.data.hasChanges) {
+    const published = await publishEvent(eventId, productId, { bump: input.bump, changeSummary: input.changeSummary }, ctx, deps);
+    if (!published.success) return published;
+    version = published.data;
+    sequence = published.data.sequence;
+  } else {
+    // No changes: the latest version goes out again when the first environment does not have it (a refused delivery, a closed PR).
+    const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId }, orderBy: { sequence: "desc" }, select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true } });
+    const there = latest && await prisma.environmentDeployment.findFirst({ where: { eventSpecId: eventId, environment: workflow.environment, eventSpecVersionId: latest.id }, select: { id: true } });
+    if (!latest || there) return err({ code: "NO_CHANGES", message: latest ? `Nothing to publish: ${workflow.environment} already has v${displayLabel(formatVersionLabel(latest, latest.stage))}` : "Nothing to publish yet" });
+    sequence = latest.sequence;
+  }
+
+  try {
+    const { run } = await previewDeployment(subject, { workflowId: workflow.id, format: "asyncapi", version: sequence, idempotencyKey: randomUUID(), ...(input.title?.trim() ? { variables: { title: input.title.trim() } } : {}) }, ctx);
+    return ok({ version, run: await queueDeployment(subject, { runId: run.id, planHash: run.planHash }, ctx), deliveryError: null });
+  } catch (e) {
+    // The version stands (it was cut from the saved draft); the next Publish delivers it again.
+    if (e instanceof DeliveryError) return ok({ version, run: null, deliveryError: e.message });
+    throw e;
+  }
+}
+
+/** Stops waiting for a Git delivery's PR: the run is closed (the PR itself is left on the repository) and publishing works again. */
+export async function stopWaiting(subject: PublishSubject, runId: string, ctx: ServiceContext): Promise<Result<void>> {
+  const where = subject.kind === "event" ? { eventSpecId: subject.id } : { entityId: subject.id };
+  const run = await prisma.deploymentRun.findFirst({ where: { id: runId, ...where, prState: "open" }, select: { id: true, tenantId: true, eventSpec: { select: { domainId: true, productId: true } }, entity: { select: { domainId: true, productId: true } } } });
+  if (!run) return err({ code: "NOT_FOUND", message: "No delivery is waiting for a pull request" });
+  const place = run.eventSpec ?? run.entity;
+  if (!ctxCan(ctx, "deploy.run", { tenantId: run.tenantId, domainId: place?.domainId ?? undefined, productId: place?.productId ?? undefined })) {
+    return err({ code: "FORBIDDEN", message: "Deployment access to this product is required" });
+  }
+  await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "closed", prCheckError: null } });
+  return ok(undefined);
+}
