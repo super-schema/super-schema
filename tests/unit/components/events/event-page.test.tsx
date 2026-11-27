@@ -17,7 +17,8 @@ vi.mock("@/hooks/useDomainsTree", () => ({ useInvalidateDomainsTree: () => h.inv
 vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({
   updateEventDocumentAction: h.update, renameEventAction: h.rename, deleteEventAction: h.remove, previewEventDocumentAction: h.preview,
   // The Publish / Versions / Used by flows have their own file (event-page-publish.test.tsx).
-  previewEventPublishAction: vi.fn(), publishEventAction: vi.fn(), listEventVersionsAction: vi.fn(), readEventVersionAction: vi.fn(),
+  previewEventPublishAction: vi.fn(), publishAndDeployEventAction: vi.fn(), listEventVersionsAction: vi.fn(), readEventVersionAction: vi.fn(),
+  getEventPublishStatusAction: vi.fn(async () => ({ success: false, error: "not in this file" })), stopWaitingEventDeliveryAction: vi.fn(),
 }));
 vi.mock("@/app/(dashboard)/schemas/usage-actions", () => ({ listUsagesAction: vi.fn() }));
 // The real component renders a sandboxed iframe (covered by asyncapi-preview.test.tsx).
@@ -121,17 +122,18 @@ describe("EventPage: header", () => {
     expect(screen.getByRole("link", { name: "Events" }).getAttribute("href")).toBe(LIST_HREF);
   });
 
-  it("shows the spec, version and Draft badges of a never-published event", () => {
+  it("shows the spec badge, and Unpublished changes for a draft that differs from its latest version", () => {
     renderPage();
     expect(screen.getByTestId("event-spec-badge").textContent).toBe("AsyncAPI 3.1.0");
-    expect(screen.getByTestId("event-version-badge").textContent).toBe("Unpublished");
-    expect(screen.getByTestId("event-draft-badge").textContent).toBe("Draft");
+    expect(screen.getByTestId("event-unpublished").textContent).toContain("Unpublished changes");
+    // The version moved onto the Publish button (publish = deploy): no separate version or Draft badge.
+    expect(screen.queryByTestId("event-version-badge")).toBeNull();
+    expect(screen.queryByTestId("event-draft-badge")).toBeNull();
   });
 
-  it("shows the latest version, and no Draft badge when nothing changed since it was published", () => {
+  it("shows no Unpublished changes when nothing changed since the last version", () => {
     renderPage({ event: { ...makeEvent(), latestVersionLabel: "1.2", hasUnpublishedChanges: false } });
-    expect(screen.getByTestId("event-version-badge").textContent).toBe("v1.2");
-    expect(screen.queryByTestId("event-draft-badge")).toBeNull();
+    expect(screen.queryByTestId("event-unpublished")).toBeNull();
   });
 
   it("falls back to the raw spec type for a format it has no label for", () => {

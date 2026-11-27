@@ -17,6 +17,7 @@ import { listExternalEventCandidatesAction, setEventLifecycleAction } from "@/ap
 import { NativeSelect } from "@/components/ui/native-select";
 import type { ExternalEventCandidate } from "@/lib/events/external-refs";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
+import { IconAction } from "@/components/custom/IconAction";
 
 /** The banner of a deprecated or retired event; nothing for an active one. */
 export function EventLifecycleBanner({ status, deprecation, replacement }: {
@@ -123,9 +124,7 @@ export function EventLifecycleControl({ eventId, productId, status, deprecation,
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={openDialog} data-testid="event-lifecycle" className="gap-1.5">
-        <Archive className="size-4" aria-hidden="true" /> {status === "ACTIVE" ? "Deprecate" : "Lifecycle"}
-      </Button>
+      <IconAction label={status === "ACTIVE" ? "Deprecate" : "Lifecycle"} testId="event-lifecycle" onClick={openDialog} icon={<Archive className="size-4" aria-hidden="true" />} />
       <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
         <DialogContent>
           <DialogHeader>

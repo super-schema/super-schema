@@ -36,6 +36,8 @@ describe("publishButtonState", () => {
     expect(publishButtonState(status({ hasChanges: true }), { dirty: false, saving: false, problems: 2 })).toMatchObject({ kind: "blocked", sub: "2 problems", enabled: false });
     expect(publishButtonState(status({ hasChanges: true }), { dirty: false, saving: false, problems: 1 })).toMatchObject({ sub: "1 problem" });
     expect(publishButtonState(status({ hasChanges: true }), { dirty: true, saving: true, problems: 0 })).toMatchObject({ kind: "blocked", sub: "saving…" });
+    // A draft with problems cannot be saved: the problems are the reason, not "save first".
+    expect(publishButtonState(status({ hasChanges: true }), { dirty: true, saving: false, problems: 1 })).toMatchObject({ kind: "blocked", sub: "1 problem" });
   });
   it("no default workflow: Set up deployment, enabled, linking to the setup", () => {
     expect(publishButtonState(status({ workflow: null }), clean)).toEqual({ kind: "setup", label: "Set up deployment", sub: "needed to publish", enabled: true, href: "/setup" });

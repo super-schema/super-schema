@@ -18,7 +18,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  deleteEventAction, previewEventPublishAction, publishEventAction, renameEventAction, updateEventDocumentAction,
+  deleteEventAction, getEventPublishStatusAction, previewEventPublishAction, publishAndDeployEventAction, renameEventAction, stopWaitingEventDeliveryAction,
+  updateEventDocumentAction,
 } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { useRightPanelContent } from "@/hooks/useRightPanelContent";
@@ -33,6 +34,9 @@ import { useLeaveGuard } from "@/features/events/builder/use-leave-guard";
 import { EventBreadcrumb } from "@/features/events/shared/EventBreadcrumb";
 import { EventLifecycleBanner, EventLifecycleControl } from "@/features/events/shared/EventLifecycle";
 import { PublishVersionButton } from "@/features/events/shared/PublishVersionButton";
+import { IconAction } from "@/components/custom/IconAction";
+import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButton";
+import { publishButtonState, type ButtonState, type PublishStatus } from "@/lib/publish/status";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
 import { ConnectedEventCodePanel } from "./EventCodePanel";
@@ -65,10 +69,29 @@ function EventPageBody({ data }: { data: EventPageData }) {
   /** The published version the Versions tab shows (`?version=`); kept while another tab shows, written to the URL only on Versions. */
   const [version, setVersion] = useState<string | null>(data.initialVersion);
 
+  // ----- publish status (publish = deploy): the split button and its environment menu -----
+  const [publishStatus, setPublishStatus] = useState<PublishStatus | null>(null);
+  const [deliveryTitle, setDeliveryTitle] = useState("");
+  const [redelivering, setRedelivering] = useState(false);
+  const refreshPublishStatus = useCallback(async () => {
+    try {
+      const result = await getEventPublishStatusAction(event.id, productId);
+      if (result.success) setPublishStatus(result.data);
+    } catch {
+      // The button keeps its last state; the next save or publish asks again.
+    }
+  }, [event.id, productId]);
+  useEffect(() => {
+    // The server's answer updates state asynchronously.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refreshPublishStatus();
+  }, [refreshPublishStatus]);
+
   const onSaved = useCallback(() => {
     toast.success("Draft saved");
     router.refresh();
-  }, [router]);
+    void refreshPublishStatus();
+  }, [router, refreshPublishStatus]);
   const draft = useEventDraft({ event, productId, saveDocument: updateEventDocumentAction, onSaved });
   const builderOptions = useMemo(() => ({ entityOptions, libraryTraits, metadataAttributes, eventAuthoring: data.eventAuthoring, scope: { tenantSlug, domainId, domainSlug, productId, productSlug } }), [entityOptions, libraryTraits, metadataAttributes, data.eventAuthoring, tenantSlug, domainId, domainSlug, productId, productSlug]);
 
@@ -125,19 +148,44 @@ function EventPageBody({ data }: { data: EventPageData }) {
   }, [tab, section, item, version, event.id, domainSlug, productSlug]);
 
   // ----- publish -----
-  // Publish cuts a version from the SAVED draft, so it waits for a clean save. Problems come first: while the draft has any it cannot
-  // be saved either, and "save your changes" would send the user in a circle. While a save is running the hint says so.
-  const publishBlockedReason = draft.problems.length > 0
-    ? "Fix the highlighted problems first"
-    : draft.saving ? "Saving your changes…" : draft.dirty ? "Save your changes first" : null;
+  // Publish cuts a version from the SAVED draft, so it waits for a clean save: the button's state says so (publishButtonState).
   async function loadPublishPreview() {
     const result = await previewEventPublishAction(event.id, productId);
     return result.success ? { success: true as const, data: eventPublishPreview(result.data) } : result;
   }
   async function publishDraft(input: PublishInput) {
-    const result = await publishEventAction(event.id, productId, input);
-    return result.success ? { success: true as const, data: { label: result.data.label } } : result;
+    const result = await publishAndDeployEventAction(event.id, productId, { ...input, title: deliveryTitle.trim() || undefined });
+    if (!result.success) return result;
+    afterPublish(result.data.deliveryError);
+    return { success: true as const, data: { label: result.data.version?.label ?? publishStatus?.nextLabel ?? "" } };
   }
+  function afterPublish(deliveryError: string | null) {
+    if (deliveryError) toast.error(`The version was created, but delivery was refused: ${deliveryError}`);
+    else if (publishStatus?.workflow) toast.message(`Delivering to ${publishStatus.workflow.environment}`);
+    void refreshPublishStatus();
+  }
+  /** No changes, but the first environment lacks the latest version (a refused delivery, a closed PR): deliver it again, no dialog. */
+  async function redeliver() {
+    setRedelivering(true);
+    try {
+      const result = await publishAndDeployEventAction(event.id, productId, {});
+      if (!result.success) toast.error(actionErrorText(result));
+      else afterPublish(result.data.deliveryError);
+    } catch {
+      toast.error(GENERIC_ACTION_ERROR);
+    } finally {
+      setRedelivering(false);
+    }
+  }
+  async function stopWaiting(runId: string) {
+    const result = await stopWaitingEventDeliveryAction(event.id, productId, runId).catch(() => null);
+    if (!result?.success) toast.error(result ? actionErrorText(result) : GENERIC_ACTION_ERROR);
+    void refreshPublishStatus();
+  }
+  const buttonState: ButtonState = publishStatus
+    ? publishButtonState(publishStatus, { dirty: draft.dirty, saving: draft.saving, problems: draft.problems.length })
+    : { kind: "blocked", label: "Publish", sub: "checking…", enabled: false };
+  const unpublished = publishStatus ? publishStatus.hasChanges || (!!publishStatus.nextLabel && !publishStatus.latestOnFirst) : event.hasUnpublishedChanges;
 
   // ----- rename -----
   // The name last confirmed by the server for THIS stored name: after `router.refresh()` the prop catches up and this stops mattering.
@@ -277,8 +325,11 @@ function EventPageBody({ data }: { data: EventPageData }) {
           </div>
           <div data-testid="event-badges" className="flex flex-wrap items-center gap-space-2">
             <Badge variant="secondary" data-testid="event-spec-badge">{specLabel(event.specType)}</Badge>
-            <Badge variant="secondary" data-testid="event-version-badge">{event.latestVersionLabel ? `v${event.latestVersionLabel}` : "Unpublished"}</Badge>
-            {event.hasUnpublishedChanges && <Badge variant="outline" data-testid="event-draft-badge">Draft</Badge>}
+            {unpublished && (
+              <span data-testid="event-unpublished" className="inline-flex items-center gap-1 text-caption text-warning">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" /> Unpublished changes
+              </span>
+            )}
           </div>
           {renameError ? (
             <p id="event-rename-error" data-testid="event-rename-error" role="alert" className="text-body-small text-destructive">{renameError}</p>
@@ -289,17 +340,10 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
           <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} replacementName={data.replacementEvent?.name ?? null} />
-          <PublishVersionButton
-            subjectName={name} description="Publishing freezes the saved draft as an immutable version that other events can reference."
-            loadPreview={loadPublishPreview} publish={publishDraft} disabled={publishBlockedReason !== null}
-            title={publishBlockedReason ?? undefined} testId="event-publish"
+          <IconAction
+            label={isPanelCollapsed ? "Show code panel" : "Hide code panel"} testId="event-code-toggle" onClick={togglePanel} pressed={!isPanelCollapsed}
+            icon={isPanelCollapsed ? <PanelRightOpen className="size-4" aria-hidden="true" /> : <PanelRightClose className="size-4" aria-hidden="true" />}
           />
-          <Button
-            type="button" variant="outline" onClick={togglePanel} data-testid="event-code-toggle" className="gap-1.5"
-            aria-pressed={!isPanelCollapsed} title={isPanelCollapsed ? "Show the live code panel" : "Hide the live code panel"}
-          >
-            {isPanelCollapsed ? <PanelRightOpen className="size-4" aria-hidden="true" /> : <PanelRightClose className="size-4" aria-hidden="true" />} Code
-          </Button>
           {/* Delete is away from Publish: one stray click next to the primary action must not be able to remove the event. */}
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -314,6 +358,21 @@ function EventPageBody({ data }: { data: EventPageData }) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <PublishVersionButton
+            subjectName={name} description="Publishing freezes the saved draft as an immutable version and delivers it, so producers and consumers can use it."
+            loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish"
+            deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
+            deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
+            trigger={(open) => publishStatus ? (
+              <PublishSplitButton
+                state={buttonState} status={publishStatus} testId="event-publish" busy={redelivering}
+                onPublish={buttonState.kind === "redeliver" ? () => { void redeliver(); } : open}
+                onStopWaiting={(runId) => { void stopWaiting(runId); }} onOpenDeployments={() => setTab("deployments")}
+              />
+            ) : (
+              <Button variant="outline" disabled data-testid="event-publish" className="gap-1.5"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> Publish</Button>
+            )}
+          />
         </div>
       </div>
       {deleteError && (

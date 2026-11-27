@@ -60,7 +60,8 @@ export function publishButtonState(status: PublishStatus, local: { dirty: boolea
     return { kind: "pending", label: `Publishing ${status.pending.label}`, sub: `${pr} · ${onFirst}`, enabled: false, ...(status.pending.prUrl ? { href: status.pending.prUrl } : {}) };
   }
   const publishLabel = `Publish ${status.nextLabel ?? ""}`.trim();
-  const reason = local.saving ? "saving…" : local.dirty ? "save first" : local.problems > 0 ? `${local.problems} problem${local.problems === 1 ? "" : "s"}` : null;
+  // Problems first: a draft with problems cannot be saved, so "save first" would send the user in a circle.
+  const reason = local.problems > 0 ? `${local.problems} problem${local.problems === 1 ? "" : "s"}` : local.saving ? "saving…" : local.dirty ? "save first" : null;
   if (reason && (status.hasChanges || local.dirty)) return { kind: "blocked", label: publishLabel, sub: reason, enabled: false };
   if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: onFirst, enabled: true };
   if (!status.latestOnFirst && status.nextLabel) return { kind: "redeliver", label: publishLabel, sub: onFirst, enabled: true };

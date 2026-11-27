@@ -264,6 +264,10 @@ interface PublishEntityDialogProps {
   nested?: ReactNode;
   onOpenChange: (open: boolean) => void;
   onConfirm: (input: PublishInput) => void | Promise<void>;
+  /** Publish = deploy: where the version is delivered (the default workflow and its first environment). */
+  deliversTo?: { workflow: string; environment: string };
+  /** The delivery's PR title override (Git), under "Delivery settings"; empty = the generated title. */
+  deliveryTitle?: { value: string; onChange: (next: string) => void };
 }
 
 export function PublishEntityDialog({
@@ -281,6 +285,8 @@ export function PublishEntityDialog({
   nested,
   onOpenChange,
   onConfirm,
+  deliversTo,
+  deliveryTitle,
 }: PublishEntityDialogProps) {
   return (
     <Dialog
@@ -298,6 +304,27 @@ export function PublishEntityDialog({
             {description ?? "Publishing freezes the current draft as an immutable version that messages and other entities can pin."}
           </DialogDescription>
         </DialogHeader>
+        {deliversTo && (
+          <div data-testid="publish-delivers-to" className="space-y-space-2 rounded-lg border border-border bg-muted/20 p-space-3 text-body-small">
+            <p className="text-foreground">
+              Delivers to <span className="font-medium">{deliversTo.environment}</span> through <span className="font-medium">{deliversTo.workflow}</span>.
+              <span className="block text-caption text-muted-foreground">It counts as published once the delivery is confirmed: registered, or its pull request merged.</span>
+            </p>
+            {deliveryTitle && (
+              <details>
+                <summary className="cursor-pointer text-caption text-muted-foreground">Delivery settings</summary>
+                <label className="mt-space-2 block space-y-space-1">
+                  <span className="block text-caption text-muted-foreground">Pull request title (optional)</span>
+                  <input
+                    data-testid="publish-delivery-title" maxLength={250} value={deliveryTitle.value} placeholder="Generated from the event and version"
+                    onChange={(e) => deliveryTitle.onChange(e.target.value)}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-body-small"
+                  />
+                </label>
+              </details>
+            )}
+          </div>
+        )}
         {loadError ? (
           <div className="flex flex-col items-start gap-space-2">
             <p role="alert" className="text-body-small text-destructive">{loadError}</p>

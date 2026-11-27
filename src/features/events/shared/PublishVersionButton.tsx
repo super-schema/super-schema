@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -26,11 +26,16 @@ export interface PublishVersionButtonProps {
    */
   title?: string;
   testId?: string;
+  /** Replaces the default button: renders the trigger, given the function that opens the dialog (the event header's split button). */
+  trigger?: (open: () => void) => ReactNode;
+  /** Publish = deploy: the dialog says where the version goes and offers the PR title. */
+  deliversTo?: { workflow: string; environment: string };
+  deliveryTitle?: { value: string; onChange: (next: string) => void };
 }
 
 /** Publish button + the shared raise-only publish dialog (same UX as entities, spec §5.3 / §7.4). */
 export function PublishVersionButton({
-  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button",
+  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button", trigger, deliversTo, deliveryTitle,
 }: PublishVersionButtonProps) {
   const router = useRouter();
   const hintId = useId();
@@ -83,7 +88,8 @@ export function PublishVersionButton({
 
   return (
     <>
-      {/* The wrapper is always rendered, so the button is never remounted when the hint comes and goes. */}
+      {trigger ? trigger(() => { void openDialog(); }) : (
+      /* The wrapper is always rendered, so the button is never remounted when the hint comes and goes. */
       <span title={title} className="inline-flex items-center gap-space-2">
         {title && <span id={hintId} data-testid={`${testId}-hint`} className="text-body-small text-muted-foreground">{title}</span>}
         <Button
@@ -94,6 +100,7 @@ export function PublishVersionButton({
           Publish
         </Button>
       </span>
+      )}
       <PublishEntityDialog
         open={open}
         entityName={subjectName}
@@ -105,6 +112,8 @@ export function PublishVersionButton({
         publishBlockers={publishBlockers}
         onOpenChange={setOpen}
         onConfirm={confirm}
+        deliversTo={deliversTo}
+        deliveryTitle={deliveryTitle}
       />
     </>
   );
