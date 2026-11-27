@@ -352,6 +352,14 @@ export async function createEventSpecInProduct(domainId: string, productId: stri
   return spec;
 }
 
+/** The id of the event with this exact name in the product (event pages are addressed by slug; some test ids still carry the id). */
+export async function eventIdByName(productId: string, name: string): Promise<string> {
+  const result = await pg().query(`SELECT id FROM event_specs WHERE "productId" = $1 AND name = $2`, [productId, name]);
+  const id = result.rows[0]?.id as string | undefined;
+  if (!id) throw new Error(`eventIdByName: no event "${name}" in product ${productId}`);
+  return id;
+}
+
 /** Delete tenant-level entities by exact name. Returns rows deleted. */
 export async function deleteTenantEntitiesByName(names: readonly string[]): Promise<number> {
   if (names.length === 0) return 0;

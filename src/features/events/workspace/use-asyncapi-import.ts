@@ -98,7 +98,7 @@ function readAsText(file: File): Promise<string> {
 export function useAsyncApiImport({ productId, onImported, onLockChange }: {
   productId: string;
   /** The new event's id, after the import succeeded (the host navigates to it). The dialog stays locked afterwards. */
-  onImported: (eventId: string) => void;
+  onImported: (eventSlug: string) => void;
   /** True from the moment the import starts until it fails; true for good after a success. The dialog cannot be dismissed meanwhile. */
   onLockChange: (locked: boolean) => void;
 }) {
@@ -241,7 +241,7 @@ export function useAsyncApiImport({ productId, onImported, onLockChange }: {
     toast.success(importedToast(result.data.preview.eventName, result.data.preview.entities.length));
     void invalidateDomainsTree();
     setStage("imported");
-    onImported(result.data.eventId);
+    onImported(result.data.eventSlug);
   }
 
   // After a success the host opens the event. If that has not happened `IMPORT_STALL_MS` later the user is let out: the dialog unlocks and

@@ -6,7 +6,7 @@
 /** URL segment of library trait detail pages (`<domain>/traits/<id>`, `enterprise/traits/<id>`). */
 export const TRAITS_SEGMENT = "traits";
 
-/** URL segment of the self-contained Event page (`<product>/events/<id>`). */
+/** URL segment of the self-contained Event page (`<product>/events/<slug>`). */
 export const EVENT_PAGE_SEGMENT = "events";
 
 /** Tabs of the Event page, in the order the page shows them. */
@@ -50,7 +50,7 @@ export type AssetRef =
   | { kind: "apis"; domainSlug: string; productSlug: string | null }
   | { kind: "traits"; domainSlug: string | null; productSlug: string | null }
   | { kind: "trait"; id: string; domainSlug: string | null }
-  | { kind: "event"; id: string; domainSlug: string; productSlug: string }
+  | { kind: "event"; slug: string; domainSlug: string; productSlug: string }
   | { kind: "field"; entitySlug: string; fieldId: string; domainSlug: string | null; productSlug: string | null }
   | { kind: "events"; domainSlug: string; productSlug: string }
   | { kind: "newEntity"; domainSlug: string | null; productSlug: string | null };
@@ -100,7 +100,7 @@ function path(ref: AssetRef): { path: string; query: Record<string, string> } {
     case "trait":
       return { path: `${levelBase(ref.domainSlug, null)}/${TRAITS_SEGMENT}/${enc(ref.id)}`, query: {} };
     case "event":
-      return { path: `${levelBase(ref.domainSlug, ref.productSlug)}/${EVENT_PAGE_SEGMENT}/${enc(ref.id)}`, query: {} };
+      return { path: `${levelBase(ref.domainSlug, ref.productSlug)}/${EVENT_PAGE_SEGMENT}/${enc(ref.slug)}`, query: {} };
     case "events":
       // The Events tab is one flat list of the product's events.
       return { path: levelBase(ref.domainSlug, ref.productSlug), query: { tab: "events" } };

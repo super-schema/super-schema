@@ -3,7 +3,8 @@
 // written): open Git runs are checked by the deployment worker and, for one subject, when its page loads. A merge writes the
 // environment row; a closed PR writes nothing; a failed check keeps the run open and says so.
 import { prisma } from "@/lib/db";
-import { ConnectionConfigSchema, type Credentials } from "@/lib/deployments/contracts";
+import type { Prisma } from "@/generated/prisma/client";
+import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PullRequestState } from "@/lib/deployments/contracts";
 import { GitHubClient } from "@/lib/deployments/github";
 import type { PublishSubject } from "@/lib/publish/status";
 import { credentialsOf } from "./connection-credentials";
@@ -33,14 +34,16 @@ async function check(run: OpenRun): Promise<void> {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } });
     return;
   }
-  let state: string;
+  let state: PullRequestState;
   try {
     state = (await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsFor(run)).prStatus(prNumber)).state;
   } catch {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } });
     return;
   }
-  const checked = { prCheckedAt: new Date(), prCheckError: null };
+  // The receipt keeps what GitHub said last (draft included), which the deployments tab shows; `prState` is what publishing waits on.
+  const receipt = { ...(run.receipt as unknown as DeliveryReceipt), state } as unknown as Prisma.InputJsonValue;
+  const checked = { prCheckedAt: new Date(), prCheckError: null, receipt };
   if (state === "merged") {
     await prisma.$transaction(async (tx) => {
       const changed = await tx.deploymentRun.updateMany({ where: { id: run.id, prState: "open" }, data: { prState: "merged", ...checked } });
@@ -52,6 +55,14 @@ async function check(run: OpenRun): Promise<void> {
   } else {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: checked });
   }
+}
+
+/** One open Git run checked now, whatever its last check (the deployments tab's refresh). False when the run is not an open Git run. */
+export async function confirmPullRequest(runId: string): Promise<boolean> {
+  const run = await prisma.deploymentRun.findFirst({ where: { id: runId, ...OPEN_GIT }, include: RUN_INCLUDE });
+  if (!run) return false;
+  await checkSafely(run);
+  return true;
 }
 
 /** The worker's pass: the least recently checked open Git runs, with their creator's credentials (as delivery uses). */

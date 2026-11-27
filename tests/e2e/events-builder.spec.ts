@@ -71,7 +71,7 @@ let fixtures: NavFixtures | undefined;
 const flow = {
   s: "",
   eventName: "",
-  eventId: "",
+  eventSlug: "",
   address: "",
   host: "",
   serverKey: "",
@@ -196,7 +196,7 @@ test.describe("event builder end to end", () => {
     flow.messageTitle = `Order created ${flow.s}`;
 
     await test.step("create the event from the New menu", async () => {
-      flow.eventId = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
+      flow.eventSlug = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
       // A new event is a draft with nothing in it yet.
       await expect(main.getByTestId("event-spec-badge")).toContainText("AsyncAPI 3.1.0");
       await expect(main.getByTestId(ID.outlineCount("servers"))).toHaveText("0");
@@ -254,7 +254,7 @@ test.describe("event builder end to end", () => {
     test.setTimeout(240_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
-    const eventUrl = `${productUrlOf(f)}/events/${flow.eventId}`;
+    const eventUrl = `${productUrlOf(f)}/events/${flow.eventSlug}`;
 
     await page.goto(eventUrl);
     await main.getByTestId(ID.tabDocs).click();
@@ -295,27 +295,23 @@ test.describe("event builder end to end", () => {
     await expectNoRawDbText(page);
 
     await list.getByRole("link", { name: new RegExp(flow.eventName) }).click();
-    await expect(page).toHaveURL(new RegExp(`${productUrl}/events/${flow.eventId}`));
+    await expect(page).toHaveURL(new RegExp(`${productUrl}/events/${flow.eventSlug}`));
     await expect(main.getByRole("heading", { name: flow.eventName })).toBeVisible({ timeout: 60_000 });
   });
 
-  test("old URLs redirect: /specs/<id> keeps the id, /messages, /channels and product /traits land on the Events list", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("old URLs redirect: /specs, /messages, /channels and product /traits land on the Events list", { tag: ["@regression"] }, async ({ authedPage: page }) => {
     test.setTimeout(240_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
     const productUrl = productUrlOf(f);
 
-    // The old Event Spec URL of the same id: the event page, not a 404 (this id is a v2 event).
-    await page.goto(`${productUrl}/specs/${flow.eventId}`);
-    await expect(page).toHaveURL(new RegExp(`${productUrl}/events/${flow.eventId}$`), { timeout: 60_000 });
-    await expect(main.getByRole("heading", { name: flow.eventName })).toBeVisible({ timeout: 60_000 });
-
     // The old list URL (any section) still opens the product page's Events list.
     await page.goto(`${productUrl}?tab=events&section=specs`);
     await expect(main.getByTestId(ID.eventsTab)).toContainText(flow.eventName, { timeout: 60_000 });
 
-    // Messages, channels and product traits have no id mapping: any id answers with the Events list, never a 404 or an old page.
-    for (const old of ["messages", "channels", "traits"]) {
+    // Old spec ids, messages, channels and product traits have no mapping to an event's URL name: any id answers with the Events list,
+    // never a 404 or an old page.
+    for (const old of ["specs", "messages", "channels", "traits"]) {
       await page.goto(`${productUrl}/${old}/e2e-old-${old}-${flow.s}`);
       await expect(page, `/${old}/<id> should redirect to the Events list`).toHaveURL(new RegExp(`${productUrl}\\?(.*&)?tab=events`), { timeout: 60_000 });
       await expect(page).not.toHaveURL(new RegExp(`/${old}/`));
@@ -324,18 +320,11 @@ test.describe("event builder end to end", () => {
     }
   });
 
-  test("an unknown event id is the 404 page, also through the old /specs URL", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("an unknown event URL name is the 404 page", { tag: ["@regression"] }, async ({ authedPage: page }) => {
     test.setTimeout(180_000);
     const f = need(fixtures, "navigation");
     const productUrl = productUrlOf(f);
-    const unknownId = `e2e-no-such-event-${flow.s}`;
-
-    await page.goto(`${productUrl}/events/${unknownId}`);
-    await expectNotFoundPage(page);
-
-    // The old URL redirects to the same id, which the event page does not know either (a legacy v1 spec lands here too).
-    await page.goto(`${productUrl}/specs/${unknownId}`);
-    await expect(page).toHaveURL(new RegExp(`${productUrl}/events/${unknownId}$`), { timeout: 60_000 });
+    await page.goto(`${productUrl}/events/e2e-no-such-event-${flow.s}`);
     await expectNotFoundPage(page);
   });
 });

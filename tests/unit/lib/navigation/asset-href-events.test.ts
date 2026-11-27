@@ -26,7 +26,7 @@ describe("assetHref — events kinds", () => {
   });
 
   it("links the self-contained event page and the library trait pages (Domain and Enterprise only)", () => {
-    expect(assetHref({ kind: "event", id: "e1", domainSlug: "payments", productSlug: "checkout" }, { version: "2.0" })).toBe(
+    expect(assetHref({ kind: "event", slug: "e1", domainSlug: "payments", productSlug: "checkout" }, { version: "2.0" })).toBe(
       "/schemas/payments/checkout/events/e1?version=2.0"
     );
     expect(assetHref({ kind: "trait", id: "t1", domainSlug: null })).toBe("/schemas/enterprise/traits/t1");

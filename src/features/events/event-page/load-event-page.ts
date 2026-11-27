@@ -79,7 +79,7 @@ async function loadDictionary(tenantId: string): Promise<MetadataAttributeDefini
  * its id (never its name).
  */
 export async function loadEventPage(params: {
-  domainSlug: string; productSlug: string; eventId: string; tab?: string; section?: string; item?: string; version?: string;
+  domainSlug: string; productSlug: string; eventSlug: string; tab?: string; section?: string; item?: string; version?: string;
 }): Promise<EventPageData | null> {
   const route = await resolveProductRoute(params.domainSlug, params.productSlug);
   if (!route) return null;
@@ -90,7 +90,7 @@ export async function loadEventPage(params: {
   const assignments = principal.assignments;
   if (!can(assignments, "event.read", { tenantId: route.tenantId, domainId: route.domain.id, productId: route.product.id })) return null;
   const row = await prisma.eventSpec.findFirst({
-    where: { id: params.eventId, tenantId: route.tenantId, productId: route.product.id },
+    where: { slug: params.eventSlug, tenantId: route.tenantId, productId: route.product.id },
     select: { ...EVENT_SELECT, compatibilityMode: true },
   });
   if (!row) return null;
@@ -126,12 +126,12 @@ export async function loadEventPage(params: {
   const replacementRow = replacementId
     ? await prisma.eventSpec.findFirst({
         where: { id: replacementId, tenantId: route.tenantId },
-        select: { id: true, name: true, domainId: true, productId: true, domain: { select: { slug: true } }, product: { select: { slug: true } } },
+        select: { id: true, name: true, slug: true, domainId: true, productId: true, domain: { select: { slug: true } }, product: { select: { slug: true } } },
       })
     : null;
   const replacementEvent =
     replacementRow?.domain && replacementRow.product && can(assignments, "event.read", { tenantId: route.tenantId, domainId: replacementRow.domainId, productId: replacementRow.productId })
-      ? { id: replacementRow.id, name: replacementRow.name, href: assetHref({ kind: "event", id: replacementRow.id, domainSlug: replacementRow.domain.slug, productSlug: replacementRow.product.slug }) }
+      ? { id: replacementRow.id, name: replacementRow.name, href: assetHref({ kind: "event", slug: replacementRow.slug, domainSlug: replacementRow.domain.slug, productSlug: replacementRow.product.slug }) }
       : null;
   return {
     event: detail.data,

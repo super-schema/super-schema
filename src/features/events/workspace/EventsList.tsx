@@ -104,7 +104,7 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                     <Topic item={item} />
                     <Payloads item={item} />
                   </div>
-                  <Link href={assetHref({ kind: "event", id: item.id, domainSlug, productSlug }, { tab: "deployments" })} className="mt-auto self-end text-body-small text-primary hover:underline">Deployments</Link>
+                  <Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "deployments" })} className="mt-auto self-end text-body-small text-primary hover:underline">Deployments</Link>
                 </li>
               ))}
             </ul>
@@ -118,7 +118,7 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                   </div>
                   <Topic item={item} />
                   <Payloads item={item} />
-                  <div className="flex flex-col items-start gap-space-2 lg:items-end"><Badges item={item} /><Link href={assetHref({ kind: "event", id: item.id, domainSlug, productSlug }, { tab: "deployments" })} className="text-body-small text-primary hover:underline">Deployments</Link></div>
+                  <div className="flex flex-col items-start gap-space-2 lg:items-end"><Badges item={item} /><Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "deployments" })} className="text-body-small text-primary hover:underline">Deployments</Link></div>
                 </li>
               ))}
             </ul>
@@ -129,7 +129,7 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
       {!onCreate && (
         <NewEventDialog
           productId={productId} open={dialogOpen} onOpenChange={setDialogOpen}
-          onCreated={(id) => router.push(assetHref({ kind: "event", id, domainSlug, productSlug }))}
+          onCreated={(slug) => router.push(assetHref({ kind: "event", slug, domainSlug, productSlug }))}
         />
       )}
     </div>

@@ -41,7 +41,7 @@ import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
 import { recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
-import { confirmPullRequests } from "./deployments/pr-confirmation";
+import { confirmPullRequest, confirmPullRequests } from "./deployments/pr-confirmation";
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 import { promoteEvent } from "./events/event-publish.service";
 
@@ -52,6 +52,7 @@ const methodOf = (row: { method: string }) => row.method as DeploymentMethod;
 const CONNECTION_VIEW_SELECT = { id: true, name: true, method: true, config: true, revision: true, active: true } as const;
 const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true, artifactVersion: true, artifactVersionLabel: true, environment: true, status: true, createdAt: true, attemptCount: true, error: true, receipt: true, planHash: true, expiresAt: true } as const;
 type RunSummary = Prisma.DeploymentRunGetPayload<{ select: typeof RUN_VIEW_SELECT }>;
+const RUN_VIEW_SELECT_WITH_CHECK = { ...RUN_VIEW_SELECT, prCheckError: true } as const;
 export const connectionView = (row: Pick<DeploymentConnection, keyof typeof CONNECTION_VIEW_SELECT>): ConnectionView => ({ id: row.id, name: row.name, method: methodOf(row), config: ConnectionConfigSchema.parse(row.config), revision: row.revision, active: row.active });
 export { credentialsOf } from "./deployments/connection-credentials";
 export const runView = (row: RunSummary): RunView => ({ id: row.id, workflowId: row.workflowId, method: methodOf(row), format: row.format, artifactVersion: row.artifactVersion, artifactVersionLabel: row.artifactVersionLabel, environment: row.environment, status: row.status, createdAt: row.createdAt.toISOString(), attemptCount: row.attemptCount, error: row.error, receipt: row.receipt as unknown as DeliveryReceipt | null, planHash: row.planHash, expiresAt: row.expiresAt.toISOString() });
@@ -595,7 +596,20 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     const mode = settings.registryCompatibility || policy?.mode;
     if (mode) bundle.registryCompatibility = mode;
   }
-  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
+  // Publishing while an earlier delivery's PR is open: the publisher chose to add a commit to it or to open a new PR. Either way the
+  // earlier run stops being waited on once this delivery succeeds (processDeploymentRun), so one version per PR is ever recorded.
+  let appendTo: { prNumber: number; branch: string } | undefined;
+  let supersedesRunId: string | undefined;
+  if (input.pullRequest) {
+    const earlier = await prisma.deploymentRun.findFirst({ where: { id: input.pullRequest.runId, tenantId: entity.tenantId, ...subjectWhere(entity), environment, method: "git", status: "SUCCEEDED", prState: "open" }, select: { id: true, receipt: true, connectionId: true } });
+    const receipt = earlier?.receipt as unknown as DeliveryReceipt | null;
+    if (!earlier || typeof receipt?.prNumber !== "number" || !receipt.branch) return asError("That pull request is no longer waited on; publish again");
+    if (methodOf(connection) !== "git" || earlier.connectionId !== connection.id) return asError(`PR #${receipt.prNumber} went through another repository connection; open a new PR instead`);
+    supersedesRunId = earlier.id;
+    if (input.pullRequest.mode === "append") appendTo = { prNumber: receipt.prNumber, branch: receipt.branch };
+  }
+  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}), ...(appendTo ? { appendTo } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
+  if (supersedesRunId) plan.supersedesRunId = supersedesRunId;
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.validation.push(...registryNotes);
   if (codegenNote) plan.validation.push(codegenNote);
@@ -645,6 +659,12 @@ export async function refreshDeploymentReceipt(subject: DeploymentSubject, id: s
   if (run.method === "git" && receipt?.prNumber) {
     if (!run.connection.active) asError("The connection is disabled");
     if (run.connection.revision !== run.connectionRevision) asError("The connection changed; use the recorded PR link or configure a new delivery");
+    // A run publishing waits on goes through the same check as the worker, so a merge seen here also records the environment.
+    if (await confirmPullRequest(run.id)) {
+      const checked = (await prisma.deploymentRun.findUnique({ where: { id }, select: RUN_VIEW_SELECT_WITH_CHECK }))!;
+      if (checked.prCheckError) asError(checked.prCheckError);
+      return runView(checked);
+    }
     const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsOf(run.connection, ctx.userId)).prStatus(receipt.prNumber);
     return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json({ ...receipt, state: result.state }) } }));
   }
@@ -695,6 +715,13 @@ export async function processDeploymentRun(id: string): Promise<void> {
     if (changed.count === 1) await tx.deploymentAttempt.update({ where: { id: attempt.id }, data: { status, error: error ?? null, receipt: receipt ? json(receipt) : Prisma.DbNull, finishedAt: new Date() } });
     const record = changed.count === 1 && status === "SUCCEEDED" && run.method !== "git" ? runRecord(run) : null;
     if (record) await recordEnvironmentDeployment(tx, record);
+    // The open-PR run this one replaces (a commit on its PR, or the new PR chosen instead) is no longer waited on, nor is any older one
+    // still open for the same subject and environment: only this delivery's PR decides what the environment gets.
+    const supersedes = (run.snapshot as unknown as PreparedPlan).supersedesRunId;
+    if (changed.count === 1 && status === "SUCCEEDED" && supersedes) {
+      const subjectOf = run.eventSpecId ? { eventSpecId: run.eventSpecId } : { entityId: run.entityId };
+      await tx.deploymentRun.updateMany({ where: { ...subjectOf, environment: run.environment, method: "git", prState: "open", id: { not: id } }, data: { prState: "superseded" } });
+    }
   });
 }
 

@@ -12,11 +12,11 @@ import type { EventListItem } from "@/features/events/event-page/load-events-lis
 import { assetHref } from "@/lib/navigation/asset-href";
 
 const at = { domainSlug: "payments", productSlug: "checkout" };
-const eventHref = (id: string) => assetHref({ kind: "event", id, ...at });
+const eventHref = (slug: string) => assetHref({ kind: "event", slug, ...at });
 
 function item(over: Partial<EventListItem> & { id: string; name: string }): EventListItem {
   return {
-    specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
+    slug: over.id, specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
     channels: 0, messages: 0, operations: 0, href: eventHref(over.id), description: "", topics: [], payloads: [], ...over,
   };
 }
@@ -32,7 +32,7 @@ const row = (id: string) => screen.getByTestId(`event-row-${id}`);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9" } });
+  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9", slug: "orders-ev9" } });
 });
 afterEach(() => cleanup());
 
@@ -138,7 +138,7 @@ describe("EventsList: create", () => {
     expect(screen.getByRole("dialog")).toBeDefined();
     fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "order-events" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
-    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/ev9"));
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev9"));
     expect(h.createEventAction).toHaveBeenCalledWith("p1", { name: "order-events", description: undefined });
     expect(h.invalidate).toHaveBeenCalledTimes(1);
   });

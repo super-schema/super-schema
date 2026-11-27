@@ -48,10 +48,11 @@ describe("PublishSplitButton", () => {
   });
 
   it("while a PR is open: links the PR and offers Stop waiting in the menu", async () => {
-    const h = renderButton(status({ pending: { runId: "run-1", label: "1.1.0", prNumber: 42, prUrl: "https://github.com/acme/x/pull/42", checkedAt: null, checkError: null } }));
+    const h = renderButton(status({ hasChanges: false, pending: { runId: "run-1", label: "1.1.0", prNumber: 42, prUrl: "https://github.com/acme/x/pull/42", checkedAt: null, checkError: null } }));
     const main = screen.getByTestId("event-publish");
-    expect(main).toHaveTextContent("Publishing 1.1.0");
-    expect(main).toHaveTextContent("PR #42 open · development has 1.0.0");
+    expect(main).toHaveTextContent("Waiting for merge");
+    expect(main).toHaveTextContent("PR #42 · 1.1.0 → development");
+    expect(main.querySelector(".animate-spin")).toBeNull();
     expect(main).toHaveAttribute("href", "https://github.com/acme/x/pull/42");
     const menu = await openMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Stop waiting" }));

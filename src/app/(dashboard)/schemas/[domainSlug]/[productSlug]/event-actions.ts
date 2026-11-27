@@ -23,7 +23,7 @@ import { requireOwnedEvent } from "@/services/events/service-guards";
 import { GENERIC_ACTION_ERROR, type ActionResult } from "@/types/action-result";
 import { err, ok, type Result, type ServiceError } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
-import { publishAndDeployEvent, stopWaiting, type PublishAndDeployResult } from "@/services/events/event-publish-deploy.service";
+import { publishAndDeployEvent, stopWaiting, type PublishAndDeployResult, type PullRequestChoice } from "@/services/events/event-publish-deploy.service";
 import { getPublishStatus } from "@/services/publish-status.service";
 import { assertOwnedEvent } from "@/services/events/service-guards";
 import type { PublishStatus } from "@/lib/publish/status";
@@ -184,7 +184,7 @@ export async function publishEventAction(eventId: string, productId: string, inp
  * first environment. NO_DEFAULT_WORKFLOW when none is set up, PUBLISH_PENDING while a delivery is in flight; a refused delivery still
  * returns the version, with `deliveryError`.
  */
-export async function publishAndDeployEventAction(eventId: string, productId: string, input: PublishInput & { title?: string }): Promise<ActionResult<PublishAndDeployResult>> {
+export async function publishAndDeployEventAction(eventId: string, productId: string, input: PublishInput & { title?: string; pullRequest?: PullRequestChoice }): Promise<ActionResult<PublishAndDeployResult>> {
   return mutation("publishAndDeployEventAction", "event.publish", productId, (ctx) => publishAndDeployEvent(eventId, productId, input, ctx));
 }
 
@@ -260,6 +260,6 @@ export async function previewAsyncApiImportAction(productId: string, input: Asyn
  * deletes them again (`details.leftovers` names anything that could not be deleted), so a failed import leaves no event and no entity behind
  * (the tenant's built-in library traits, installed idempotently before the first entity is written, stay).
  */
-export async function importAsyncApiAction(productId: string, input: AsyncApiImportInput): Promise<ActionResult<{ eventId: string; preview: AsyncApiImportPreview }>> {
+export async function importAsyncApiAction(productId: string, input: AsyncApiImportInput): Promise<ActionResult<{ eventId: string; eventSlug: string; preview: AsyncApiImportPreview }>> {
   return mutation("importAsyncApiAction", "import.run", productId, (ctx) => importAsyncApi(productId, input, ctx));
 }

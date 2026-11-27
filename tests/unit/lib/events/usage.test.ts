@@ -8,8 +8,8 @@ const lookups: UsageLookups = {
     ev1: { label: "2.1", entity: { name: "Order", slug: "order", ...at } },
     evT: { label: "1.0", entity: { name: "Party", slug: "party", domainSlug: null, productSlug: null } },
   },
-  eventSpecs: { s1: { id: "s1", name: "checkout-service", ...at } },
-  eventSpecVersions: { sv1: { label: "2.0", eventSpec: { id: "s1", name: "checkout-service", ...at } } },
+  eventSpecs: { s1: { id: "s1", name: "checkout-service", slug: "checkout-service", ...at } },
+  eventSpecVersions: { sv1: { label: "2.0", eventSpec: { id: "s1", name: "checkout-service", slug: "checkout-service", ...at } } },
   traits: {
     t1: { id: "t1", name: "CloudEvents", domainSlug: null, productSlug: null },
     t2: { id: "t2", name: "Audit", domainSlug: "payments", productSlug: null },
@@ -21,10 +21,10 @@ describe("describeUsage", () => {
   it("labels every referencing kind and links to the event page / trait list that exist", () => {
     const targets = { target: "Order v2.1" };
     expect(describeUsage(ref("EVENT_SPEC_VERSION", "sv1", "PAYLOAD"), lookups, targets)).toMatchObject({
-      label: "Event checkout-service v2.0", href: "/schemas/payments/checkout/events/s1", target: "Order v2.1", role: "PAYLOAD", isDraft: false,
+      label: "Event checkout-service v2.0", href: "/schemas/payments/checkout/events/checkout-service", target: "Order v2.1", role: "PAYLOAD", isDraft: false,
     });
     expect(describeUsage(ref("EVENT_SPEC", "s1", "PAYLOAD", true), lookups, targets)).toMatchObject({
-      label: "Event checkout-service (draft)", href: "/schemas/payments/checkout/events/s1", isDraft: true,
+      label: "Event checkout-service (draft)", href: "/schemas/payments/checkout/events/checkout-service", isDraft: true,
     });
     expect(describeUsage(ref("TRAIT", "t1", "HEADERS"), lookups, targets)).toMatchObject({
       label: "Trait CloudEvents", href: "/schemas/enterprise?tab=traits",
@@ -52,7 +52,7 @@ describe("describeUsage", () => {
   });
 
   it("an event without a product (no link target) reads as deleted rather than linking nowhere", () => {
-    const orphan: UsageLookups = { ...lookups, eventSpecs: { s2: { id: "s2", name: "x", domainSlug: null, productSlug: null } } };
+    const orphan: UsageLookups = { ...lookups, eventSpecs: { s2: { id: "s2", name: "x", slug: "x", domainSlug: null, productSlug: null } } };
     expect(describeUsage(ref("EVENT_SPEC", "s2"), orphan, {})).toMatchObject({ label: "Event s2 (deleted)", href: null });
   });
 

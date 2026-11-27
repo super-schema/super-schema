@@ -43,27 +43,27 @@ export function FormShell({ title, testId, error, busy, onCancel, onSubmit, chil
  * A create action's result: the id of the new asset, or the service's message (+ its code and one-line remedy).
  * The `code` matters: `DB_ERROR` / `INTERNAL_ERROR` messages may carry raw driver text and are never displayed.
  */
-type CreateResult =
-  | { success: true; data: { id: string } }
+type CreateResult<T> =
+  | { success: true; data: T }
   | { success: false; error: string; code?: string; suggestedFix?: string };
 
 /**
- * Busy / error state around one create action; `onCreated` receives the new asset's id. After a successful
+ * Busy / error state around one create action; `onCreated` receives what the action created. After a successful
  * create the form stays busy (it is about to navigate away; re-enabling Create meanwhile would let a second
  * click create a duplicate); only a failure or a thrown action makes it editable again.
  */
-export function useCreateForm(onCreated: (id: string) => void) {
+export function useCreateForm<T>(onCreated: (created: T) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A second submit in the same tick would still see `busy === false` in its closure.
   const inFlight = useRef(false);
 
-  async function run(action: () => Promise<CreateResult>) {
+  async function run(action: () => Promise<CreateResult<T>>) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    let result: CreateResult;
+    let result: CreateResult<T>;
     try {
       result = await action();
     } catch (e: unknown) {
@@ -74,7 +74,7 @@ export function useCreateForm(onCreated: (id: string) => void) {
       return;
     }
     if (result.success) {
-      onCreated(result.data.id);
+      onCreated(result.data);
       return;
     }
     setError(actionErrorText(result));

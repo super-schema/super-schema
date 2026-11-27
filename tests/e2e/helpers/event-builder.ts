@@ -67,7 +67,7 @@ export async function openNewEventDialog(page: Page, productUrl: string): Promis
   return dialog;
 }
 
-/** Header New menu → New Event → name → Create; lands on the Event page and returns the new event's id. */
+/** Header New menu → New Event → name → Create; lands on the Event page and returns the new event's URL name (slug). */
 export async function createEventFromMenu(page: Page, productUrl: string, name: string): Promise<string> {
   const main = centerPanel(page);
   const dialog = await openNewEventDialog(page, productUrl);
@@ -75,9 +75,9 @@ export async function createEventFromMenu(page: Page, productUrl: string, name: 
   await dialog.getByRole("button", { name: /^create/i }).click();
 
   await expect(page).toHaveURL(/\/events\/[^/?]+/, { timeout: 60_000 });
-  const id = new URL(page.url()).pathname.split("/events/")[1];
+  const slug = new URL(page.url()).pathname.split("/events/")[1];
   await expect(main.getByRole("heading", { name })).toBeVisible();
-  return id;
+  return slug;
 }
 
 /** Move focus out of the item's form (to nothing), which is what commits the generated identifier. */

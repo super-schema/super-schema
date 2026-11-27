@@ -4,7 +4,7 @@
 // The read-only list behind the Publish button's caret (spec 2026-11-26-publish-is-deploy-design.md §Header): one row per environment
 // of the default workflow, in delivery order, with the version on it and how it got there.
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import type { EnvironmentVersion, PublishStatus } from "@/lib/publish/status";
+import { displayLabel, type EnvironmentVersion, type PublishStatus } from "@/lib/publish/status";
 import { cn } from "@/lib/utils";
 
 /** "now", "5h", "2d", "3w", "4mo": how long ago, compact. */
@@ -29,7 +29,7 @@ export function DeployedVersionsMenu({ status, onStopWaiting, onOpenDeployments 
         <>
           <DropdownMenuGroup>
             <DropdownMenuLabel className="text-caption text-muted-foreground">
-              {`Publishing ${status.pending.label}${status.pending.prNumber !== null ? ` · PR #${status.pending.prNumber} open` : ""}`}
+              {`${displayLabel(status.pending.label)} waiting for ${status.pending.prNumber !== null ? `PR #${status.pending.prNumber}` : "its PR"} to merge`}
             </DropdownMenuLabel>
             <DropdownMenuItem data-testid="publish-stop-waiting" onClick={() => onStopWaiting(status.pending!.runId)}>Stop waiting</DropdownMenuItem>
           </DropdownMenuGroup>

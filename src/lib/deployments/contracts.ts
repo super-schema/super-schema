@@ -122,7 +122,9 @@ export const EnvironmentDetailsSchema = z.record(z.string(), z.object({ descript
 export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVersion: true, title: true, metadata: true, example: true, topicConfig: true, subject: true, referenceSubjects: true, expectedPayloadHash: true, codegen: true }).partial();
 export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional(),
   /** Promoting an event snapshot to a production environment: release it first (production takes releases only), then deliver the release. */
-  releaseFirst: z.boolean().optional() }).strict();
+  releaseFirst: z.boolean().optional(),
+  /** Publishing while an earlier delivery's PR is open: add a commit to that PR, or open a new one (the earlier run is no longer waited on). */
+  pullRequest: z.object({ mode: z.enum(["append", "new"]), runId: identifier }).strict().optional() }).strict();
 export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
 
 export interface ArtifactFile { path: string; content: string; entityId?: string; }
@@ -140,9 +142,12 @@ export interface ArtifactBundle {
   /** The compatibility mode delivery sets on each registry subject, resolved at preview (workflow, else domain policy). Absent: left as the registry has it. */
   registryCompatibility?: CompatibilityMode;
 }
+/** Standard pull request lifecycle, as Git hosts show it. A draft is an open PR not yet ready for review. */
+export type PullRequestState = "open" | "draft" | "merged" | "closed";
 export interface DeliveryReceipt {
-  outcome: "pr-opened" | "delivered" | "accepted" | "registered";
-  url?: string; commitSha?: string; prNumber?: number; branch?: string; state?: string;
+  /** `pr-updated`: a commit added to an open PR of an earlier delivery (the publisher chose it over a new PR). */
+  outcome: "pr-opened" | "pr-updated" | "delivered" | "accepted" | "registered";
+  url?: string; commitSha?: string; prNumber?: number; branch?: string; state?: PullRequestState;
   httpStatus?: number; correlationId?: string;
   registrations?: { path: string; subject: string; id: number; version: number }[];
 }
@@ -151,6 +156,10 @@ export interface PreparedPlan {
   bundle: ArtifactBundle; settings: WorkflowSettings; workflowRevision: number;
   connectionConfig: ConnectionConfig; environment: string;
   baseSha?: string; branch?: string; files?: ArtifactFile[];
+  /** Git: add a commit to this open PR (branch = its head branch, baseSha = its merge base) instead of opening one. */
+  pullRequest?: { number: number; headSha: string };
+  /** The open-PR run this delivery replaces (a commit on its PR, or a new PR the publisher chose instead): no longer waited on once this succeeds. */
+  supersedesRunId?: string;
   fileChanges?: { path: string; status: "added" | "modified" | "unchanged"; before?: string }[];
   validation: string[];
   requestHash?: string;

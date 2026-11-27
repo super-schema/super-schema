@@ -34,7 +34,7 @@ describe("assetHref", () => {
     expect(assetHref({ kind: "events", domainSlug: "payments", productSlug: "checkout" })).toBe("/schemas/payments/checkout?tab=events");
   });
   it("event page", () => {
-    expect(assetHref({ kind: "event", id: "ev1", domainSlug: "payments", productSlug: "checkout" })).toBe("/schemas/payments/checkout/events/ev1");
+    expect(assetHref({ kind: "event", slug: "ev1", domainSlug: "payments", productSlug: "checkout" })).toBe("/schemas/payments/checkout/events/ev1");
   });
   it("traits at each library level", () => {
     expect(assetHref({ kind: "trait", id: "t1", domainSlug: null })).toBe("/schemas/enterprise/traits/t1");

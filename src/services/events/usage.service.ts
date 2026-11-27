@@ -106,8 +106,8 @@ async function describeReferences(
   const db = ctx.prisma;
   const [entityVersions, eventSpecs, eventSpecVersions, traits] = await Promise.all([
     db.entityVersion.findMany({ where: { id: { in: idsOf(refs, "ENTITY_VERSION") } }, select: { id: true, major: true, minor: true, patch: true, stage: true, entity: { select: { name: true, slug: true, tenantId: true, domainId: true, productId: true, ...AT } } } }),
-    db.eventSpec.findMany({ where: { id: { in: idsOf(refs, "EVENT_SPEC") } }, select: { id: true, name: true, tenantId: true, domainId: true, productId: true, ...AT } }),
-    db.eventSpecVersion.findMany({ where: { id: { in: idsOf(refs, "EVENT_SPEC_VERSION") } }, select: { id: true, major: true, minor: true, patch: true, stage: true, eventSpec: { select: { id: true, name: true, tenantId: true, domainId: true, productId: true, ...AT } } } }),
+    db.eventSpec.findMany({ where: { id: { in: idsOf(refs, "EVENT_SPEC") } }, select: { id: true, name: true, slug: true, tenantId: true, domainId: true, productId: true, ...AT } }),
+    db.eventSpecVersion.findMany({ where: { id: { in: idsOf(refs, "EVENT_SPEC_VERSION") } }, select: { id: true, major: true, minor: true, patch: true, stage: true, eventSpec: { select: { id: true, name: true, slug: true, tenantId: true, domainId: true, productId: true, ...AT } } } }),
     db.trait.findMany({ where: { id: { in: idsOf(refs, "TRAIT") } }, select: { id: true, name: true, tenantId: true, domainId: true, productId: true, ...AT } }),
   ]);
 
@@ -121,8 +121,8 @@ async function describeReferences(
 
   const lookups: UsageLookups = {
     entityVersions: Object.fromEntries(ev.map((v) => [v.id, { label: formatVersionLabel(v, v.stage), entity: { name: v.entity.name, slug: v.entity.slug, ...at(v.entity) } }])),
-    eventSpecs: Object.fromEntries(s.map((x) => [x.id, { id: x.id, name: x.name, ...at(x) }])),
-    eventSpecVersions: Object.fromEntries(sv.map((v) => [v.id, { label: formatVersionLabel(v, v.stage), eventSpec: { id: v.eventSpec.id, name: v.eventSpec.name, ...at(v.eventSpec) } }])),
+    eventSpecs: Object.fromEntries(s.map((x) => [x.id, { id: x.id, name: x.name, slug: x.slug, ...at(x) }])),
+    eventSpecVersions: Object.fromEntries(sv.map((v) => [v.id, { label: formatVersionLabel(v, v.stage), eventSpec: { id: v.eventSpec.id, name: v.eventSpec.name, slug: v.eventSpec.slug, ...at(v.eventSpec) } }])),
     traits: Object.fromEntries(t.map((x) => [x.id, { id: x.id, name: x.name, ...at(x) }])),
   };
   return refs.filter((r) => !foreign.has(`${r.fromKind}:${r.fromId}`)).map((r) => describeUsage(r, lookups, targetLabels));

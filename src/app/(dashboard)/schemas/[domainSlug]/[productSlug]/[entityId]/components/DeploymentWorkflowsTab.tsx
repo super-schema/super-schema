@@ -8,6 +8,10 @@ import GitBranch from "lucide-react/icons/git-branch";
 import Pencil from "lucide-react/icons/pencil";
 import Loader2 from "lucide-react/icons/loader-circle";
 import RefreshCw from "lucide-react/icons/refresh-cw";
+import GitMerge from "lucide-react/icons/git-merge";
+import GitPullRequest from "lucide-react/icons/git-pull-request";
+import GitPullRequestClosed from "lucide-react/icons/git-pull-request-closed";
+import GitPullRequestDraft from "lucide-react/icons/git-pull-request-draft";
 import Send from "lucide-react/icons/send";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -15,12 +19,13 @@ import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { deploymentMethodsFor } from "@/lib/deployments/target-methods";
 import { generatedGitPrTitle } from "@/lib/deployments/pr-title";
 import { gitBranchForEnvironment } from "@/lib/deployments/git-branch";
 import { Input } from "@/components/ui/input";
 import { GitPrPreview } from "@/components/custom/deployments/GitPrPreview";
-import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type DeploymentWorkspace, type PreparedPlan, type RunView, type WorkflowSettings } from "@/lib/deployments/contracts";
+import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type DeploymentWorkspace, type PreparedPlan, type PullRequestState, type RunView, type WorkflowSettings } from "@/lib/deployments/contracts";
 import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHODS, NO_RELEASED_EVENT_VERSIONS, targetLabel, targetOptions, deploymentVariables, WorkflowVariablesFields } from "@/components/custom/deployments/DeploymentFields";
 import { TargetVersionMatrix } from "@/components/custom/deployments/TargetVersionMatrix";
 import { CodegenPicker } from "@/components/custom/deployments/CodegenPicker";
@@ -226,11 +231,11 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
         {!runs.length && <p className="text-sm text-muted-foreground">No delivery runs yet. Select a product workflow, validate it, then execute the preview.</p>}
         <div className="flex flex-col gap-2">{runs.map((run) => <div key={run.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border p-3" data-testid="deployment-run">
           <span className="text-sm font-medium">{DEPLOYMENT_METHODS.find((m) => m.value === run.method)?.label} · {run.format} v{run.artifactVersionLabel ?? run.artifactVersion}</span><span className="text-sm text-muted-foreground">{run.environment}</span>
-          <Badge variant={run.status === "SUCCEEDED" ? "success" : run.status === "FAILED" ? "destructive" : "secondary"}>{run.receipt?.outcome ?? run.status.toLowerCase()}</Badge>
-          {run.receipt?.state && <span className="text-sm text-muted-foreground">PR {run.receipt.state}</span>}
+          {/* One status per run: a PR's own state once there is a PR, the run's state before (and for every other method). */}
+          {run.receipt?.state ? <PrStatusBadge state={run.receipt.state} /> : <Badge variant={run.status === "SUCCEEDED" ? "success" : run.status === "FAILED" ? "destructive" : "secondary"}>{run.receipt?.outcome ?? run.status.toLowerCase()}</Badge>}
           <span className="ml-auto text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleString()} · {run.attemptCount} attempt(s)</span>
           {run.receipt?.url?.startsWith("https://") && <a href={run.receipt.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline">Open PR<ArrowUpRight className="size-3" /></a>}
-          {run.receipt?.prNumber && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void action("status", async () => { const r = await (eventProductId ? refreshEventDeploymentReceiptAction(entityId, eventProductId, run.id) : refreshDeploymentReceiptAction(entityId, run.id)); if ("error" in r) throw new Error(r.error); await load(); })}>Refresh PR status</Button>}
+          {run.receipt?.prNumber && <Tooltip><TooltipTrigger render={<Button size="icon-sm" variant="ghost" aria-label="Refresh PR status" data-testid="deployment-pr-refresh" disabled={!!busy} onClick={() => void action(`status:${run.id}`, async () => { const r = await (eventProductId ? refreshEventDeploymentReceiptAction(entityId, eventProductId, run.id) : refreshDeploymentReceiptAction(entityId, run.id)); if ("error" in r) throw new Error(r.error); await load(); })} />}><RefreshCw className={busy === `status:${run.id}` ? "animate-spin" : undefined} /></TooltipTrigger><TooltipContent>Refresh PR status</TooltipContent></Tooltip>}
           {run.status === "UNKNOWN" && run.method !== "http" && data.canRun && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void action("reconcile", () => execute(run))}>Reconcile delivery</Button>}
           {run.error && <p className="w-full text-sm text-destructive">{run.error}</p>}
           {run.receipt?.registrations && <ul className="w-full text-xs text-muted-foreground">{run.receipt.registrations.map((r) => <li key={r.path}>{r.subject}: registry v{r.version}, schema ID {r.id}</li>)}</ul>}
@@ -302,4 +307,16 @@ function BaseBranch({ environment, target, override, onOverride }: { environment
 function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean; engine?: string }[] | undefined, payloadLabel?: string): WorkflowSettings {
   if (!generators || settings.codegen.length) return settings;
   return { ...settings, codegen: defaultCodegenSelection(generators, payloadLabel) };
+}
+
+const PR_STATUS: Record<PullRequestState, { label: string; variant: "success" | "secondary" | "info" | "destructive"; Icon: typeof GitPullRequest }> = {
+  open: { label: "Open", variant: "success", Icon: GitPullRequest },
+  draft: { label: "Draft", variant: "secondary", Icon: GitPullRequestDraft },
+  merged: { label: "Merged", variant: "info", Icon: GitMerge },
+  closed: { label: "Closed", variant: "destructive", Icon: GitPullRequestClosed },
+};
+
+function PrStatusBadge({ state }: { state: PullRequestState }) {
+  const status = PR_STATUS[state] ?? PR_STATUS.open;
+  return <Badge variant={status.variant} data-testid="deployment-pr-status"><status.Icon data-icon="inline-start" />PR {status.label}</Badge>;
 }

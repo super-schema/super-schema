@@ -34,7 +34,7 @@ export function ImportAsyncApiDialog({ productId, open, onOpenChange, onImported
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The new event's id. The dialog stays locked afterwards: the caller navigates to the event. */
-  onImported: (eventId: string) => void;
+  onImported: (eventSlug: string) => void;
 }) {
   // While the import runs (and after it worked) nothing can dismiss the dialog: Escape, a click outside, the X.
   const [locked, setLocked] = useState(false);
@@ -56,7 +56,7 @@ export function ImportAsyncApiDialog({ productId, open, onOpenChange, onImported
 
 function ImportWizard({ productId, onImported, onLockChange, onCancel }: {
   productId: string;
-  onImported: (eventId: string) => void;
+  onImported: (eventSlug: string) => void;
   onLockChange: (locked: boolean) => void;
   onCancel: () => void;
 }) {

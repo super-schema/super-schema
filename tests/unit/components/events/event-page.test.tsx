@@ -40,7 +40,7 @@ globalThis.ResizeObserver ??= class { observe() { /* no layout */ } unobserve() 
 Element.prototype.scrollIntoView ??= () => undefined;
 
 const LIST_HREF = assetHref({ kind: "events", domainSlug: "payments", productSlug: "checkout" });
-const EVENT_URL = assetHref({ kind: "event", id: "ev1", domainSlug: "payments", productSlug: "checkout" });
+const EVENT_URL = assetHref({ kind: "event", slug: "orders", domainSlug: "payments", productSlug: "checkout" });
 const EMISSION = {
   document: { asyncapi: "3.0.0", info: { title: "Orders", version: "draft" } }, json: "{}", yaml: "asyncapi: 3.0.0\n",
   diagnostics: [{ severity: "warning" as const, code: "UNPUBLISHED_PIN", message: "Payload is not pinned to a published version.", pointer: "/messages/0/payload" }],
@@ -933,11 +933,13 @@ describe("EventPage: rename", () => {
 });
 
 describe("EventPage: the more-actions menu", () => {
-  it("is a button in the header, after Publish and Code, named for what it is", () => {
+  it("is a button in the header, named for what it is; the code panel toggle is the header's last control, next to the panel", () => {
     renderPage();
     const trigger = button("event-actions");
     expect(trigger.getAttribute("aria-label")).toBe("More actions");
-    expect(trigger.compareDocumentPosition(button("event-code-toggle")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(trigger.compareDocumentPosition(button("event-code-toggle")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const actions = screen.getByTestId("event-header-actions");
+    expect(actions.lastElementChild).toBe(button("event-code-toggle"));
   });
 
   it("keeps Delete out of the header until the menu is opened", () => {

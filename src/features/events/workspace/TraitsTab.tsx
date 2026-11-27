@@ -53,7 +53,7 @@ function NewTraitForm({ target, onCancel, onCreated }: { target: ScopeTarget; on
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TraitKind>("MESSAGE");
   const [description, setDescription] = useState("");
-  const form = useCreateForm(onCreated);
+  const form = useCreateForm<{ id: string }>((trait) => onCreated(trait.id));
   const text = description.trim();
   // The catalog's name rule while typing: the service refuses the same names.
   const nameProblem = catalogNameProblem(name);

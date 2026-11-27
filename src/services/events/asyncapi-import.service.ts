@@ -358,7 +358,7 @@ function rolledBack(cause: ServiceError, deleted: number, leftovers: UndeletedEn
  * A document that fails any check before the first write creates no event and no entity (the tenant's built-in library traits are
  * installed idempotently before the first entity is written, as a tenant-level step of the import). Never throws.
  */
-export async function importAsyncApi(productId: string, input: AsyncApiImportInput, ctx: ServiceContext): Promise<Result<{ eventId: string; preview: AsyncApiImportPreview }>> {
+export async function importAsyncApi(productId: string, input: AsyncApiImportInput, ctx: ServiceContext): Promise<Result<{ eventId: string; eventSlug: string; preview: AsyncApiImportPreview }>> {
   let prepared: Result<Prepared>;
   try {
     prepared = await prepare(productId, input, ctx, true);
@@ -403,7 +403,7 @@ export async function importAsyncApi(productId: string, input: AsyncApiImportInp
     eventId = event.data.id;
     const saved = await updateEventDocument(eventId, document, owner, ctx);
     if (!saved.success) return await undo(saved.error);
-    return ok({ eventId, preview });
+    return ok({ eventId, eventSlug: event.data.slug, preview });
   } catch (e: unknown) {
     console.error("[importAsyncApi] unexpected error", e);
     return await undo({ code: "INTERNAL_ERROR", message: GENERIC_ACTION_ERROR });

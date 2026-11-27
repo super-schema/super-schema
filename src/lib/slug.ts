@@ -86,3 +86,16 @@ export function reservedEntitySlugMessage(name: string): string | null {
   }
   return null;
 }
+
+/**
+ * The URL name of an event: its name in kebab-case, word breaks taken from camelCase and from `.`, `:` and `/` as well as spaces
+ * (`UserCreated`, `user.created` and `User Created` all give `user-created`), then `generateSlug`. A name with no letter or digit gives "event".
+ * Two names can share one (`UserCreated`, `user.created`): the service suffixes the later one (`uniqueEventSlug`).
+ */
+export function eventSlug(name: string): string {
+  const words = name
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/[.:/]+/g, "-");
+  return generateSlug(words) || "event";
+}

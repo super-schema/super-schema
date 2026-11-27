@@ -40,28 +40,11 @@ async function redirectedTo(run: () => Promise<unknown>): Promise<string> {
 beforeEach(() => vi.clearAllMocks());
 
 describe("old event spec route /specs/[specId]", () => {
-  it("redirects to the event page with the same id", async () => {
+  it("redirects to the Events list (an old spec id is not an event's URL name)", async () => {
     const url = await redirectedTo(() => EventSpecRedirect({ params: Promise.resolve({ ...at, specId: "s1" }) }));
-    expect(url).toBe("/schemas/payments/checkout/events/s1");
-    expect(url).toBe(assetHref({ kind: "event", id: "s1", ...at }));
+    expect(url).toBe(EVENTS_LIST);
+    expect(url).not.toContain("s1");
     expect(h.redirect).toHaveBeenCalledTimes(1);
-    expect(h.redirect).toHaveBeenCalledWith("/schemas/payments/checkout/events/s1");
-  });
-
-  it("encodes the id and the slugs the same way assetHref does", async () => {
-    const url = await redirectedTo(() => EventSpecRedirect({ params: Promise.resolve({ domainSlug: "pay ments", productSlug: "check out", specId: "a b/c" }) }));
-    expect(url).toBe("/schemas/pay%20ments/check%20out/events/a%20b%2Fc");
-  });
-
-  it("does not carry the old ?version / ?tab (the event page has neither)", async () => {
-    const url = await redirectedTo(() =>
-      EventSpecRedirect({ params: Promise.resolve({ ...at, specId: "s1" }), searchParams: Promise.resolve({ version: "1.3", tab: "preview" }) } as never)
-    );
-    expect(url).toBe("/schemas/payments/checkout/events/s1");
-  });
-
-  it("never touches the not-found path (the old event spec is not read)", async () => {
-    await redirectedTo(() => EventSpecRedirect({ params: Promise.resolve({ ...at, specId: "s1" }) }));
     expect(h.notFound).not.toHaveBeenCalled();
   });
 });

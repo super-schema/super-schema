@@ -49,7 +49,7 @@ function visit(pathname: string, search = "") {
 }
 const active = (testId: string) => screen.getByTestId(testId).getAttribute("data-active");
 const eventsList = (productSlug: string) => assetHref({ kind: "events", domainSlug: "payments", productSlug });
-const eventPage = (productSlug: string, id: string) => assetHref({ kind: "event", id, domainSlug: "payments", productSlug });
+const eventPage = (productSlug: string, id: string) => assetHref({ kind: "event", slug: id, domainSlug: "payments", productSlug });
 const OLD_PRODUCT_LEAVES = ["event-specs", "messages", "channels", "traits"];
 
 describe("LeftSidebar: one Events leaf per product", () => {

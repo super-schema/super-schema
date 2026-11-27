@@ -33,7 +33,7 @@ let orderA: PublishedEntity | undefined;
 let orderB: PublishedEntity | undefined;
 
 /** What the first test creates and the later tests read. */
-const flow = { s: "", eventName: "", eventId: "", messageKey: "", description: "" };
+const flow = { s: "", eventName: "", eventSlug: "", messageKey: "", description: "" };
 
 test.beforeAll(async () => {
   fixtures = await createNavFixtures();
@@ -106,7 +106,7 @@ test.describe("event publish end to end", () => {
     flow.eventName = `publish-events-${flow.s}`;
 
     await test.step("create the event and build a server, channel, message with a published payload entity, and an operation", async () => {
-      flow.eventId = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
+      flow.eventSlug = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
       // A new event is unpublished, and a draft.
       await expect(main.getByTestId("event-version-badge")).toHaveText("Unpublished");
       const serverKey = await addServer(page, `kafka-${flow.s}.internal:9092`);
@@ -156,7 +156,7 @@ test.describe("event publish end to end", () => {
     const f = need(fixtures, "navigation");
     flow.description = `Edited ${flow.s}`;
 
-    await page.goto(`${productUrlOf(f)}/events/${flow.eventId}`);
+    await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
     await expect(main.getByTestId("event-version-badge")).toHaveText("v1.0", { timeout: 60_000 });
 
     await test.step("edit the description and Save: the draft badge is back", async () => {
@@ -185,7 +185,7 @@ test.describe("event publish end to end", () => {
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
 
-    await page.goto(`${productUrlOf(f)}/events/${flow.eventId}`);
+    await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
     await main.getByTestId("event-tab-versions").click();
     await expect(page).toHaveURL(/[?&]tab=versions\b/);
 
@@ -220,7 +220,7 @@ test.describe("event publish end to end", () => {
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
 
-    await page.goto(`${productUrlOf(f)}/events/${flow.eventId}`);
+    await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
     await main.getByTestId("event-tab-used-by").click();
     await expect(page).toHaveURL(/[?&]tab=used-by\b/);
     await expect(main.getByTestId("used-by-panel")).toContainText("No other event references this one.", { timeout: 60_000 });
@@ -234,7 +234,7 @@ test.describe("event publish end to end", () => {
     const other = need(orderB, "second payload entity");
     const picker = main.getByTestId(BUILDER_ID.payloadPicker);
 
-    await page.goto(`${productUrlOf(f)}/events/${flow.eventId}`);
+    await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
     await expect(main.getByTestId("event-version-badge")).toHaveText("v1.1", { timeout: 60_000 });
 
     await test.step("move the payload to another entity and Save", async () => {

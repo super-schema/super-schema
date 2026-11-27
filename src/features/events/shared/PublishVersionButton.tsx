@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   PublishEntityDialog,
+  type PublishEntityDialogProps,
   type PublishPreview,
 } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/components/PublishEntityDialog";
 import type { PublishInput } from "@/lib/entity-versioning/types";
@@ -31,11 +32,13 @@ export interface PublishVersionButtonProps {
   /** Publish = deploy: the dialog says where the version goes and offers the PR title. */
   deliversTo?: { workflow: string; environment: string };
   deliveryTitle?: { value: string; onChange: (next: string) => void };
+  /** An earlier delivery's PR is still open: the dialog asks whether to add a commit to it or open a new one. */
+  pullRequestChoice?: PublishEntityDialogProps["pullRequestChoice"];
 }
 
 /** Publish button + the shared raise-only publish dialog (same UX as entities, spec §5.3 / §7.4). */
 export function PublishVersionButton({
-  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button", trigger, deliversTo, deliveryTitle,
+  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button", trigger, deliversTo, deliveryTitle, pullRequestChoice,
 }: PublishVersionButtonProps) {
   const router = useRouter();
   const hintId = useId();
@@ -114,6 +117,7 @@ export function PublishVersionButton({
         onConfirm={confirm}
         deliversTo={deliversTo}
         deliveryTitle={deliveryTitle}
+        pullRequestChoice={pullRequestChoice}
       />
     </>
   );

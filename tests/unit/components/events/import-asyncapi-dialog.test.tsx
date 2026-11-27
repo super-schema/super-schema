@@ -49,7 +49,7 @@ const PREVIEW: AsyncApiImportPreview = {
     { pointer: "/info/x-owner", code: "UNSUPPORTED_EXTENSION", message: 'The extension "x-owner" is not imported' },
   ],
 };
-const IMPORTED = { eventId: "ev1", preview: PREVIEW };
+const IMPORTED = { eventId: "ev1", eventSlug: "streetlights-kafka-api", preview: PREVIEW };
 
 function setup() {
   const onOpenChange = vi.fn();
@@ -97,7 +97,7 @@ beforeEach(() => {
   h.toastSuccess.mockImplementation(() => void h.order.push("toast"));
   h.preview.mockResolvedValue({ success: true, data: PREVIEW });
   h.importAction.mockResolvedValue({ success: true, data: IMPORTED });
-  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9" } });
+  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9", slug: "orders-ev9" } });
 });
 afterEach(() => cleanup());
 
@@ -886,15 +886,15 @@ describe("ImportAsyncApiDialog: the event name", () => {
 });
 
 describe("ImportAsyncApiDialog: step 3, the import", () => {
-  it("on success: a toast, the explorer tree refreshed, then the new event's id goes to the host", async () => {
+  it("on success: a toast, the explorer tree refreshed, then the new event's URL name goes to the host", async () => {
     const { onImported, onOpenChange } = setup();
     await toReview();
     fireEvent.click(importButton());
-    await waitFor(() => expect(onImported).toHaveBeenCalledWith("ev1"));
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith("streetlights-kafka-api"));
     expect(onImported).toHaveBeenCalledTimes(1);
     expect(h.invalidate).toHaveBeenCalledTimes(1);
     expect(h.toastSuccess).toHaveBeenCalledWith('Imported "Streetlights-Kafka-API" with 3 draft entities');
-    expect(h.order).toEqual(["toast", "invalidate", "imported:ev1"]);
+    expect(h.order).toEqual(["toast", "invalidate", "imported:streetlights-kafka-api"]);
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
@@ -938,7 +938,7 @@ describe("ImportAsyncApiDialog: step 3, the import", () => {
     });
     expect(h.importAction).toHaveBeenCalledTimes(1);
     await act(async () => pending.resolve({ success: true, data: IMPORTED }));
-    await waitFor(() => expect(onImported).toHaveBeenCalledWith("ev1"));
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith("streetlights-kafka-api"));
     expect(h.importAction).toHaveBeenCalledTimes(1);
   });
 
@@ -1025,7 +1025,7 @@ describe("ImportAsyncApiDialog: step 3, the import", () => {
     await toReview();
     await importAndFail();
     fireEvent.click(importButton());
-    await waitFor(() => expect(onImported).toHaveBeenCalledWith("ev1"));
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith("streetlights-kafka-api"));
     expect(h.importAction).toHaveBeenCalledTimes(2);
     expect(h.importAction.mock.calls[1]).toEqual(h.importAction.mock.calls[0]);
     expect(screen.queryByTestId("import-failure")).toBeNull();
@@ -1173,7 +1173,7 @@ describe("ImportAsyncApiDialog: a success whose navigation hangs", () => {
     const hosts = setup();
     await toReview();
     fireEvent.click(importButton());
-    await waitFor(() => expect(hosts.onImported).toHaveBeenCalledWith("ev1"));
+    await waitFor(() => expect(hosts.onImported).toHaveBeenCalledWith("streetlights-kafka-api"));
     // the success is on screen and its effects (the 15 s timer starts in one) have run: only then is the clock advanced
     await waitFor(() => expect(screen.getByTestId("import-progress").getAttribute("data-state")).toBe("imported"));
     await act(async () => {});
@@ -1332,8 +1332,8 @@ describe("NewEventDialog: Import existing…", () => {
     await screen.findByTestId("import-asyncapi-dialog");
     await toReview();
     fireEvent.click(importButton());
-    await waitFor(() => expect(h.order).toContain("created:ev1"));
-    expect(h.order).toEqual(["toast", "invalidate", "created:ev1"]);
+    await waitFor(() => expect(h.order).toContain("created:streetlights-kafka-api"));
+    expect(h.order).toEqual(["toast", "invalidate", "created:streetlights-kafka-api"]);
     expect(h.importAction).toHaveBeenCalledWith("p1", { content: DOC, eventName: "Streetlights-Kafka-API" });
   });
 

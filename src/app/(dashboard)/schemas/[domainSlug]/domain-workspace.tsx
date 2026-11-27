@@ -279,7 +279,7 @@ export function DomainWorkspace({
         productId={productId}
         open={newEventOpen}
         onOpenChange={setNewEventOpen}
-        onCreated={(id) => router.push(assetHref({ kind: "event", id, domainSlug, productSlug }))}
+        onCreated={(slug) => router.push(assetHref({ kind: "event", slug, domainSlug, productSlug }))}
       />
 
       {/* Edit contacts dialog: starts from what is stored, saves only the three contact fields */}

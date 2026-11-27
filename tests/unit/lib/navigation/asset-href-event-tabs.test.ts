@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { assetHref, EVENT_TABS, normalizeEventTab } from "@/lib/navigation/asset-href";
 
 const at = { domainSlug: "d", productSlug: "p" };
-const ref = { kind: "event", id: "id", ...at } as const;
+const ref = { kind: "event", slug: "id", ...at } as const;
 
 describe("event page tabs: Versions and Used by", () => {
   it("has four tabs, in the order the page shows them", () => {

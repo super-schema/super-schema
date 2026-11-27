@@ -9,7 +9,7 @@ import { DeliveryError, type RunView } from "@/lib/deployments/contracts";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import type { PublishInput } from "@/lib/entity-versioning/types";
 import type { EventVersionSummary } from "@/lib/events/types";
-import { displayLabel, type PublishSubject } from "@/lib/publish/status";
+import { displayLabel, type PublishSubject, type PullRequestChoice } from "@/lib/publish/status";
 import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { previewDeployment, queueDeployment } from "../deployment-workflow.service";
@@ -19,6 +19,7 @@ import { planEventPublishLabel, publishEvent } from "./event-publish.service";
 import { assertOwnedEvent } from "./service-guards";
 
 export type PublishAndDeployResult = { version: EventVersionSummary | null; run: RunView | null; deliveryError: string | null };
+export type { PullRequestChoice };
 
 /** A delivery of this event to `environment` still in flight: queued or running, or a Git PR not merged yet. */
 async function inFlight(eventId: string, environment: string) {
@@ -36,7 +37,7 @@ async function inFlight(eventId: string, environment: string) {
 const publishing = new Set<string>();
 
 export async function publishAndDeployEvent(
-  eventId: string, productId: string, input: PublishInput & { title?: string }, ctx: ServiceContext, deps: EmitDeps = {},
+  eventId: string, productId: string, input: PublishInput & { title?: string; pullRequest?: PullRequestChoice }, ctx: ServiceContext, deps: EmitDeps = {},
 ): Promise<Result<PublishAndDeployResult>> {
   if (publishing.has(eventId)) return err({ code: "PUBLISH_PENDING", message: "This event is being published; wait for it to finish" });
   publishing.add(eventId);
@@ -48,7 +49,7 @@ export async function publishAndDeployEvent(
 }
 
 async function publishAndDeploy(
-  eventId: string, productId: string, input: PublishInput & { title?: string }, ctx: ServiceContext, deps: EmitDeps,
+  eventId: string, productId: string, input: PublishInput & { title?: string; pullRequest?: PullRequestChoice }, ctx: ServiceContext, deps: EmitDeps,
 ): Promise<Result<PublishAndDeployResult>> {
   const owned = await assertOwnedEvent(prisma, eventId, productId);
   if (!owned.success) return owned;
@@ -57,13 +58,17 @@ async function publishAndDeploy(
   if (!workflow) return err({ code: "NO_DEFAULT_WORKFLOW", message: "Set up a default deployment workflow to publish", suggestedFix: "Choose a default workflow for this product, or a tenant default workflow." });
 
   const pending = await inFlight(eventId, workflow.environment);
+  // A PR still open takes the publisher's choice: a commit on it, or a new PR. A delivery still queued or running is waited for.
+  let openPr: { mode: PullRequestChoice; runId: string } | undefined;
   if (pending) {
     const label = displayLabel(pending.artifactVersionLabel ?? String(pending.artifactVersion));
     const prNumber = (pending.receipt as { prNumber?: unknown } | null)?.prNumber;
-    return err({
-      code: "PUBLISH_PENDING",
-      message: pending.prState === "open" && typeof prNumber === "number" ? `Version ${label} is waiting for PR #${prNumber} to merge` : `Version ${label} is being delivered to ${workflow.environment}`,
-    });
+    const waitingOnPr = pending.prState === "open" && typeof prNumber === "number";
+    if (!waitingOnPr) return err({ code: "PUBLISH_PENDING", message: `Version ${label} is being delivered to ${workflow.environment}` });
+    if (!input.pullRequest) {
+      return err({ code: "PUBLISH_PENDING", message: `Version ${label} is waiting for PR #${prNumber} to merge`, suggestedFix: `Choose to add a commit to PR #${prNumber} or to open a new PR.` });
+    }
+    openPr = { mode: input.pullRequest, runId: pending.id };
   }
 
   const planned = await planEventPublishLabel(prisma, eventId);
@@ -84,7 +89,7 @@ async function publishAndDeploy(
   }
 
   try {
-    const { run } = await previewDeployment(subject, { workflowId: workflow.id, format: "asyncapi", version: sequence, idempotencyKey: randomUUID(), ...(input.title?.trim() ? { variables: { title: input.title.trim() } } : {}) }, ctx);
+    const { run } = await previewDeployment(subject, { workflowId: workflow.id, format: "asyncapi", version: sequence, idempotencyKey: randomUUID(), ...(input.title?.trim() ? { variables: { title: input.title.trim() } } : {}), ...(openPr ? { pullRequest: openPr } : {}) }, ctx);
     return ok({ version, run: await queueDeployment(subject, { runId: run.id, planHash: run.planHash }, ctx), deliveryError: null });
   } catch (e) {
     // The version stands (it was cut from the saved draft); the next Publish delivers it again.

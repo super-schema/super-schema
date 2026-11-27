@@ -543,6 +543,9 @@ model Trait {
 model EventSpec {
   id                    String             @id @default(cuid())
   name                  String
+  /// URL name (`<product>/events/<slug>`), kebab-case of `name`, unique in the product; follows a rename. The service always sets it
+  /// (`uniqueEventSlug`); the random default only covers rows written straight to the database (tests, fixtures).
+  slug                  String             @default(dbgenerated("(gen_random_uuid())::text"))
   specType              String             @default("asyncapi@3.0")
   /// EventDocument (src/lib/events/document/types.ts), documentVersion 2.
   document              Json
@@ -571,6 +574,7 @@ model EventSpec {
   updatedAt             DateTime           @updatedAt
 
   codegenPackageOverrides CodegenPackageOverride[]
+  @@unique([productId, slug])
   @@index([tenantId])
   @@index([domainId])
   @@index([productId])

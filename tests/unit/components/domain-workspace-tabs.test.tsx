@@ -519,13 +519,13 @@ describe("DomainWorkspace — ?tab= and the URL stay in sync", () => {
 describe("DomainWorkspace — Events tab and New Event", () => {
   const EVENTS: EventListItem[] = [
     {
-      id: "ev1", name: "orders", specType: "asyncapi@3.0", versionLabel: "1.2", hasUnpublishedChanges: true,
-      channels: 2, messages: 3, operations: 1, href: assetHref({ kind: "event", id: "ev1", domainSlug: "payments", productSlug: "checkout" }),
+      id: "ev1", name: "orders", slug: "ev1", specType: "asyncapi@3.0", versionLabel: "1.2", hasUnpublishedChanges: true,
+      channels: 2, messages: 3, operations: 1, href: assetHref({ kind: "event", slug: "ev1", domainSlug: "payments", productSlug: "checkout" }),
       description: "", topics: [], payloads: [],
     },
     {
-      id: "ev2", name: "refunds", specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
-      channels: 0, messages: 0, operations: 0, href: assetHref({ kind: "event", id: "ev2", domainSlug: "payments", productSlug: "checkout" }),
+      id: "ev2", name: "refunds", slug: "ev2", specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
+      channels: 0, messages: 0, operations: 0, href: assetHref({ kind: "event", slug: "ev2", domainSlug: "payments", productSlug: "checkout" }),
       description: "", topics: [], payloads: [],
     },
   ];
@@ -602,13 +602,13 @@ describe("DomainWorkspace — Events tab and New Event", () => {
 
   it("creates the event at this product and opens its page through assetHref", async () => {
     nav.search = "";
-    eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9" } });
+    eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9", slug: "orders-ev9" } });
     renderWorkspace();
     createEventFromMenu();
     fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "  order-events " } });
     fireEvent.change(screen.getByTestId("new-event-description"), { target: { value: "What checkout emits" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/ev9"));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev9"));
     expect(nav.push).toHaveBeenCalledTimes(1);
     expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "order-events", description: "What checkout emits" });
   });
@@ -652,12 +652,12 @@ describe("DomainWorkspace — Events tab and New Event", () => {
 
   it("creating from the Events tab button opens the new event's page too", async () => {
     nav.search = "tab=events";
-    eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev7" } });
+    eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev7", slug: "orders-ev7" } });
     renderWorkspace();
     fireEvent.click(screen.getByTestId("events-empty-create"));
     fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "first-event" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
-    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/ev7"));
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev7"));
     expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "first-event", description: undefined });
     expect(eventActions.createEventAction).toHaveBeenCalledTimes(1);
   });

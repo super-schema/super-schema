@@ -39,7 +39,7 @@ export const ENTITY_OPTIONS: EntityOption[] = [
 
 export function makeEvent(document: EventDocument = sampleDocument(), id = "ev1"): EventDetail {
   return {
-    id, name: "orders", specType: "asyncapi@3.0", document, latestVersionLabel: null, hasUnpublishedChanges: true, status: "ACTIVE" as const, deprecation: null,
+    id, name: "orders", slug: "orders", specType: "asyncapi@3.0", document, latestVersionLabel: null, hasUnpublishedChanges: true, status: "ACTIVE" as const, deprecation: null,
     tenantId: "t1", domainId: "d1", productId: "p1",
   };
 }

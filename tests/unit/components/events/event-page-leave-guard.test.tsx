@@ -39,7 +39,7 @@ globalThis.ResizeObserver ??= class { observe() { /* no layout */ } unobserve() 
 Element.prototype.scrollIntoView ??= () => undefined;
 
 const LIST_HREF = assetHref({ kind: "events", domainSlug: "payments", productSlug: "checkout" });
-const EVENT_URL = assetHref({ kind: "event", id: "ev1", domainSlug: "payments", productSlug: "checkout" });
+const EVENT_URL = assetHref({ kind: "event", slug: "orders", domainSlug: "payments", productSlug: "checkout" });
 const ENTITY_HREF = "/schemas/payments/checkout/ordercancelled";
 
 function pageData(over: Partial<EventPageData> = {}): EventPageData {

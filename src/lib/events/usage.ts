@@ -46,8 +46,8 @@ interface At {
 }
 export interface UsageLookups {
   entityVersions: Record<string, { label: string; entity: At & { name: string; slug: string } }>;
-  eventSpecs: Record<string, At & { id: string; name: string }>;
-  eventSpecVersions: Record<string, { label: string; eventSpec: At & { id: string; name: string } }>;
+  eventSpecs: Record<string, At & { id: string; name: string; slug: string }>;
+  eventSpecVersions: Record<string, { label: string; eventSpec: At & { id: string; name: string; slug: string } }>;
   traits: Record<string, At & { id: string; name: string }>;
 }
 
@@ -91,13 +91,13 @@ export function describeUsage(ref: ReferenceLike, lookups: UsageLookups, targetL
       const e = lookups.eventSpecs[ref.fromId];
       const p = e && product(e);
       if (!e || !p) return missing("Event");
-      return { ...base, label: `Event ${e.name} (draft)`, href: assetHref({ kind: "event", id: e.id, ...p }) };
+      return { ...base, label: `Event ${e.name} (draft)`, href: assetHref({ kind: "event", slug: e.slug, ...p }) };
     }
     case "EVENT_SPEC_VERSION": {
       const v = lookups.eventSpecVersions[ref.fromId];
       const p = v && product(v.eventSpec);
       if (!v || !p) return missing("Event version");
-      return { ...base, label: `Event ${v.eventSpec.name} v${v.label}`, href: assetHref({ kind: "event", id: v.eventSpec.id, ...p }) };
+      return { ...base, label: `Event ${v.eventSpec.name} v${v.label}`, href: assetHref({ kind: "event", slug: v.eventSpec.slug, ...p }) };
     }
     case "TRAIT": {
       const t = lookups.traits[ref.fromId];

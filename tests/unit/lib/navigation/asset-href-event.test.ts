@@ -8,36 +8,36 @@ const at = { domainSlug: "d", productSlug: "p" };
 
 describe("assetHref — event kind", () => {
   it("links the event page", () => {
-    expect(assetHref({ kind: "event", id: "id", ...at })).toBe("/schemas/d/p/events/id");
+    expect(assetHref({ kind: "event", slug: "id", ...at })).toBe("/schemas/d/p/events/id");
   });
 
   it("carries tab, section and item as query params, in that order", () => {
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: "docs", section: "channels", item: "orders" })).toBe(
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: "docs", section: "channels", item: "orders" })).toBe(
       "/schemas/d/p/events/id?tab=docs&section=channels&item=orders"
     );
   });
 
   it("omits params that are the default or undefined", () => {
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: "design", section: "metadata" })).toBe("/schemas/d/p/events/id");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: undefined, section: undefined, item: undefined })).toBe("/schemas/d/p/events/id");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { item: "" })).toBe("/schemas/d/p/events/id");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: "design", section: "channels" })).toBe("/schemas/d/p/events/id?section=channels");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: "docs", section: "metadata" })).toBe("/schemas/d/p/events/id?tab=docs");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { item: "orders" })).toBe("/schemas/d/p/events/id?item=orders");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: "design", section: "metadata" })).toBe("/schemas/d/p/events/id");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: undefined, section: undefined, item: undefined })).toBe("/schemas/d/p/events/id");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { item: "" })).toBe("/schemas/d/p/events/id");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: "design", section: "channels" })).toBe("/schemas/d/p/events/id?section=channels");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: "docs", section: "metadata" })).toBe("/schemas/d/p/events/id?tab=docs");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { item: "orders" })).toBe("/schemas/d/p/events/id?item=orders");
   });
 
   it("encodes the id, the slugs and the item", () => {
-    expect(assetHref({ kind: "event", id: "e 1/x", domainSlug: "pay ments", productSlug: "check out" })).toBe(
+    expect(assetHref({ kind: "event", slug: "e 1/x", domainSlug: "pay ments", productSlug: "check out" })).toBe(
       "/schemas/pay%20ments/check%20out/events/e%201%2Fx"
     );
-    const href = assetHref({ kind: "event", id: "id", ...at }, { section: "servers", item: "a b&c=d" });
+    const href = assetHref({ kind: "event", slug: "id", ...at }, { section: "servers", item: "a b&c=d" });
     expect(href).toBe("/schemas/d/p/events/id?section=servers&item=a+b%26c%3Dd");
     expect(new URL(href, "http://x").searchParams.get("item")).toBe("a b&c=d");
   });
 
   it("appends the version and extra query after the event params", () => {
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: "docs", version: "1.0" })).toBe("/schemas/d/p/events/id?tab=docs&version=1.0");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { section: "messages", query: { x: "1" } })).toBe("/schemas/d/p/events/id?section=messages&x=1");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: "docs", version: "1.0" })).toBe("/schemas/d/p/events/id?tab=docs&version=1.0");
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { section: "messages", query: { x: "1" } })).toBe("/schemas/d/p/events/id?section=messages&x=1");
   });
 
   it("ignores tab, section and item for every other kind", () => {
@@ -48,17 +48,17 @@ describe("assetHref — event kind", () => {
   });
 
   it("writes the Docs tab as ?tab=docs and still reads the retired ?tab=preview as Docs", () => {
-    const href = assetHref({ kind: "event", id: "id", ...at }, { tab: "docs" });
+    const href = assetHref({ kind: "event", slug: "id", ...at }, { tab: "docs" });
     expect(href).toBe("/schemas/d/p/events/id?tab=docs");
     expect(normalizeEventTab(new URL(href, "http://x").searchParams.get("tab"))).toBe("docs");
     expect(normalizeEventTab("preview")).toBe("docs");
-    expect(assetHref({ kind: "event", id: "id", ...at }, { tab: normalizeEventTab("preview") })).toBe(href);
+    expect(assetHref({ kind: "event", slug: "id", ...at }, { tab: normalizeEventTab("preview") })).toBe(href);
   });
 
   it("round-trips every tab and section through the normalizers", () => {
     for (const tab of EVENT_TABS) {
       for (const section of BUILDER_SECTIONS) {
-        const url = new URL(assetHref({ kind: "event", id: "id", ...at }, { tab, section }), "http://x");
+        const url = new URL(assetHref({ kind: "event", slug: "id", ...at }, { tab, section }), "http://x");
         expect(normalizeEventTab(url.searchParams.get("tab"))).toBe(tab);
         expect(normalizeBuilderSection(url.searchParams.get("section"))).toBe(section);
       }
@@ -86,7 +86,7 @@ describe("event tabs and builder sections", () => {
 
   it("writes and reads the traits and advanced sections", () => {
     for (const section of ["traits", "advanced"] as const) {
-      const href = assetHref({ kind: "event", id: "id", ...at }, { section, item: "idempotent" });
+      const href = assetHref({ kind: "event", slug: "id", ...at }, { section, item: "idempotent" });
       expect(href).toBe(`/schemas/d/p/events/id?section=${section}&item=idempotent`);
       expect(normalizeBuilderSection(new URL(href, "http://x").searchParams.get("section"))).toBe(section);
     }

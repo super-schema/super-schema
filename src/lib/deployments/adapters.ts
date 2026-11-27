@@ -21,7 +21,8 @@ export type DeliveryCodegen = { selection: (ResolvedCodegen[number] & { asyncapi
  * `fallbackBaseBranch`: used when `config.baseBranch` is only the guess named after the environment and the repository has no
  * such branch (the connection's own base branch, e.g. main). An explicit or configured branch never falls back.
  */
-export async function prepareDelivery(input: { id: string; method: DeploymentMethod; bundle: ArtifactBundle; config: ConnectionConfig; settings: WorkflowSettings; revision: number; environment: string; codegen?: DeliveryCodegen; fallbackBaseBranch?: string }, credentials: Credentials): Promise<PreparedPlan> {
+/** `appendTo`: an open PR of an earlier delivery to add a commit to; the plan is diffed against that PR's merge base, not the base branch's head. */
+export async function prepareDelivery(input: { id: string; method: DeploymentMethod; bundle: ArtifactBundle; config: ConnectionConfig; settings: WorkflowSettings; revision: number; environment: string; codegen?: DeliveryCodegen; fallbackBaseBranch?: string; appendTo?: { prNumber: number; branch: string } }, credentials: Credentials): Promise<PreparedPlan> {
   const plan: PreparedPlan = { bundle: input.bundle, connectionConfig: input.config, settings: input.settings, workflowRevision: input.revision, environment: input.environment, validation: ["Published artifact and complete file manifest verified"] };
   if (input.method === "git") {
     plan.settings = { ...plan.settings, title: plan.settings.title.trim() || generatedGitPrTitle({ schema: input.bundle.subjectKind === "event" ? input.bundle.entity.name : input.bundle.entity.schema, format: input.bundle.format, version: input.bundle.versionLabel ?? input.bundle.version, environment: input.environment, contractVersion: plan.settings.contractVersion }) };
@@ -32,8 +33,16 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       plan.connectionConfig = { ...plan.connectionConfig, baseBranch: fallback };
       plan.validation.push(`The repository has no ${input.config.baseBranch} branch for ${input.environment}; the PR targets ${fallback}`);
     }
-    plan.baseSha = await client.base(plan.connectionConfig.baseBranch);
-    plan.branch = await availableBranch(client, { schema: input.bundle.entity.schema, contractVersion: plan.settings.contractVersion, date: branchDate() });
+    if (input.appendTo) {
+      const open = await client.openPullRequest({ prNumber: input.appendTo.prNumber, branch: input.appendTo.branch, baseBranch: plan.connectionConfig.baseBranch });
+      plan.baseSha = open.mergeBase;
+      plan.branch = input.appendTo.branch;
+      plan.pullRequest = { number: input.appendTo.prNumber, headSha: open.headSha };
+      plan.validation.push(`Adds a commit to the open PR #${input.appendTo.prNumber}; its files become this delivery's`);
+    } else {
+      plan.baseSha = await client.base(plan.connectionConfig.baseBranch);
+      plan.branch = await availableBranch(client, { schema: input.bundle.entity.schema, contractVersion: plan.settings.contractVersion, date: branchDate() });
+    }
     const existing = await client.tree(plan.baseSha);
     // Event Schema Central catalogs live under `schemas/`; its gates validate the same layout-rendered files.
     if (input.settings.eventContract && (input.config.gitRoot ?? "schemas") !== "schemas") throw new DeliveryError("Event Schema Central validation requires the repository root schemas/");
@@ -133,10 +142,16 @@ export async function deliverPrepared(id: string, method: DeploymentMethod, plan
   if (method === "git") {
     if (!plan.baseSha || !plan.branch || !plan.files) throw new DeliveryError("The Git preview is incomplete");
     if (plan.fileChanges?.every((file) => file.status === "unchanged")) throw new DeliveryError("The preview contains no file changes");
-    return new GitHubClient(plan.connectionConfig.url, credentials).deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files,
+    const client = new GitHubClient(plan.connectionConfig.url, credentials);
+    const message = {
       title: plan.settings.title || generatedGitPrTitle({ schema: plan.bundle.subjectKind === "event" ? plan.bundle.entity.name : plan.bundle.entity.schema, format: plan.bundle.format, version: plan.bundle.versionLabel ?? plan.bundle.version, environment: plan.environment, contractVersion: plan.settings.contractVersion }),
       body: `Schema artifact ${plan.bundle.format} v${plan.bundle.versionLabel ?? plan.bundle.version}\n\nContract version: ${plan.settings.contractVersion}\n\nContent hash: ${plan.bundle.contentHash}\n\nEnvironment: ${plan.environment}\n\nValidation:\n${plan.validation.map((v) => `- ${v}`).join("\n")}\n\nSuper Schema run: ${id}`,
-      marker: `SuperSchema-Delivery: ${id} ${plan.bundle.contentHash}` });
+      marker: `SuperSchema-Delivery: ${id} ${plan.bundle.contentHash}`,
+    };
+    if (plan.pullRequest) {
+      return client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, ...message });
+    }
+    return client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, ...message });
   }
   if (method === "registry") return new RegistryClient(plan.connectionConfig.url, credentials).deliver(plan.bundle, plan.settings);
   const body = JSON.stringify({ payloadVersion: "1", event: "schema.deployment.requested", runId: id, idempotencyKey, ...(plan.bundle.subjectKind === "event" ? { subjectKind: "event", eventContract: plan.bundle.entity } : { entity: plan.bundle.entity }), environment: plan.environment,

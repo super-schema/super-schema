@@ -27,7 +27,7 @@ export function NewEventDialog({ productId, open, onOpenChange, onCreated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The new event's id (created or imported). The dialog stays busy afterwards: the caller navigates to the event. */
-  onCreated: (id: string) => void;
+  onCreated: (slug: string) => void;
 }) {
   const [importOpen, setImportOpen] = useState(false);
   return (
@@ -49,7 +49,7 @@ export function NewEventDialog({ productId, open, onOpenChange, onCreated }: {
 }
 
 function NewEventForm({ productId, onCancel, onCreated, onImport }: {
-  productId: string; onCancel: () => void; onCreated: (id: string) => void; onImport: () => void;
+  productId: string; onCancel: () => void; onCreated: (slug: string) => void; onImport: () => void;
 }) {
   const invalidateDomainsTree = useInvalidateDomainsTree();
   const formatId = useId();
@@ -57,9 +57,9 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
   const [description, setDescription] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   // `useCreateForm` is single-flight and stays busy after a success; a failure or a thrown action makes the form editable again.
-  const form = useCreateForm((id) => {
+  const form = useCreateForm<{ slug: string }>((event) => {
     void invalidateDomainsTree();
-    onCreated(id);
+    onCreated(event.slug);
   });
 
   function submit() {

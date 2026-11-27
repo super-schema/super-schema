@@ -9,11 +9,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/features/events/event-page/load-event-page", () => ({ loadEventPage: h.load }));
 vi.mock("@/features/events/event-page/EventPage", () => ({ EventPage: () => null }));
 
-import EventRoute from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/events/[eventId]/page";
-import Loading from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/events/[eventId]/loading";
+import EventRoute from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/events/[eventSlug]/page";
+import Loading from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/events/[eventSlug]/loading";
 import { EventPage } from "@/features/events/event-page/EventPage";
 
-const params = Promise.resolve({ domainSlug: "payments", productSlug: "checkout", eventId: "ev1" });
+const params = Promise.resolve({ domainSlug: "payments", productSlug: "checkout", eventSlug: "order-placed" });
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -23,7 +23,7 @@ describe("event route", () => {
     h.load.mockResolvedValue(data);
     const element = await EventRoute({ params, searchParams: Promise.resolve({ tab: "preview", section: "channels", item: "orders" }) });
     expect(h.load).toHaveBeenCalledTimes(1);
-    expect(h.load).toHaveBeenCalledWith({ domainSlug: "payments", productSlug: "checkout", eventId: "ev1", tab: "preview", section: "channels", item: "orders" });
+    expect(h.load).toHaveBeenCalledWith({ domainSlug: "payments", productSlug: "checkout", eventSlug: "order-placed", tab: "preview", section: "channels", item: "orders" });
     expect(element.type).toBe(EventPage);
     expect(element.props).toEqual({ data });
   });
@@ -31,7 +31,7 @@ describe("event route", () => {
   it("hands ?version= on to the loader (the Versions tab's selected version)", async () => {
     h.load.mockResolvedValue({});
     await EventRoute({ params, searchParams: Promise.resolve({ tab: "versions", version: "1.1" }) });
-    expect(h.load).toHaveBeenCalledWith({ domainSlug: "payments", productSlug: "checkout", eventId: "ev1", tab: "versions", section: undefined, item: undefined, version: "1.1" });
+    expect(h.load).toHaveBeenCalledWith({ domainSlug: "payments", productSlug: "checkout", eventSlug: "order-placed", tab: "versions", section: undefined, item: undefined, version: "1.1" });
     await EventRoute({ params, searchParams: Promise.resolve({ version: ["1.0", "1.1"] }) });
     expect(h.load).toHaveBeenLastCalledWith(expect.objectContaining({ version: undefined }));
   });
@@ -46,7 +46,7 @@ describe("event route", () => {
     h.load.mockResolvedValue({});
     await EventRoute({ params, searchParams: Promise.resolve({ tab: ["preview", "design"], section: ["servers", "channels"], item: ["a", "b"] }) });
     await EventRoute({ params });
-    const none = { domainSlug: "payments", productSlug: "checkout", eventId: "ev1", tab: undefined, section: undefined, item: undefined, version: undefined };
+    const none = { domainSlug: "payments", productSlug: "checkout", eventSlug: "order-placed", tab: undefined, section: undefined, item: undefined, version: undefined };
     expect(h.load).toHaveBeenNthCalledWith(1, none);
     expect(h.load).toHaveBeenNthCalledWith(2, none);
   });

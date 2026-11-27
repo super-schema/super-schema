@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.order.length = 0;
   h.invalidate.mockImplementation(() => void h.order.push("invalidate"));
-  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9" } });
+  h.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9", slug: "orders-ev9" } });
 });
 afterEach(() => cleanup());
 
@@ -139,14 +139,14 @@ describe("NewEventDialog: submit", () => {
     await waitFor(() => expect(h.createEventAction).toHaveBeenCalledTimes(1));
   });
 
-  it("on success invalidates the explorer tree first, then reports the new id", async () => {
+  it("on success invalidates the explorer tree first, then reports the new event's URL name", async () => {
     const { onCreated } = setup();
     type(nameInput(), "order-events");
     fireEvent.click(submitButton());
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("ev9"));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("orders-ev9"));
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(h.invalidate).toHaveBeenCalledTimes(1);
-    expect(h.order).toEqual(["invalidate", "created:ev9"]);
+    expect(h.order).toEqual(["invalidate", "created:orders-ev9"]);
   });
 
   it("does not close the dialog itself on success (the caller navigates away)", async () => {
@@ -169,7 +169,7 @@ describe("NewEventDialog: the name rules while typing", () => {
   });
 
   it("warns, without blocking, when Git delivery would refuse the name", async () => {
-    h.createEventAction.mockResolvedValue({ success: true, data: { id: "e1" } });
+    h.createEventAction.mockResolvedValue({ success: true, data: { id: "e1", slug: "orders-e1" } });
     setup();
     type(nameInput(), "___");
     expect(screen.getByTestId("new-event-name-warning").textContent).toBe("Git delivery needs at least one letter or digit in the name.");
@@ -242,7 +242,7 @@ describe("NewEventDialog: errors", () => {
     expect(cancelButton().disabled).toBe(false);
     // A retry works and clears the error.
     fireEvent.click(submitButton());
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("ev9"));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("orders-ev9"));
     expect(screen.queryByRole("alert")).toBeNull();
     consoleError.mockRestore();
   });
@@ -261,7 +261,7 @@ describe("NewEventDialog: errors", () => {
 
 describe("NewEventDialog: single flight", () => {
   it("ignores a second submit while the first is in flight and disables the buttons meanwhile", async () => {
-    const pending = deferred<{ success: true; data: { id: string } }>();
+    const pending = deferred<{ success: true; data: { id: string; slug: string } }>();
     h.createEventAction.mockReturnValue(pending.promise);
     const { onCreated } = setup();
     type(nameInput(), "orders");
@@ -273,8 +273,8 @@ describe("NewEventDialog: single flight", () => {
     submit();
     submit();
     expect(h.createEventAction).toHaveBeenCalledTimes(1);
-    await act(async () => pending.resolve({ success: true, data: { id: "ev9" } }));
-    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("ev9"));
+    await act(async () => pending.resolve({ success: true, data: { id: "ev9", slug: "orders-ev9" } }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("orders-ev9"));
     expect(h.createEventAction).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledTimes(1);
   });

@@ -1,7 +1,15 @@
 import { createSign } from "node:crypto";
 import { safePath, validateFiles } from "./artifact";
-import { DeliveryError, type ArtifactFile, type Credentials, type DeliveryReceipt } from "./contracts";
+import { DeliveryError, type ArtifactFile, type Credentials, type DeliveryReceipt, type PullRequestState } from "./contracts";
 import { externalJson } from "./http";
+
+interface GitHubPull { number: number; html_url: string; state: string; draft?: boolean; merged_at?: string | null; }
+/** GitHub reports only open/closed; merged and draft come from `merged_at` and `draft`. */
+export function pullRequestState(pr: Pick<GitHubPull, "state" | "draft" | "merged_at">): PullRequestState {
+  if (pr.merged_at) return "merged";
+  if (pr.state === "closed") return "closed";
+  return pr.draft ? "draft" : "open";
+}
 
 export interface GitRepository { host: string; owner: string; repo: string; api: string; web: string; }
 export function parseRepository(raw: string): GitRepository {
@@ -80,10 +88,50 @@ export class GitHubClient {
     }
     return files;
   }
-  async prStatus(number: number): Promise<{ state: string; url: string }> {
-    const result = await this.request<{ state: string; merged_at: string | null; html_url: string }>("GET", `/pulls/${number}`);
+  async prStatus(number: number): Promise<{ state: PullRequestState; url: string }> {
+    const result = await this.request<GitHubPull>("GET", `/pulls/${number}`);
     if (!result) throw new DeliveryError("Pull request not found");
-    return { state: result.merged_at ? "merged" : result.state, url: result.html_url };
+    return { state: pullRequestState(result), url: result.html_url };
+  }
+  /**
+   * An open pull request a delivery adds a commit to: still open, from `branch` into `baseBranch`. Returns its head and the merge base, which
+   * the new commit's tree is built on, so the PR's diff stays exactly the delivered files even if the base branch moved since it opened.
+   */
+  async openPullRequest(input: { prNumber: number; branch: string; baseBranch: string }): Promise<{ headSha: string; mergeBase: string; url: string }> {
+    const pr = await this.request<GitHubPull & { head: { ref: string; sha: string }; base: { ref: string } }>("GET", `/pulls/${input.prNumber}`, undefined, true);
+    if (!pr || pullRequestState(pr) === "merged" || pr.state !== "open") throw new DeliveryError(`PR #${input.prNumber} is no longer open; open a new PR instead`);
+    if (pr.head.ref !== input.branch || pr.base.ref !== input.baseBranch) throw new DeliveryError(`PR #${input.prNumber} no longer goes from ${input.branch} into ${input.baseBranch}; open a new PR instead`);
+    const compare = await this.request<{ merge_base_commit: { sha: string } }>("GET", `/compare/${encodeURIComponent(input.baseBranch)}...${pr.head.sha}`);
+    if (!compare?.merge_base_commit?.sha) throw new DeliveryError("GitHub did not return the pull request's merge base");
+    return { headSha: pr.head.sha, mergeBase: compare.merge_base_commit.sha, url: pr.html_url };
+  }
+  /**
+   * Adds one commit to an open PR's branch: the delivered files on the merge base's tree (files of an earlier delivery the new one no longer
+   * has are dropped), parented on the head the preview saw. A head that moved since is refused rather than overwritten; a head that already
+   * is this run's commit (a retry) is returned as it is. The PR's title and body follow the new delivery.
+   */
+  async appendToPullRequest(input: { prNumber: number; branch: string; baseBranch: string; mergeBase: string; expectedHead: string; files: ArtifactFile[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
+    validateFiles(input.files);
+    const ref = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(input.branch)}`, undefined, true);
+    if (!ref) throw new DeliveryError(`The branch of PR #${input.prNumber} was deleted; open a new PR instead`);
+    let commitSha = ref.object.sha;
+    const head = await this.request<{ message: string; tree: { sha: string } }>("GET", `/git/commits/${commitSha}`);
+    if (!head?.message.includes(input.marker)) {
+      if (commitSha !== input.expectedHead) throw new DeliveryError(`PR #${input.prNumber} changed since the preview; publish again`);
+      const base = await this.request<{ tree: { sha: string } }>("GET", `/git/commits/${input.mergeBase}`);
+      if (!base) throw new DeliveryError("The pull request's merge base was not found");
+      const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })) });
+      if (!tree?.sha) throw new DeliveryError("GitHub did not return a tree");
+      if (tree.sha === head?.tree.sha) throw new DeliveryError(`PR #${input.prNumber} already has exactly these files`);
+      const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}`, tree: tree.sha, parents: [commitSha] });
+      if (!commit?.sha) throw new DeliveryError("GitHub did not return a commit");
+      // Not forced: a push to the branch after the check above makes this fail instead of being overwritten.
+      await this.request("PATCH", `/git/refs/heads/${encodeURIComponent(input.branch)}`, { sha: commit.sha, force: false });
+      commitSha = commit.sha;
+    }
+    const pr = await this.request<GitHubPull>("PATCH", `/pulls/${input.prNumber}`, { title: input.title, body: input.body });
+    if (!pr?.number || !pr.html_url) throw new DeliveryError("GitHub did not return the pull request", false, true);
+    return { outcome: "pr-updated", url: pr.html_url, prNumber: pr.number, branch: input.branch, commitSha, state: pullRequestState(pr) };
   }
   async deliver(input: { baseBranch: string; baseSha: string; branch: string; files: ArtifactFile[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
     validateFiles(input.files);
@@ -120,10 +168,10 @@ export class GitHubClient {
       await this.request("POST", "/git/refs", { ref: `refs/heads/${input.branch}`, sha: commitSha });
     }
     const head = `${this.repository.owner}:${input.branch}`;
-    const prs = await this.request<{ number: number; html_url: string; state: string }[]>("GET", `/pulls?state=all&head=${encodeURIComponent(head)}&base=${encodeURIComponent(input.baseBranch)}`);
+    const prs = await this.request<GitHubPull[]>("GET", `/pulls?state=all&head=${encodeURIComponent(head)}&base=${encodeURIComponent(input.baseBranch)}`);
     const existingPr = prs?.[0];
-    const pr = existingPr ?? await this.request<{ number: number; html_url: string; state: string }>("POST", "/pulls", { title: input.title, body: input.body, head: input.branch, base: input.baseBranch });
+    const pr = existingPr ?? await this.request<GitHubPull>("POST", "/pulls", { title: input.title, body: input.body, head: input.branch, base: input.baseBranch });
     if (!pr?.number || !pr.html_url) throw new DeliveryError("GitHub did not return a pull request", false, true);
-    return { outcome: "pr-opened", url: pr.html_url, prNumber: pr.number, branch: input.branch, commitSha, state: pr.state };
+    return { outcome: "pr-opened", url: pr.html_url, prNumber: pr.number, branch: input.branch, commitSha, state: pullRequestState(pr) };
   }
 }

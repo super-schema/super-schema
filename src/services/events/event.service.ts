@@ -16,6 +16,7 @@ import { referenceableItems } from "@/lib/events/external-refs";
 import { normalizeCatalogName } from "@/lib/events/inputs";
 import { parseDeprecation, type EventDeprecation, type EventLifecycleStatus } from "@/lib/events/lifecycle";
 import type { LevelScope } from "@/lib/levels";
+import { eventSlug } from "@/lib/slug";
 import { createInScope, ServiceErrorRejection, writeWithUniqueName } from "@/services/scoped-create.service";
 import { auditedWrite } from "@/services/events/audited";
 import { eventsInUseError, findEventVersionReferrers } from "@/services/events/event-guards";
@@ -30,6 +31,8 @@ import type { ServiceContext } from "@/types/service-context";
 export interface EventDetail {
   id: string;
   name: string;
+  /** URL name of the event page (`assetHref({ kind: "event", slug })`). */
+  slug: string;
   specType: string;
   document: EventDocument;
   latestVersionLabel: string | null;
@@ -49,7 +52,7 @@ export interface CreateEventInput {
 }
 
 export const EVENT_SELECT = {
-  id: true, name: true, specType: true, document: true, hasUnpublishedChanges: true, status: true, deprecation: true,
+  id: true, name: true, slug: true, specType: true, document: true, hasUnpublishedChanges: true, status: true, deprecation: true,
   tenantId: true, domainId: true, productId: true, latestVersion: { select: { major: true, minor: true, patch: true, stage: true } },
 } satisfies Prisma.EventSpecSelect;
 type EventRow = Prisma.EventSpecGetPayload<{ select: typeof EVENT_SELECT }>;
@@ -64,7 +67,7 @@ function toDetail(row: EventRow): Result<EventDetail> {
     return err({ code: "DATA_CORRUPT", message: `Stored document of event "${row.id}" is not a valid event document (v2)`, details: document.error.details });
   }
   return ok({
-    id: row.id, name: row.name, specType: row.specType, document: document.data,
+    id: row.id, name: row.name, slug: row.slug, specType: row.specType, document: document.data,
     latestVersionLabel: row.latestVersion ? formatVersionLabel(row.latestVersion, row.latestVersion.stage) : null,
     hasUnpublishedChanges: row.hasUnpublishedChanges,
     status: row.status,
@@ -152,6 +155,24 @@ export async function validateDocumentRefs(ctx: Pick<ServiceContext, "assignment
   return problems;
 }
 
+/**
+ * The event's URL name in its product: `eventSlug(name)`, or that with `-2`, `-3`… when another event of the product holds it (names are
+ * unique case-insensitively, but `UserCreated` and `user.created` share a slug). Runs inside the name-registry lock, so two writers cannot pick
+ * the same one; `exclude` is the event being renamed.
+ */
+async function uniqueEventSlug(tx: Prisma.TransactionClient, productId: string | null, name: string, exclude?: string): Promise<string> {
+  const base = eventSlug(name);
+  const rows = await tx.eventSpec.findMany({
+    where: { productId, slug: { startsWith: base }, ...(exclude ? { id: { not: exclude } } : {}) },
+    select: { slug: true },
+  });
+  const taken = new Set(rows.map((r) => r.slug));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
 // ── create / update / rename ────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -180,7 +201,10 @@ export async function createEvent(productId: string, input: CreateEventInput, ct
         kind: "eventSpec",
         target: { level: "PRODUCT", productId: product.data },
         name: name.data,
-        write: async (tx, s) => detailOrRollback(await tx.eventSpec.create({ data: { name: name.data, document: document as unknown as Prisma.InputJsonValue, ...s }, select: EVENT_SELECT })),
+        write: async (tx, s) => detailOrRollback(await tx.eventSpec.create({
+          data: { name: name.data, slug: await uniqueEventSlug(tx, s.productId, name.data), document: document as unknown as Prisma.InputJsonValue, ...s },
+          select: EVENT_SELECT,
+        })),
       }),
   });
 }
@@ -245,7 +269,11 @@ export async function renameEvent(id: string, rawName: unknown, owner: ScopeTarg
         scope: owned.data.scope,
         name: name.data,
         exclude: { kind: "eventSpec", id },
-        write: async (tx) => detailOrRollback(await tx.eventSpec.update({ where: { id }, data: { name: name.data }, select: EVENT_SELECT })),
+        write: async (tx) => detailOrRollback(await tx.eventSpec.update({
+          where: { id },
+          data: { name: name.data, slug: await uniqueEventSlug(tx, owned.data.row.productId, name.data, id) },
+          select: EVENT_SELECT,
+        })),
       }),
   });
 }

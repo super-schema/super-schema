@@ -64,7 +64,7 @@ const ID = {
 let fixtures: NavFixtures | undefined;
 
 /** What the tests share: the first import's event. */
-const flow = { eventId: "" };
+const flow = { eventSlug: "" };
 
 test.beforeAll(async () => {
   fixtures = await createNavFixtures();
@@ -114,8 +114,8 @@ async function uploadAndPreview(dialog: Locator): Promise<void> {
   await dialog.getByTestId(ID.preview).click();
 }
 
-/** The event id in the page's URL once the import has opened its event. */
-const eventIdOf = (page: Page): string => new URL(page.url()).pathname.split("/events/")[1];
+/** The event's URL name (slug) in the page's URL once the import has opened its event. */
+const eventSlugOf = (page: Page): string => new URL(page.url()).pathname.split("/events/")[1];
 
 test.describe("importing an AsyncAPI document end to end", () => {
   // The tests share the product (and the event the first one imports).
@@ -149,7 +149,7 @@ test.describe("importing an AsyncAPI document end to end", () => {
     await test.step("Import opens the new event", async () => {
       await dialog.getByTestId(ID.submit).click();
       await expect(page).toHaveURL(/\/events\/[^/?]+/, { timeout: 90_000 });
-      flow.eventId = eventIdOf(page);
+      flow.eventSlug = eventSlugOf(page);
       await expect(main.getByRole("heading", { name: EVENT_NAME })).toBeVisible({ timeout: 60_000 });
     });
 
@@ -213,7 +213,7 @@ test.describe("importing an AsyncAPI document end to end", () => {
     await test.step("Import opens a second event", async () => {
       await dialog.getByTestId(ID.submit).click();
       await expect(page).toHaveURL(/\/events\/[^/?]+/, { timeout: 90_000 });
-      await expect.poll(() => eventIdOf(page), { timeout: 60_000 }).not.toBe(flow.eventId);
+      await expect.poll(() => eventSlugOf(page), { timeout: 60_000 }).not.toBe(flow.eventSlug);
       await expect(main.getByTestId(ID.outlineCount("messages"))).toHaveText(String(COUNTS.messages), { timeout: 60_000 });
       expect(await inventory(f.product.id)).toEqual({ entities: before.entities + ENTITIES.length, events: before.events + 1 });
     });

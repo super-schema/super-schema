@@ -26,7 +26,7 @@ vi.mock("@/services/deployments/environment-deployments", async (original) => {
   } };
 });
 import { previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
-import { confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
+import { confirmPullRequest, confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
 import { insertVersion } from "@/services/schema-versions.store";
 
 let pg: PGlite;
@@ -86,6 +86,21 @@ describe("deliveries record the version on the environment", () => {
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
     expect(h.prStatus).toHaveBeenCalledWith(42);
+  });
+
+  it("keeps the receipt's PR state in step with GitHub (draft included), which the deployments tab shows", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 52, state: "open" });
+    const run = await deliver("git");
+    h.prStatus.mockResolvedValue({ state: "draft", url: "u" });
+    expect(await confirmPullRequest(run.id)).toBe(true);
+    let row = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(row).toMatchObject({ prState: "open", receipt: { prNumber: 52, state: "draft" } });
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    expect(await confirmPullRequest(run.id)).toBe(true);
+    row = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(row).toMatchObject({ prState: "merged", receipt: { prNumber: 52, state: "merged" } });
+    // A run publishing no longer waits on is not checked again here.
+    expect(await confirmPullRequest(run.id)).toBe(false);
   });
 
   it("marks a closed PR closed and records nothing", async () => {

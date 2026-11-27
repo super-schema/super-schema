@@ -21,6 +21,9 @@ export type EnvironmentVersion = {
   production: boolean;
 };
 
+/** Publishing while a delivery's PR is still open: add a commit to that PR, or open a new one. */
+export type PullRequestChoice = "append" | "new";
+
 /** A Git delivery to the first environment waiting for its PR to merge. */
 export type PendingDelivery = { runId: string; label: string; prNumber: number | null; prUrl: string | null; checkedAt: string | null; checkError: string | null };
 
@@ -57,15 +60,18 @@ export function publishButtonState(status: PublishStatus, local: { dirty: boolea
   if (!status.workflow) return { kind: "setup", label: "Set up deployment", sub: "needed to publish", enabled: true, href: status.setupHref };
   const env = status.workflow.environment;
   const onFirst = status.firstLabel ? `${env} has ${status.firstLabel}` : `not on ${env} yet`;
-  if (status.pending) {
-    const pr = status.pending.checkError ? "couldn't check PR status" : status.pending.prNumber !== null ? `PR #${status.pending.prNumber} open` : "PR open";
-    return { kind: "pending", label: `Publishing ${status.pending.label}`, sub: `${pr} · ${onFirst}`, enabled: false, ...(status.pending.prUrl ? { href: status.pending.prUrl } : {}) };
+  const pending = status.pending;
+  const prName = pending?.prNumber != null ? `PR #${pending.prNumber}` : "PR";
+  // Waiting on a person, not on the app: no spinner. New changes can still be published (into that PR or a new one, chosen in the dialog).
+  if (pending && !status.hasChanges && !local.dirty) {
+    const sub = pending.checkError ? `couldn't check ${prName}` : `${prName} · ${displayLabel(pending.label)} → ${env}`;
+    return { kind: "pending", label: "Waiting for merge", sub, enabled: false, ...(pending.prUrl ? { href: pending.prUrl } : {}) };
   }
   const publishLabel = `Publish ${status.nextLabel ?? ""}`.trim();
   // Problems first: a draft with problems cannot be saved, so "save first" would send the user in a circle.
   const reason = local.problems > 0 ? `${local.problems} problem${local.problems === 1 ? "" : "s"}` : local.saving ? "saving…" : local.dirty ? "save first" : null;
   if (reason && (status.hasChanges || local.dirty)) return { kind: "blocked", label: publishLabel, sub: reason, enabled: false };
-  if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: onFirst, enabled: true };
+  if (status.hasChanges) return { kind: "publish", label: publishLabel, sub: pending ? `${prName} open · ${onFirst}` : onFirst, enabled: true };
   if (!status.latestOnFirst && status.nextLabel) return { kind: "redeliver", label: publishLabel, sub: onFirst, enabled: true };
   return { kind: "upToDate", label: "Up to date", sub: onFirst, enabled: false };
 }

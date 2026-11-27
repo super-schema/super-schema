@@ -30,13 +30,13 @@ let elsewhere: Awaited<ReturnType<typeof createProductScope>>;
 let foreign: Awaited<ReturnType<typeof createForeignTenantFixture>>;
 
 let ownEntity: { id: string; name: string };
-let mine: { id: string; name: string };
-let published: { id: string; name: string };
-let legacy: { id: string; name: string };
-let sibling: { id: string; name: string };
+let mine: { id: string; name: string; slug: string };
+let published: { id: string; name: string; slug: string };
+let legacy: { id: string; name: string; slug: string };
+let sibling: { id: string; name: string; slug: string };
 let siblingProduct: { id: string; name: string; slug: string };
-let otherDomain: { id: string; name: string };
-let foreignEvent: { id: string };
+let otherDomain: { id: string; name: string; slug: string };
+let foreignEvent: { id: string; slug: string };
 
 /** Library traits: the ones the event may use (tenant level, its own domain) and the ones it must never be offered. */
 const tenantTraitIds: string[] = [];
@@ -82,8 +82,8 @@ async function createEvent(at: { tenantId: string; domainId: string; productId: 
   return prisma.eventSpec.create({ data: { name, ...at, document } });
 }
 
-const route = (eventId: string, extra: { tab?: string; section?: string; item?: string; version?: string } = {}) =>
-  loadEventPage({ domainSlug: own.domain.slug, productSlug: own.product.slug, eventId, ...extra });
+const route = (eventSlug: string, extra: { tab?: string; section?: string; item?: string; version?: string } = {}) =>
+  loadEventPage({ domainSlug: own.domain.slug, productSlug: own.product.slug, eventSlug, ...extra });
 
 beforeAll(async () => {
   prisma = connectTestDb();
@@ -165,7 +165,7 @@ afterEach(() => consoleError.mockRestore());
 
 describe("loadEventPage — this product's event", () => {
   it("loads the parsed v2 draft with its route, entity options and crumbs", async () => {
-    const data = await route(mine.id);
+    const data = await route(mine.slug);
     expect(data).not.toBeNull();
     expect(data!.event).toMatchObject({
       id: mine.id, name: mine.name, specType: "asyncapi@3.0", latestVersionLabel: null, hasUnpublishedChanges: true,
@@ -177,52 +177,52 @@ describe("loadEventPage — this product's event", () => {
   });
 
   it("carries the published version label and the unpublished flag of the row", async () => {
-    const data = await route(published.id);
+    const data = await route(published.slug);
     expect(data!.event).toMatchObject({ id: published.id, latestVersionLabel: "1.2", hasUnpublishedChanges: false });
   });
 
   it("offers the tenant's entities to the payload pins and none of another tenant's", async () => {
-    const data = await route(mine.id);
+    const data = await route(mine.slug);
     expect(data!.entityOptions).toContainEqual(expect.objectContaining({ id: ownEntity.id, name: ownEntity.name, ownerLabel: `${own.domain.name} / ${own.product.name}` }));
     expect(data!.entityOptions.map((o) => o.id)).not.toContain(foreign.entity.id);
   });
 
   it("builds Domains > Domain > Product > Events > event crumbs through assetHref", async () => {
-    const data = await route(mine.id);
+    const data = await route(mine.slug);
     const at = `/schemas/${own.domain.slug}`;
     expect(data!.crumbs.map((c) => c.label)).toEqual(["Domains", own.domain.name, own.product.name, "Events", mine.name]);
     expect(data!.crumbs.map((c) => c.href)).toEqual(["/schemas", at, `${at}/${own.product.slug}`, data!.listHref, undefined]);
   });
 
   it("links back to the product's Events tab", async () => {
-    const data = await route(mine.id);
+    const data = await route(mine.slug);
     expect(data!.listHref.startsWith(`/schemas/${own.domain.slug}/${own.product.slug}?tab=events`)).toBe(true);
   });
 
   it("opens on the design tab, the metadata section and no item by default", async () => {
-    expect(await route(mine.id)).toMatchObject({ initialTab: "design", initialSection: "metadata", initialItem: null });
+    expect(await route(mine.slug)).toMatchObject({ initialTab: "design", initialSection: "metadata", initialItem: null });
   });
 
   it("takes the initial tab, section and item from the route", async () => {
-    expect(await route(mine.id, { tab: "docs", section: "channels", item: "orders" })).toMatchObject({
+    expect(await route(mine.slug, { tab: "docs", section: "channels", item: "orders" })).toMatchObject({
       initialTab: "docs", initialSection: "channels", initialItem: "orders",
     });
-    expect(await route(mine.id, { section: "operations" })).toMatchObject({ initialTab: "design", initialSection: "operations", initialItem: null });
-    expect(await route(mine.id, { section: "traits", item: "idempotent" })).toMatchObject({ initialSection: "traits", initialItem: "idempotent" });
-    expect(await route(mine.id, { section: "advanced" })).toMatchObject({ initialSection: "advanced" });
+    expect(await route(mine.slug, { section: "operations" })).toMatchObject({ initialTab: "design", initialSection: "operations", initialItem: null });
+    expect(await route(mine.slug, { section: "traits", item: "idempotent" })).toMatchObject({ initialSection: "traits", initialItem: "idempotent" });
+    expect(await route(mine.slug, { section: "advanced" })).toMatchObject({ initialSection: "advanced" });
   });
 
   it("maps the old spec tabs and the slice-1 preview tab onto design and docs and falls back for anything unknown", async () => {
-    expect(await route(mine.id, { tab: "editor" })).toMatchObject({ initialTab: "design" });
-    expect(await route(mine.id, { tab: "preview" })).toMatchObject({ initialTab: "docs" });
-    expect(await route(mine.id, { tab: "document" })).toMatchObject({ initialTab: "docs" });
-    expect(await route(mine.id, { tab: "diagnostics" })).toMatchObject({ initialTab: "docs" });
-    expect(await route(mine.id, { tab: "nonsense", section: "nonsense", item: "" })).toMatchObject({ initialTab: "design", initialSection: "metadata", initialItem: null });
+    expect(await route(mine.slug, { tab: "editor" })).toMatchObject({ initialTab: "design" });
+    expect(await route(mine.slug, { tab: "preview" })).toMatchObject({ initialTab: "docs" });
+    expect(await route(mine.slug, { tab: "document" })).toMatchObject({ initialTab: "docs" });
+    expect(await route(mine.slug, { tab: "diagnostics" })).toMatchObject({ initialTab: "docs" });
+    expect(await route(mine.slug, { tab: "nonsense", section: "nonsense", item: "" })).toMatchObject({ initialTab: "design", initialSection: "metadata", initialItem: null });
     // The Versions and Used by tabs, and the version the Versions tab opens on (an unknown label is the tab's own error, not a 404).
-    expect(await route(mine.id)).toMatchObject({ initialVersion: null });
-    expect(await route(mine.id, { tab: "versions", version: "1.1" })).toMatchObject({ initialTab: "versions", initialVersion: "1.1" });
-    expect(await route(mine.id, { tab: "used-by" })).toMatchObject({ initialTab: "used-by", initialVersion: null });
-    expect(await route(mine.id, { version: "" })).toMatchObject({ initialVersion: null });
+    expect(await route(mine.slug)).toMatchObject({ initialVersion: null });
+    expect(await route(mine.slug, { tab: "versions", version: "1.1" })).toMatchObject({ initialTab: "versions", initialVersion: "1.1" });
+    expect(await route(mine.slug, { tab: "used-by" })).toMatchObject({ initialTab: "used-by", initialVersion: null });
+    expect(await route(mine.slug, { version: "" })).toMatchObject({ initialVersion: null });
   });
 });
 
@@ -230,7 +230,7 @@ describe("loadEventPage — library traits", () => {
   const idsOf = (data: NonNullable<Awaited<ReturnType<typeof route>>>) => data.libraryTraits.map((t) => t.id);
 
   it("offers the tenant-level and the event's own domain's traits, message and operation alike, with kind and level", async () => {
-    const data = (await route(mine.id))!;
+    const data = (await route(mine.slug))!;
     // a trait with no stored spec carries an empty definition: no properties, not built in
     const plain = { spec: {}, bundled: false, properties: [], headersPinned: false };
     expect(data.libraryTraits).toContainEqual({ id: libraryTraits.tenantMessage.id, name: libraryTraits.tenantMessage.name, kind: "MESSAGE", level: "Enterprise", ...plain });
@@ -244,7 +244,7 @@ describe("loadEventPage — library traits", () => {
   });
 
   it("carries each trait's stored definition: the spec, the built-in flag and the property rows (so the builder can show them locked)", async () => {
-    const data = (await route(mine.id))!;
+    const data = (await route(mine.slug))!;
     const builtIn = data.libraryTraits.find((t) => t.id === libraryTraits.tenantBuiltIn.id)!;
     expect(builtIn).toMatchObject({ kind: "MESSAGE", level: "Enterprise", bundled: true });
     expect(builtIn.spec).toEqual(BUILT_IN_SPEC); // the marker and the inline headers survive the database round trip
@@ -264,7 +264,7 @@ describe("loadEventPage — library traits", () => {
   });
 
   it("never offers another domain's trait, or any trait of another tenant", async () => {
-    const data = (await route(mine.id))!;
+    const data = (await route(mine.slug))!;
     const offered = idsOf(data);
     for (const hidden of [libraryTraits.otherDomain, libraryTraits.foreignTenant, libraryTraits.foreignTenantLevel]) {
       expect(offered).not.toContain(hidden.id);
@@ -273,15 +273,15 @@ describe("loadEventPage — library traits", () => {
   });
 
   it("offers the same library to every product of the domain, and another domain's event sees that domain's own traits instead", async () => {
-    const siblingData = (await loadEventPage({ domainSlug: own.domain.slug, productSlug: siblingProduct.slug, eventId: sibling.id }))!;
+    const siblingData = (await loadEventPage({ domainSlug: own.domain.slug, productSlug: siblingProduct.slug, eventSlug: sibling.slug }))!;
     expect(idsOf(siblingData)).toEqual(expect.arrayContaining([libraryTraits.tenantMessage.id, libraryTraits.domainMessage.id]));
-    const elsewhereData = (await loadEventPage({ domainSlug: elsewhere.domain.slug, productSlug: elsewhere.product.slug, eventId: otherDomain.id }))!;
+    const elsewhereData = (await loadEventPage({ domainSlug: elsewhere.domain.slug, productSlug: elsewhere.product.slug, eventSlug: otherDomain.slug }))!;
     expect(idsOf(elsewhereData)).toEqual(expect.arrayContaining([libraryTraits.tenantMessage.id, libraryTraits.otherDomain.id]));
     expect(idsOf(elsewhereData)).not.toContain(libraryTraits.domainMessage.id);
   });
 
   it("lists message traits first, then operation traits, each kind by name", async () => {
-    const data = (await route(mine.id))!;
+    const data = (await route(mine.slug))!;
     const mineOnly = data.libraryTraits.filter((t) => t.name.endsWith(`-${own.s}`) && !t.name.startsWith("Product") && !t.name.startsWith("Elsewhere"));
     expect(mineOnly.map((t) => t.kind)).toEqual(["MESSAGE", "MESSAGE", "MESSAGE", "MESSAGE", "OPERATION", "OPERATION"]);
     const messageNames = mineOnly.filter((t) => t.kind === "MESSAGE").map((t) => t.name);
@@ -291,38 +291,38 @@ describe("loadEventPage — library traits", () => {
 
 describe("loadEventPage — nothing of another product, tenant or version of the schema", () => {
   it("is null for another product of the same domain and for a product of another domain", async () => {
-    expect(await route(sibling.id)).toBeNull();
-    expect(await route(otherDomain.id)).toBeNull();
+    expect(await route(sibling.slug)).toBeNull();
+    expect(await route(otherDomain.slug)).toBeNull();
     // Through its own product's route the sibling's event is of course readable.
-    const data = await loadEventPage({ domainSlug: own.domain.slug, productSlug: siblingProduct.slug, eventId: sibling.id });
+    const data = await loadEventPage({ domainSlug: own.domain.slug, productSlug: siblingProduct.slug, eventSlug: sibling.slug });
     expect(data).toMatchObject({ productId: siblingProduct.id, event: { id: sibling.id } });
   });
 
   it("is null for another tenant's event, through our route and through its own route", async () => {
-    expect(await route(foreignEvent.id)).toBeNull();
+    expect(await route(foreignEvent.slug)).toBeNull();
     // The active tenant is TENANT, so the foreign tenant's own route does not even resolve.
-    expect(await loadEventPage({ domainSlug: foreign.domain.slug, productSlug: foreign.product.slug, eventId: foreignEvent.id })).toBeNull();
+    expect(await loadEventPage({ domainSlug: foreign.domain.slug, productSlug: foreign.product.slug, eventSlug: foreignEvent.slug })).toBeNull();
   });
 
-  it("is null for an unknown or empty id", async () => {
+  it("is null for an unknown or empty slug", async () => {
     expect(await route("does-not-exist")).toBeNull();
     expect(await route("")).toBeNull();
   });
 
   it("is null for a route that does not exist", async () => {
-    expect(await loadEventPage({ domainSlug: own.domain.slug, productSlug: "no-such-product", eventId: mine.id })).toBeNull();
-    expect(await loadEventPage({ domainSlug: "no-such-domain", productSlug: own.product.slug, eventId: mine.id })).toBeNull();
+    expect(await loadEventPage({ domainSlug: own.domain.slug, productSlug: "no-such-product", eventSlug: mine.slug })).toBeNull();
+    expect(await loadEventPage({ domainSlug: "no-such-domain", productSlug: own.product.slug, eventSlug: mine.slug })).toBeNull();
   });
 
   it("does not log for a plain 404", async () => {
     await route("does-not-exist");
-    await route(sibling.id);
-    await route(foreignEvent.id);
+    await route(sibling.slug);
+    await route(foreignEvent.slug);
     expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("is null for a stored v1 document and logs once, naming the row by id and never by name or title", async () => {
-    expect(await route(legacy.id)).toBeNull();
+    expect(await route(legacy.slug)).toBeNull();
     expect(consoleError).toHaveBeenCalledTimes(1);
     const line = String(consoleError.mock.calls[0][0]);
     expect(line).toContain("[loadEventPage]");

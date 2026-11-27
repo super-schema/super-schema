@@ -108,6 +108,41 @@ describe("publishAndDeployEvent", () => {
     expect(await sc.runs()).toHaveLength(1);
   });
 
+  for (const mode of ["append", "new"] as const) {
+    it(`with a PR open, publishes the new changes as chosen (${mode === "append" ? "a commit on that PR" : "a new PR"}) and stops waiting on the earlier run`, async () => {
+      const sc = await scope("git");
+      holder.deliver.mockResolvedValueOnce({ outcome: "pr-opened", prNumber: 42, branch: "orders-1.0.0", url: "https://github.com/acme/x/pull/42", state: "open" });
+      const first = unwrap(await sc.publish());
+      await processDeploymentRun(first.run!.id);
+      await sc.edit("changed title");
+      holder.prepare.mockClear();
+      const second = unwrap(await publishAndDeployEvent(sc.event.id, sc.product.id, { pullRequest: mode }, ctx, deps));
+      expect(second.version).toMatchObject({ label: "1.0.0_snapshot" }); // a snapshot takes the changes in place
+      const prepared = holder.prepare.mock.calls[0][0] as { appendTo?: unknown };
+      expect(prepared.appendTo).toEqual(mode === "append" ? { prNumber: 42, branch: "orders-1.0.0" } : undefined);
+      holder.deliver.mockResolvedValueOnce(mode === "append"
+        ? { outcome: "pr-updated", prNumber: 42, branch: "orders-1.0.0", state: "open" }
+        : { outcome: "pr-opened", prNumber: 43, branch: "orders-1.0.0-2", state: "open" });
+      await processDeploymentRun(second.run!.id);
+      const [earlier, later] = await sc.runs();
+      expect(earlier).toMatchObject({ id: first.run!.id, prState: "superseded" });
+      expect(later).toMatchObject({ id: second.run!.id, status: "SUCCEEDED", prState: "open", receipt: expect.objectContaining({ prNumber: mode === "append" ? 42 : 43 }) });
+    });
+  }
+
+  it("a choice made for a PR that is no longer waited on is refused, and the version stands", async () => {
+    const sc = await scope("git");
+    holder.deliver.mockResolvedValueOnce({ outcome: "pr-opened", prNumber: 42, branch: "orders-1.0.0" });
+    const first = unwrap(await sc.publish());
+    await processDeploymentRun(first.run!.id);
+    await sc.edit("changed title");
+    // The earlier run went away between the dialog and the publish (merged, or Stop waiting): nothing pending, a plain new delivery.
+    await prisma().deploymentRun.update({ where: { id: first.run!.id }, data: { prState: "merged" } });
+    const second = unwrap(await publishAndDeployEvent(sc.event.id, sc.product.id, { pullRequest: "append" }, ctx, deps));
+    expect((holder.prepare.mock.calls.at(-1)![0] as { appendTo?: unknown }).appendTo).toBeUndefined();
+    expect(second.run).toMatchObject({ status: "QUEUED" });
+  });
+
   it("returns PUBLISH_PENDING while the first delivery is still queued (a double click)", async () => {
     const sc = await scope("http");
     unwrap(await sc.publish());

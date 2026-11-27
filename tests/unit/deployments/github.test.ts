@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
 const h = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@/lib/deployments/http", () => ({ externalJson: h.call }));
-import { appJwt, GitHubClient, parseRepository } from "@/lib/deployments/github";
+import { appJwt, GitHubClient, parseRepository, pullRequestState } from "@/lib/deployments/github";
 
 beforeEach(() => { h.call.mockReset(); });
 describe("real GitHub API protocol", () => {
@@ -72,5 +72,86 @@ describe("real GitHub API protocol", () => {
     const [header, payload, signature] = jwt.split(".");
     expect(JSON.parse(Buffer.from(payload, "base64url").toString())).toMatchObject({ iss: "123" });
     expect(verify("RSA-SHA256", Buffer.from(`${header}.${payload}`), key.publicKey, Buffer.from(signature, "base64url"))).toBe(true);
+  });
+});
+
+describe("pull request state", () => {
+  it("maps GitHub's open/closed plus draft and merged_at to standard PR statuses", () => {
+    expect(pullRequestState({ state: "open" })).toBe("open");
+    expect(pullRequestState({ state: "open", draft: true })).toBe("draft");
+    expect(pullRequestState({ state: "closed", merged_at: "2026-11-27T00:00:00Z" })).toBe("merged");
+    expect(pullRequestState({ state: "closed", merged_at: null, draft: true })).toBe("closed");
+  });
+});
+
+describe("adding a commit to an open pull request", () => {
+  /** PR #14 from `feature` into `main`; `head` is the branch tip, `merge-base` the commit it forked from. */
+  function remote(over: { prState?: string; merged?: boolean; headRef?: string; headMessage?: string; headTree?: string } = {}) {
+    let head = "head";
+    const calls: { method: string; path: string; body: Record<string, unknown> | undefined }[] = [];
+    h.call.mockImplementation(async (url: string, method: string, _headers: unknown, body?: Record<string, unknown>) => {
+      const u = new URL(url), p = decodeURIComponent(u.pathname.replace("/repos/acme/contracts", ""));
+      calls.push({ method, path: p, body });
+      if (p === "/pulls/14" && method === "GET") return { number: 14, html_url: "https://github.com/acme/contracts/pull/14", state: over.prState ?? "open", merged_at: over.merged ? "t" : null, head: { ref: over.headRef ?? "feature", sha: head }, base: { ref: "main" } };
+      if (p === "/pulls/14" && method === "PATCH") return { number: 14, html_url: "https://github.com/acme/contracts/pull/14", state: "open", draft: false, merged_at: null };
+      if (p === "/compare/main...head") return { merge_base_commit: { sha: "merge-base" } };
+      if (p === "/git/ref/heads/feature") return { object: { sha: head } };
+      if (p === "/git/commits/head") return { message: over.headMessage ?? "Publish 1.0.0\n\nSuperSchema-Delivery: run-0 hash0", tree: { sha: over.headTree ?? "head-tree" } };
+      if (p === "/git/commits/merge-base") return { tree: { sha: "merge-base-tree" } };
+      if (p === "/git/trees" && method === "POST") return { sha: "new-tree" };
+      if (p === "/git/commits" && method === "POST") return { sha: "new-commit" };
+      if (p === "/git/refs/heads/feature" && method === "PATCH") { head = String(body!.sha); return {}; }
+      throw new Error(`Unexpected API request ${method} ${p}`);
+    });
+    return { calls, push: () => { head = "someone-else"; } };
+  }
+  const client = () => new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" });
+  const append = (over: Partial<Parameters<GitHubClient["appendToPullRequest"]>[0]> = {}) => client().appendToPullRequest({
+    prNumber: 14, branch: "feature", baseBranch: "main", mergeBase: "merge-base", expectedHead: "head",
+    files: [{ path: "schemas/a/1.0.0_snapshot/a.yaml", content: "v2" }], title: "Publish 1.0.1", body: "body", marker: "SuperSchema-Delivery: run-1 hash1", ...over,
+  });
+
+  it("reads the open PR's head and merge base", async () => {
+    remote();
+    await expect(client().openPullRequest({ prNumber: 14, branch: "feature", baseBranch: "main" })).resolves.toEqual({ headSha: "head", mergeBase: "merge-base", url: "https://github.com/acme/contracts/pull/14" });
+  });
+
+  it("refuses a PR that is closed, merged or no longer from that branch into that base", async () => {
+    remote({ prState: "closed" });
+    await expect(client().openPullRequest({ prNumber: 14, branch: "feature", baseBranch: "main" })).rejects.toThrow("PR #14 is no longer open");
+    remote({ prState: "closed", merged: true });
+    await expect(client().openPullRequest({ prNumber: 14, branch: "feature", baseBranch: "main" })).rejects.toThrow("PR #14 is no longer open");
+    remote({ headRef: "other" });
+    await expect(client().openPullRequest({ prNumber: 14, branch: "feature", baseBranch: "main" })).rejects.toThrow("no longer goes from feature into main");
+  });
+
+  it("commits the files on the merge base's tree, parented on the head, moves the branch without force, and retitles the PR", async () => {
+    const state = remote();
+    await expect(append()).resolves.toEqual({ outcome: "pr-updated", url: "https://github.com/acme/contracts/pull/14", prNumber: 14, branch: "feature", commitSha: "new-commit", state: "open" });
+    const writes = state.calls.filter((c) => c.method !== "GET");
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/feature", "PATCH /pulls/14"]);
+    expect(writes[0].body).toMatchObject({ base_tree: "merge-base-tree" });
+    expect(writes[1].body).toMatchObject({ parents: ["head"], message: "Publish 1.0.1\n\nSuperSchema-Delivery: run-1 hash1" });
+    expect(writes[2].body).toEqual({ sha: "new-commit", force: false });
+    expect(writes[3].body).toEqual({ title: "Publish 1.0.1", body: "body" });
+  });
+
+  it("refuses when someone pushed to the PR since the preview, rather than overwrite it", async () => {
+    const state = remote();
+    state.push();
+    h.call.mockImplementationOnce(async () => ({ object: { sha: "someone-else" } })).mockImplementationOnce(async () => ({ message: "manual fix", tree: { sha: "t" } }));
+    await expect(append()).rejects.toThrow("PR #14 changed since the preview; publish again");
+  });
+
+  it("a retry whose commit is already the head writes nothing to the branch", async () => {
+    const state = remote({ headMessage: "Publish 1.0.1\n\nSuperSchema-Delivery: run-1 hash1" });
+    await expect(append()).resolves.toMatchObject({ outcome: "pr-updated", commitSha: "head" });
+    expect(state.calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("refuses a commit that would change nothing", async () => {
+    h.call.mockReset();
+    remote({ headTree: "new-tree" });
+    await expect(append()).rejects.toThrow("PR #14 already has exactly these files");
   });
 });

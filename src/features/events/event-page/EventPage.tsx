@@ -36,7 +36,7 @@ import { EventLifecycleBanner, EventLifecycleControl } from "@/features/events/s
 import { PublishVersionButton } from "@/features/events/shared/PublishVersionButton";
 import { IconAction } from "@/components/custom/IconAction";
 import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButton";
-import { publishButtonState, type ButtonState, type PublishStatus } from "@/lib/publish/status";
+import { publishButtonState, type ButtonState, type PublishStatus, type PullRequestChoice } from "@/lib/publish/status";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
 import { ConnectedEventCodePanel } from "./EventCodePanel";
@@ -73,6 +73,8 @@ function EventPageBody({ data }: { data: EventPageData }) {
   const [publishStatus, setPublishStatus] = useState<PublishStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [deliveryTitle, setDeliveryTitle] = useState("");
+  // Publishing while a PR is open: a commit on it by default, or a new PR.
+  const [prChoice, setPrChoice] = useState<PullRequestChoice>("append");
   const [redelivering, setRedelivering] = useState(false);
   const refreshPublishStatus = useCallback(async () => {
     try {
@@ -146,11 +148,11 @@ function EventPageBody({ data }: { data: EventPageData }) {
   // needed to switch a client tab or section. Defaults are omitted by `assetHref`, so an old `?tab=editor` is rewritten clean.
   useEffect(() => {
     const href = assetHref(
-      { kind: "event", id: event.id, domainSlug, productSlug },
+      { kind: "event", slug: event.slug, domainSlug, productSlug },
       { tab, section, item: item ?? undefined, version: (tab === "versions" || tab === "deployments") && version !== null ? version : undefined }
     );
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(null, "", href);
-  }, [tab, section, item, version, event.id, domainSlug, productSlug]);
+  }, [tab, section, item, version, event.slug, domainSlug, productSlug]);
 
   // ----- publish -----
   // Publish cuts a version from the SAVED draft, so it waits for a clean save: the button's state says so (publishButtonState).
@@ -159,7 +161,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
     return result.success ? { success: true as const, data: eventPublishPreview(result.data) } : result;
   }
   async function publishDraft(input: PublishInput) {
-    const result = await publishAndDeployEventAction(event.id, productId, { ...input, title: deliveryTitle.trim() || undefined });
+    const result = await publishAndDeployEventAction(event.id, productId, { ...input, title: deliveryTitle.trim() || undefined, ...(publishStatus?.pending ? { pullRequest: prChoice } : {}) });
     if (!result.success) return result;
     afterPublish(result.data.deliveryError);
     return { success: true as const, data: { label: result.data.version?.label ?? publishStatus?.nextLabel ?? "" } };
@@ -236,7 +238,9 @@ function EventPageBody({ data }: { data: EventPageData }) {
       setRenamed({ from: event.name, to: result.data.name });
       setEditing(false);
       toast.success("Event renamed");
-      router.refresh();
+      // The URL name follows the name: reload the event at its new address (a refresh of the old one would not find it).
+      if (result.data.slug === event.slug) router.refresh();
+      else router.replace(`${assetHref({ kind: "event", slug: result.data.slug, domainSlug, productSlug })}${window.location.search}`, { scroll: false });
     } catch {
       // A rejected server action (network drop, serialization error, unwrapped server throw): never print the cause.
       setRenameError(GENERIC_ACTION_ERROR);
@@ -345,10 +349,6 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
           <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} replacementName={data.replacementEvent?.name ?? null} />
-          <IconAction
-            label={isPanelCollapsed ? "Show code panel" : "Hide code panel"} testId="event-code-toggle" onClick={togglePanel} pressed={!isPanelCollapsed}
-            icon={isPanelCollapsed ? <PanelRightOpen className="size-4" aria-hidden="true" /> : <PanelRightClose className="size-4" aria-hidden="true" />}
-          />
           {/* Delete is away from Publish: one stray click next to the primary action must not be able to remove the event. */}
           <DropdownMenu>
             <DropdownMenuTrigger
@@ -368,6 +368,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
             loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish"
             deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
             deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
+            pullRequestChoice={publishStatus?.pending ? { prNumber: publishStatus.pending.prNumber, prUrl: publishStatus.pending.prUrl, value: prChoice, onChange: setPrChoice } : undefined}
             trigger={(open) => publishStatus ? (
               <PublishSplitButton
                 state={buttonState} status={publishStatus} testId="event-publish" busy={redelivering}
@@ -382,6 +383,11 @@ function EventPageBody({ data }: { data: EventPageData }) {
             ) : (
               <Button variant="outline" disabled data-testid="event-publish" className="gap-1.5"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> Publish</Button>
             )}
+          />
+          {/* Last, next to the right-hand panel it shows and hides. */}
+          <IconAction
+            label={isPanelCollapsed ? "Show code panel" : "Hide code panel"} testId="event-code-toggle" onClick={togglePanel} pressed={!isPanelCollapsed}
+            icon={isPanelCollapsed ? <PanelRightOpen className="size-4" aria-hidden="true" /> : <PanelRightClose className="size-4" aria-hidden="true" />}
           />
         </div>
       </div>

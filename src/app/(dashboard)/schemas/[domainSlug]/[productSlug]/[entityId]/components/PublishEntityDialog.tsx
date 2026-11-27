@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import type { PublishAnalysis } from "@/lib/entity-versioning/publish-plan";
 import type { BumpKind, PublishInput } from "@/lib/entity-versioning/types";
+import type { PullRequestChoice } from "@/lib/publish/status";
 import type { CompatibilityReport } from "@/lib/compatibility/types";
 import type { EffectiveCompatibility } from "@/lib/compatibility/policy";
 import type { DiffResult } from "@/services/version-history/version.types";
@@ -242,7 +243,7 @@ export function PublishEntityForm({
   );
 }
 
-interface PublishEntityDialogProps {
+export interface PublishEntityDialogProps {
   /** Entity publishes may include authorized existing consumers in the impact preview. */
   consumerPreview?: ReactNode;
   onRetry?: () => void;
@@ -268,6 +269,8 @@ interface PublishEntityDialogProps {
   deliversTo?: { workflow: string; environment: string };
   /** The delivery's PR title override (Git), under "Delivery settings"; empty = the generated title. */
   deliveryTitle?: { value: string; onChange: (next: string) => void };
+  /** An earlier delivery's PR is still open: add a commit to it, or open a new one. */
+  pullRequestChoice?: { prNumber: number | null; prUrl: string | null; value: PullRequestChoice; onChange: (next: PullRequestChoice) => void };
 }
 
 export function PublishEntityDialog({
@@ -287,6 +290,7 @@ export function PublishEntityDialog({
   onConfirm,
   deliversTo,
   deliveryTitle,
+  pullRequestChoice,
 }: PublishEntityDialogProps) {
   return (
     <Dialog
@@ -310,6 +314,7 @@ export function PublishEntityDialog({
               Delivers to <span className="font-medium">{deliversTo.environment}</span> through <span className="font-medium">{deliversTo.workflow}</span>.
               <span className="block text-caption text-muted-foreground">It counts as published once the delivery is confirmed: registered, or its pull request merged.</span>
             </p>
+            {pullRequestChoice && <PullRequestChoiceField choice={pullRequestChoice} disabled={isPublishing} />}
             {deliveryTitle && (
               <details>
                 <summary className="cursor-pointer text-caption text-muted-foreground">Delivery settings</summary>
@@ -356,5 +361,33 @@ export function PublishEntityDialog({
         {nested}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Publishing while an earlier PR is open: one commit more on that PR (the default), or a new PR. */
+function PullRequestChoiceField({ choice, disabled }: { choice: NonNullable<PublishEntityDialogProps["pullRequestChoice"]>; disabled: boolean }) {
+  const pr = choice.prNumber !== null ? `PR #${choice.prNumber}` : "the open PR";
+  const options: { value: PullRequestChoice; label: string; hint: string }[] = [
+    { value: "append", label: `Add a commit to ${pr}`, hint: "Its files become this version's; reviewers keep one PR." },
+    { value: "new", label: "Open a new PR", hint: `${pr} stays open on GitHub; close it there if it is no longer needed. Only the new PR is waited on.` },
+  ];
+  return (
+    <fieldset data-testid="publish-pr-choice" className="space-y-space-1" disabled={disabled}>
+      <legend className="text-caption text-muted-foreground">
+        {choice.prUrl ? <a href={choice.prUrl} target="_blank" rel="noreferrer" className="text-primary underline">{pr}</a> : pr} is still open
+      </legend>
+      {options.map((o) => (
+        <label key={o.value} className="flex cursor-pointer items-start gap-2 rounded-md p-1 hover:bg-muted/40">
+          <input
+            type="radio" name="publish-pr-choice" value={o.value} checked={choice.value === o.value} onChange={() => choice.onChange(o.value)}
+            data-testid={`publish-pr-choice-${o.value}`} className="mt-0.5 accent-primary"
+          />
+          <span>
+            <span className="block text-foreground">{o.label}</span>
+            <span className="block text-caption text-muted-foreground">{o.hint}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }

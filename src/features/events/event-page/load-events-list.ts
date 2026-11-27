@@ -5,6 +5,8 @@ import { EVENT_SELECT, toEventDetail } from "@/services/events/event.service";
 export interface EventListItem {
   id: string;
   name: string;
+  /** URL name of the event page. */
+  slug: string;
   specType: string;
   /** Label of the latest published version; null = never published. */
   versionLabel: string | null;
@@ -46,13 +48,14 @@ export async function loadEventsList(args: { tenantId: string; productId: string
     items.push({
       id: row.id,
       name: row.name,
+      slug: row.slug,
       specType: row.specType,
       versionLabel: data.latestVersionLabel,
       hasUnpublishedChanges: data.hasUnpublishedChanges,
       channels: document.channels.length,
       messages: document.messages.length,
       operations: document.operations.length,
-      href: assetHref({ kind: "event", id: row.id, domainSlug, productSlug }),
+      href: assetHref({ kind: "event", slug: row.slug, domainSlug, productSlug }),
       description: document.info.description ?? "",
       topics: document.channels.flatMap((c) => (c.address ? [{ protocol: c.protocol, address: c.address }] : [])),
       payloads,

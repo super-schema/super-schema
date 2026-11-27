@@ -35,7 +35,7 @@ const ENTERPRISE_PATH = "/schemas/enterprise";
 let fixtures: NavFixtures | undefined;
 
 /** What the first test creates and the later tests read. */
-const flow = { s: "", eventName: "", eventId: "", title: "" };
+const flow = { s: "", eventName: "", eventSlug: "", title: "" };
 
 test.beforeAll(async () => {
   fixtures = await createNavFixtures();
@@ -54,7 +54,7 @@ const need = <T>(value: T | undefined, what: string): T => {
   return value;
 };
 
-const eventPath = () => `${productUrlOf(need(fixtures, "navigation"))}/events/${flow.eventId}`;
+const eventPath = () => `${productUrlOf(need(fixtures, "navigation"))}/events/${flow.eventSlug}`;
 const onEventPage = (url: URL) => url.pathname === eventPath();
 const onPath = (path: string) => (url: URL) => url.pathname === path;
 
@@ -97,7 +97,7 @@ test.describe("leave guard end to end", () => {
     flow.eventName = `leave-guard-${flow.s}`;
 
     await test.step("create the event (a client-side visit, so Back has a page to return to)", async () => {
-      flow.eventId = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
+      flow.eventSlug = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
       await expect(statusOf(page)).toHaveText("No unsaved changes");
       flow.title = await titleInput(page).inputValue();
       // Chromium: the Navigation API path
