@@ -1,0 +1,117 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaPGlite } from "@/lib/pglite-adapter";
+import { applyPgliteMigrations } from "@/lib/pglite-migrate";
+import type { ServiceContext } from "@/types/service-context";
+import type { PreparedPlan } from "@/lib/deployments/contracts";
+
+// Deliveries record the version they put on an environment (spec 2026-11-26-publish-is-deploy-design.md §When a record is written).
+const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), prStatus: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_t, p) { const v = Reflect.get(h.db, p); return typeof v === "function" ? v.bind(h.db) : v; } }) }));
+vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
+vi.mock("@/lib/deployments/github", async (original) => ({
+  ...(await original<typeof import("@/lib/deployments/github")>()),
+  GitHubClient: class { prStatus(n: number) { return h.prStatus(n); } },
+}));
+import { previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
+import { confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
+import { insertVersion } from "@/services/schema-versions.store";
+
+let pg: PGlite;
+const originalKey = process.env.SECRETS_ENCRYPTION_KEY;
+const ctx = (): ServiceContext => ({ userId: "actor", userRole: "VIEWER", assignments: [{ role: "ADMIN", scope: { kind: "TENANT", tenantId: "tenant" } }], tenantId: "tenant", prisma: h.db });
+
+beforeAll(async () => {
+  process.env.SECRETS_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64");
+  pg = new PGlite();
+  await applyPgliteMigrations(pg);
+  h.db = new PrismaClient({ adapter: new PrismaPGlite(pg) });
+}, 120000);
+afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (originalKey === undefined) delete process.env.SECRETS_ENCRYPTION_KEY; else process.env.SECRETS_ENCRYPTION_KEY = originalKey; });
+
+let entityVersionId: string;
+beforeEach(async () => {
+  h.prepare.mockReset(); h.deliver.mockReset(); h.prStatus.mockReset();
+  for (const remove of [() => h.db.environmentDeployment.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.schemaVersionRecord.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()]) await remove();
+  await h.db.user.upsert({ where: { id: "actor" }, update: {}, create: { id: "actor", email: "actor@example.test" } });
+  await h.db.tenant.create({ data: { id: "tenant", name: "T", slug: "t", deploymentEnvironments: ["development", "staging"], deploymentTargetMethods: { avro: ["git", "http", "registry"] } } });
+  await h.db.domain.create({ data: { id: "domain", tenantId: "tenant", name: "Identity", slug: "identity" } });
+  await h.db.product.create({ data: { id: "product", domainId: "domain", name: "Accounts", slug: "accounts" } });
+  for (const id of ["root", "other"]) await h.db.entity.create({ data: { id, name: id === "root" ? "Account" : "Other", slug: id, tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
+  await h.db.userRole.create({ data: { userId: "actor", role: "ADMIN", scopeKey: "T:tenant", tenantId: "tenant" } });
+  entityVersionId = (await h.db.entityVersion.create({ data: { entityId: "root", major: 1, minor: 0, patch: 0, stage: "SNAPSHOT", sequence: 1, resolvedSource: "", fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor" } })).id;
+  await insertVersion(h.db, "root", "avro", { version: 1, status: "published", output: '{"type":"record","name":"Account","fields":[]}', generatedAt: "2026-11-27", entityVersion: 1 } as never);
+  h.prepare.mockImplementation(async (input) => ({ bundle: input.bundle, connectionConfig: input.config, settings: input.settings, environment: input.environment, workflowRevision: input.revision, validation: ["prepared"], fileChanges: [{ path: "a", status: "added" }] } as PreparedPlan));
+});
+
+async function deliver(method: "registry" | "git") {
+  const connection = await saveDeploymentConnection("root", method === "git"
+    ? { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "t" } }
+    : { name: "Registry", method: "registry", config: { url: "https://registry.example" }, credentials: { authType: "none" } }, ctx());
+  const workflowId = (await saveDeploymentWorkflow("root", { name: method, connectionId: connection.id, format: "avro", environment: "development", settings: method === "registry" ? { subject: "account-value" } : {} }, ctx())).id;
+  const { run } = await previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+  await queueDeployment("root", { runId: run.id, planHash: run.planHash }, ctx());
+  await processDeploymentRun(run.id);
+  return h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
+}
+const records = () => h.db.environmentDeployment.findMany({ select: { entityId: true, environment: true, entityVersionId: true, source: true, runId: true } });
+
+describe("deliveries record the version on the environment", () => {
+  it("records a registry delivery when the run succeeds", async () => {
+    h.deliver.mockResolvedValue({ outcome: "registered" });
+    const run = await deliver("registry");
+    expect(run).toMatchObject({ status: "SUCCEEDED", entityVersionId, prState: null });
+    expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
+  });
+
+  it("marks a git run open after delivery and records it when the PR merges", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, prUrl: "https://github.com/acme/contracts/pull/42" });
+    const run = await deliver("git");
+    expect(run).toMatchObject({ status: "SUCCEEDED", prState: "open" });
+    expect(await records()).toEqual([]);
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    expect(await confirmPullRequests()).toBe(1);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
+    expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
+    expect(h.prStatus).toHaveBeenCalledWith(42);
+  });
+
+  it("marks a closed PR closed and records nothing", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 43 });
+    const run = await deliver("git");
+    h.prStatus.mockResolvedValue({ state: "closed", url: "u" });
+    await confirmPullRequests();
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("closed");
+    expect(await records()).toEqual([]);
+  });
+
+  it("keeps a run open and stores the error when the status check fails, and still checks the next run", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 44 });
+    const failing = await deliver("git");
+    const merged = await h.db.deploymentRun.create({ data: { ...failingCopy(failing), idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 45 } } });
+    h.prStatus.mockImplementation(async (n: number) => { if (n === 44) throw new Error("Bad credentials"); return { state: "merged", url: "u" }; });
+    await confirmPullRequests();
+    const after = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: failing.id } });
+    expect(after).toMatchObject({ prState: "open", prCheckError: "Could not check the pull request status" });
+    expect(after.prCheckedAt).not.toBeNull();
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: merged.id } })).prState).toBe("merged");
+  });
+
+  it("refreshSubjectPullRequests records a merge for that subject only", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 46 });
+    const run = await deliver("git");
+    await h.db.deploymentRun.create({ data: { ...failingCopy(run), entityId: "other", entityVersionId: null, idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 47 } } });
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    await refreshSubjectPullRequests({ kind: "entity", id: "root" }, ctx());
+    expect(h.prStatus).toHaveBeenCalledTimes(1);
+    expect(h.prStatus).toHaveBeenCalledWith(46);
+    expect((await records()).map((r) => r.entityId)).toEqual(["root"]);
+  });
+});
+
+/** A second open git run like `run` (same workflow and connection). */
+function failingCopy(run: Awaited<ReturnType<typeof deliver>>) {
+  const { id: _id, createdAt: _c, updatedAt: _u, receipt: _r, snapshot, ...rest } = run;
+  return { ...rest, snapshot: snapshot as object, prState: "open", prCheckedAt: null, prCheckError: null };
+}

@@ -41,6 +41,8 @@ import { freezeEventArtifact, deployableEventVersions, eventLayoutContext, event
 import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
+import { recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
+import { confirmPullRequests } from "./deployments/pr-confirmation";
 
 const secretField = "DeploymentConnection.credentials" as const;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -51,7 +53,7 @@ const RUN_VIEW_SELECT = { id: true, workflowId: true, method: true, format: true
 type RunSummary = Prisma.DeploymentRunGetPayload<{ select: typeof RUN_VIEW_SELECT }>;
 export const connectionView = (row: Pick<DeploymentConnection, keyof typeof CONNECTION_VIEW_SELECT>): ConnectionView => ({ id: row.id, name: row.name, method: methodOf(row), config: ConnectionConfigSchema.parse(row.config), revision: row.revision, active: row.active });
 const storedCredentials = (row: DeploymentConnection) => JSON.parse(openSecret(row.credentials, secretField));
-const credentialsOf = async (row: DeploymentConnection, userId: string, destinationUrl?: string): Promise<Credentials> => {
+export const credentialsOf = async (row: DeploymentConnection, userId: string, destinationUrl?: string): Promise<Credentials> => {
   const stored = storedCredentials(row);
   if (stored.authType !== "gitops-development") return CredentialsSchema.parse(stored);
   const development = getGitOpsDevelopmentAuth();
@@ -591,12 +593,16 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   plan.validation.push(...registryNotes);
   if (lifecycleWarning) plan.validation.push(lifecycleWarning);
   plan.requestHash = requestHash;
+  // The version this run delivers: copied into environment_deployments once the delivery is confirmed.
+  const deliveredVersion = entity.subjectKind === "event"
+    ? { eventSpecVersionId: (await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entity.id, sequence: input.version }, select: { id: true } }))?.id ?? null }
+    : { entityVersionId: (await prisma.entityVersion.findFirst({ where: { entityId: entity.id, sequence: version!.entityVersion }, select: { id: true } }))?.id ?? null };
   const row = await prisma.$transaction(async (tx) => {
     // The plan froze paths, packages and namespaces from the tenant slug. A slug change (tenant-details.service) locks the tenant row
     // and refuses while previews are pending; sharing that lock here means a preview either lands before it (and blocks it) or sees the new slug.
     const [tenant] = await tx.$queryRaw<{ slug: string }[]>`SELECT slug FROM "tenants" WHERE id=${entity.tenantId} FOR SHARE`;
     if (tenant?.slug !== entity.tenant.slug) asError("The tenant slug changed while this deployment was prepared; preview it again");
-    return tx.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+    return tx.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), ...deliveredVersion, workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
   });
   return { run: runView(row), plan };
 }
@@ -675,8 +681,12 @@ export async function processDeploymentRun(id: string): Promise<void> {
     nextAttemptAt = new Date(Date.now() + (failure.retryAfterMs ?? Math.min(60000 * 2 ** (run.attemptCount - 1), 3600000)));
   } finally { clearInterval(heartbeat); }
   await prisma.$transaction(async (tx) => {
-    const changed = await tx.deploymentRun.updateMany({ where: { id, status: "RUNNING", leaseToken: token }, data: { status, error: error ?? null, receipt: receipt ? json(receipt) : Prisma.DbNull, leaseUntil: null, leaseToken: null, nextAttemptAt } });
+    // A Git delivery opened a PR: it counts once the PR merges (pr-confirmation). Any other method counts now.
+    const prOpened = status === "SUCCEEDED" && run.method === "git" && typeof receipt?.prNumber === "number";
+    const changed = await tx.deploymentRun.updateMany({ where: { id, status: "RUNNING", leaseToken: token }, data: { status, error: error ?? null, receipt: receipt ? json(receipt) : Prisma.DbNull, leaseUntil: null, leaseToken: null, nextAttemptAt, ...(prOpened ? { prState: "open" } : {}) } });
     if (changed.count === 1) await tx.deploymentAttempt.update({ where: { id: attempt.id }, data: { status, error: error ?? null, receipt: receipt ? json(receipt) : Prisma.DbNull, finishedAt: new Date() } });
+    const record = changed.count === 1 && status === "SUCCEEDED" && run.method !== "git" ? runRecord(run) : null;
+    if (record) await recordEnvironmentDeployment(tx, record);
   });
 }
 
@@ -693,5 +703,5 @@ export async function processDueDeployments(limit = 10): Promise<number> {
   const due = await prisma.deploymentRun.findMany({ where: { status: "QUEUED", nextAttemptAt: { lte: new Date() } }, select: { id: true }, orderBy: { nextAttemptAt: "asc" }, take: limit });
   // Process sequentially to bound external API and repository-toolchain load.
   for (const run of due) await processDeploymentRun(run.id);
-  return due.length;
+  return due.length + await confirmPullRequests(limit);
 }

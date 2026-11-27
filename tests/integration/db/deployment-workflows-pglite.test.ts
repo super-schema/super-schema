@@ -384,7 +384,8 @@ describe("event deployments share the durable delivery pipeline", () => {
     expect(h.deliver).toHaveBeenCalledOnce();
     expect(h.deliver.mock.calls[0][2].bundle).toEqual(result.plan.bundle);
     expect(await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } })).toMatchObject({ entityId: null, eventSpecId: "event", status: "SUCCEEDED" });
-    expect(await h.db.environmentDeployment.count()).toBe(0);
+    // A delivery that is not a Git PR counts at once: the event's version is now recorded on the workflow's environment.
+    expect(await h.db.environmentDeployment.findMany({ select: { eventSpecId: true, source: true, runId: true } })).toEqual([{ eventSpecId: "event", source: "RUN", runId: result.run.id }]);
     await expect(queueDeployment("root", { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow(/not found/);
   });
   it("previews the snapshot candidate under its _snapshot label", async () => {
