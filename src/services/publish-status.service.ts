@@ -3,7 +3,7 @@
 // next label, what each environment has, and a Git delivery still waiting for its PR. Never compiles: it runs on every load and save.
 import { prisma } from "@/lib/db";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
-import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
+import { EnvironmentDetailsSchema, type DeliveryReceipt } from "@/lib/deployments/contracts";
 import { isProductionEnvironment } from "@/lib/deployments/environments";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { displayLabel, type EnvironmentVersion, type PendingDelivery, type PublishStatus, type PublishSubject } from "@/lib/publish/status";
@@ -15,9 +15,10 @@ import { planEventPublishLabel } from "./events/event-publish.service";
 type VersionRow = { major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; sequence: number };
 const label = (v: VersionRow) => displayLabel(formatVersionLabel(v, v.stage));
 const VERSION = { select: { major: true, minor: true, patch: true, stage: true, sequence: true } } as const;
+/** The PR of a Git delivery receipt (`DeliveryReceipt`: `prNumber` and the PR's `url`). */
 const prOf = (receipt: unknown) => {
-  const r = (receipt ?? {}) as { prNumber?: unknown; prUrl?: unknown };
-  return { prNumber: typeof r.prNumber === "number" ? r.prNumber : null, prUrl: typeof r.prUrl === "string" ? r.prUrl : null };
+  const r = (receipt ?? {}) as Pick<DeliveryReceipt, "prNumber" | "url">;
+  return { prNumber: typeof r.prNumber === "number" ? r.prNumber : null, prUrl: typeof r.url === "string" ? r.url : null };
 };
 
 async function setupHrefFor(subject: PublishSubject): Promise<string> {

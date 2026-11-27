@@ -97,7 +97,7 @@ describe("publishAndDeployEvent", () => {
 
   it("returns PUBLISH_PENDING on a second publish while the PR is open", async () => {
     const sc = await scope("git");
-    holder.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, prUrl: "https://github.com/acme/x/pull/42" });
+    holder.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, url: "https://github.com/acme/x/pull/42" });
     const first = unwrap(await sc.publish());
     await processDeploymentRun(first.run!.id);
     await sc.edit("changed title");

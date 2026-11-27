@@ -73,5 +73,14 @@ describe("getPublishStatus (events)", () => {
     expect(status.environments.map((e) => [e.environment, e.label, e.first])).toEqual(tenant.deploymentEnvironments.map((name) => [name, name === "development" ? "1.0.0" : null, name === "development"]));
     expect(status.environments.find((e) => e.first)).toMatchObject({ via: "registry", source: "RUN", production: false });
     expect(status.environments.filter((e) => e.production).map((e) => e.environment)).toEqual(tenant.deploymentEnvironments.filter((name) => /^prod(uction)?$/i.test(name)));
+
+    // A Git delivery waiting for its PR: the receipt (as GitHub delivery writes it) carries the PR number and its `url`.
+    const gitConnection = await prisma().deploymentConnection.create({ data: { tenantId: TENANT, name: "Git", method: "git", config: { url: "https://github.com/acme/c" }, credentials: "sealed", createdBy: ctx.userId } });
+    await prisma().deploymentRun.create({ data: {
+      tenantId: TENANT, eventSpecId: event.id, eventSpecVersionId: row.id, workflowId: workflow.id, connectionId: gitConnection.id, connectionRevision: 1, method: "git", format: "asyncapi",
+      artifactVersion: 1, artifactVersionLabel: "1.0.0_snapshot", environment: "development", status: "SUCCEEDED", snapshot: {}, planHash: "h", idempotencyKey: crypto.randomUUID(),
+      expiresAt: new Date(), createdBy: ctx.userId, prState: "open", prCheckedAt: new Date(), receipt: { outcome: "pr-opened", prNumber: 9, url: "https://github.com/acme/c/pull/9" },
+    } });
+    expect((await getPublishStatus(subject)).pending).toMatchObject({ label: "1.0.0", prNumber: 9, prUrl: "https://github.com/acme/c/pull/9" });
   });
 });

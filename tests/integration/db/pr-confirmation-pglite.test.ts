@@ -77,7 +77,7 @@ describe("deliveries record the version on the environment", () => {
   });
 
   it("marks a git run open after delivery and records it when the PR merges", async () => {
-    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, prUrl: "https://github.com/acme/contracts/pull/42" });
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 42, url: "https://github.com/acme/contracts/pull/42" });
     const run = await deliver("git");
     expect(run).toMatchObject({ status: "SUCCEEDED", prState: "open" });
     expect(await records()).toEqual([]);
