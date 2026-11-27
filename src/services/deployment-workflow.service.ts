@@ -130,6 +130,11 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     isEvent ? eventVersionPayloadLabels(entityId, ctx) : undefined,
   ]);
   const versions: SchemaVersionsMap = isEvent ? {} : await loadSchemaVersions(prisma, entityId);
+  // The entity version each artifact was generated from, by its label ("1.0.0", "1.1.0_snapshot"): what the matrix shows as the source and
+  // what a Git PR's destination directory follows unless the deployer overrides it.
+  const entityVersionLabels = isEvent ? undefined : Object.fromEntries(
+    (await prisma.entityVersion.findMany({ where: { entityId }, select: { sequence: true, major: true, minor: true, patch: true, stage: true } })).map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])
+  );
   const legacyGit = ctxCan(ctx, "git.manage") ? (await prisma.gitConfig.findMany({ select: { id: true } })).map((c, i) => ({ id: c.id, name: `Legacy Git configuration ${i + 1}` })) : [];
   const gitConnections = new Map(connections.filter((c) => methodOf(c) === "git").map((c) => [c.id, ConnectionConfigSchema.parse(c.config)]));
   const gitWorkflows = workflows.filter((w) => gitConnections.has(w.connectionId));
@@ -141,6 +146,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     recorded: isEvent ? eventRecords.map((r) => ({ target: "asyncapi", environment: r.environment, version: r.version.sequence, sourceVersion: null })) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
     gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
     formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])), payloadLabels }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
+    ...(entityVersionLabels ? { entityVersionLabels } : {}),
     ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators), hasHeaderSources: resolvedSpecHasHeaderSources(latestEventSpec?.resolvedSpec), unpublishedChanges: "hasUnpublishedChanges" in entity && entity.hasUnpublishedChanges === true } : {}),
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }

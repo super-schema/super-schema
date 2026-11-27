@@ -20,12 +20,18 @@ function decodeRefName(raw: string): string {
   catch { throw new DeliveryError(`The contract has a $ref that cannot be read: ${raw}`); }
 }
 
+/**
+ * A ref to a definition of a payload schema: `#/$defs/X` as a schema is written on its own, or `#/components/messages/<m>/payload[/schema]/$defs/X`
+ * as the published contract has it (a message payload's local refs are rebased onto the message when the document is assembled).
+ */
+const DEFINITION_REF = /^#\/(?:components\/messages\/[^/]+\/payload(?:\/schema)?\/)?(?:\$defs|definitions)\/([^/]+)$/;
+
 function rewriteRefs(node: Json, target: (name: string) => string): Json {
   if (Array.isArray(node)) return node.map((n) => rewriteRefs(n, target));
   if (!isObj(node)) return node;
   const out: Obj = {};
   for (const [k, v] of Object.entries(node)) {
-    const m = k === "$ref" && typeof v === "string" ? /^#\/(?:\$defs|definitions)\/([^/]+)$/.exec(v) : null;
+    const m = k === "$ref" && typeof v === "string" ? DEFINITION_REF.exec(v) : null;
     out[k] = m ? target(decodeRefName(m[1])) : rewriteRefs(v, target);
   }
   return out;

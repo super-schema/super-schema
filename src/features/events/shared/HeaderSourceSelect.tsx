@@ -79,14 +79,14 @@ export function HeaderSourceSelect({ header, value, payloadFields, onChange, dis
         ) : (
           <Input
             aria-label="Payload field" className="w-56 font-mono text-xs" placeholder="/customer/id" spellCheck={false} disabled={disabled}
-            value={typedPointer} aria-invalid={pointerInvalid || undefined}
+            value={typedPointer} aria-invalid={pointerInvalid || undefined} aria-describedby={pointerInvalid ? `${id}-err` : undefined}
             onChange={(e) => { setDraft(e.target.value); if (POINTER.test(e.target.value)) onChange({ kind: "payload", pointer: e.target.value }); }}
           />
         ))}
         {kind === "supplier" && (
           <Input
             aria-label="Supplier name" className="w-56 font-mono text-xs" placeholder="tenantSupplier" spellCheck={false} disabled={disabled}
-            value={supplier} aria-invalid={supplierInvalid || undefined}
+            value={supplier} aria-invalid={supplierInvalid || undefined} aria-describedby={supplierInvalid ? `${id}-supplier-err` : undefined}
             onChange={(e) => { setDraft(e.target.value); if (SUPPLIER_NAME.test(e.target.value)) onChange({ kind: "supplier", name: e.target.value }); }}
           />
         )}
@@ -99,7 +99,7 @@ export function HeaderSourceSelect({ header, value, payloadFields, onChange, dis
         )}
       </div>
       {pointerInvalid && kind === "payload" && <p id={`${id}-err`} className="text-caption text-destructive">A JSON Pointer to a payload field, such as /customer/id</p>}
-      {supplierInvalid && kind === "supplier" && <p className="text-caption text-destructive">Letters, digits and underscore; not starting with a digit</p>}
+      {supplierInvalid && kind === "supplier" && <p id={`${id}-supplier-err`} className="text-caption text-destructive">Letters, digits and underscore; not starting with a digit</p>}
       {kind !== "caller" && <p className="text-caption text-muted-foreground">{HEADER_SOURCE_HINT}</p>}
     </div>
   );

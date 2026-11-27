@@ -55,9 +55,9 @@ describe("EventsList: rows", () => {
     expect(screen.getByRole("link", { name: "orders" }).getAttribute("href")).toBe("/somewhere/else");
   });
 
-  it("shows the AsyncAPI 3.0 badge for the asyncapi@3.0 spec type", () => {
+  it("shows the generated AsyncAPI version (3.1.0) for the asyncapi@3.0 spec type", () => {
     renderList();
-    for (const id of ["ev1", "ev2", "ev3"]) expect(within(row(id)).getByTestId(`event-row-${id}-spec`).textContent).toBe("AsyncAPI 3.0");
+    for (const id of ["ev1", "ev2", "ev3"]) expect(within(row(id)).getByTestId(`event-row-${id}-spec`).textContent).toBe("AsyncAPI 3.1.0");
   });
 
   it("shows a spec type it has no label for as stored", () => {

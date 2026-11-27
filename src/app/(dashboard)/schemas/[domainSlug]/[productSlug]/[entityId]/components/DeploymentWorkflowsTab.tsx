@@ -112,11 +112,22 @@ function MethodDeployment({ entityId, eventProductId, method, format, version, d
   const availableVersions = data.formats.find((f) => f.key === format)?.versions ?? [];
   const selectedAvailable = availableVersions.includes(Number(version));
   const runs = data.runs.filter((r) => r.method === method);
+  /**
+   * The destination contract version a workflow starts with: the version being delivered (an event's published version, or the entity version
+   * the selected artifact was generated from), so a PR's directory follows what it carries. A workflow's stored value is only the fallback:
+   * the deployer overrides it per PR in the field.
+   */
+  function destinationVersion(stored: string | undefined): string {
+    const target = data.formats.find((f) => f.key === format);
+    if (eventProductId) return target?.versionLabels?.[version] ?? "1.0.0";
+    const source = target?.sourceVersions?.[version];
+    return (source !== undefined ? data.entityVersionLabels?.[String(source)] : undefined) ?? stored ?? "1.0.0_snapshot";
+  }
   function chooseWorkflow(id: string) {
     invalidate(); setWorkflowId(id); setBaseBranchOverride("");
     const w = workflows.find((w) => w.id === id);
     setTitleEdited(!!w?.settings.title.trim());
-    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings(withDefaultCodegen({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), ...(eventProductId ? { contractVersion: data.formats.find((f) => f.key === format)?.versionLabels?.[version] ?? "1.0.0" } : {}) }, eventProductId ? data.codeGenerators : undefined)); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
+    setConnectionId(w?.connectionId ?? ""); setEnvironment(w?.environment ?? data.environments[0] ?? ""); setSettings(withDefaultCodegen({ ...(w?.settings ?? WorkflowSettingsSchema.parse({})), contractVersion: destinationVersion(w?.settings.contractVersion) }, eventProductId ? data.codeGenerators : undefined, data.formats.find((f) => f.key === format)?.payloadLabels?.[version])); setReferenceJson(JSON.stringify(w?.settings.referenceSubjects ?? {}, null, 2));
   }
   // The product's default workflow is preselected when it supports this target and method.
   const defaultWorkflowId = workflows.find((w) => w.isDefault)?.id;
@@ -274,13 +285,16 @@ function BaseBranch({ environment, target, override, onOverride }: { environment
   return <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-testid="git-base-branch-row">
     <span className="font-medium text-foreground">Base branch</span>
     {editing || overridden
-      ? <span className="inline-flex min-w-0 items-center gap-1"><GitBranch className="size-3.5 shrink-0" aria-hidden="true" /><Input aria-label="Base branch" className="h-7 w-48 max-w-full px-2 font-mono text-xs" spellCheck={false} autoFocus={editing && !overridden} value={override} onChange={(e) => onOverride(e.target.value)} onBlur={() => { if (!overridden) reset(); }} /><Button type="button" variant="ghost" size="xs" onClick={reset}>Reset</Button></span>
+      ? <span className="inline-flex min-w-0 items-center gap-1"><GitBranch className="size-3.5 shrink-0" aria-hidden="true" /><Input aria-label="Base branch" className="h-7 w-48 max-w-full px-2 font-mono text-xs" spellCheck={false} maxLength={200} autoFocus={editing && !overridden} value={override} onChange={(e) => onOverride(e.target.value)} onBlur={() => { if (!overridden) reset(); }} /><Button type="button" variant="ghost" size="xs" onClick={reset}>Reset</Button></span>
       : <span className="inline-flex min-w-0 items-center gap-1"><span data-testid="git-base-branch" className="inline-flex min-w-0 items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-foreground"><GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="break-all">{target.branch}</span></span>{!locked && <Button type="button" variant="ghost" size="xs" aria-label="Override base branch" onClick={() => { onOverride(target.branch); setEditing(true); }}><Pencil data-icon="inline-start" />Override</Button>}</span>}
     <span data-testid="git-branch-source">{source}.</span>
   </div>;
 }
 
-function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean }[] | undefined): WorkflowSettings {
+function withDefaultCodegen(settings: WorkflowSettings, generators: readonly { id: string; enabled: boolean; available: boolean; engine?: string }[] | undefined, payloadLabel?: string): WorkflowSettings {
   if (!generators || settings.codegen.length) return settings;
-  return { ...settings, codegen: generators.filter((g) => g.enabled && g.available).map((g) => ({ generatorId: g.id, options: {} })) };
+  // The Code generator (ZenWave) writes Java from JSON Schema and Avro payloads: it starts unticked for a version published with Protobuf
+  // payloads only, where it would generate nothing (and refuse the preview).
+  const javaPayloads = !payloadLabel || payloadLabel.split(", ").some((label) => label.startsWith("JSON Schema") || label.startsWith("Avro"));
+  return { ...settings, codegen: generators.filter((g) => g.enabled && g.available && (javaPayloads || g.engine !== "zenwave")).map((g) => ({ generatorId: g.id, options: {} })) };
 }

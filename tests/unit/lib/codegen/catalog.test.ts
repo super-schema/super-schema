@@ -29,10 +29,10 @@ describe("code generator catalog", () => {
     expect(entry.options.safeParse({ ...defaultsOf(entry.id), role: "admin" }).success).toBe(false);
   });
 
-  it("offers one code generator (models, then messaging code) and reads the merged ids as it", () => {
+  it("offers one code generator (JSON Schema or Avro models, then messaging code) and reads the merged ids as it", () => {
     const entry = codegenEntry("code");
     expect(entry).toMatchObject({ label: "Code generator", engine: "zenwave", language: "Java", category: "code" });
-    expect(entry!.steps!.map((s) => s.artifact.split(".").pop())).toEqual(["AsyncApiJsonSchema2PojoPlugin", "SpringCloudStreams3Plugin"]);
+    expect(entry!.steps!.map((s) => [s.artifact.split(".").pop(), s.requires])).toEqual([["AsyncApiJsonSchema2PojoPlugin", "json-schema"], ["AvroSchemaGeneratorPlugin", "avro"], ["SpringCloudStreams3Plugin", "operations"]]);
     expect(codegenEntry("zenwave-spring-cloud-streams")).toBeUndefined();
     expect(canonicalCodegenId("zenwave-spring-cloud-streams")).toBe("code");
     expect(canonicalCodegenId("zenwave-jsonschema-pojo")).toBe("code");

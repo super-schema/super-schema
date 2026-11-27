@@ -15,13 +15,17 @@ import { KNOWN_PROTOCOLS } from "@/lib/events/inputs";
  * `aria-describedby` and flags it with `aria-invalid` (the child must pass those props on to its `<input>`; `Input`,
  * `Textarea`, native controls, `KeyInput` and `ProtocolInput` do). Error and hint get ids `${htmlFor}-error` / `${htmlFor}-hint`
  * and test ids of the same name. Errors are linked, not announced: the builder's top-level alert announces save failures.
+ * A `warning` (`${htmlFor}-warning`) is advice that does not block a save, such as a rule only Git delivery applies: linked, never
+ * `aria-invalid`, and hidden while there is an error.
  */
-export function Field({ label, htmlFor, error, hint, children }: {
-  label: string; htmlFor: string; error?: string; hint?: string; children: ReactNode;
+export function Field({ label, htmlFor, error, warning, hint, children }: {
+  label: string; htmlFor: string; error?: string; warning?: string; hint?: string; children: ReactNode;
 }) {
   const errorId = `${htmlFor}-error`;
+  const warningId = `${htmlFor}-warning`;
   const hintId = `${htmlFor}-hint`;
-  const describedBy = [error ? errorId : null, hint ? hintId : null].filter(Boolean).join(" ") || undefined;
+  const shownWarning = error ? undefined : warning;
+  const describedBy = [error ? errorId : null, shownWarning ? warningId : null, hint ? hintId : null].filter(Boolean).join(" ") || undefined;
   const control = isValidElement(children) && children.type !== Fragment && (describedBy || error)
     ? cloneElement(children as ReactElement<Record<string, unknown>>, { "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })
     : children;
@@ -31,6 +35,7 @@ export function Field({ label, htmlFor, error, hint, children }: {
       {control}
       {hint && <p id={hintId} data-testid={hintId} className="text-caption text-muted-foreground">{hint}</p>}
       {error && <p id={errorId} data-testid={errorId} className="text-body-small text-destructive">{error}</p>}
+      {shownWarning && <p id={warningId} data-testid={warningId} className="text-caption text-warning">{shownWarning}</p>}
     </div>
   );
 }
@@ -52,8 +57,10 @@ function keyProblem(text: string, committed: string, taken: string[]): string | 
  * an invalid key; otherwise the rule is shown and the document keeps the old key. Escape puts the committed key back.
  * `taken` = the other keys of the namespace; `onCommit` should go through `renameKey` so references follow.
  */
-export function KeyInput({ id, label, value, taken, onCommit, error }: {
+export function KeyInput({ id, label, value, taken, onCommit, error, warning }: {
   id: string; label: string; value: string; taken: string[]; onCommit: (next: string) => void; error?: string;
+  /** Advice about the key as typed (a rule only Git delivery applies); `text` is what the input shows now. */
+  warning?: (text: string) => string | null;
 }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
@@ -79,7 +86,7 @@ export function KeyInput({ id, label, value, taken, onCommit, error }: {
     }
   }
   return (
-    <Field label={label} htmlFor={id} error={problem ?? error}>
+    <Field label={label} htmlFor={id} error={problem ?? error} warning={warning?.(text) ?? undefined}>
       <Input
         id={id} data-testid={id} value={text} autoComplete="off" spellCheck={false} aria-required
         onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={onKeyDown}

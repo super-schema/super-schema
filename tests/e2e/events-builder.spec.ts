@@ -198,7 +198,7 @@ test.describe("event builder end to end", () => {
     await test.step("create the event from the New menu", async () => {
       flow.eventId = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
       // A new event is a draft with nothing in it yet.
-      await expect(main.getByTestId("event-spec-badge")).toContainText("AsyncAPI 3.0");
+      await expect(main.getByTestId("event-spec-badge")).toContainText("AsyncAPI 3.1.0");
       await expect(main.getByTestId(ID.outlineCount("servers"))).toHaveText("0");
       await expectNoRawDbText(page);
     });

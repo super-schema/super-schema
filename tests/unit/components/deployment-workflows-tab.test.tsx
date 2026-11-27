@@ -120,6 +120,17 @@ describe("event deployment workflow", () => {
     expect(h.eventPreview).toHaveBeenCalledWith("event", "product", expect.objectContaining({ variables: expect.objectContaining({ codegen: [{ generatorId: "code", options: { role: "client" } }, { generatorId: "modelina-typescript", options: {} }] }) }));
     expect(within(picker).getByTestId("provenance-code-role")).toHaveTextContent("Custom");
   });
+  it.each([["Protobuf proto3", false], ["Avro 1.12.2", true], ["JSON Schema 2020-12", true]])("with %s payloads the Code generator starts ticked: %s (it writes Java from JSON Schema and Avro)", async (payload, ticked) => {
+    const base = eventWorkspace();
+    const data = { ...base, codeGenerators: [zenView, tsView], formats: [{ ...base.formats[0], payloadLabels: { "1": payload } }] };
+    h.eventLoad.mockResolvedValue({ success: true, data });
+    render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" initialVersion="1.2.0" />);
+    await selectWorkflow();
+    const picker = screen.getByTestId("codegen-picker");
+    const box = within(picker).getByRole("checkbox", { name: /Code generator/ });
+    if (ticked) expect(box).toBeChecked(); else expect(box).not.toBeChecked();
+    expect(within(picker).getByRole("checkbox", { name: /TypeScript models · Modelina/ })).toBeChecked();
+  });
   it("never sends a workflow default the tenant has since disabled", async () => {
     const base = codegenWorkspace();
     h.eventLoad.mockResolvedValue({ success: true, data: { ...base, workflows: [{ ...base.workflows[0], settings: WorkflowSettingsSchema.parse({ codegen: [{ generatorId: "asyncapi-html", options: {} }, { generatorId: "modelina-typescript", options: {} }] }) }] } });
@@ -196,7 +207,7 @@ describe("event deployment workflow", () => {
     render(<EventDeploymentWorkflowsTab eventId="event" productId="product" eventName="AccountChanged" />);
     const matrix = await screen.findByTestId("target-version-matrix");
     expect(matrix).toHaveTextContent("v1.2.0");
-    expect(matrix).toHaveTextContent("Earlier release");
+    expect(matrix).toHaveTextContent("Earlier version");
     fireEvent.click(screen.getByText("Record an environment deployment"));
     const form = within(screen.getByTestId("event-recorded-deployments"));
     fireEvent.click(form.getByLabelText("Version to record"));
@@ -283,6 +294,19 @@ it("links new workflow to the product and keeps credentials and definition editi
   expect(screen.queryByLabelText("Workflow name")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();
   expect(within(screen.getByRole("radiogroup", { name: "Environment" })).getByRole("radio", { name: "qa" })).toBeInTheDocument();
+});
+it("names an artifact's source by the entity version label and delivers to that version's directory unless overridden", async () => {
+  const data = { ...workspace(), formats: [{ key: "avro", versions: [3, 1], sourceVersions: { "3": 2, "1": 1 } }], entityVersionLabels: { "1": "1.0.0", "2": "1.1.0_snapshot" } };
+  h.load.mockResolvedValue({ success: true, data });
+  render(<DeploymentWorkflowsTab entityId="account" entityName="Account" initialFormat="avro" initialVersion="1" />);
+  const matrix = await screen.findByTestId("target-version-matrix");
+  expect(matrix).toHaveTextContent("Source v1.1.0_snapshot");
+  await selectWorkflow();
+  // The workflow's stored contract version ("1.0.0_snapshot") is only a fallback: artifact v1 was generated from entity 1.0.0.
+  expect(screen.getByLabelText("Destination contract version")).toHaveValue("1.0.0");
+  fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
+  await screen.findByTestId("deployment-preview");
+  expect(h.preview).toHaveBeenCalledWith("account", expect.objectContaining({ version: 1, variables: expect.objectContaining({ contractVersion: "1.0.0" }) }));
 });
 it("shows a version matrix and scopes delivery history and workflow controls to each method", async () => {
   const data = workspace();

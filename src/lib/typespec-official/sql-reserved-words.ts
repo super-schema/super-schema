@@ -1,6 +1,6 @@
 /**
  * sql-reserved-words.ts — reserved words per DB dialect, so the DB source builder can warn about a column, table or schema
- * name the generated DDL cannot use. The TypeSpec emitters (@typespec/spanner|postgres|bigquery) write identifiers UNQUOTED,
+ * name the generated DDL cannot use. The PostgreSQL emitter writes identifiers UNQUOTED (BigQuery and Spanner quote a reserved one),
  * so `CREATE TABLE ... (order TEXT)` is a syntax error that no emitter reports.
  *
  * ADVISORY: written by hand from the documentation as of 2026 — PostgreSQL's "SQL Key Words" table (the words marked

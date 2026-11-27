@@ -1,6 +1,6 @@
 import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import type { CodegenEntry } from "./catalog";
+import type { CodegenEntry, CodegenStepRequirement } from "./catalog";
 
 /** ZenWave SDK CLI and plugins, resolved at install time from tools/codegen/zenwave/pom.xml. */
 export const ZENWAVE_LIB = "zenwave/lib";
@@ -11,10 +11,10 @@ export const MODELINA_SCRIPT = "modelina.mjs";
 const setOptions = (options: Record<string, string | boolean>) => Object.entries(options).filter(([, v]) => v !== "");
 
 type Command = { executable: string; args: string[] };
-const zenwave = (artifact: string, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }): Command => ({
+const zenwave = (artifact: string, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }, apiFile = true): Command => ({
   executable: "java",
   // `dir/*` is expanded by the JVM itself (no shell involved).
-  args: ["-cp", `${path.join(p.toolkit, ZENWAVE_LIB)}/*`, ZENWAVE_MAIN, "-p", artifact, `apiFile=${p.input}`, `targetFolder=${p.out}`, ...setOptions(options).map(([k, v]) => `${k}=${v}`)],
+  args: ["-cp", `${path.join(p.toolkit, ZENWAVE_LIB)}/*`, ZENWAVE_MAIN, "-p", artifact, ...(apiFile ? [`apiFile=${p.input}`] : []), `targetFolder=${p.out}`, ...setOptions(options).map(([k, v]) => `${k}=${v}`)],
 });
 
 /**
@@ -26,14 +26,25 @@ const zenwave = (artifact: string, options: Record<string, string | boolean>, p:
  * still run (models) see every message; the steps that need real operations are skipped. `doc.messagingInput`: the document the
  * operation steps read instead of `p.input`.
  */
-export function commandsFor(entry: CodegenEntry, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }, doc: { hasOperations: boolean; modelsInput?: string; messagingInput?: string } = { hasOperations: true }): { commands: Command[]; skipped: string[] } {
+export function commandsFor(
+  entry: CodegenEntry,
+  options: Record<string, string | boolean>,
+  p: { toolkit: string; input: string; out: string },
+  doc: { hasOperations: boolean; hasJsonSchema?: boolean; avroDir?: string; modelsInput?: string; messagingInput?: string } = { hasOperations: true },
+): { commands: Command[]; skipped: string[] } {
   if (entry.engine !== "zenwave" || !entry.steps) return { commands: [commandFor(entry, options, p)], skipped: [] };
-  const runs = entry.steps.filter((step) => step.requires !== "operations" || doc.hasOperations);
+  const meets = (requires: CodegenStepRequirement | undefined) =>
+    requires === "operations" ? doc.hasOperations : requires === "json-schema" ? doc.hasJsonSchema ?? true : requires === "avro" ? !!doc.avroDir : true;
+  const runs = entry.steps.filter((step) => meets(step.requires));
   const input = !doc.hasOperations && doc.modelsInput ? doc.modelsInput : p.input;
   return {
-    // `messagingInput`: the document for the steps that need operations, without header runtime expressions (header-helper.ts).
-    commands: runs.map((step) => zenwave(step.artifact, Object.fromEntries(Object.entries(options).filter(([k]) => step.options.includes(k))), { ...p, input: step.requires === "operations" && doc.messagingInput ? doc.messagingInput : input })),
-    skipped: entry.steps.filter((step) => !runs.includes(step)).map((step) => step.label),
+    commands: runs.map((step) => step.requires === "avro"
+      // The Avro compiler reads the `.avsc` files, not the contract; String (not CharSequence) and BigDecimal (not ByteBuffer) are what a payload class is used with.
+      ? zenwave(step.artifact, { "avroCompilerProperties.sourceDirectory": doc.avroDir!, "avroCompilerProperties.stringType": "String", "avroCompilerProperties.enableDecimalLogicalType": true }, { ...p, out: path.join(p.out, "src/main/java") }, false)
+      // `messagingInput`: the document for the steps that need operations, without header runtime expressions (header-helper.ts).
+      : zenwave(step.artifact, Object.fromEntries(Object.entries(options).filter(([k]) => step.options.includes(k))), { ...p, input: step.requires === "operations" && doc.messagingInput ? doc.messagingInput : input })),
+    // Only missing operations are worth a note: a payload format the contract does not use is simply not generated.
+    skipped: entry.steps.filter((step) => step.requires === "operations" && !runs.includes(step)).map((step) => step.label),
   };
 }
 
@@ -54,6 +65,22 @@ export function withMessageOperations(asyncapiYaml: string): string | null {
     operations[`send-${name}`] = { action: "send", channel: { $ref: `#/channels/${pointer(channel)}` }, messages: [{ $ref: `#/channels/${pointer(channel)}/messages/${pointer(name)}` }] };
   }
   return stringifyYaml({ ...doc, channels, operations });
+}
+
+/**
+ * Whether a message of an AsyncAPI document has a JSON Schema payload: a schema without `schemaFormat` (the AsyncAPI default), a JSON Schema
+ * `schemaFormat`, or a `$ref` (a payload hoisted to `components.schemas` by `prepareCodegenDocument`). Unparsable YAML counts as yes.
+ */
+export function hasJsonSchemaPayloads(asyncapiYaml: string): boolean {
+  try {
+    const doc = parseYaml(asyncapiYaml) as { components?: { messages?: Record<string, { payload?: unknown } | null> } } | null;
+    return Object.values(doc?.components?.messages ?? {}).some((message) => {
+      const payload = message?.payload;
+      if (!payload || typeof payload !== "object") return false;
+      const format = (payload as { schemaFormat?: unknown }).schemaFormat;
+      return typeof format !== "string" || /schema\+json|vnd\.aai\.asyncapi/i.test(format);
+    });
+  } catch { return true; }
 }
 
 /** Whether an AsyncAPI document declares at least one operation (send/receive); unparsable YAML counts as yes. */

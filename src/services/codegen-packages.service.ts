@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { ctxCan } from "@/lib/access/context";
 import { withAudit } from "@/lib/audit";
 import { DeliveryError } from "@/lib/deployments/errors";
-import { PACKAGE_LANGUAGES, packageFor, type PackageContext, type PackageLanguage } from "@/lib/codegen/packages";
+import { PACKAGE_LANGUAGES, packageFor, packageNameProblem, type PackageContext, type PackageLanguage } from "@/lib/codegen/packages";
 import { parseTenantCodegen, type CodeGeneratorSettings, type DerivedPackages } from "@/lib/codegen/settings";
 import type { ServiceContext } from "@/types/service-context";
 import { eventSchemaSlug } from "./events/event-deployment-artifact";
@@ -73,20 +73,14 @@ export async function getEventCodegenPackages(eventId: string, productId: string
   };
 }
 
-const PACKAGE_NAME: Record<PackageLanguage, { re: RegExp; message: string }> = {
-  java: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
-  kotlin: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
-  csharp: { re: /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/, message: "Use a dotted namespace like Acme.Events" },
-  php: { re: /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/, message: "Use a dotted namespace like Acme.Events" },
-  go: { re: /^[a-z_][a-z0-9_]*$/, message: "A Go package is a single identifier like events" },
-};
 
 /** Set (or clear, with null) the package one schema the event uses gets in one language. Requires deploy.run on that schema's product. */
 export async function saveCodegenPackageOverride(input: { eventId: string; productId: string; subject: { kind: "event" | "entity"; id: string }; language: string; packageName: string | null }, ctx: ServiceContext): Promise<{ saved: true }> {
   if (!(PACKAGE_LANGUAGES as readonly string[]).includes(input.language)) return asError("Choose a language with packages");
   const language = input.language as PackageLanguage;
   const packageName = input.packageName?.trim() || null;
-  if (packageName && !PACKAGE_NAME[language].re.test(packageName)) return asError(PACKAGE_NAME[language].message);
+  const invalid = packageName ? packageNameProblem(language, packageName) : null;
+  if (invalid) return asError(invalid);
   const event = await ownedEvent(input.eventId, input.productId, ctx, "deploy.read");
   const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id }, orderBy: { sequence: "desc" }, select: { sequence: true } });
   const owner = latest ? (await ownersOf(event, latest.sequence)).owners.find((o) => o.kind === input.subject.kind && o.id === input.subject.id) : input.subject.kind === "event" && input.subject.id === event.id ? { tenantId: event.tenantId, domainId: event.domainId, productId: event.productId } : undefined;

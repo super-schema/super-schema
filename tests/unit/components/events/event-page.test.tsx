@@ -123,7 +123,7 @@ describe("EventPage: header", () => {
 
   it("shows the spec, version and Draft badges of a never-published event", () => {
     renderPage();
-    expect(screen.getByTestId("event-spec-badge").textContent).toBe("AsyncAPI 3.0");
+    expect(screen.getByTestId("event-spec-badge").textContent).toBe("AsyncAPI 3.1.0");
     expect(screen.getByTestId("event-version-badge").textContent).toBe("Unpublished");
     expect(screen.getByTestId("event-draft-badge").textContent).toBe("Draft");
   });
@@ -813,6 +813,23 @@ describe("EventPage: rename", () => {
     expect(h.toastSuccess).toHaveBeenCalledWith("Event renamed");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("payments-events");
     expect(screen.queryByTestId("event-name-input")).toBeNull();
+  });
+
+  it("says while typing why the catalog refuses a name and does not send it; warns, without blocking, about a name Git delivery refuses", async () => {
+    renderPage();
+    const input = openRename();
+    type(input, "payments events");
+    expect(screen.getByTestId("event-rename-error").textContent).toBe('Use only letters, digits, ".", "_" and "-" (no spaces), up to 128 characters.');
+    expect(screen.getByTestId("event-rename-error").getAttribute("role")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(h.rename).not.toHaveBeenCalled();
+    type(input, "...");
+    expect(screen.queryByTestId("event-rename-error")).toBeNull();
+    expect(screen.getByTestId("event-rename-warning").textContent).toBe("Git delivery needs at least one letter or digit in the name.");
+    expect(input.getAttribute("aria-describedby")).toBe("event-rename-warning");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "..."));
   });
 
   it("saves with the Save button as well", async () => {

@@ -34,7 +34,7 @@ export function ItemTabs({ label, prefix, items, activeIndex, onSelect, onAdd, a
   /** A number the host raises to ask for the cursor to go to the active tab (after the item the user was in is removed). Not acted on at first render. */
   focusSignal?: number;
   /** Optional editing of the active tab's reference key, enabled only by the host that owns its rename operation. */
-  rename?: { id: string; label: string; actionLabel: string; taken: string[]; error?: string; onCommit: (next: string) => void };
+  rename?: { id: string; label: string; actionLabel: string; taken: string[]; error?: string; warning?: (text: string) => string | null; onCommit: (next: string) => void };
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -136,7 +136,7 @@ export function ItemTabs({ label, prefix, items, activeIndex, onSelect, onAdd, a
                     }}
                   >
                     <KeyInput
-                      id={rename.id} label={rename.label} value={item.key} taken={rename.taken} error={rename.error}
+                      id={rename.id} label={rename.label} value={item.key} taken={rename.taken} error={rename.error} warning={rename.warning}
                       onCommit={(next) => { rename.onCommit(next); setEditingKey(null); }}
                     />
                   </div>

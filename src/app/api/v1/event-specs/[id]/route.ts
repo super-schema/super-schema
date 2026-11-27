@@ -1,5 +1,5 @@
 /**
- * GET /api/v1/event-specs/:id?version=<MAJOR.MINOR|draft>&format=yaml|json (spec §7.4, Story 18.7).
+ * GET /api/v1/event-specs/:id?version=<MAJOR.MINOR[.PATCH][_snapshot]|draft>&format=yaml|json (spec §7.4, Story 18.7).
  * `:id` is the id of a self-contained event (document v2); the path keeps its published name.
  *
  * version omitted → latest published version (404 when never published; pass version=draft);
@@ -26,7 +26,8 @@ import { emitEventDraft, emitEventStoredVersion, type EventEmission } from "@/se
 import type { Result, ServiceError } from "@/types/result";
 
 const CONTENT_TYPE = { yaml: "application/yaml; charset=utf-8", json: "application/json; charset=utf-8" } as const;
-const VERSION_PARAM = /^(\d+)\.(\d+)$/;
+/** A version label as the app shows it ("1.1.0_snapshot", "2.0.0"); "2.1" is 2.1.0. */
+const VERSION_PARAM = /^(\d+)\.(\d+)(?:\.(\d+))?(_snapshot)?$/;
 /** `EventSpecVersion.major` / `.minor` are Postgres `integer`; anything larger cannot exist (and would make the driver throw). */
 const MAX_VERSION_PART = 2_147_483_647;
 const MAX_STEM_LENGTH = 100;
@@ -43,14 +44,13 @@ function fileStem(name: string): string {
   return stem || FALLBACK_STEM;
 }
 
-/** `"01.00"` → `"1.0"`; null when no such version can exist (major < 1, or a part beyond the database's integer range). */
+/** `"01.00"` → `"1.0.0"`, `"1.1.0_snapshot"` stays; null when no such version can exist (major < 1, or a part beyond the database's integer range). */
 function toVersionLabel(param: string): string | null {
   const match = VERSION_PARAM.exec(param);
   if (!match) return null;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  if (major < 1 || major > MAX_VERSION_PART || minor > MAX_VERSION_PART) return null;
-  return `${major}.${minor}`;
+  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
+  if (major < 1 || major > MAX_VERSION_PART || minor > MAX_VERSION_PART || patch > MAX_VERSION_PART) return null;
+  return `${major}.${minor}.${patch}${match[4] ?? ""}`;
 }
 
 const publicDiagnostics = (list: Diagnostic[]) => list.map(({ severity, code, message, pointer }) => ({ severity, code, message, pointer }));
@@ -96,14 +96,14 @@ export const GET = withApiAuth<{ id: string }>("event.read", async (request, api
     }
     const versionParam = optionalParam(url, "version");
     if (versionParam !== undefined && versionParam !== "draft" && !VERSION_PARAM.test(versionParam)) {
-      return apiError({ code: "VALIDATION_ERROR", message: 'version must be "draft" or MAJOR.MINOR', suggestedFix: "Use e.g. ?version=2.1, ?version=draft, or omit it for the latest published version." });
+      return apiError({ code: "VALIDATION_ERROR", message: 'version must be "draft" or a version such as 2.1.0 or 2.1.0_snapshot', suggestedFix: "Use e.g. ?version=2.1.0, ?version=2.1.0_snapshot, ?version=draft, or omit it for the latest published version." });
     }
 
     // R67: the caller can only reach events of the tenant it acts in, and only those a role of theirs covers. Missing, foreign and unseen are indistinguishable.
     const tenantId = api.tenantId as string; // content action: `withApiAuth` always resolves it
     const owned = await ctx.prisma.eventSpec.findFirst({
       where: { id, tenantId },
-      select: { name: true, productId: true, domainId: true, product: { select: { domainId: true } }, latestVersion: { select: { major: true, minor: true, patch: true } } },
+      select: { name: true, productId: true, domainId: true, product: { select: { domainId: true } }, latestVersion: { select: { major: true, minor: true, patch: true, stage: true } } },
     });
     if (!owned || !owned.productId) return specNotFound();
     if (!ctxCan(ctx, "event.read", { tenantId, domainId: owned.domainId ?? owned.product?.domainId ?? null, productId: owned.productId })) return specNotFound();
@@ -119,7 +119,8 @@ export const GET = withApiAuth<{ id: string }>("event.read", async (request, api
       if (!owned.latestVersion) {
         return apiError({ code: "NOT_FOUND", message: "The event spec has no published version", suggestedFix: "Pass ?version=draft to emit the current draft." });
       }
-      version = formatVersionLabel(owned.latestVersion);
+      // With its stage: an event with no release yet has its open snapshot as the latest version.
+      version = formatVersionLabel(owned.latestVersion, owned.latestVersion.stage);
     }
 
     // The draft's renders are the caller's: a client that goes away cancels the compiler runs they still have (`request.signal`).

@@ -135,16 +135,12 @@ describe("every logical type becomes a column", () => {
 describe("reserved words and other names SQL needs quoted: warnings, never silent renames", () => {
   const withColumn = (name: string, target: string) => buildDbTypeSpecTarget(model({ fields: [KEY, field({ name, type: "string", sortOrder: 1 })] }), target);
 
-  it("warns once per reserved column on each dialect where it is reserved, naming the dialect, the column and the remedy", () => {
+  it("warns about a reserved column on PostgreSQL only, naming the dialect, the column and the remedy: BigQuery and Spanner quote it", () => {
     expect(withColumn("order", "postgresql").warnings).toEqual([
       'The column "order" is a reserved word in PostgreSQL and the generated DDL does not quote it, so it will not run as is. Rename the field, or quote the name in the DDL by hand.',
     ]);
-    expect(withColumn("order", "bigquery").warnings).toEqual([
-      'The column "order" is a reserved word in BigQuery and the generated DDL does not quote it, so it will not run as is. Rename the field, or quote the name in the DDL by hand.',
-    ]);
-    expect(withColumn("Order", "spanner").warnings).toEqual([
-      'The column "order" is a reserved word in Cloud Spanner and the generated DDL does not quote it, so it will not run as is. Rename the field, or quote the name in the DDL by hand.',
-    ]);
+    expect(withColumn("order", "bigquery").warnings).toEqual([]);
+    expect(withColumn("Order", "spanner").warnings).toEqual([]);
   });
 
   it("does not warn about a name that only contains a reserved word, or about a column that is not reserved", () => {
@@ -154,22 +150,19 @@ describe("reserved words and other names SQL needs quoted: warnings, never silen
     }
   });
 
-  it("checks each dialect's own list: user is reserved in PostgreSQL only, qualify in BigQuery only", () => {
+  it("checks PostgreSQL's own list (user is reserved there); BigQuery and Spanner quote reserved names, so they never warn", () => {
     expect(withColumn("user", "postgresql").warnings).toHaveLength(1);
-    expect(withColumn("user", "bigquery").warnings).toEqual([]);
-    expect(withColumn("user", "spanner").warnings).toEqual([]);
-    expect(withColumn("qualify", "bigquery").warnings).toHaveLength(1);
-    expect(withColumn("qualify", "spanner").warnings).toEqual([]);
+    expect(withColumn("qualify", "postgresql").warnings).toEqual([]);
+    for (const target of ["bigquery", "spanner"] as const) {
+      expect(withColumn("user", target).warnings).toEqual([]);
+      expect(withColumn("qualify", target).warnings).toEqual([]);
+    }
   });
 
-  it("checks the table for Spanner and BigQuery, and the schema where the DDL names it", () => {
-    const sentence = (kind: string, name: string, where: string, remedy: string) =>
-      `The ${kind} "${name}" is a reserved word in ${where} and the generated DDL does not quote it, so it will not run as is. ${remedy}, or quote the name in the DDL by hand.`;
-    expect(buildDbTypeSpecTarget(model({ fields: [KEY], entity: { name: "Order" } }), "spanner").warnings).toEqual([sentence("table", "order", "Cloud Spanner", "Rename the entity")]);
-    expect(buildDbTypeSpecTarget(model({ fields: [KEY], entity: { name: "Order" } }), "bigquery").warnings).toEqual([sentence("table", "order", "BigQuery", "Rename the entity")]);
-    const schema = buildDbTypeSpecTarget(model({ fields: [KEY], domain: "group" }), "bigquery");
-    expect(schema.warnings).toEqual([sentence("schema", "group", "BigQuery", "Rename the domain")]);
-    // Spanner's DDL carries no schema name, so a domain called `group` is harmless there
+  it("does not warn about a reserved table or schema name on Spanner and BigQuery: their emitters backtick-quote it", () => {
+    expect(buildDbTypeSpecTarget(model({ fields: [KEY], entity: { name: "Order" } }), "spanner").warnings).toEqual([]);
+    expect(buildDbTypeSpecTarget(model({ fields: [KEY], entity: { name: "Order" } }), "bigquery").warnings).toEqual([]);
+    expect(buildDbTypeSpecTarget(model({ fields: [KEY], domain: "group" }), "bigquery").warnings).toEqual([]);
     expect(buildDbTypeSpecTarget(model({ fields: [KEY], domain: "group" }), "spanner").warnings).toEqual([]);
   });
 

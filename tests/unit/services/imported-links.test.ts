@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@/services/metadata-rederive.service", async () => (await import("../../helpers/no-derivation")).noDerivationModule);
 import { MARK_DRAFT_CHANGED_SQL } from "@/lib/entity-versioning/draft-state";
-import { cascadeEnumToFields, cascadeScalarToFields, linkFieldToEnum, linkFields, linkImportedEntity, pickByName, relinkDanglingFields, relinkDanglingFieldsToEnum, relinkDanglingFieldsToScalar } from "@/services/imported-links";
+import { cascadeEnumToFields, cascadeScalarToFields, linkBatchReferences, linkFieldToEnum, linkFields, linkImportedEntity, pickByName, relinkDanglingFields, relinkDanglingFieldsToEnum, relinkDanglingFieldsToScalar } from "@/services/imported-links";
 import type { CreateFieldInput } from "@/app/(dashboard)/schemas/[domainSlug]/actions";
 
 const place = { domain: "CDS", product: "customer" };
@@ -328,3 +328,58 @@ describe("cascadeEnumToFields", () => {
     expect(update.mock.calls[0][0].data.decorators).not.toHaveProperty("enumValueDescriptions");
   });
 });
+
+describe("linkBatchReferences", () => {
+  const actor = { userId: "u1", tenantId: "t1" };
+  const products: Record<string, { name: string; domainId: string; domain: { name: string } }> = {
+    p: { name: "Orders", domainId: "d1", domain: { name: "Test Lab" } },
+    q: { name: "Billing", domainId: "d1", domain: { name: "Test Lab" } },
+  };
+  const db = (rows: Array<{ id: string; entityId: string; decorators: unknown }>, domainEntities: Array<{ id: string; name: string; productId: string }>) => {
+    const update = vi.fn().mockResolvedValue({});
+    return {
+      update,
+      tx: {
+        field: { findMany: vi.fn().mockResolvedValue(rows.map((r) => ({ name: r.id, type: "reference", ...r }))), update },
+        entity: { findMany: vi.fn().mockResolvedValue(domainEntities.map((e) => ({ ...e, metadata: null }))) },
+        product: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => products[where.id] ?? null) },
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+      },
+    };
+  };
+
+  it("points a name-only reference at the entity of that name created in the same batch, by id and qualified name", async () => {
+    const { tx, update } = db([{ id: "shippingAddress", entityId: "cust", decorators: { referencedEntityName: "Address" } }], [
+      { id: "cust", name: "Customer", productId: "p" },
+      { id: "addr", name: "Address", productId: "p" },
+    ]);
+    const n = await linkBatchReferences(tx as never, { productId: "p", created: [{ id: "cust" }, { id: "addr" }], batch: new Map([["Address", { id: "addr", productId: "p" }], ["Customer", { id: "cust", productId: "p" }]]), actor });
+    expect(n).toBe(1);
+    expect(update).toHaveBeenCalledWith({ where: { id: "shippingAddress" }, data: { decorators: expect.objectContaining({ referencedEntityId: "addr", referencedQualifiedName: "Test Lab/Orders/Address" }) } });
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the product's, then the domain's only entity of that name, and leaves a name nothing here answers to", async () => {
+    const { tx, update } = db([
+      { id: "billingAccount", entityId: "ord", decorators: { referencedEntityName: "Account" } },
+      { id: "elsewhere", entityId: "ord", decorators: { referencedEntityName: "Address" } },
+    ], [
+      { id: "ord", name: "Order", productId: "p" },
+      { id: "acct", name: "Account", productId: "q" },
+    ]);
+    expect(await linkBatchReferences(tx as never, { productId: "p", created: [{ id: "ord" }], batch: new Map([["Order", { id: "ord", productId: "p" }]]), actor })).toBe(1);
+    expect(update).toHaveBeenCalledWith({ where: { id: "billingAccount" }, data: { decorators: expect.objectContaining({ referencedEntityId: "acct", referencedQualifiedName: "Test Lab/Billing/Account" }) } });
+    // `Address` is no entity of this domain: the bare name is kept (another domain's Address is never picked here).
+    expect(update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: "elsewhere" } }));
+  });
+
+  it("leaves references that already carry an id or a qualified name alone", async () => {
+    const { tx, update } = db([
+      { id: "a", entityId: "ord", decorators: { referencedEntityName: "Address", referencedEntityId: "x" } },
+      { id: "b", entityId: "ord", decorators: { referencedEntityName: "Address", referencedQualifiedName: "Other/Common/Address" } },
+    ], [{ id: "addr", name: "Address", productId: "p" }]);
+    expect(await linkBatchReferences(tx as never, { productId: "p", created: [{ id: "ord" }], batch: new Map([["Address", { id: "addr", productId: "p" }]]), actor })).toBe(0);
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+

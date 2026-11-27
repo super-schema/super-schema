@@ -42,6 +42,20 @@ export function renderPackagePattern(language: PackageLanguage, pattern: string,
   }).join(".");
 }
 
+const PACKAGE_NAME: Record<PackageLanguage, { re: RegExp; message: string }> = {
+  java: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
+  kotlin: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
+  csharp: { re: /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/, message: "Use a dotted namespace like Acme.Events" },
+  php: { re: /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/, message: "Use a dotted namespace like Acme.Events" },
+  go: { re: /^[a-z_][a-z0-9_]*$/, message: "A Go package is a single identifier like events" },
+};
+
+/** Null when `name` is a valid package of `language` (a per-schema override), else the reason: the service and the panel share it. */
+export function packageNameProblem(language: PackageLanguage, name: string): string | null {
+  const rule = PACKAGE_NAME[language];
+  return rule && !rule.re.test(name.trim()) ? rule.message : null;
+}
+
 /** Null when the pattern is usable, else the reason (shown in tenant settings). */
 export function validatePackagePattern(pattern: string): string | null {
   if (!pattern.trim()) return "Enter a pattern";

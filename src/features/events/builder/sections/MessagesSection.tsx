@@ -36,6 +36,7 @@ import { PayloadPreview } from "./PayloadPreview";
 import { PaneRail, usePaneState, type PaneDef, type PaneState } from "./PaneRail";
 import { representationAvailability, representationNote } from "./representation-note";
 import { RepresentationSelect } from "./RepresentationSelect";
+import { messageKeyGitAdvice } from "@/lib/events/name-rules";
 
 // The picker pulls in a server-action module (versions are loaded through it). Loading it lazily keeps that chain out of every
 // module graph that merely imports the builder, and out of the first paint of the other sections.
@@ -172,6 +173,7 @@ export function MessagesSection({ draft, options, selectedItem, onSelectItem, on
               id: "message-key", label: "Message identifier", actionLabel: "Rename message",
               taken: allMessageKeys({ ...doc, messages: messages.filter((_, index) => index !== activeIndex) }),
               error: problemMessage(problemsByField(problems, `/messages/${activeIndex}/key`)),
+              warning: (text) => messageKeyGitAdvice(text, messages.filter((_, index) => index !== activeIndex).map((m) => m.key)),
               onCommit: (to) => renameAndSelect(draft, "message", active.key, to, onSelectItem),
             }}
             items={messages.map((m, i) => ({
@@ -342,6 +344,8 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
   const sentOn = sentOnChannels.map((c) => c.key);
   const carrier = sentOnChannels[0];
   const formValue = toFormValue(message);
+  // Git delivery names the message's files after its kebab-case key: shown on the message while it would be refused.
+  const keyAdvice = messageKeyGitAdvice(message.key, doc.messages.filter((_, i) => i !== index).map((m) => m.key));
 
   /** A template form for the fields of one pane: it sees only its own keys and its edits are merged back into the message. */
   const cardForm = (keys: readonly string[], formContext: TemplateFormContext = context) => (
@@ -453,6 +457,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
 
   return (
     <div className="min-w-0 space-y-space-4" data-testid="message-form">
+      {keyAdvice && <p data-testid="message-key-git-warning" className="text-caption text-warning">{keyAdvice} Rename it from the message tab (F2).</p>}
       <div data-testid="message-sent-on" className="flex flex-wrap items-center gap-space-2 text-body-small">
         {sentOnChannels.length > 0 ? (
           <>

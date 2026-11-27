@@ -204,11 +204,20 @@ describe("TraitsTab: Message properties (Trait)", () => {
   it("creates the set with its description as spec.description and opens it", async () => {
     h.createTraitAction.mockResolvedValue({ success: true, data: { id: "t5" } });
     renderTab({ createIntent: "trait" });
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Audit headers" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "audit-headers" } });
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "  Who did it  " } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(h.push).toHaveBeenCalledWith("/schemas/enterprise/traits/t5"));
-    expect(h.createTraitAction).toHaveBeenCalledWith(TENANT, { name: "Audit headers", kind: "MESSAGE", spec: { description: "Who did it" } });
+    expect(h.createTraitAction).toHaveBeenCalledWith(TENANT, { name: "audit-headers", kind: "MESSAGE", spec: { description: "Who did it" } });
+  });
+
+  it("says while typing why the catalog refuses a name, and does not create it", () => {
+    renderTab({ createIntent: "trait" });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Audit headers" } });
+    expect(screen.getByTestId("new-trait-name-error").textContent).toBe('Use only letters, digits, ".", "_" and "-" (no spaces), up to 128 characters.');
+    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(h.createTraitAction).not.toHaveBeenCalled();
   });
 
   it("leaves spec out when the description is blank", async () => {

@@ -105,7 +105,8 @@ describe.each(TARGETS)("%s: the table comment carries the notes, one line each",
 
     expect(result.errors).toEqual([]);
     expect(result.validationStatus).toBe("WARNING");
-    expect(result.warnings.some((w) => w.startsWith('The column "order" is a reserved word'))).toBe(true);
+    // PostgreSQL writes `order` unquoted and warns; BigQuery and Spanner quote it, so only the dropped letter warns there.
+    expect(result.warnings.some((w) => w.startsWith('The column "order" is a reserved word'))).toBe(target === "postgresql");
     expect(result.warnings).toContain('The field "café" is written as the column "caf": letters outside a-z were dropped.');
     expect(result.warnings.filter((w) => w.includes("Notes"))).toEqual([]);
     const comment = tableCommentLines(result.output);

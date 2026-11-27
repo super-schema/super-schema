@@ -61,7 +61,7 @@ Limits today:
 
 | Id | Engine | Language | Notes |
 |----|--------|----------|-------|
-| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, two steps into one folder: payload POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type), then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). Verified. ZenWave is an implementation detail and is not named in the UI. |
+| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, steps into one folder: payload models, then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). JSON Schema payloads become POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type). Avro payloads become Avro `SpecificRecord` classes from the official Avro compiler (`avro-schema-compiler`, Avro 1.12), in each record's **Avro namespace** (a deserializer maps the writer schema's full name to a class, so the package table does not apply), with `String` strings and `BigDecimal` decimals; each named type is compiled once even when several messages embed it, and one name defined two ways (two versions of one entity) is refused. Protobuf payloads get no Java. Verified. ZenWave is an implementation detail and is not named in the UI. |
 | `asyncapi-nodejs`, `asyncapi-nodejs-ws` | AsyncAPI template | Node.js | Official templates. |
 | `asyncapi-java-spring`, `asyncapi-java-spring-cloud-stream` | AsyncAPI template | Java | Official templates. |
 | `asyncapi-python-paho` | AsyncAPI template | Python | MQTT (Paho). |

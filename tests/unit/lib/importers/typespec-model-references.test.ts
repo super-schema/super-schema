@@ -24,4 +24,32 @@ describe("a TypeSpec import keeps a field typed with a model of the text as a re
     expect(pet?.fields.find((f) => f.name === "species")).toMatchObject({ type: "enum", enumName: "Species" });
     expect(pet?.fields.find((f) => f.name === "name")).toMatchObject({ type: "string" });
   });
+
+  it("recommends every model a recommended entity uses (directly or through another) as an entity, so its references have a target", async () => {
+    const result = await importOf(
+      [
+        "model Address { city: string; }",
+        "model Customer { @key customerId: string; shippingAddress: Address; }",
+        "model OrderLine { sku: string; }",
+        "model Order { @key orderId: string; customer: Customer; lines: OrderLine[]; }",
+        "model Unused { note: string; }",
+      ].join("\n") + "\n",
+    );
+    const recommended = (name: string) => result.models.find((m) => m.name === name)?.recommendedAsEntity;
+    expect(recommended("Order")).toBe(true);
+    expect(recommended("Customer")).toBe(true);
+    expect(recommended("OrderLine")).toBe(true);
+    expect(recommended("Address")).toBe(true);
+    // A model no entity uses stays a model.
+    expect(recommended("Unused")).toBe(false);
+  });
+
+  it("takes a model's and a field's /** doc comment */ as their description, @doc winning when both are written", async () => {
+    const result = await importOf('/** A postal address. */\nmodel Address { /** City name. */ city: string; }\n/** comment */\n@doc("decorator")\nmodel B { x: string; }\n');
+    const address = result.models.find((m) => m.name === "Address");
+    expect(address?.description).toBe("A postal address.");
+    expect(address?.fields.find((f) => f.name === "city")?.description).toBe("City name.");
+    expect(result.models.find((m) => m.name === "B")?.description).toBe("decorator");
+  });
 });
+

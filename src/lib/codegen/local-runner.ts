@@ -1,4 +1,4 @@
-import { access, lstat, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,8 +6,9 @@ import { DeliveryError } from "@/lib/deployments/errors";
 import type { ArtifactFile } from "@/lib/deployments/contracts";
 import { runBounded } from "@/lib/process/run-bounded";
 import { CODE_GENERATOR_ID, codegenEntry, type CodegenEntry } from "./catalog";
+import { avroNamedTypeFiles, avroPayloads } from "./avro-files";
 import { headerHelperFiles, withoutRuntimeExpressions } from "./header-helper";
-import { commandsFor, hasAsyncApiOperations, MODELINA_SCRIPT, withMessageOperations, ZENWAVE_LIB } from "./commands";
+import { commandsFor, hasAsyncApiOperations, hasJsonSchemaPayloads, MODELINA_SCRIPT, withMessageOperations, ZENWAVE_LIB } from "./commands";
 import type { GeneratorAvailability, GeneratorRunInput, GeneratorRunner, GeneratorRunOutput } from "./runner";
 
 export const MAX_FILES_PER_GENERATOR = 2000;
@@ -62,6 +63,12 @@ export class LocalGeneratorRunner implements GeneratorRunner {
 
   async run({ entry, options, asyncapiYaml, sourceDateEpoch, deadline }: GeneratorRunInput): Promise<GeneratorRunOutput> {
     if (!(await this.installed(entry))) throw new DeliveryError(notInstalled(entry));
+    // ZenWave generates Java from JSON Schema and Avro payloads; with neither (Protobuf only) it would write nothing. Say why instead.
+    const hasJsonSchema = hasJsonSchemaPayloads(asyncapiYaml);
+    const avroFiles = entry.engine === "zenwave" && entry.steps?.some((step) => step.requires === "avro") ? avroNamedTypeFiles(avroPayloads(asyncapiYaml)) : new Map<string, string>();
+    if (entry.engine === "zenwave" && !hasJsonSchema && avroFiles.size === 0) {
+      throw new DeliveryError(`${entry.label} generates Java from JSON Schema and Avro payloads, and this version has neither (Protobuf): untick it for this PR`);
+    }
     const timeout = Number(process.env.CODEGEN_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
     const directory = await mkdtemp(path.join(tmpdir(), "superschema-codegen-"));
     try {
@@ -80,7 +87,13 @@ export class LocalGeneratorRunner implements GeneratorRunner {
       const stripped = helper ? withoutRuntimeExpressions(asyncapiYaml) : null;
       let messagingInput: string | undefined;
       if (stripped) { messagingInput = path.join(directory, "asyncapi.messaging.yaml"); await writeFile(messagingInput, stripped); }
-      const { commands, skipped } = commandsFor(entry, options, { toolkit: this.toolkit!, input, out }, { hasOperations, modelsInput, messagingInput });
+      let avroDir: string | undefined;
+      if (avroFiles.size > 0) {
+        avroDir = path.join(directory, "avro");
+        await mkdir(avroDir);
+        for (const [name, content] of avroFiles) await writeFile(path.join(avroDir, name), content);
+      }
+      const { commands, skipped } = commandsFor(entry, options, { toolkit: this.toolkit!, input, out }, { hasOperations, hasJsonSchema, avroDir, modelsInput, messagingInput });
       for (const { executable, args } of commands) {
         const result = await runBounded(executable, args, { cwd: directory, env, deadline: stop });
         if (result.timedOut) throw new DeliveryError(`${entry.label} timed out`);

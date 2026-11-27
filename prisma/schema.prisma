@@ -583,15 +583,15 @@ model EventSpecVersion {
   patch               Int                     @default(0)
   stage               VersionStage            @default(RELEASED)
   sequence            Int
-  /// Fully resolved AsyncAPI document; info.version = MAJOR.MINOR.PATCH.
-  document            Json
+  /// Fully resolved AsyncAPI document; info.version = MAJOR.MINOR.PATCH. `json`, not `jsonb`: it keeps key order (payload properties as declared).
+  document            Json                    @db.Json
   /// The EventSpecDocument draft as published (input to the next bump classification).
   sourceDocument      Json
   /// FrozenTrait[] frozen at publish.
   frozenTraits        Json
   /// ResolvedEventSpec (artifacts included) stored at publish so external refs reuse it without re-rendering.
-  /// NULL for versions published before document v2. Immutable like the rest of the row.
-  resolvedSpec        Json?
+  /// NULL for versions published before document v2. Immutable like the rest of the row. `json`: keeps key order, like `document`.
+  resolvedSpec        Json?                   @db.Json
   changeKind          EntityVersionChangeKind
   /// { reasons: string[]; diagnostics: Diagnostic[]; representations: Record<messageKey, PayloadFormat> } — warnings / info at publish,
   /// and the effective representation of every message (absent on versions published before it was stored).

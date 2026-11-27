@@ -29,6 +29,41 @@ const published = stringify({
 });
 
 describe("prepareCodegenDocument", () => {
+  it("rewrites the refs of a published payload, which point into the message (#/components/messages/<m>/payload/schema/$defs/X)", () => {
+    const rebased = stringify({
+      asyncapi: "3.1.0",
+      info: { title: "OrderShipped", version: "1.0.0" },
+      components: {
+        messages: {
+          OrderShipped: {
+            name: "OrderShipped",
+            payload: {
+              schemaFormat: "application/schema+json;version=2020-12",
+              schema: {
+                type: "object",
+                properties: {
+                  customer: { $ref: "#/components/messages/OrderShipped/payload/schema/$defs/Customer" },
+                  lines: { type: "array", items: { $ref: "#/components/messages/OrderShipped/payload/schema/$defs/OrderLine" } },
+                },
+                $defs: {
+                  Customer: { type: "object", properties: { shippingAddress: { $ref: "#/components/messages/OrderShipped/payload/schema/$defs/Address" } } },
+                  Address: { type: "object", properties: { city: { type: "string" } } },
+                  OrderLine: { type: "object", properties: { sku: { type: "string" } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const doc = parse(prepareCodegenDocument(rebased, { payloadNames: { OrderShipped: "Order" } }).yaml);
+    expect(doc.components.schemas.Order.properties.customer).toEqual({ $ref: "#/components/schemas/Customer" });
+    expect(doc.components.schemas.Order.properties.lines.items).toEqual({ $ref: "#/components/schemas/OrderLine" });
+    expect(doc.components.schemas.Customer.properties.shippingAddress).toEqual({ $ref: "#/components/schemas/Address" });
+    // No ref is left pointing at the payload's former $defs (a generator would type the property as Object).
+    expect(JSON.stringify(doc)).not.toContain("/payload/schema/$defs/");
+  });
+
   it("hoists JSON Schema payloads and their $defs into components.schemas and rewrites refs", () => {
     const { yaml, payloadSchemas } = prepareCodegenDocument(published, { payloadNames: { OrderPlaced: "OrderPlaced" } });
     const doc = parse(yaml);

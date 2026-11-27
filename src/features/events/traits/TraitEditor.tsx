@@ -35,6 +35,9 @@ import { withHeaders } from "@/features/events/builder/header-source-rows";
 import { HeaderSourcesEditor } from "@/features/events/builder/sections/HeaderSourcesEditor";
 import { LockedNote, PropertiesTable } from "@/features/events/builder/sections/PropertiesTable";
 import { HEADER_SOURCES_KEY } from "@/lib/events/header-sources";
+import { extensionAdvisor } from "@/features/events/builder/extension-advice";
+import { CATALOG_NAME_MAX, catalogNameProblem } from "@/lib/events/name-rules";
+import { traitSpecProblems } from "@/lib/events/document/trait-spec-problems";
 import { pinnedHeaders } from "@/features/events/builder/traits";
 import { BindingsForm, TemplateForm } from "@/features/events/builder/template";
 import { isEmptyValue, setField } from "@/features/events/builder/template/value";
@@ -77,6 +80,12 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
   const moreCount = setFieldCount(template, more, spec) + (bindingCount(spec.bindings) > 0 ? 1 : 0);
   const pinned = pinnedHeaders(trait.headers, entityOptions);
   const count = propertySummary(spec).length;
+  // Advice under each field a Git delivery would refuse (the CloudEvents extension rules), while typing rather than at "Create PR".
+  const advisor = useMemo(() => extensionAdvisor(spec), [spec]);
+  // The catalog's name rule while typing (the service refuses the same names), and the AsyncAPI rules on the fields of the set.
+  const nameProblem = name.trim() === "" ? "A name is required." : catalogNameProblem(name);
+  const specProblems = useMemo(() => traitSpecProblems(kind, spec), [kind, spec]);
+
 
   async function save() {
     setBusy(true);
@@ -116,6 +125,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
   const specForm = (keys: readonly string[], disabled?: boolean) => (
     <TemplateForm
       template={cardTemplate(template, keys)} value={pickValue(spec, keys)} idPrefix="trait-editor" disabled={disabled} compactHelp
+      errors={specProblems} errorPrefix=""
       onChange={(next) => setSpec((s) => {
         let out: Record<string, unknown> = s;
         for (const k of keys) out = setField(out, k, next[k]);
@@ -142,7 +152,7 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
         {!builtIn && (
           <div className="flex gap-space-2">
             <Button variant="outline" onClick={() => { void remove(); }} disabled={busy} data-testid="trait-delete" className="gap-1.5 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /> Delete</Button>
-            <Button onClick={save} disabled={busy} data-testid="trait-save" className="gap-1.5">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save</Button>
+            <Button onClick={save} disabled={busy || !!nameProblem} data-testid="trait-save" className="gap-1.5">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save</Button>
           </div>
         )}
       </div>
@@ -166,14 +176,19 @@ export function TraitEditor({ trait, owner, crumbs, listHref, entityOptions }: T
         <div className="max-w-3xl space-y-space-4" data-testid="trait-editor-form">
           <label className="block max-w-md space-y-space-1">
             <span className="block text-caption text-muted-foreground">Name</span>
-            <Input aria-label="Name" data-testid="trait-editor-name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input
+              aria-label="Name" data-testid="trait-editor-name" value={name} onChange={(e) => setName(e.target.value)}
+              maxLength={CATALOG_NAME_MAX} autoComplete="off" spellCheck={false}
+              aria-invalid={nameProblem ? true : undefined} aria-describedby={nameProblem ? "trait-editor-name-error" : undefined}
+            />
+            {nameProblem && <span id="trait-editor-name-error" data-testid="trait-editor-name-error" className="block text-caption text-destructive">{nameProblem}</span>}
           </label>
           {kind === "OPERATION" && specForm(primary)}
           {kind === "MESSAGE" && (
             <section aria-labelledby="trait-editor-properties-heading" className="space-y-space-2">
               <h2 id="trait-editor-properties-heading" className="text-heading-3 text-foreground">Properties</h2>
               <PropertiesTable
-                idPrefix="trait-editor-props" headers={spec.headers} pinned={pinned}
+                idPrefix="trait-editor-props" headers={spec.headers} pinned={pinned} advisor={advisor}
                 onChange={(headers) => setSpec((s) => withHeaders(s, headers, !!trait.headers))}
               />
               <HeaderSourcesEditor idPrefix="trait-editor-props" spec={spec} onChange={setSpec} />

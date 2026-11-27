@@ -47,7 +47,7 @@ export function SchemaReferencesUsed({ resolution, entityId }: SchemaReferencesU
           </div>
           <p className="mt-space-1 text-caption text-foreground">
             Generated from the saved draft of {drafts.length === 1 ? "an entity" : `${drafts.length} entities`} it references, so it cannot be published as
-            it is. Publishing offers to regenerate it from the published versions.
+            it is. Its publish button regenerates it from the published versions and publishes that.
           </p>
           <ul data-testid="schema-draft-reference-list" className="mt-space-1 list-disc pl-5 font-mono text-caption text-foreground">
             {drafts.map((ref, index) => (

@@ -178,10 +178,10 @@ describe.each(TARGETS)("table notes: $target", ({ target, dialect, where, text }
     expect(buildDbTypeSpecTarget(model(fields), target).warnings).toEqual([]);
   });
 
-  it("keeps the identifier warnings, and the note names the column the DDL has", () => {
+  it("keeps the identifier warnings (PostgreSQL only: BigQuery and Spanner quote a reserved name), and the note names the column the DDL has", () => {
     const fields = [KEY, field({ name: "Order", type: "duration", sortOrder: 1 })];
     const built = buildDbTypeSpecTarget(model(fields), target);
-    expect(built.warnings.some((w) => w.startsWith('The column "order" is a reserved word'))).toBe(true);
+    expect(built.warnings.some((w) => w.startsWith('The column "order" is a reserved word'))).toBe(target === "postgresql");
     expect(tableDoc(fields, target)).toContain(`order (Order): declared duration; stored as ${text}`);
   });
 

@@ -16,6 +16,7 @@ import { createTraitAction } from "@/app/(dashboard)/schemas/trait-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import type { ScopeTarget } from "@/lib/asset-scope";
 import type { TraitKind } from "@/lib/events/types";
+import { CATALOG_NAME_MAX, catalogNameProblem } from "@/lib/events/name-rules";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { BUILT_IN_BADGE, NEW_PROPERTIES_MENU, propertyCountText, PROPERTIES_PAGE_SUBTITLE } from "@/features/events/builder/labels";
 import { Field, FormShell, useCreateForm } from "./create-form";
@@ -54,12 +55,19 @@ function NewTraitForm({ target, onCancel, onCreated }: { target: ScopeTarget; on
   const [description, setDescription] = useState("");
   const form = useCreateForm(onCreated);
   const text = description.trim();
+  // The catalog's name rule while typing: the service refuses the same names.
+  const nameProblem = catalogNameProblem(name);
   return (
     <FormShell title={NEW_PROPERTIES_MENU} testId="new-trait-form" error={form.error} busy={form.busy} onCancel={onCancel}
-      onSubmit={() => form.run(() => createTraitAction(target, { name, kind, ...(text !== "" ? { spec: { description: text } } : {}) }))}>
+      onSubmit={() => { if (!nameProblem) void form.run(() => createTraitAction(target, { name, kind, ...(text !== "" ? { spec: { description: text } } : {}) })); }}>
       <div className="grid grid-cols-1 gap-space-3 md:grid-cols-2">
         <Field label="Name" htmlFor="new-trait-name">
-          <Input id="new-trait-name" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Audit headers" required />
+          <Input
+            id="new-trait-name" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="audit-headers" required
+            maxLength={CATALOG_NAME_MAX} autoComplete="off" spellCheck={false}
+            aria-invalid={nameProblem ? true : undefined} aria-describedby={nameProblem ? "new-trait-name-error" : undefined}
+          />
+          {nameProblem && <p id="new-trait-name-error" data-testid="new-trait-name-error" className="text-caption text-destructive">{nameProblem}</p>}
         </Field>
         <Field label="Applies to" htmlFor="new-trait-kind">
           <NativeSelect id="new-trait-kind" aria-label="Applies to" value={kind} onChange={(e) => setKind(e.target.value as TraitKind)}>

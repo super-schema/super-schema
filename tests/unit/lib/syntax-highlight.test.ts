@@ -145,3 +145,22 @@ describe("highlightLine", () => {
     expect(result).toBe("<span>hello world</span>");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Nothing is dropped: the backdrop must show every character of the line
+// ---------------------------------------------------------------------------
+
+describe("every highlighter keeps the whole line", () => {
+  // Text of the rendered markup, entities decoded: what the backdrop shows.
+  const textOf = (node: React.ReactNode) =>
+    render(node).replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+  it.each([
+    ["code", "    private final static long serialVersionUID = -805808944710992846L;"],
+    ["code", "int x = 0x1F + 1e10 + 3.5f + 12abc;"],
+    ["sql", "  amount NUMERIC(12, 2) DEFAULT 10e3, col2x 2nd"],
+    ["code", "  string name = 1 [json_name = \"n\"]; // 1st field"],
+  ])("%s: %s", (language, line) => {
+    expect(textOf(highlightLine(line, language))).toBe(line);
+  });
+});

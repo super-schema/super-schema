@@ -6,6 +6,7 @@
 // opening starts empty (the dialog content is unmounted while closed). Under the form, "Import existing…" swaps this dialog for the
 // AsyncAPI importer (`ImportAsyncApiDialog`); an imported event is reported through the same `onCreated` as a created one.
 import { useId, useState } from "react";
+import { eventSpecLabel } from "@/features/events/spec-label";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -13,12 +14,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { createEventAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { Field } from "@/features/events/builder/controls";
+import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
 import { useCreateForm } from "./create-form";
 import { ImportAsyncApiDialog } from "./ImportAsyncApiDialog";
 import { IMPORT_EXISTING_LABEL, IMPORT_EXISTING_PROMPT } from "./import-labels";
 
-/** Longest name the catalog accepts (`CATALOG_NAME_PATTERN`); the service owns the character rules and words its own error. */
-const NAME_MAX_LENGTH = 128;
+/** Longest name the catalog accepts (`CATALOG_NAME_PATTERN`). */
+const NAME_MAX_LENGTH = CATALOG_NAME_MAX;
 
 export function NewEventDialog({ productId, open, onOpenChange, onCreated }: {
   productId: string;
@@ -67,6 +69,7 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
       setNameError("Name is required.");
       return;
     }
+    if (catalogNameProblem(trimmed)) return; // shown under the field while typing; the service would refuse it too
     const trimmedDescription = description.trim();
     void form.run(() => createEventAction(productId, { name: trimmed, description: trimmedDescription === "" ? undefined : trimmedDescription }));
   }
@@ -87,7 +90,7 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
       </DialogHeader>
 
       <Field
-        label="Name" htmlFor="new-event-name" error={nameError ?? undefined}
+        label="Name" htmlFor="new-event-name" error={nameError ?? catalogNameProblem(name) ?? undefined} warning={eventNameGitAdvice(name) ?? undefined}
         hint={`Letters, digits, ".", "_" and "-" (up to ${NAME_MAX_LENGTH}). The name cannot be reused within this product.`}
       >
         <Input
@@ -115,7 +118,7 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
             className="mt-0.5 accent-primary"
           />
           <span>
-            <span className="block text-body-small font-medium text-foreground">AsyncAPI 3.0</span>
+            <span className="block text-body-small font-medium text-foreground">{eventSpecLabel("asyncapi@3.0")}</span>
             <span className="block text-caption text-muted-foreground">Servers, channels, messages and operations, built visually.</span>
           </span>
         </label>

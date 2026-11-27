@@ -14,7 +14,7 @@ import { genericExtensionEntries, setOwn } from "@/lib/compiler/governance-decor
 import { generateSlug } from "@/lib/slug";
 import { entityNameMessage } from "@/lib/entity-name";
 import { deriveFieldDecorators, loadDerivationContext, type DerivationContext } from "@/services/metadata-rederive.service";
-import { EXTENDS_METADATA_KEY, auditInTransaction, linkImportedEntity, relinkDanglingFields } from "@/services/imported-links";
+import { EXTENDS_METADATA_KEY, auditInTransaction, linkBatchReferences, linkImportedEntity, relinkDanglingFields } from "@/services/imported-links";
 
 export interface ImportedEntityInput {
   name: string;
@@ -205,5 +205,8 @@ export async function createImportedEntities(tx: Prisma.TransactionClient, args:
     if (original !== undefined) refs.set(original, { id: row.id, productId });
     created.push({ id: row.id, name });
   }
+  // Reference fields that name their target only (`shippingAddress: Address`) now point at the entity of that name this batch created (or
+  // this product / domain has), by id: never at another domain's entity that merely has the same name.
+  await linkBatchReferences(tx, { productId, created, batch: refs, actor: { userId: ownerId, tenantId: productScope.tenantId } });
   return created;
 }

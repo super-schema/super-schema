@@ -2,7 +2,9 @@
  * Which stored schema versions may be published (multi-entity emission, Task 8, carried over from Task 7).
  *
  * A schema version generated from the entity page is generated from the entity's CURRENT saved state (draft mode): the root is at draft
- * state by definition, and every referenced entity resolves to its latest SAVED definition, drafts included. Such output is a
+ * state by definition, and a referenced entity resolves to its latest SAVED definition when that differs from its latest published
+ * version (unpublished changes, or an open snapshot newer than its release); an unchanged one resolves to that published version, as
+ * published mode would (KD-051), so a schema whose references are all unchanged publishes as it is. Output with a draft reference is a
  * preview of what the entity references right now, and it cannot be published as it is: a published schema can never contain draft
  * content of a referenced entity. It becomes publishable once it is regenerated in published mode (each referenced entity at its latest
  * published version or pin), which needs those entities to be published first. Published mode reads the ENTITY ITSELF at its latest
@@ -57,9 +59,9 @@ export function draftReferencedEntities(resolution: SchemaVersionResolution | un
 }
 
 /**
- * The refusal shown when a stored version resolved referenced entities at draft state: names them and says how to fix it. A
- * page-generated version lists EVERY referenced entity as draft (it reads their saved state, published or not), so the usual case is
- * that they are already published: the instruction is conditional ("any of them that are not yet published"). Regenerating from the
+ * The refusal shown when a stored version resolved referenced entities at draft state: names them and says how to fix it. Only a
+ * reference whose saved state differs from its latest published version is read at draft state; it may still have been published since
+ * (or have an open snapshot), so the instruction is conditional ("any of them that are not yet published"). Regenerating from the
  * published versions reads the entity itself at its latest published version too, which the text says.
  */
 export function draftReferenceRefusal(drafts: readonly EntityRef[]): string {

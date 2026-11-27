@@ -21,7 +21,12 @@ import {
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
-/** `published`: an unpinned reference resolves to its latest published version. `draft`: to the latest saved rows. */
+/**
+ * `published`: an unpinned reference resolves to its latest published version. `draft`: to the latest saved rows, except a referenced
+ * entity whose saved rows ARE its latest published version (no unpublished change, and no open snapshot newer than that version), which
+ * resolves to that version exactly as `published` would (KD-051): a schema generated from unchanged references is then publishable as it is.
+ * The root is always read from its saved rows in `draft` mode.
+ */
 export type ResolveMode = "published" | "draft";
 
 export type ClosureEntity = {
@@ -121,6 +126,8 @@ type IndexedEntity = {
   /** The entity's place for access: its tenant, the domain it counts as being in (a product row with an empty domain column takes its product's) and its product. */
   place: ClosurePlace;
   latestVersionId: string | null;
+  /** The draft differs from the latest published version (absent: unknown, read as changed). */
+  hasUnpublishedChanges?: boolean;
   domain: { id: string; name: string; slug: string } | null;
   product: { name: string } | null;
   ref: EntityRef;
@@ -175,6 +182,7 @@ async function loadTenantIndex(db: DbClient, tenantId: string, readable: Prisma.
       domainId: true,
       productId: true,
       latestVersionId: true,
+      hasUnpublishedChanges: true,
       domain: { select: { id: true, name: true, slug: true } },
       product: { select: { name: true, domainId: true } },
     },
@@ -401,7 +409,9 @@ async function loadContent(
   e: IndexedEntity,
   mode: ResolveMode,
   pin: string | undefined,
-  field: string
+  field: string,
+  /** The root of a `draft` walk: always its saved rows, even when they equal its latest published version. */
+  exactDraft = false
 ): Promise<Result<Loaded, ClosureError>> {
   const published = async (
     where: Prisma.EntityVersionWhereUniqueInput,
@@ -434,8 +444,22 @@ async function loadContent(
     if (!loaded) return { success: false, error: { code: "NEVER_PUBLISHED", ref: e.ref } };
     return ok(loaded);
   }
+  if (!exactDraft && e.hasUnpublishedChanges === false && e.latestVersionId && (await savedRowsArePublished(db, e))) {
+    const loaded = await published({ id: e.latestVersionId }, "published");
+    if (loaded) return ok(loaded);
+  }
   const rows = await db.field.findMany({ where: { entityId: e.id }, orderBy: { sortOrder: "asc" } });
   return ok({ fields: rows as unknown as PrismaFieldInput[], source: "draft" });
+}
+
+/**
+ * True when an entity without unpublished changes reads the same at its latest published version (`latestVersionId`, what `published`
+ * mode reads) as from its saved rows: it has no open snapshot, or that snapshot IS its latest version (nothing released yet). An open
+ * snapshot newer than the latest release holds what the saved rows hold, which the release does not.
+ */
+async function savedRowsArePublished(db: DbClient, e: IndexedEntity): Promise<boolean> {
+  const snapshot = await db.entityVersion.findFirst({ where: { entityId: e.id, stage: "SNAPSHOT" }, select: { id: true } });
+  return !snapshot || snapshot.id === e.latestVersionId;
 }
 
 /** Tarjan SCC over `graph`; returns groups of size > 1 and self-loops, sorted. */
@@ -563,9 +587,10 @@ export async function loadReferenceClosure(
       e: IndexedEntity,
       pin: string | undefined,
       field: string,
-      contentMode: ResolveMode = mode
+      contentMode: ResolveMode = mode,
+      root = false
     ): Promise<Result<Loaded, ClosureError>> => {
-      const loaded = await loadContent(db, e, contentMode, pin, field);
+      const loaded = await loadContent(db, e, contentMode, pin, field, root);
       if (!loaded.success) return loaded;
       // A published version that froze the entity's own content is read from that snapshot (no read of the live row); a draft source and a
       // version published before snapshots are read from the live row, and the latter is said so in the notes.
@@ -589,7 +614,7 @@ export async function loadReferenceClosure(
     };
 
     // The root is never pinned by anything: resolve it by the mode, or (a publish of the root) from its current saved rows.
-    const rootLoaded = await add(rootIndexed, undefined, "", opts?.rootAtDraft ? "draft" : mode);
+    const rootLoaded = await add(rootIndexed, undefined, "", opts?.rootAtDraft ? "draft" : mode, true);
     if (!rootLoaded.success) return rootLoaded;
     seen.add(rootIndexed.id);
 

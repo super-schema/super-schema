@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { saveCodegenPackageOverrideAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions";
-import { PACKAGE_LANGUAGE_LABELS, type PackageLanguage } from "@/lib/codegen/packages";
+import { PACKAGE_LANGUAGE_LABELS, packageNameProblem, type PackageLanguage } from "@/lib/codegen/packages";
 import type { EventCodegenPackages } from "@/services/codegen-packages.service";
 
 /**
@@ -39,10 +39,13 @@ export function CodegenPackagesPanel({ eventId, productId, data, languages, onCh
         {languages.map((l) => {
           const p = o.packages[l], label = `${PACKAGE_LANGUAGE_LABELS[l]} package of ${o.name}`;
           const isEditing = editing?.id === `${o.kind}:${o.id}` && editing.language === l;
+          const problem = isEditing && editing.value.trim() ? packageNameProblem(l, editing.value) : null;
+          const problemId = `codegen-package-${o.kind}-${o.id}-${l}-error`;
           return <TableCell key={l} className="align-top">{isEditing
             ? <form className="flex min-w-48 flex-col gap-1" onSubmit={(e) => { e.preventDefault(); void save(o, l, editing.value); }}>
-                <Input aria-label={label} className="h-7 font-mono text-xs" spellCheck={false} maxLength={250} value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus />
-                <span className="flex gap-1"><Button type="submit" size="xs" disabled={busy || !editing.value.trim()}>Save</Button><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button></span>
+                <Input aria-label={label} className="h-7 font-mono text-xs" spellCheck={false} maxLength={250} value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} autoFocus aria-invalid={problem ? true : undefined} aria-describedby={problem ? problemId : undefined} />
+                {problem && <span id={problemId} data-testid="codegen-package-error" className="text-xs text-destructive">{problem}</span>}
+                <span className="flex gap-1"><Button type="submit" size="xs" disabled={busy || !editing.value.trim() || !!problem}>Save</Button><Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button></span>
               </form>
             : <span className="flex flex-col items-start gap-1">
                 <span className="flex min-w-0 items-center gap-0.5">

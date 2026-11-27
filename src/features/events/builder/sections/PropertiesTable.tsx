@@ -14,6 +14,7 @@
 //    and not named yet counts). The table owns the line because only it knows its rows.
 // Test ids are `${idPrefix}-…`: `-table`, `-note`, `-empty`, `-pin-note`, `-add`, and per row (read-only: by name; editable: by position)
 // `-row-<name>` / `-name-<i>`, `-type-<i>`, `-required-<i>`, `-description-<i>`, `-allowed-<i>` (+ `-chip-<j>`), `-remove-<i>`.
+// With an `advisor`, `-advice-<name|type|description>-<i>` (+ `-fix`) under a field and `-advice-note` under the table.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Lock, Plus, Trash2, X } from "lucide-react";
@@ -30,6 +31,7 @@ import {
 } from "../properties-schema";
 import type { PinnedHeaders } from "../traits";
 import type { PropertyValue } from "../cloudevents-values";
+import type { RowAdvice, RowAdvisor } from "../extension-advice";
 
 import { NativeSelect } from "@/components/ui/native-select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -54,6 +56,8 @@ export interface PropertiesTableProps {
   values?: Readonly<Record<string, PropertyValue>>;
   /** Called when an editable value (`PropertyValue.editable`) changes; "" restores its default. */
   onValueChange?: (name: string, value: string) => void;
+  /** Editable only: advice under a field that breaks a rule the host knows (a trait's CloudEvents extension rules). Never blocks a save. */
+  advisor?: RowAdvisor;
 }
 
 const HEAD = "h-auto px-2 py-1 text-muted-foreground";
@@ -208,11 +212,30 @@ function AllowedValuesInput({ id, label, values, disabled, onChange }: { id: str
   );
 }
 
+/** The advice of one field of a row, under it; a fix is a one-click rename. */
+function AdviceLines({ id, items, disabled, onFix }: { id: string; items: RowAdvice[]; disabled?: boolean; onFix: (name: string) => void }) {
+  if (items.length === 0) return null;
+  return (
+    <div id={id} data-testid={id} className="mt-space-1 space-y-0.5">
+      {items.map((a, j) => (
+        <p key={j} className="text-caption text-warning">
+          {a.message}
+          {a.fix && (
+            <Button type="button" variant="link" size="xs" className="ml-space-1 h-auto p-0" disabled={disabled} data-testid={`${id}-fix`} onClick={() => onFix(a.fix!.name)}>
+              {a.fix.label}
+            </Button>
+          )}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** A local identity for a row (never stored): rows are matched by it while their names change. */
 let rowSequence = 0;
 const nextRowId = () => `row-${++rowSequence}`;
 
-function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPrefix: string; headers: unknown; onChange: (next: JsonObject | undefined) => void; disabled?: boolean; pinned?: PinnedHeaders }) {
+function EditableTable({ idPrefix, headers, onChange, disabled, pinned, advisor }: { idPrefix: string; headers: unknown; onChange: (next: JsonObject | undefined) => void; disabled?: boolean; pinned?: PinnedHeaders; advisor?: RowAdvisor }) {
   const [rows, setRows] = useState<PropertyRow[]>(() => readRows(headers, nextRowId));
   const [seen, setSeen] = useState<unknown>(headers);
   const [justAdded, setJustAdded] = useState<string | null>(null);
@@ -223,6 +246,12 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
     if (!jsonEqual(writeHeaders(rows, headers), headers)) setRows(readRows(headers, nextRowId));
   }
   const duplicates = duplicateNames(rows);
+  const problemOf = (row: PropertyRow, i: number) => {
+    const name = row.name.trim();
+    return name === "" ? "Give it a name to save it." : duplicates.has(name) && rows.findIndex((r) => r.name.trim() === name) !== i ? `"${name}" is already used; this row is not saved.` : null;
+  };
+  // Advice only for a row that is saved (named, not a repeat): the row's own problem comes first.
+  const advice = rows.map((row, i) => (advisor && !problemOf(row, i) ? advisor.check(row.name.trim(), row.schema) : []));
 
   function commit(next: PropertyRow[]) {
     setRows(next);
@@ -260,7 +289,10 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
               {rows.map((row, i) => {
                 const n = i + 1;
                 const name = row.name.trim();
-                const problem = name === "" ? "Give it a name to save it." : duplicates.has(name) && rows.findIndex((r) => r.name.trim() === name) !== i ? `"${name}" is already used; this row is not saved.` : null;
+                const problem = problemOf(row, i);
+                const adviceOf = (field: RowAdvice["field"]) => advice[i].filter((a) => a.field === field);
+                const adviceId = (field: RowAdvice["field"]) => (adviceOf(field).length > 0 ? `${idPrefix}-advice-${field}-${i}` : undefined);
+                const rename = (to: string) => patchRow(i, (r) => ({ ...r, name: to }));
                 const friendly = friendlyType(row.schema);
                 const allowed = allowedValues(row.schema);
                 return (
@@ -269,19 +301,21 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
                       <Input
                         id={`${idPrefix}-name-${i}`} data-testid={`${idPrefix}-name-${i}`} aria-label={`Property ${n}: name`} value={row.name} disabled={disabled}
                         autoComplete="off" spellCheck={false} aria-invalid={problem ? true : undefined} autoFocus={row.id === justAdded}
-                        aria-describedby={problem ? `${idPrefix}-problem-${i}` : undefined} className="font-mono"
+                        aria-describedby={problem ? `${idPrefix}-problem-${i}` : adviceId("name")} className="font-mono"
                         onChange={(e) => patchRow(i, (r) => ({ ...r, name: e.target.value }))}
                       />
                       {problem && <p id={`${idPrefix}-problem-${i}`} data-testid={`${idPrefix}-problem-${i}`} className="mt-space-1 text-caption text-destructive">{problem}</p>}
+                      <AdviceLines id={`${idPrefix}-advice-name-${i}`} items={adviceOf("name")} disabled={disabled} onFix={rename} />
                     </TableCell>
                     <TableCell className={CELL}>
                       <NativeSelect
                         id={`${idPrefix}-type-${i}`} data-testid={`${idPrefix}-type-${i}`} aria-label={`Property ${n}: type`} disabled={disabled}
-                        value={friendly ?? "other"} onChange={(e) => patchRow(i, (r) => ({ ...r, schema: setType(r.schema, e.target.value as PropertyType) }))}
+                        aria-describedby={adviceId("type")} value={friendly ?? "other"} onChange={(e) => patchRow(i, (r) => ({ ...r, schema: setType(r.schema, e.target.value as PropertyType) }))}
                       >
                         {friendly === null && <option value="other" disabled>{typeLabel(row.schema)}</option>}
                         {PROPERTY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                       </NativeSelect>
+                      <AdviceLines id={`${idPrefix}-advice-type-${i}`} items={adviceOf("type")} disabled={disabled} onFix={rename} />
                     </TableCell>
                     <TableCell className={`${CELL} text-center`}>
                       <Checkbox id={`${idPrefix}-required-${i}`} data-testid={`${idPrefix}-required-${i}`} aria-label={`Property ${n}: required`}
@@ -292,9 +326,10 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
                     <TableCell className={CELL}>
                       <Input
                         id={`${idPrefix}-description-${i}`} data-testid={`${idPrefix}-description-${i}`} aria-label={`Property ${n}: description`}
-                        value={descriptionOf(row.schema)} disabled={disabled} autoComplete="off" placeholder="What it means"
+                        value={descriptionOf(row.schema)} disabled={disabled} autoComplete="off" placeholder="What it means" aria-describedby={adviceId("description")}
                         onChange={(e) => patchRow(i, (r) => ({ ...r, schema: setDescription(r.schema, e.target.value) }))}
                       />
+                      <AdviceLines id={`${idPrefix}-advice-description-${i}`} items={adviceOf("description")} disabled={disabled} onFix={rename} />
                       <AllowedValuesInput
                         id={`${idPrefix}-allowed-${i}`} label={`Property ${n}: allowed values`} values={allowed?.values ?? []} disabled={disabled}
                         onChange={(values) => patchRow(i, (r) => ({ ...r, schema: setAllowedValues(r.schema, values) }))}
@@ -316,6 +351,7 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
           </Table>
         </div>
       )}
+      {advisor && advice.some((a) => a.length > 0) && <p data-testid={`${idPrefix}-advice-note`} className="text-caption text-muted-foreground">{advisor.note}</p>}
       <Button type="button" size="sm" variant="outline" onClick={addRow} disabled={disabled} data-testid={`${idPrefix}-add`} className="gap-1.5">
         <Plus className="size-4" /> Add property
       </Button>
@@ -324,13 +360,13 @@ function EditableTable({ idPrefix, headers, onChange, disabled, pinned }: { idPr
   );
 }
 
-export function PropertiesTable({ idPrefix, headers, summary, onChange, readOnly, note, pinned, disabled, values, onValueChange }: PropertiesTableProps) {
+export function PropertiesTable({ idPrefix, headers, summary, onChange, readOnly, note, pinned, disabled, values, onValueChange, advisor }: PropertiesTableProps) {
   const editable = onChange !== undefined && !readOnly;
   return (
     <div data-testid={`${idPrefix}-properties`} className="space-y-space-2">
       {note && <LockedNote id={`${idPrefix}-note`}>{note}</LockedNote>}
       {editable ? (
-        <EditableTable idPrefix={idPrefix} headers={headers} onChange={onChange} disabled={disabled} pinned={pinned} />
+        <EditableTable idPrefix={idPrefix} headers={headers} onChange={onChange} disabled={disabled} pinned={pinned} advisor={advisor} />
       ) : (
         <ReadOnlyTable idPrefix={idPrefix} rows={headers !== undefined || !summary ? displayRowsFromHeaders(headers) : displayRowsFromSummary(summary)} pinned={pinned} values={values} onValueChange={onValueChange} />
       )}

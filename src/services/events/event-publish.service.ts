@@ -41,6 +41,7 @@ import { gatherPublishFacts, parseFrozenTraits, type PublishFacts } from "./even
 import { entityReader } from "@/lib/access/entity-reader";
 import { releaseApproval, openReleaseRequestFor, type ReleaseCandidate } from "@/services/release-governance.service";
 import { validateDocumentRefs } from "./event.service";
+import { gitDeliveryIssues } from "@/lib/repository-layout/event-inputs";
 import { eventRenderShare, loadEventSnapshot, resolveEventSnapshot, type EventSnapshot } from "./event-snapshot";
 import { isConcurrentWriteFailure } from "./publish-concurrency";
 import { replaceReferences } from "./schema-references";
@@ -154,13 +155,17 @@ async function prepare(db: Db, eventId: string, requested: BumpKind | undefined,
       })
     : [];
   const advisory = advisoryPayloadEntries(payload).map((e) => ({ kind: "PAYLOAD_INCOMPATIBLE" as const, message: payloadAdvisoryMessage(e) }));
+  // What a Git delivery of this version would refuse: shown now, while the draft can still change, instead of at "Create PR".
+  const delivery = draft.resolved && output
+    ? gitDeliveryIssues(output.document, draft.resolved).map((issue) => ({ kind: "GIT_DELIVERY" as const, message: `Git delivery would refuse this version: ${issue}` }))
+    : [];
   return ok({
     snapshot: snapshot.data,
     facts: facts.data,
     input: {
       ...base,
       blockers: [...facts.data.blockers, ...emissionBlockers],
-      warnings: [...facts.data.warnings, ...advisory],
+      warnings: [...facts.data.warnings, ...advisory, ...delivery],
       compatibility: { mode: policy?.mode ?? null, source: policy?.source ?? null },
       payloadCompatibility: payload,
     },

@@ -378,12 +378,12 @@ const openApiSpec = {
       get: {
         summary: "Get the AsyncAPI document of an event",
         description:
-          "The raw AsyncAPI document (not the JSON envelope): the latest published version, a published `version=MAJOR.MINOR`, or `version=draft`. " +
+          "The raw AsyncAPI document (not the JSON envelope): the latest published version, a published `version` (`2.1.0`, `2.1.0_snapshot`), or `version=draft`. " +
           "An event of another tenant and one that does not exist give the same 404.",
         tags: ["Events"],
         parameters: [
           { name: "id", in: "path", required: true, description: "Event spec ID", schema: { type: "string" } },
-          { name: "version", in: "query", description: "`draft`, or MAJOR.MINOR; omitted: the latest published version", schema: { type: "string" } },
+          { name: "version", in: "query", description: "`draft`, or a published version such as `2.1.0` or `2.1.0_snapshot` (`2.1` means `2.1.0`); omitted: the latest published version", schema: { type: "string" } },
           { name: "format", in: "query", description: "yaml (default) or json", schema: { type: "string", enum: ["yaml", "json"], default: "yaml" } },
         ],
         responses: {

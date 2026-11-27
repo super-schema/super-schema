@@ -116,6 +116,31 @@ async function scope() {
 }
 
 describe("event payload compatibility (G4, PGlite)", () => {
+  it("warns about every header a Git delivery would refuse, without blocking the publish", async () => {
+    const sc = await scope();
+    const order = await sc.entity("Order", ["id"]);
+    const base = sc.document({ id: order.id, versionId: order.versionId });
+    const headers = { type: "object", properties: { caseType: { type: "string", description: "Case" }, region: { type: "string" } } };
+    const doc: EventDocument = {
+      ...base,
+      traits: [{ key: "routing", kind: "MESSAGE", spec: { headers } }],
+      messages: base.messages.map((m) => ({ ...m, traitKeys: ["routing"] })),
+    };
+    const id = await sc.event(doc);
+
+    const preview = unwrap(await previewEventPublish(id, sc.product.id, ctx, deps));
+    expect(preview.blockers).toEqual([]);
+    // jsonb orders the header keys, so the order is not the authored one.
+    expect(preview.warnings.filter((w) => w.kind === "GIT_DELIVERY").map((w) => w.message).sort()).toEqual([
+      expect.stringMatching(/^Git delivery would refuse this version: Trait \S+, header caseType: a CloudEvents extension name is 2–20 lowercase letters/),
+      expect.stringMatching(/^Git delivery would refuse this version: Trait \S+, header region: add a description$/),
+    ]);
+    expect(unwrap(await sc.save(id)).label).toBe("1.0.0_snapshot");
+
+    const clean = await sc.event(base);
+    expect(unwrap(await previewEventPublish(clean, sc.product.id, ctx, deps)).warnings.filter((w) => w.kind === "GIT_DELIVERY")).toEqual([]);
+  });
+
   it("refuses an enforced incompatible payload below MAJOR, accepts it as MAJOR, and stores the reports", async () => {
     const sc = await scope();
     const order = await sc.entity("Order", ["id"]);

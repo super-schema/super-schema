@@ -40,12 +40,26 @@ it("overrides a package for one schema and reloads", async () => {
 });
 
 it("shows a save error", async () => {
-  h.save.mockResolvedValue({ error: "Use a dotted package name like com.acme.events" });
+  h.save.mockResolvedValue({ error: "This schema is not used by the event" });
   render(<CodegenPackagesPanel eventId="event" productId="checkout" data={data} languages={["java"]} onChanged={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Java package of OrderPlaced" }));
-  fireEvent.change(screen.getByLabelText("Java package of OrderPlaced"), { target: { value: "bad..x" } });
+  fireEvent.change(screen.getByLabelText("Java package of OrderPlaced"), { target: { value: "com.acme.x" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Use a dotted package name like com.acme.events");
+  expect(await screen.findByRole("alert")).toHaveTextContent("This schema is not used by the event");
+});
+
+it("says while typing why a package is invalid for the language and keeps Save off until it is fixed", () => {
+  render(<CodegenPackagesPanel eventId="event" productId="checkout" data={data} languages={["java"]} onChanged={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit Java package of OrderPlaced" }));
+  const field = screen.getByLabelText("Java package of OrderPlaced");
+  fireEvent.change(field, { target: { value: "bad..x" } });
+  expect(screen.getByTestId("codegen-package-error")).toHaveTextContent("Use a dotted package name like com.acme.events");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: "com.acme.orders" } });
+  expect(screen.queryByTestId("codegen-package-error")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(h.save).not.toHaveBeenCalled();
 });
 
 it("explains when no selected generator uses packages", () => {

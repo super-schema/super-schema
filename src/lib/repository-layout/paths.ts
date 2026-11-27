@@ -11,29 +11,15 @@
  * Spec: docs/superpowers/specs/2026-11-18-repository-layout-alignment-design.md
  */
 import { segment, contractVersion } from "@/lib/deployments/contracts";
+import { kebabName } from "./kebab";
+
+export { kebabName } from "./kebab";
 
 export type SchemaIdentity = { tenant: string; domain: string; product: string; schema: string };
 export type LevelKind = "tenant" | "domain" | "product";
 
 export const LOGICAL_DIR = ".superschema";
 export const GENERATED_DIR = "generated";
-
-const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-/** `ScmCaseCreated` / `Order Placed` → `scm-case-created` / `order-placed`. Throws when nothing usable is left. */
-export function kebabName(name: string): string {
-  // Accents are transliterated (É → E); any other non-ASCII character makes the name unusable rather than silently dropped.
-  const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  if (/[^\x20-\x7e]/.test(ascii)) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
-  const s = ascii
-    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  if (!s || !KEBAB.test(s) || s.length > 100) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
-  return s;
-}
 
 const seg = (value: string) => segment.parse(value);
 const join = (root: string | undefined, ...parts: string[]) => [root, ...parts].filter(Boolean).join("/");

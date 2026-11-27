@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codegenEntry } from "@/lib/codegen/catalog";
-import { commandFor, commandsFor, hasAsyncApiOperations } from "@/lib/codegen/commands";
+import { stringify as stringifyDoc } from "yaml";
+import { commandFor, commandsFor, hasAsyncApiOperations, hasJsonSchemaPayloads } from "@/lib/codegen/commands";
 
 const p = { toolkit: "/opt/codegen", input: "/tmp/w/asyncapi.yaml", out: "/tmp/w/out" };
 
@@ -42,3 +43,34 @@ describe("commandFor", () => {
     expect(cmd.args).toEqual(["/opt/codegen/modelina.mjs", "--language", "java", "--input", p.input, "--out", p.out, "--packageName", "a.b"]);
   });
 });
+
+describe("hasJsonSchemaPayloads", () => {
+  const doc = (payload: unknown) => stringifyDoc({ asyncapi: "3.1.0", components: { messages: { M: { payload } } } });
+  it("is true for a plain schema, a JSON Schema schemaFormat and a hoisted $ref; false for Avro or Protobuf only", () => {
+    expect(hasJsonSchemaPayloads(doc({ type: "object" }))).toBe(true);
+    expect(hasJsonSchemaPayloads(doc({ schemaFormat: "application/schema+json;version=2020-12", schema: { type: "object" } }))).toBe(true);
+    expect(hasJsonSchemaPayloads(doc({ $ref: "#/components/schemas/Order" }))).toBe(true);
+    expect(hasJsonSchemaPayloads(doc({ schemaFormat: "application/vnd.apache.avro+json;version=1.9.0", schema: { type: "record", name: "Order", fields: [] } }))).toBe(false);
+    expect(hasJsonSchemaPayloads(doc({ schemaFormat: "application/vnd.google.protobuf;version=3", schema: "syntax = \"proto3\";" }))).toBe(false);
+    expect(hasJsonSchemaPayloads("asyncapi: 3.1.0\n")).toBe(false);
+  });
+});
+
+describe("the code generator's Avro models step", () => {
+  it("compiles the .avsc folder into src/main/java when the contract has Avro payloads, and skips the JSON Schema step when it has none", () => {
+    const { commands, skipped } = commandsFor(codegenEntry("code")!, { modelPackage: "a.b.m" }, p, { hasOperations: false, hasJsonSchema: false, avroDir: "/tmp/w/avro" });
+    expect(commands).toHaveLength(1);
+    expect(commands[0].args).toContain("io.zenwave360.sdk.plugins.AvroSchemaGeneratorPlugin");
+    expect(commands[0].args).toEqual(expect.arrayContaining(["avroCompilerProperties.sourceDirectory=/tmp/w/avro", "targetFolder=/tmp/w/out/src/main/java", "avroCompilerProperties.stringType=String", "avroCompilerProperties.enableDecimalLogicalType=true"]));
+    expect(commands[0].args.some((a) => a.startsWith("apiFile="))).toBe(false);
+    expect(commands[0].args.some((a) => a.startsWith("modelPackage="))).toBe(false);
+    // Only missing operations are reported; an unused payload format is not.
+    expect(skipped).toEqual(["messaging code"]);
+  });
+
+  it("runs no Avro step for a JSON Schema contract", () => {
+    const { commands } = commandsFor(codegenEntry("code")!, {}, p, { hasOperations: true, hasJsonSchema: true });
+    expect(commands.map((c) => c.args[4].split(".").pop())).toEqual(["AsyncApiJsonSchema2PojoPlugin", "SpringCloudStreams3Plugin"]);
+  });
+});
+

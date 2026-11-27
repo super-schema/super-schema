@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import { buildEventInputs } from "@/lib/repository-layout";
-import { headerExtensions } from "@/lib/repository-layout/event-inputs";
+import { gitDeliveryIssues, headerExtensions } from "@/lib/repository-layout/event-inputs";
+import { suggestExtensionName } from "@/lib/repository-layout/cloudevents-extensions";
 import type { JsonObject, ResolvedEventSpec, ResolvedMessage, ResolvedTrait } from "@/lib/event-specs/types";
 
 const JSON2020 = "application/schema+json;version=2020-12";
@@ -102,5 +103,40 @@ describe("buildEventInputs", () => {
         expect(() => headerExtensions("T", headers, { tenantId: source })).toThrow(/extension name/);
       }
     });
+  });
+
+  describe("every issue at once", () => {
+    const routing: ResolvedTrait = {
+      id: "T", name: "type", kind: "MESSAGE", ownerSlug: "x",
+      spec: { headers: { type: "object", properties: { caseType: { type: "string", description: "d" }, priority: { type: "integer" } } } },
+    };
+    const twoChannels = { channels: { a: {}, b: {} } };
+    const document = { asyncapi: "3.0.0", ...twoChannels, components: { messages: { M: { name: "M", payload: { schemaFormat: AVRO, schema: avro("M") } } } } };
+    const resolved = spec([message("M", [{ format: "avro", schema: avro("M") }], { traitRefs: ["T"] })], { traits: [routing] });
+
+    it("gitDeliveryIssues lists the channel rule and every header issue of the trait", () => {
+      expect(gitDeliveryIssues(document, resolved)).toEqual([
+        "This event declares 2 channels; an event delivered to Git is one topic. Keep one channel and republish",
+        "Trait type, header caseType: a CloudEvents extension name is 2–20 lowercase letters and digits, starting with a letter",
+        'Trait type, header priority: CloudEvents extensions are strings (found "integer")',
+        "Trait type, header priority: add a description",
+      ]);
+    });
+
+    it("buildEventInputs refuses with all of them in one error", () => {
+      expect(() => buildEventInputs({ event: "e", yaml: stringify(document), resolved, entities: {} })).toThrow(/2 channels.*header caseType.*header priority: CloudEvents extensions are strings.*header priority: add a description/);
+    });
+
+    it("gitDeliveryIssues is empty for an event Git accepts", () => {
+      const fine = spec([message("M", [{ format: "avro", schema: avro("M") }])]);
+      expect(gitDeliveryIssues({ ...document, channels: undefined }, fine)).toEqual([]);
+    });
+  });
+
+  it.each([
+    ["caseType", "casetype"], ["case_type", "casetype"], ["ce_TraceState", "tracestate"], ["9lives", "x9lives"],
+    ["a-very-long-header-name-indeed", "averylongheadernamei"], ["--", null], ["x", null],
+  ])("suggests %s → %s as the extension name", (raw, expected) => {
+    expect(suggestExtensionName(raw)).toBe(expected);
   });
 });

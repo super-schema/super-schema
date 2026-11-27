@@ -6,6 +6,7 @@
 // follow the state.
 // Leaving with unsaved edits asks first (`useLeaveGuard` + `UnsavedChangesDialog`); tab and section switches never do.
 // The AsyncAPI code of the unsaved draft lives in the shell's right Detail Panel (see the "Code panel" block below).
+import { eventSpecLabel } from "@/features/events/spec-label";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, FileCode2, Loader2, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Trash2, X } from "lucide-react";
@@ -40,16 +41,13 @@ import { EventPreview } from "./EventPreview";
 import type { EventPageData } from "./load-event-page";
 import { useEventPreview } from "./use-event-preview";
 import { VersionsTab } from "./VersionsTab";
+import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
 
 const EventDeploymentWorkflowsTab = lazy(() => import("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/components/DeploymentWorkflowsTab").then((m) => ({ default: m.EventDeploymentWorkflowsTab })));
 const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
-/** "asyncapi@3.0" → "AsyncAPI 3.0"; a spec type this slice has no label for is shown as stored. */
-function specLabel(specType: string): string {
-  const match = /^asyncapi@(.+)$/.exec(specType);
-  return match ? `AsyncAPI ${match[1]}` : specType;
-}
+const specLabel = eventSpecLabel;
 
 /** Keyed by event: client navigation to another event reuses this component, and the tab / draft state of the previous one must not carry over. */
 export function EventPage({ data }: { data: EventPageData }) {
@@ -150,6 +148,10 @@ function EventPageBody({ data }: { data: EventPageData }) {
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const renameInFlight = useRef(false);
+  // The catalog's name rule while typing (the service refuses it too), and what Git delivery would refuse (advice only).
+  const typedNameProblem = editing ? catalogNameProblem(nameText) : null;
+  const shownRenameError = renameError ?? typedNameProblem;
+  const renameAdvice = editing && !shownRenameError ? eventNameGitAdvice(nameText) : null;
 
   function startRename() {
     setNameText(name);
@@ -168,6 +170,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
       return;
     }
     if (next === name) return cancelRename();
+    if (catalogNameProblem(next)) return; // shown under the field while typing
     renameInFlight.current = true;
     setRenaming(true);
     setRenameError(null);
@@ -251,8 +254,9 @@ function EventPageBody({ data }: { data: EventPageData }) {
               <div className="flex items-center gap-space-1">
                 <Input
                   id="event-name-input" data-testid="event-name-input" aria-label="Event name" value={nameText} autoComplete="off" spellCheck={false}
-                  autoFocus disabled={renaming} className="w-64"
-                  aria-invalid={renameError ? true : undefined} aria-describedby={renameError ? "event-rename-error" : undefined}
+                  autoFocus disabled={renaming} className="w-64" maxLength={CATALOG_NAME_MAX}
+                  aria-invalid={shownRenameError ? true : undefined}
+                  aria-describedby={shownRenameError ? "event-rename-error" : renameAdvice ? "event-rename-warning" : undefined}
                   onChange={(e) => setNameText(e.target.value)} onKeyDown={onNameKeyDown}
                 />
                 <Button type="button" size="icon-sm" onClick={() => { void submitRename(); }} disabled={renaming} aria-label="Save name" data-testid="event-rename-save">
@@ -276,9 +280,12 @@ function EventPageBody({ data }: { data: EventPageData }) {
             <Badge variant="secondary" data-testid="event-version-badge">{event.latestVersionLabel ? `v${event.latestVersionLabel}` : "Unpublished"}</Badge>
             {event.hasUnpublishedChanges && <Badge variant="outline" data-testid="event-draft-badge">Draft</Badge>}
           </div>
-          {renameError && (
+          {renameError ? (
             <p id="event-rename-error" data-testid="event-rename-error" role="alert" className="text-body-small text-destructive">{renameError}</p>
+          ) : typedNameProblem && (
+            <p id="event-rename-error" data-testid="event-rename-error" className="text-body-small text-destructive">{typedNameProblem}</p>
           )}
+          {renameAdvice && <p id="event-rename-warning" data-testid="event-rename-warning" className="text-caption text-warning">{renameAdvice}</p>}
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
           <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} replacementName={data.replacementEvent?.name ?? null} />

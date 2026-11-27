@@ -130,4 +130,14 @@ describe("describeDraftState / toDraftVersionState", () => {
       hasUnpublishedChanges: true,
     });
   });
+
+  it("names the newest published version with its stage: the open snapshot when there is one, else the latest release", () => {
+    // First publish: the entity's only version is its snapshot.
+    expect(toDraftVersionState({ hasUnpublishedChanges: false, latestVersion: { major: 1, minor: 0, patch: 0, stage: "SNAPSHOT" } }).latestVersionLabel).toBe("1.0.0_snapshot");
+    // Released 1.0.0, then published 1.1.0_snapshot: the header names the snapshot the draft is compared with.
+    expect(
+      toDraftVersionState({ hasUnpublishedChanges: false, latestVersion: { major: 1, minor: 0, patch: 0, stage: "RELEASED" }, openSnapshot: { major: 1, minor: 1, patch: 0 } }).latestVersionLabel
+    ).toBe("1.1.0_snapshot");
+    expect(toDraftVersionState({ hasUnpublishedChanges: true, latestVersion: { major: 1, minor: 0, patch: 0, stage: "RELEASED" }, openSnapshot: null }).latestVersionLabel).toBe("1.0.0");
+  });
 });

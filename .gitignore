@@ -79,3 +79,6 @@ next-env.d.ts
 /graft/
 
 __pycache__/
+
+# Brainstorm companion mockups
+.superpowers/

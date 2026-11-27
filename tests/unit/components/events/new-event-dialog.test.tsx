@@ -68,7 +68,7 @@ describe("NewEventDialog: content", () => {
     expect(radios[0].checked).toBe(true);
     expect(radios[0].disabled).toBe(false);
     expect(radios[0].value).toBe("asyncapi@3.0");
-    expect(group.textContent).toContain("AsyncAPI 3.0");
+    expect(group.textContent).toContain("AsyncAPI 3.1.0");
     // The radio cannot be unchecked by clicking it.
     fireEvent.click(radios[0]);
     expect(radios[0].checked).toBe(true);
@@ -158,17 +158,45 @@ describe("NewEventDialog: submit", () => {
   });
 });
 
+describe("NewEventDialog: the name rules while typing", () => {
+  it("says why the catalog refuses a name, links it to the field, and does not submit it", () => {
+    setup();
+    type(nameInput(), "order placed");
+    expect(screen.getByTestId("new-event-name-error").textContent).toBe('Use only letters, digits, ".", "_" and "-" (no spaces), up to 128 characters.');
+    expect(nameInput().getAttribute("aria-invalid")).toBe("true");
+    submit();
+    expect(h.createEventAction).not.toHaveBeenCalled();
+  });
+
+  it("warns, without blocking, when Git delivery would refuse the name", async () => {
+    h.createEventAction.mockResolvedValue({ success: true, data: { id: "e1" } });
+    setup();
+    type(nameInput(), "___");
+    expect(screen.getByTestId("new-event-name-warning").textContent).toBe("Git delivery needs at least one letter or digit in the name.");
+    expect(nameInput().getAttribute("aria-invalid")).toBeNull();
+    submit();
+    await waitFor(() => expect(h.createEventAction).toHaveBeenCalled());
+  });
+
+  it("shows nothing for a name both accept", () => {
+    setup();
+    type(nameInput(), "Order_Placed");
+    expect(screen.queryByTestId("new-event-name-error")).toBeNull();
+    expect(screen.queryByTestId("new-event-name-warning")).toBeNull();
+  });
+});
+
 describe("NewEventDialog: errors", () => {
   it("shows the service's message and its suggested fix inline and never reports a created event", async () => {
     h.createEventAction.mockResolvedValue({
-      success: false, code: "VALIDATION_ERROR", error: 'Event name "a b" is invalid',
-      suggestedFix: "Use 1–128 letters, digits, '.', '_' or '-'.",
+      success: false, code: "CONFLICT", error: 'An event named "orders" already exists in this product',
+      suggestedFix: "Choose another name.",
     });
     const { onCreated } = setup();
-    type(nameInput(), "a b");
+    type(nameInput(), "orders");
     fireEvent.click(submitButton());
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe('Event name "a b" is invalid. Use 1–128 letters, digits, \'.\', \'_\' or \'-\'.');
+    expect(alert.textContent).toBe('An event named "orders" already exists in this product. Choose another name.');
     expect(alert.getAttribute("data-testid")).toBe("new-event-error");
     expect(onCreated).not.toHaveBeenCalled();
     expect(h.invalidate).not.toHaveBeenCalled();

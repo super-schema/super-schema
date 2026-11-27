@@ -33,6 +33,7 @@ function entityRow(over: Record<string, unknown> = {}) {
     domainId: "dom-1",
     productId: "prod-1",
     metadata: { owner: "x" },
+    versions: [],
     domain: { id: "dom-1", name: "Payments", slug: "payments", policyTemplate: { completenessRequirements: {} } },
     product: { slug: "checkout", name: "Checkout" },
     fields: [
@@ -243,6 +244,11 @@ describe("loadEntityWorkspace", () => {
     const data = await loadEntityWorkspace({ slugOrId: "order", productId: "prod-1", tenantId: "tenant-1" });
 
     expect(data?.props.entity).toMatchObject({ latestVersionLabel: "2.1.0", hasUnpublishedChanges: true });
+
+    // An open snapshot newer than the latest release is the version the header names (with its stage).
+    mockEntityFindFirst.mockResolvedValueOnce(entityRow({ hasUnpublishedChanges: false, latestVersion: { major: 2, minor: 1, patch: 0, stage: "RELEASED" }, versions: [{ major: 2, minor: 2, patch: 0 }] }));
+    const snap = await loadEntityWorkspace({ slugOrId: "order", productId: "prod-1", tenantId: "tenant-1" });
+    expect(snap?.props.entity).toMatchObject({ latestVersionLabel: "2.2.0_snapshot", hasUnpublishedChanges: false });
   });
 
   describe("stale references (Task 8)", () => {

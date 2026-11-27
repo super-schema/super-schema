@@ -19,6 +19,8 @@ type EntityRow = {
   description?: string;
   status?: string;
   metadata?: unknown; // read per member by `entity.findUnique`, never by the tenant index
+  /** The entity's `hasUnpublishedChanges` flag; absent = unknown (the tenant index row carries no value). */
+  changed?: boolean;
 };
 
 /** What the last `fakeDb` was asked: the tenant index query and the per-member metadata reads. */
@@ -61,6 +63,7 @@ function fakeDb(rows: EntityRow[]) {
             productId: r.product ? `p-${r.product}` : null,
             ...(args.select.metadata ? { metadata: r.metadata ?? null } : {}),
             latestVersionId: r.latest ?? null,
+            ...(r.changed !== undefined ? { hasUnpublishedChanges: r.changed } : {}),
             domain: r.domain ? { id: `d-${r.domain}`, name: r.domain, slug: `${r.domain}-slug` } : null,
             product: r.product ? { name: r.product } : null,
           }));
@@ -76,6 +79,8 @@ function fakeDb(rows: EntityRow[]) {
         (rows.find((r) => r.id === where.entityId)?.fields ?? []).map(toField),
     },
     entityVersion: {
+      findFirst: async ({ where }: { where: { entityId: string; stage: "SNAPSHOT" | "RELEASED" } }) =>
+        versions.find((v) => v.entityId === where.entityId && v.stage === where.stage) ?? null,
       findUnique: async ({
         where,
       }: {
@@ -136,6 +141,42 @@ const version = (entityId: string, major: number, minor: number, targets: string
 const names = (r: { entities: Array<{ ref: { entity: string } }> }) => r.entities.map((e) => e.ref.entity);
 
 describe("loadReferenceClosure", () => {
+  describe("draft mode reads an unchanged referenced entity at its latest published version (KD-051)", () => {
+    const sourceOf = (r: Awaited<ReturnType<typeof loadReferenceClosure>>, entity: string) =>
+      r.success ? r.data.entities.find((e) => e.ref.entity === entity) : undefined;
+
+    it("an unchanged, released reference is read from that version, as published mode would; the root stays at its draft", async () => {
+      const db = fakeDb([
+        ent("a", { latest: "a-v1.0", changed: false, versions: [version("a", 1, 0, ["B"])] }, [["b", ref("B")]]),
+        ent("b", { latest: "b-v1.0", changed: false, versions: [version("b", 1, 0, [])] }),
+      ]);
+      const r = await loadReferenceClosure(db, "t1", "a", "draft");
+      expect(sourceOf(r, "A")).toMatchObject({ source: "draft" });
+      expect(sourceOf(r, "B")).toMatchObject({ source: "published", version: "1.0.0" });
+    });
+
+    it("a reference with unpublished changes, or whose open snapshot is newer than its release, is read from its saved rows", async () => {
+      const db = fakeDb([
+        ent("a", {}, [["b", ref("B")], ["c", ref("C")], ["d", ref("D")]]),
+        ent("b", { latest: "b-v1.0", changed: true, versions: [version("b", 1, 0, [])] }),
+        ent("c", { latest: "c-v1.0", changed: false, versions: [version("c", 1, 0, []), version("c", 1, 1, [], { stage: "SNAPSHOT" })] }),
+        // Unknown flag: read as changed.
+        ent("d", { latest: "d-v1.0", versions: [version("d", 1, 0, [])] }),
+      ]);
+      const r = await loadReferenceClosure(db, "t1", "a", "draft");
+      for (const name of ["B", "C", "D"]) expect(sourceOf(r, name), name).toMatchObject({ source: "draft" });
+    });
+
+    it("an unchanged reference that only has its first snapshot is read from that snapshot (it is its latest version)", async () => {
+      const db = fakeDb([
+        ent("a", {}, [["b", ref("B")]]),
+        ent("b", { latest: "b-v1.0", changed: false, versions: [version("b", 1, 0, [], { stage: "SNAPSHOT" })] }),
+      ]);
+      const r = await loadReferenceClosure(db, "t1", "a", "draft");
+      expect(sourceOf(r, "B")).toMatchObject({ source: "published", version: "1.0.0_snapshot" });
+    });
+  });
+
   describe("a field that is not (or no longer) a reference", () => {
     it("ignores the stale reference keys of a retyped field: the old target is not in the closure, whatever it would have been", async () => {
       const db = fakeDb([

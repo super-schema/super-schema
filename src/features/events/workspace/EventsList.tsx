@@ -3,6 +3,7 @@
 // src/features/events/workspace/EventsList.tsx
 // The product's Events tab (spec §3): ONE flat list of its events, replacing the Event Specs / Messages / Channels sections.
 // The rows come from `loadEventsList` (valid v2 documents only); the list never reads a document itself.
+import { eventSpecLabel } from "@/features/events/spec-label";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,11 +15,7 @@ import type { EventListItem } from "@/features/events/event-page/load-events-lis
 import { assetHref } from "@/lib/navigation/asset-href";
 import { NewEventDialog } from "./NewEventDialog";
 
-/** "asyncapi@3.0" → "AsyncAPI 3.0"; a spec type this build has no label for is shown as stored. */
-function specLabel(specType: string): string {
-  const match = /^asyncapi@(.+)$/.exec(specType);
-  return match ? `AsyncAPI ${match[1]}` : specType;
-}
+const specLabel = eventSpecLabel;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

@@ -41,6 +41,7 @@ import type { DraftState } from "../use-event-draft";
 import { bindingCount, cardTemplate, pickValue, setFieldCount } from "./form-cards";
 import { PropertiesChooser } from "./PropertiesChooser";
 import { LockedNote, PropertiesTable } from "./PropertiesTable";
+import { extensionAdvisor } from "../extension-advice";
 
 type LocalTrait = Extract<DocTrait, { spec: JsonObject }>;
 type LibraryTrait = Extract<DocTrait, { libraryTraitId: string }>;
@@ -314,7 +315,7 @@ function LocalForm({ draft, index, trait, problems, context, entityOptions, focu
           <section aria-labelledby="trait-properties-heading" className="space-y-space-2">
             <h3 id="trait-properties-heading" className="text-body font-medium text-foreground">Properties</h3>
             <PropertiesTable
-              idPrefix="trait-props" headers={trait.spec.headers} pinned={pinned}
+              idPrefix="trait-props" headers={trait.spec.headers} pinned={pinned} advisor={extensionAdvisor(trait.spec)}
               onChange={(headers) => patch((t) => ({ ...t, spec: headers === undefined ? omit(t.spec, "headers") : { ...t.spec, headers } }))}
             />
             {headersError && <p data-testid="trait-props-error" className="text-body-small text-destructive">{headersError}</p>}

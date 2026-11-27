@@ -169,11 +169,13 @@ function identifierWarnings(dialect: DbDialect, kind: "table" | "schema" | "colu
   const remedy = `Rename the ${kind === "table" ? "entity" : kind === "schema" ? "domain" : "field"}, or quote the name in the DDL by hand.`;
   const notRunnable = "the generated DDL does not quote it, so it will not run as is";
   const warnings: string[] = [];
-  // PostgreSQL's emitter always writes `schema.table`, and a reserved word is fine after the dot (checked on PGlite:
-  // `payments.order` runs). Whether BigQuery's `dataset.order` is fine too is NOT verified, so it keeps the warning.
+  // The BigQuery and Spanner emitters backtick-quote a reserved or non-plain identifier (`order`, `1st_line`), so only PostgreSQL's
+  // unquoted names are a problem. Its emitter always writes `schema.table`, and a reserved word is fine after the dot (checked on PGlite:
+  // `payments.order` runs).
+  const quotedByEmitter = dialect === "bigquery" || dialect === "spanner";
   const qualifiedByPostgres = dialect === "postgres" && kind === "table";
-  if (!qualifiedByPostgres && isReservedWord(dialect, name)) warnings.push(`The ${kind} "${name}" is a reserved word in ${where} and ${notRunnable}. ${remedy}`);
-  if (/^[0-9]/.test(name)) warnings.push(`The ${kind} "${name}" starts with a digit, which ${where} does not allow in an unquoted name, and ${notRunnable}. ${remedy}`);
+  if (!quotedByEmitter && !qualifiedByPostgres && isReservedWord(dialect, name)) warnings.push(`The ${kind} "${name}" is a reserved word in ${where} and ${notRunnable}. ${remedy}`);
+  if (!quotedByEmitter && /^[0-9]/.test(name)) warnings.push(`The ${kind} "${name}" starts with a digit, which ${where} does not allow in an unquoted name, and ${notRunnable}. ${remedy}`);
   if (dialect === "postgres" && kind === "column" && POSTGRES_SYSTEM_COLUMNS.has(name.toLowerCase())) {
     warnings.push(`The column "${name}" has the name of a PostgreSQL system column, so the table cannot be created. Rename the field.`);
   }

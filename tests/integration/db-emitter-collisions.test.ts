@@ -49,7 +49,8 @@ async function printedColumn(target: string, name: string): Promise<string> {
   if (!run.success) throw new Error("unreachable");
   const columns = run.data.files
     .flatMap((file) => file.content.split("\n"))
-    .map((line) => /^ {2}(\S+) /.exec(line)?.[1])
+    // BigQuery and Spanner backtick-quote a name that is not a plain identifier (`1a`): the column is the name inside the quotes.
+    .map((line) => /^ {2}(\S+) /.exec(line)?.[1]?.replace(/^`(.*)`$/, "$1"))
     .filter((column): column is string => column !== undefined && column !== "PRIMARY");
   expect(columns, `${name} on ${target}: key column then the field`).toHaveLength(2);
   expect(columns[0]).toBe("pk");

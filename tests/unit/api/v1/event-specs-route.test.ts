@@ -28,6 +28,7 @@ let specName = "checkout-service";
 const SPECS = [
   { id: "s1", tenantId: "t1", productId: "p1", domainId: "d1", latestVersion: { major: 2, minor: 0, patch: 0 } },
   { id: "s-draft-only", tenantId: "t1", productId: "p1", domainId: "d1", latestVersion: null },
+  { id: "s-snapshot-only", tenantId: "t1", productId: "p1", domainId: "d1", latestVersion: { major: 1, minor: 0, patch: 0, stage: "SNAPSHOT" } },
   { id: "s-sibling", tenantId: "t1", productId: "p2", domainId: "d2", latestVersion: { major: 1, minor: 0, patch: 0 } },
   { id: "s-foreign", tenantId: "t2", productId: "p9", domainId: "d9", latestVersion: { major: 1, minor: 0, patch: 0 } },
 ];
@@ -76,13 +77,20 @@ describe("GET /api/v1/event-specs/:id", () => {
     expect(h.emitEventDraft).not.toHaveBeenCalled();
   });
 
+  it("an event with no release yet serves its open snapshot as the latest version", async () => {
+    const res = await call("", "s-snapshot-only");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-event-spec-version")).toBe("1.0.0_snapshot");
+    expect(h.emitEventStoredVersion).toHaveBeenCalledWith("s-snapshot-only", "p1", "1.0.0_snapshot", CTX);
+  });
+
   it("serves a requested version as JSON and the draft on version=draft", async () => {
     const res = await call("?version=1.0&format=json");
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(res.headers.get("content-disposition")).toBe('inline; filename="checkout-service-1.0.asyncapi.json"');
-    expect(res.headers.get("x-event-spec-version")).toBe("1.0");
+    expect(res.headers.get("content-disposition")).toBe('inline; filename="checkout-service-1.0.0.asyncapi.json"');
+    expect(res.headers.get("x-event-spec-version")).toBe("1.0.0");
     expect(await res.text()).toBe('{"asyncapi":"3.0.0"}\n');
-    expect(h.emitEventStoredVersion).toHaveBeenCalledWith("s1", "p1", "1.0", CTX);
+    expect(h.emitEventStoredVersion).toHaveBeenCalledWith("s1", "p1", "1.0.0", CTX);
 
     const draft = await call("?version=draft");
     expect(draft.status).toBe(200);
@@ -160,11 +168,18 @@ describe("GET /api/v1/event-specs/:id", () => {
 });
 
 describe("version and format parameters", () => {
-  it.each(["latest", "1", "1.", ".1", "1.0.0", "v1.0", "-1.0", "1.0 ", "1.x", "Draft", "DRAFT"])("rejects version=%j with 400", async (version) => {
+  it.each(["latest", "1", "1.", ".1", "1.0.0.0", "1.0.0-snapshot", "1.0_SNAPSHOT", "v1.0", "-1.0", "1.0 ", "1.x", "Draft", "DRAFT"])("rejects version=%j with 400", async (version) => {
     const res = await call(`?version=${encodeURIComponent(version)}`);
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe("VALIDATION_ERROR");
     expect(emitters()).toBe(0);
+  });
+
+  it.each([["1.1.0_snapshot", "1.1.0_snapshot"], ["2.0.0", "2.0.0"], ["2.1", "2.1.0"]])("serves version=%s as the stored version %s", async (param, label) => {
+    const res = await call(`?version=${param}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-event-spec-version")).toBe(label);
+    expect(h.emitEventStoredVersion).toHaveBeenLastCalledWith("s1", "p1", label, CTX);
   });
 
   it.each(["xml", "YAML", "yml", "json,yaml"])("rejects format=%j with 400", async (format) => {
@@ -196,7 +211,7 @@ describe("version and format parameters", () => {
 
   it("normalises leading zeros in the label and treats unrepresentable versions as unknown (404, no service call)", async () => {
     expect((await call("?version=01.00")).status).toBe(200);
-    expect(h.emitEventStoredVersion).toHaveBeenLastCalledWith("s1", "p1", "1.0", CTX);
+    expect(h.emitEventStoredVersion).toHaveBeenLastCalledWith("s1", "p1", "1.0.0", CTX);
 
     h.emitEventStoredVersion.mockClear();
     for (const version of ["0.1", "0.0", "99999999999.0", "1.99999999999", `1${"0".repeat(400)}.0`]) {

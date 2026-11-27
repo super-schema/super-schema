@@ -16,8 +16,11 @@ export interface EventPublishBlocker {
   pointer?: string;
 }
 
-/** A publish that goes through and should still be seen first: a deprecated pin, an advisory compatibility finding. Never blocks. */
-export type EventPublishWarningKind = "DEPRECATED_PIN" | "PAYLOAD_INCOMPATIBLE";
+/**
+ * A publish that goes through and should still be seen first: a deprecated pin, an advisory compatibility finding, a rule a Git
+ * delivery of the version would refuse (the target is picked at deployment, so it cannot block). Never blocks.
+ */
+export type EventPublishWarningKind = "DEPRECATED_PIN" | "PAYLOAD_INCOMPATIBLE" | "GIT_DELIVERY";
 
 export interface EventPublishWarning {
   kind: EventPublishWarningKind;

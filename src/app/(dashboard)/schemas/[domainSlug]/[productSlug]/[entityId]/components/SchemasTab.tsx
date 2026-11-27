@@ -26,7 +26,8 @@ import { getSchemaVersionsAction, publishSchemaAction, saveSchemaFieldTypeOverri
 import type { SchemaVersionsMap, FieldTypeMapping } from "@/types/schema-version";
 import { SchemaVersionOutput } from "./SchemaVersionOutput";
 import { useGenerateWithInputs } from "./useGenerateWithInputs";
-import { publishRefusalToast } from "./publish-refusal";
+import { publishRefusalToast, REGENERATE_AND_PUBLISH_LABEL } from "./publish-refusal";
+import { draftReferencedEntities } from "@/lib/entity-versioning/schema-version-publishability";
 import { generationWarningToast, stagedWarningToast } from "./generate-warnings";
 import { StagedEmitDialog } from "@/features/emission/StagedEmitDialog/StagedEmitDialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -738,19 +739,25 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                           })}
                         </TabsList>
                       </div>
-                      {displayVersion.status === "draft" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="ml-auto shrink-0 gap-1.5"
-                          disabled={isPublishing}
-                          data-testid="schema-publish"
-                          onClick={() => handlePublish(selected.key, displayVersion.version)}
-                        >
-                          {isPublishing ? <Loader2 className="animate-spin" /> : <Send />}
-                          Publish schema
-                        </Button>
-                      )}
+                      {displayVersion.status === "draft" && (() => {
+                        // A version that used the saved draft of an entity it references cannot be published as it is: its button
+                        // regenerates it from the published versions and publishes that, instead of offering a refusal first (KD-051).
+                        const usedDrafts = draftReferencedEntities(displayVersion.resolution, entityId).length > 0;
+                        return (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto shrink-0 gap-1.5"
+                            disabled={isPublishing}
+                            data-testid="schema-publish"
+                            title={usedDrafts ? "This version used the saved draft of an entity it references: regenerate it from the published versions and publish that" : undefined}
+                            onClick={() => (usedDrafts ? handleRegenerateAndPublish(selected.key, displayVersion.version) : handlePublish(selected.key, displayVersion.version))}
+                          >
+                            {isPublishing ? <Loader2 className="animate-spin" /> : <Send />}
+                            {usedDrafts ? REGENERATE_AND_PUBLISH_LABEL : "Publish schema"}
+                          </Button>
+                        );
+                      })()}
                       <Button
                         size="sm"
                         className="ml-auto shrink-0 gap-1.5"

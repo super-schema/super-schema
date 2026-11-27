@@ -28,8 +28,8 @@ export function highlightSQL(line: string): React.ReactNode {
   }
 
   const tokens: React.ReactNode[] = [];
-  // Tokenize: words, strings, numbers, punctuation
-  const regex = /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b|[^\s\w]+|\s+)/g;
+  // Tokenize: words, strings, numbers, punctuation; `\w+` last catches what the others miss (`10e3`, `2nd`), so no character is dropped
+  const regex = /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b|[^\s\w]+|\s+|\w+)/g;
   let match: RegExpExecArray | null;
   let key = 0;
 
@@ -203,7 +203,8 @@ const CODE_TYPES = new Set([
 
 export function highlightCode(line: string): React.ReactNode {
   const tokens: React.ReactNode[] = [];
-  const regex = /(\/\/.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|@\w+|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b|\s+|[^\s\w]+)/g;
+  // `\w+` last catches what the others miss (`805808944710992846L`, `0x1F`, `12abc`), so no character is dropped from the backdrop
+  const regex = /(\/\/.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|@\w+|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b|\s+|[^\s\w]+|\w+)/g;
   let match: RegExpExecArray | null;
   let key = 0;
   while ((match = regex.exec(line)) !== null) {

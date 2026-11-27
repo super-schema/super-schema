@@ -284,6 +284,25 @@ function isRecommendedEntityModel(
   return fieldReferenceCount > 0 && referencedByModelNames.length === 0;
 }
 
+/**
+ * Every model a recommended entity references (directly or through another) is recommended too. An entity's field can only refer to an
+ * ENTITY (a domain model takes no part in generation), so leaving `Address` a model next to the `Customer` entity that uses it would leave
+ * `Customer.shippingAddress` pointing at nothing of this import: it would resolve to whatever entity of that name the tenant has.
+ */
+function recommendReferencedModels(models: TypeSpecImportModel[]): void {
+  const byName = new Map(models.map((model) => [model.name, model]));
+  const pending = models.filter((model) => model.recommendedAsEntity);
+  while (pending.length > 0) {
+    for (const name of pending.pop()!.referencedModelNames) {
+      const target = byName.get(name);
+      if (target && !target.recommendedAsEntity) {
+        target.recommendedAsEntity = true;
+        pending.push(target);
+      }
+    }
+  }
+}
+
 function mapOperation(op: ParsedTypeSpecOperation): TypeSpecImportService["operations"][number] {
   return {
     name: op.name,
@@ -466,6 +485,7 @@ export function mapDocumentToImportResult(
       ),
     };
   });
+  recommendReferencedModels(models);
 
   for (const imp of doc.imports) {
     warnings.push(`Import "${imp}" noted — external imports are not resolved.`);

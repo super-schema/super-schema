@@ -14,6 +14,7 @@ vi.mock(
     getSchemaVersionsAction: vi.fn(),
     generateSchemaAction: vi.fn(),
     saveSchemaFieldTypeOverrideAction: vi.fn(),
+    publishSchemaAction: vi.fn(),
   })
 );
 
@@ -44,6 +45,7 @@ const {
   getSchemaVersionsAction: getSchemaVersionsActionMock,
   generateSchemaAction: generateSchemaActionMock,
   saveSchemaFieldTypeOverrideAction: saveOverrideActionMock,
+  publishSchemaAction: publishSchemaActionMock,
 } = await import(
   "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/actions"
 );
@@ -104,6 +106,33 @@ describe("SchemasTab UI", () => {
       expect(screen.getByText("Generated Schema")).toBeDefined();
       expect(screen.getByText("Manual Override")).toBeDefined();
     });
+  });
+
+  it("a draft version that used the saved draft of a referenced entity offers 'Regenerate from published and publish' as its publish button (KD-051)", async () => {
+    const ref = (entity: string, entityId: string) => ({ domain: "Test Lab", product: "Orders", entity, entityId });
+    const resolution = (addressSource: "draft" | "published") => ({
+      mode: "draft", preview: true,
+      entities: [{ ref: ref("Customer", "entity-1"), source: "draft" }, { ref: ref("Address", "addr"), source: addressSource, ...(addressSource === "published" ? { version: "1.0.0" } : {}) }],
+    });
+    (getSchemaVersionsActionMock as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: true,
+      schemaVersions: { bigquery: [{ version: 2, status: "draft", output: "x", generatedAt: "2026-04-07T10:00:00.000Z", entityVersion: 1, resolution: resolution("draft") }] },
+    });
+    (publishSchemaActionMock as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
+    render(<SchemasTab {...baseProps} />);
+    const button = await screen.findByTestId("schema-publish");
+    expect(button.textContent).toContain("Regenerate from published and publish");
+    fireEvent.click(button);
+    await waitFor(() => expect(publishSchemaActionMock).toHaveBeenCalledWith("entity-1", "bigquery", 2, { regenerateFromPublished: true }));
+    cleanup();
+
+    // Every reference read at its published version (unchanged since): a plain publish.
+    (getSchemaVersionsActionMock as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: true,
+      schemaVersions: { bigquery: [{ version: 2, status: "draft", output: "x", generatedAt: "2026-04-07T10:00:00.000Z", entityVersion: 1, resolution: resolution("published") }] },
+    });
+    render(<SchemasTab {...baseProps} />);
+    expect((await screen.findByTestId("schema-publish")).textContent).toContain("Publish schema");
   });
 
   it("orders version tabs draft first, then newest published versions, while keeping the sidebar on the latest publication", async () => {

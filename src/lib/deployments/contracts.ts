@@ -196,6 +196,8 @@ export interface DeploymentWorkspace {
   connections: ConnectionView[]; workflows: WorkflowView[]; runs: RunView[];
   /** `payloadLabels` (events): the payload format each version was published with, by version ("Avro", "JSON Schema draft-07"). */
   formats: { key: string; versions: number[]; sourceVersions?: Record<string, number>; versionLabels?: Record<string, string>; payloadLabels?: Record<string, string> }[]; canConfigure: boolean; canRun: boolean;
+  /** Entities only: the label of each entity version ("1.0.0", "1.1.0_snapshot") by its sequence, the number `sourceVersions` holds. */
+  entityVersionLabels?: Record<string, string>;
   environments: string[];
   environmentDetails?: EnvironmentDetails;
   targetMethods: TargetMethodMappings;

@@ -6,6 +6,7 @@ import type { JsonObject } from "@/lib/event-specs/types";
 import { BUNDLED_TRAITS } from "@/lib/events/bundled-traits";
 import { PropertiesTable } from "@/features/events/builder/sections/PropertiesTable";
 import { BUILT_IN_NOTE, LIBRARY_NOTE } from "@/features/events/builder/labels";
+import { EXTENSION_ADVICE_NOTE, extensionAdvisor } from "@/features/events/builder/extension-advice";
 
 afterEach(cleanup);
 
@@ -345,5 +346,50 @@ describe("PropertiesTable: accessibility", () => {
     expect(Array.from(document.querySelectorAll("input, select, button")).every((e) => (e as HTMLInputElement).disabled)).toBe(true);
     rerender(<PropertiesTable idPrefix="d" headers={{ type: "object", properties: { a: {} } }} onChange={() => undefined} />);
     expect((screen.getByTestId("d-name-0") as HTMLInputElement).disabled).toBe(false);
+  });
+});
+
+describe("PropertiesTable: CloudEvents extension advice", () => {
+  function renderAdvised(initial: JsonObject, sources: JsonObject = {}) {
+    const probe: { headers: unknown } = { headers: initial };
+    function Host() {
+      const [headers, setHeaders] = useState<unknown>(initial);
+      const spec = { headers, "x-header-sources": sources } as JsonObject;
+      return <PropertiesTable idPrefix="t" headers={headers} advisor={extensionAdvisor(spec)} onChange={(next) => { probe.headers = next; setHeaders(next); }} />;
+    }
+    render(<Host />);
+    return probe;
+  }
+  const headers = (properties: JsonObject) => ({ type: "object", properties }) as JsonObject;
+
+  it("says under each field what Git delivery would refuse, with the note under the table", () => {
+    renderAdvised(headers({ caseType: { type: "integer" } }));
+    expect(id("t-advice-name-0").textContent).toBe("Use 2–20 lowercase letters and digits, starting with a letter.Use casetype");
+    expect(id("t-advice-type-0").textContent).toBe("Use Text, Date-time or Link: CloudEvents extensions are strings.");
+    expect(id("t-advice-description-0").textContent).toBe("Add a description: Git delivery needs one.");
+    expect(id("t-advice-note").textContent).toBe(EXTENSION_ADVICE_NOTE);
+    expect(input("t-name-0").getAttribute("aria-describedby")).toBe("t-advice-name-0");
+    expect(select("t-type-0").getAttribute("aria-describedby")).toBe("t-advice-type-0");
+  });
+
+  it("renames in one click and clears the advice as the fields are corrected", () => {
+    const probe = renderAdvised(headers({ caseType: { type: "integer" } }));
+    fireEvent.click(id("t-advice-name-0-fix"));
+    expect(input("t-name-0").value).toBe("casetype");
+    expect(Object.keys((probe.headers as { properties: JsonObject }).properties)).toEqual(["casetype"]);
+    type(select("t-type-0"), "date-time");
+    type(input("t-description-0"), "The case type");
+    expect(missing("t-advice-name-0")).toBe(true);
+    expect(missing("t-advice-type-0")).toBe(true);
+    expect(missing("t-advice-description-0")).toBe(true);
+    expect(missing("t-advice-note")).toBe(true);
+  });
+
+  it("gives no advice for core attributes, payload or supplier properties, or rows that cannot be saved yet", () => {
+    renderAdvised(headers({ id: { type: "string" }, tenantId: { type: "string" }, region: { type: "string" } }), {
+      tenantId: { kind: "payload", pointer: "/tenantId" }, region: { kind: "supplier", name: "regionSupplier" },
+    });
+    fireEvent.click(id("t-add"));
+    expect(screen.queryAllByTestId(/^t-advice-/)).toEqual([]);
   });
 });

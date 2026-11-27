@@ -7,6 +7,11 @@ import type { PackageLanguage } from "./packages";
  * `scripts/install-codegen-toolkit.sh` (ZenWave); `version` mirrors them for display and the codegen manifest.
  */
 export type CodegenEngine = "asyncapi-template" | "zenwave" | "modelina";
+/**
+ * What a ZenWave step needs from the contract: operations (messaging code), JSON Schema payloads (jsonschema2pojo) or Avro payloads (the
+ * Avro compiler). A step whose need the contract does not meet is skipped.
+ */
+export type CodegenStepRequirement = "operations" | "json-schema" | "avro";
 export type CodegenCategory = "code" | "models" | "docs";
 export type CodegenOptionField = {
   key: string;
@@ -35,7 +40,7 @@ export interface CodegenEntry {
    * ZenWave only: plugins run one after another into the same output folder, each given only its listed option keys. The
    * code generator uses this to ship payload models and the messaging code that imports them as one generator.
    */
-  steps?: { artifact: string; options: string[]; label: string; requires?: "operations" }[];
+  steps?: { artifact: string; options: string[]; label: string; requires?: CodegenStepRequirement }[];
   version: string;
   fields: CodegenOptionField[];
   options: z.ZodType<Record<string, string | boolean>>;
@@ -76,6 +81,8 @@ const MODELINA_VERSION = "5.10.1";
 const ZENWAVE_VERSION = "2.8.1";
 const SCS_PLUGIN = "io.zenwave360.sdk.plugins.SpringCloudStreams3Plugin";
 const POJO_PLUGIN = "io.zenwave360.sdk.plugins.AsyncApiJsonSchema2PojoPlugin";
+/** The official Avro SpecificCompiler, fed one `.avsc` per named type (`avro-files.ts`). */
+export const AVRO_PLUGIN = "io.zenwave360.sdk.plugins.AvroSchemaGeneratorPlugin";
 const POJO_OPTIONS = ["includeToString", "includeHashcodeAndEquals", "useJakartaValidation", "useLongIntegers", "dateTimeType"].map((k) => `jsonschema2pojo.${k}`);
 export const CODE_GENERATOR_ID = "code";
 /** Ids of generators merged into the code generator; stored settings, workflows and plans that name them read as it. */
@@ -92,13 +99,15 @@ const DEFINITIONS: Def[] = [
   template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
   template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
   template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
-  // The code generator: payload model classes (each shared entity in its owner's package) plus the Spring Cloud Stream
+  // The code generator: payload model classes (JSON Schema: each shared entity in its owner's package; Avro: in its Avro namespace) plus the Spring Cloud Stream
   // producers and consumers that import them, from one selection. Built on the ZenWave SDK, which stays an implementation detail.
   {
     id: CODE_GENERATOR_ID, label: "Code generator", language: "Java", category: "code", engine: "zenwave",
     artifact: SCS_PLUGIN, version: ZENWAVE_VERSION,
     steps: [
-      { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS] },
+      { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS], requires: "json-schema" },
+      // Avro payloads: classes in each record's Avro namespace (a SpecificRecord keeps its schema's full name).
+      { artifact: AVRO_PLUGIN, label: "Avro payload models", options: [], requires: "avro" },
       // Producers and consumers come from the contract's operations; a contract without any gets the models only.
       { artifact: SCS_PLUGIN, label: "messaging code", options: ["role", "style", "apiPackage", "modelPackage"], requires: "operations" },
     ],

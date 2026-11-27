@@ -9,7 +9,7 @@ import { MARK_DRAFT_CHANGED_SQL } from "@/lib/entity-versioning/draft-state";
 import type { CreateFieldInput } from "@/app/(dashboard)/schemas/[domainSlug]/actions";
 import { redactCredentials } from "@/lib/audit-redaction";
 import { readDanglingMarker } from "@/lib/field-dangling";
-import { withoutReferenceKeys, writeFieldReference, type EntityRef } from "@/lib/references/entity-reference";
+import { readFieldReference, withoutReferenceKeys, writeFieldReference, type EntityRef } from "@/lib/references/entity-reference";
 import { sameAssetName } from "@/lib/importers/asset-name-match";
 import { applyScalarToField, type ScalarFacts } from "@/lib/importers/scalar-asset";
 import { readValueDescriptions } from "@/lib/importers/enum-value-descriptions";
@@ -446,3 +446,45 @@ export async function cascadeEnumToFields(
   for (const entityId of touched) touchedEntities?.add(entityId);
   return updated;
 }
+
+/**
+ * After a batch of imported entities is created: each of their reference fields that names its target by NAME only (a TypeSpec, Avro or
+ * OpenAPI import writes `referencedEntityName` and nothing else) is linked, by id and qualified name, to the entity that name means here: one
+ * created in the same batch first (`batch`, by the name the import gave it), else one of the import's product, else the only one of that
+ * name in the domain. A name nothing here answers to is left as it is (it then resolves like any bare name, and an ambiguity is shown).
+ * Without this, `Customer.shippingAddress: Address` resolved to whichever `Address` the tenant had, possibly another domain's.
+ * Returns how many fields were linked.
+ */
+export async function linkBatchReferences(
+  tx: Prisma.TransactionClient,
+  args: { productId: string; created: ReadonlyArray<{ id: string }>; batch: ReadonlyMap<string, { id: string; productId: string }>; actor: AuditActor },
+): Promise<number> {
+  if (args.created.length === 0) return 0;
+  const rows = await tx.field.findMany({ where: { entityId: { in: args.created.map((e) => e.id) } }, select: { id: true, name: true, type: true, entityId: true, decorators: true } });
+  const bare = rows.flatMap((row) => {
+    const ref = readFieldReference(row.decorators);
+    return ref && "legacyName" in ref && !ref.entityId ? [{ row, name: ref.legacyName }] : [];
+  });
+  if (bare.length === 0) return 0;
+  const place = await placeOf(tx, args.productId);
+  if (!place?.domainId) return 0;
+  const domain = await domainEntities(tx, place.domainId);
+  const places = new Map<string, Pick<EntityRef, "domain" | "product"> | undefined>([[args.productId, place]]);
+  let linked = 0;
+  for (const { row, name } of bare) {
+    const own = args.batch.get(name);
+    const found = own ? { id: own.id, productId: own.productId } : pickByName(domain, name, args.productId);
+    if (!found?.productId) continue;
+    const entity = domain.find((e) => e.id === found.id);
+    if (!entity) continue;
+    if (!places.has(found.productId)) places.set(found.productId, await placeOfProduct(tx, found.productId));
+    const targetPlace = places.get(found.productId);
+    if (!targetPlace) continue;
+    const decorators = writeFieldReference(row.decorators as Record<string, unknown>, { domain: targetPlace.domain, product: targetPlace.product, entity: entity.name, entityId: entity.id }) as Prisma.InputJsonObject;
+    await tx.field.update({ where: { id: row.id }, data: { decorators } });
+    await auditInTransaction(tx, args.actor, { action: "UPDATE", entityType: "Field", entityId: row.id, beforeState: row, afterState: { ...row, decorators } });
+    linked += 1;
+  }
+  return linked;
+}
+

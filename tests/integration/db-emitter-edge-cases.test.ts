@@ -68,23 +68,31 @@ describe.each(TARGETS)("%s: field and entity names", (target) => {
 
     expect(result.errors).toEqual([]);
     expect(result.validationStatus).not.toBe("INVALID");
-    for (const name of names) expect(result.output, `no column ${name}`).toMatch(new RegExp(`^\\s+${name} `, "m"));
+    // BigQuery and Spanner backtick-quote the ones GoogleSQL reserves (`is`, `true`).
+    for (const name of names) expect(result.output, `no column ${name}`).toMatch(new RegExp(`^\\s+(${name}|\`${name}\`) `, "m"));
   }, 60_000);
 
-  it("a digit-leading entity and domain compile; the digit-leading table gets a warning, because the DDL cannot run unquoted", async () => {
+  it("a digit-leading entity and domain compile; PostgreSQL warns about the table (unquoted), BigQuery and Spanner quote it", async () => {
     const result = await emitOfficialTypeSpecTargetFromData(entity({ name: "2024 Orders", domain: { id: "d1", name: "2024 sales", slug: "2024-sales" } }), [KEY], target);
 
     expect(result.errors).toEqual([]);
-    expect(result.validationStatus).toBe("WARNING");
     expect(result.output).toContain("CREATE TABLE");
-    expect(result.warnings.some((w) => w.startsWith('The table "2024orders" starts with a digit'))).toBe(true);
+    const warned = result.warnings.some((w) => w.startsWith('The table "2024orders" starts with a digit'));
+    if (target === "postgresql") {
+      expect(result.validationStatus).toBe("WARNING");
+      expect(warned).toBe(true);
+    } else {
+      expect(warned).toBe(false);
+      expect(result.output).toContain("`2024orders`");
+    }
   }, 60_000);
 
-  it("a digit-leading field compiles and warns", async () => {
+  it("a digit-leading field compiles; PostgreSQL warns, BigQuery and Spanner quote the column", async () => {
     const result = await emitOfficialTypeSpecTargetFromData(entity(), [KEY, field("2024 total")], target);
 
     expect(result.errors).toEqual([]);
-    expect(result.warnings.some((w) => w.startsWith('The column "2024_total" starts with a digit'))).toBe(true);
+    expect(result.warnings.some((w) => w.startsWith('The column "2024_total" starts with a digit'))).toBe(target === "postgresql");
+    if (target !== "postgresql") expect(result.output).toMatch(/^\s+`2024_total` /m);
   }, 60_000);
 
   it("a domain with no Latin letter or digit is INVALID and names the domain (not a cryptic ambiguous-symbol)", async () => {
@@ -161,13 +169,19 @@ describe.each(TARGETS)("%s: every logical type", (target) => {
 describe.each(TARGETS)("%s: SQL reserved words", (target) => {
   const dialect = { spanner: "Cloud Spanner", postgresql: "PostgreSQL", bigquery: "BigQuery" }[target];
 
-  it("a reserved column name is WARNING (the DDL is still produced) with the message naming the dialect, the column and the remedy", async () => {
+  it("a reserved column name: PostgreSQL warns (naming the dialect, the column and the remedy); BigQuery and Spanner quote it and stay VALID", async () => {
     const result = await emitOfficialTypeSpecTargetFromData(entity(), [KEY, field("order")], target);
 
     expect(result.errors).toEqual([]);
-    expect(result.validationStatus).toBe("WARNING");
-    expect(result.warnings).toEqual([`The column "order" is a reserved word in ${dialect} and the generated DDL does not quote it, so it will not run as is. Rename the field, or quote the name in the DDL by hand.`]);
-    expect(result.output).toMatch(/^\s+order /m);
+    if (target === "postgresql") {
+      expect(result.validationStatus).toBe("WARNING");
+      expect(result.warnings).toEqual([`The column "order" is a reserved word in ${dialect} and the generated DDL does not quote it, so it will not run as is. Rename the field, or quote the name in the DDL by hand.`]);
+      expect(result.output).toMatch(/^\s+order /m);
+    } else {
+      expect(result.validationStatus).toBe("VALID");
+      expect(result.warnings).toEqual([]);
+      expect(result.output).toMatch(/^\s+`order` /m);
+    }
   }, 60_000);
 
   it("order_id is VALID with no warning", async () => {
@@ -177,16 +191,13 @@ describe.each(TARGETS)("%s: SQL reserved words", (target) => {
     expect(result.warnings).toEqual([]);
   }, 60_000);
 
-  it("a reserved entity name warns about the table, except on PostgreSQL where the table is always written schema.table", async () => {
+  it("a reserved entity name is VALID everywhere: PostgreSQL writes schema.table, BigQuery and Spanner quote the table", async () => {
     const result = await emitOfficialTypeSpecTargetFromData(entity({ name: "Order" }), [KEY], target);
 
-    if (target === "postgresql") {
-      expect(result.validationStatus).toBe("VALID");
-      expect(result.warnings).toEqual([]);
-      return;
-    }
-    expect(result.validationStatus).toBe("WARNING");
-    expect(result.warnings).toEqual([`The table "order" is a reserved word in ${dialect} and the generated DDL does not quote it, so it will not run as is. Rename the entity, or quote the name in the DDL by hand.`]);
+    expect(result.validationStatus).toBe("VALID");
+    expect(result.warnings).toEqual([]);
+    if (target === "bigquery") expect(result.output).toContain("CREATE TABLE payments.`order` (");
+    if (target === "spanner") expect(result.output).toContain("CREATE TABLE `order` (");
   }, 60_000);
 });
 

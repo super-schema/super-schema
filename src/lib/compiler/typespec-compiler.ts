@@ -372,7 +372,23 @@ function readDecorators(type: Type): ParsedTypeSpecDecorators {
         break;
     }
   }
+  // A `/** … */` doc comment documents the type just like `@doc`, which wins when both are written (TypeSpec's own rule).
+  if (d.doc === undefined) {
+    const comment = readDocComment(type);
+    if (comment) d.doc = comment;
+  }
   return d;
+}
+
+/** The text of a type's `/** … *\/` doc comment(s), from the AST (the compiler parses them into `node.docs`); undefined when there is none. */
+function readDocComment(type: Type): string | undefined {
+  const docs = (type as { node?: { docs?: ReadonlyArray<{ content?: ReadonlyArray<{ text?: unknown }> }> } }).node?.docs;
+  if (!docs?.length) return undefined;
+  const text = docs
+    .map((doc) => (doc.content ?? []).map((part) => (typeof part.text === "string" ? part.text : "")).join(""))
+    .join("\n")
+    .trim();
+  return text || undefined;
 }
 
 /**

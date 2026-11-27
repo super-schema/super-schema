@@ -183,6 +183,49 @@ describe("TraitEditor: a message set", () => {
   });
 });
 
+describe("TraitEditor: the rules while typing", () => {
+  it("says why the catalog refuses a name and keeps Save off until it is fixed", () => {
+    render(<TraitEditor {...base} trait={messageTrait} />);
+    change(input("trait-editor-name"), "Audit headers");
+    expect(id("trait-editor-name-error").textContent).toBe('Use only letters, digits, ".", "_" and "-" (no spaces), up to 128 characters.');
+    expect(input("trait-editor-name").getAttribute("aria-invalid")).toBe("true");
+    expect((id("trait-save") as HTMLButtonElement).disabled).toBe(true);
+    change(input("trait-editor-name"), "");
+    expect(id("trait-editor-name-error").textContent).toBe("A name is required.");
+    change(input("trait-editor-name"), "audit-headers");
+    expect(missing("trait-editor-name-error")).toBe(true);
+    expect((id("trait-save") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the AsyncAPI rules on the fields of the set, as the event builder does", () => {
+    render(<TraitEditor {...base} trait={{ ...messageTrait, spec: { externalDocs: { url: "not a url" } } as unknown as Record<string, never> }} />);
+    openMore();
+    expect(document.body.textContent).toContain("url must be an absolute http(s) URL");
+  });
+});
+
+describe("TraitEditor: Git delivery advice", () => {
+  const withHeaders = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ ...messageTrait, spec: { headers: { type: "object", properties }, ...extra } as unknown as Record<string, never> });
+
+  it("advises under each field Git delivery would refuse, and still saves", async () => {
+    render(<TraitEditor {...base} trait={withHeaders({ caseType: { type: "string", description: "Case" }, priority: { type: "integer" } })} />);
+    expect(id("trait-editor-props-advice-name-0").textContent).toContain("Use casetype");
+    expect(id("trait-editor-props-advice-type-1").textContent).toContain("CloudEvents extensions are strings");
+    expect(id("trait-editor-props-advice-description-1")).toBeDefined();
+    save();
+    await waitFor(() => expect(h.updateTraitAction).toHaveBeenCalled());
+  });
+
+  it("gives no advice for a valid extension or a header filled from the payload", () => {
+    render(<TraitEditor {...base} trait={withHeaders(
+      { casetype: { type: "string", description: "Case" }, tenantId: { type: "string" } },
+      { "x-header-sources": { tenantId: { kind: "payload", pointer: "/tenantId" } } },
+    )} />);
+    expect(screen.queryAllByTestId(/^trait-editor-props-advice-/)).toEqual([]);
+  });
+});
+
 describe("TraitEditor: an operation set", () => {
   it("has no Properties table, shows title, summary and description up front and never sends headers", async () => {
     render(<TraitEditor {...base} trait={operationTrait} />);

@@ -14,5 +14,7 @@
     <dependency><groupId>io.zenwave360.sdk</groupId><artifactId>zenwave-sdk-cli</artifactId><version>${zenwave.version}</version></dependency>
     <dependency><groupId>io.zenwave360.sdk.plugins</groupId><artifactId>asyncapi-spring-cloud-streams3</artifactId><version>${zenwave.version}</version></dependency>
     <dependency><groupId>io.zenwave360.sdk.plugins</groupId><artifactId>asyncapi-jsonschema2pojo</artifactId><version>${zenwave.version}</version></dependency>
+    <!-- Java classes from the Avro payloads of an event (the official Avro SpecificCompiler); jsonschema2pojo covers JSON Schema payloads. -->
+    <dependency><groupId>io.zenwave360.sdk.plugins</groupId><artifactId>avro-schema-compiler</artifactId><version>${zenwave.version}</version></dependency>
   </dependencies>
 </project>

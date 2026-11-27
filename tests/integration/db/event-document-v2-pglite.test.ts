@@ -53,14 +53,14 @@ describe("event document v2 migrations on PGlite", () => {
     }
   }, 60_000);
 
-  it("event_spec_versions has a nullable JSONB resolvedSpec column", async () => {
+  it("event_spec_versions has a nullable resolvedSpec column (json since KD-049: it keeps key order)", async () => {
     const db = new PGlite();
     try {
       await applyPgliteMigrations(db);
       const cols = await db.query(
         `select data_type, is_nullable from information_schema.columns where table_name = 'event_spec_versions' and column_name = 'resolvedSpec'`
       );
-      expect(cols.rows).toEqual([{ data_type: "jsonb", is_nullable: "YES" }]);
+      expect(cols.rows).toEqual([{ data_type: "json", is_nullable: "YES" }]);
     } finally {
       await db.close();
     }

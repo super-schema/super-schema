@@ -23,7 +23,9 @@ import type { EntityWorkspaceProps } from "./entity-workspace";
 const ENTITY_INCLUDE = {
   domain: true,
   product: { select: { slug: true, name: true, domainId: true } },
-  latestVersion: { select: { major: true, minor: true, patch: true } },
+  latestVersion: { select: { major: true, minor: true, patch: true, stage: true } },
+  // The open snapshot (at most one per entity): the header names it when there is one.
+  versions: { where: { stage: "SNAPSHOT" as const }, select: { major: true, minor: true, patch: true }, take: 1 },
   fields: { orderBy: { sortOrder: "asc" as const } },
   services: {
     include: {
@@ -207,7 +209,7 @@ export async function loadEntityWorkspace(where: EntityScope): Promise<{ props: 
         // The stored generated schemas are not part of the page (the Schemas tab asks for them through `getSchemaVersionsAction`, which redacts them for
         // the reader): they would put the files of every entity of a closure, a wider role's included, into the page a reader of this entity receives (KD-046).
         metadata: omitSchemaVersions(entity.metadata) as Record<string, unknown> | null,
-        ...toDraftVersionState({ hasUnpublishedChanges: entity.hasUnpublishedChanges, latestVersion: entity.latestVersion }),
+        ...toDraftVersionState({ hasUnpublishedChanges: entity.hasUnpublishedChanges, latestVersion: entity.latestVersion, openSnapshot: entity.versions[0] ?? null }),
       },
       domainPolicy: domainPolicy as Record<string, unknown> | null,
       fields: entity.fields.map((f) => ({

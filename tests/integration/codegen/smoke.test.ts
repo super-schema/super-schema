@@ -105,3 +105,51 @@ describe.skipIf(!availability["code"]?.available)("header value sources (code ge
     expect(contract).not.toContain("$message.payload");
   }, 600_000);
 });
+
+// Avro payloads (formerly KD-048): two messages that embed the same record, no operations (models only), as an event is published.
+const avroShape = `asyncapi: 3.1.0
+info: { title: OrderPlaced, version: 1.1.0_snapshot }
+components:
+  messages:
+    OrderPlaced:
+      name: OrderPlaced
+      payload:
+        schemaFormat: application/vnd.apache.avro+json;version=1.9.0
+        schema:
+          type: record
+          name: Order
+          namespace: com.acme.orders.order
+          fields:
+            - { name: orderId, type: string }
+            - { name: total, type: { type: bytes, logicalType: decimal, precision: 12, scale: 2 } }
+            - name: customer
+              type: { type: record, name: Customer, namespace: com.acme.orders.customer, fields: [ { name: email, type: string } ] }
+            - name: lines
+              type: { type: array, items: { type: record, name: OrderLine, fields: [ { name: sku, type: string } ] } }
+    OrderLineAdded:
+      name: OrderLineAdded
+      payload:
+        schemaFormat: application/vnd.apache.avro+json;version=1.9.0
+        schema: { type: record, name: OrderLine, namespace: com.acme.orders.order, fields: [ { name: sku, type: string } ] }
+`;
+
+describe.skipIf(!availability["code"]?.available)("Avro payloads (code generator)", () => {
+  it("compiles each Avro record once, in its Avro namespace, with String and BigDecimal fields", async () => {
+    const { prepareCodegenDocument } = await import("@/lib/codegen/document");
+    const { codegenEntry } = await import("@/lib/codegen/catalog");
+    const code = codegenEntry("code")!;
+    const { yaml } = prepareCodegenDocument(avroShape, {});
+    const run = () => runner.run({ entry: code, options: code.options.parse({ modelPackage: "com.acme.orders" }), asyncapiYaml: yaml, sourceDateEpoch: 1700000000, deadline: Date.now() + 240_000 });
+    const out = await run();
+    expect(out.files.map((f) => f.path).sort()).toEqual([
+      "src/main/java/com/acme/orders/customer/Customer.java",
+      "src/main/java/com/acme/orders/order/Order.java",
+      "src/main/java/com/acme/orders/order/OrderLine.java",
+    ]);
+    const order = out.files.find((f) => f.path.endsWith("/Order.java"))!.content;
+    expect(order).toContain("private java.lang.String orderId;");
+    expect(order).toContain("private java.math.BigDecimal total;");
+    expect(order).toContain("private com.acme.orders.customer.Customer customer;");
+    expect(await run()).toEqual(out);
+  }, 600_000);
+});

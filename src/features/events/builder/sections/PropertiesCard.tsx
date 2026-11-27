@@ -37,6 +37,7 @@ import type { DraftState } from "../use-event-draft";
 import { cardTemplate, pickValue } from "./form-cards";
 import { PropertiesChooser } from "./PropertiesChooser";
 import { HeaderSourcesEditor } from "./HeaderSourcesEditor";
+import { extensionAdvisor } from "../extension-advice";
 import { LockedNote, PropertiesTable } from "./PropertiesTable";
 
 export interface PropertiesCardProps {
@@ -127,7 +128,7 @@ function LocalPanel({ draft, options, kind, trait, idPrefix, focusName, onFocuse
       />
       {kind === "MESSAGE" && (
         <PropertiesTable
-          idPrefix={idPrefix} headers={trait.spec.headers} pinned={pinned}
+          idPrefix={idPrefix} headers={trait.spec.headers} pinned={pinned} advisor={extensionAdvisor(trait.spec)}
           onChange={(headers) => patchSpec((spec) => withHeaders(spec, headers, !!trait.headers))}
         />
       )}
