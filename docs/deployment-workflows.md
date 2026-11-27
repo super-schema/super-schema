@@ -2,6 +2,30 @@
 
 Implemented 2026-11-07; shared deployment configuration and target-driven methods added 2026-11-10. This is the operating guide for the schema deployment workflow. The earlier [tab plan](plans/2026-11-07-schema-versioning-and-deployment-workflows.md) and [Git assessment](plans/2026-11-07-git-deployment-repository-profiles.md) explain the original gaps.
 
+## Publish is deploy (events, 2026-11-27)
+
+Spec: [publish is deploy](superpowers/specs/2026-11-26-publish-is-deploy-design.md). A version is **published** when producers and
+consumers can use it: when it is on the **first environment** of the default workflow. Plan 1 (this) covers events; entities and the
+pin rule follow in Plan 2.
+
+- **Default workflow.** The product's default workflow (**Product → Workflows**, "Default workflow"), else the tenant's (**Admin →
+  Workflows → Default workflow**, `/admin/workflows/default`). Its environment is the first environment. Without one the event's
+  Publish button reads **Set up deployment** and links there.
+- **Publish.** The event header's **Publish {version}** versions the saved draft (a snapshot, as before) and queues delivery to the
+  default workflow in one action. The dialog says where it goes and offers the PR title under "Delivery settings". A refused delivery
+  keeps the version; the next Publish delivers it again without a new one. A second Publish while a delivery is queued, running or
+  waiting for its PR is refused (`PUBLISH_PENDING`).
+- **When it counts.** A registry or API delivery counts when its run succeeds. A Git delivery counts when its PR **merges**: the worker
+  (`npm run deployments:worker`) checks open PRs on every pass, and the event page checks its own on load, so a merge shows even without
+  the worker. A PR closed unmerged leaves the version off the first environment. **Stop waiting** (in the button's menu) stops tracking a
+  PR that will never merge; close the PR on GitHub yourself.
+- **Where versions are.** Each confirmed delivery writes one row per subject and environment (`environment_deployments`, source
+  `RUN`). Manual records (source `MANUAL`) are for later environments only. The caret of the Publish button lists every environment of
+  the default workflow with its version.
+- **Promotion.** Deliver an existing version to later environments from **Deployments**. Delivering an event snapshot to a production
+  environment requires ticking **Release v… first**, which releases it (irreversibly) and delivers the release; the Versions tab then
+  offers no separate Release.
+
 ## Use the two tabs
 
 **Schemas** generates and inspects artifacts. Its horizontal version tabs put drafts first, then published versions newest first. The sidebar summarizes the latest published version, falling back to the latest draft. Older versions are historical; their order does not establish retirement. **Publish schema** freezes an artifact for delivery. Regenerating an existing draft updates that draft; regenerating after publication creates a new artifact version.
