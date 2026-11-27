@@ -770,3 +770,33 @@ it("opens the rightmost Workflows tab and keeps the URL in sync", async () => {
   expect(replaceState).toHaveBeenLastCalledWith(null, "", "/schemas/payments/checkout?tab=workflows");
   expect(normalizeWorkspaceTab("workflows")).toBe("workflows");
 });
+
+describe("product Configuration tab", () => {
+  const compatibility = { value: null, effective: "FULL (from the domain)" };
+
+  it("holds the product's compatibility setting, off the page header, and keeps the URL in sync", async () => {
+    nav.search = "tab=entities";
+    renderWorkspace({ productCompatibility: compatibility });
+    expect(screen.queryByTestId("product-compatibility-setting")).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs[tabs.length - 1]).toHaveTextContent("Configuration");
+    fireEvent.click(screen.getByRole("tab", { name: "Configuration" }));
+    const panel = await screen.findByRole("tabpanel");
+    expect(within(panel).getByTestId("product-compatibility-setting")).toBeInTheDocument();
+    expect(replaceState).toHaveBeenLastCalledWith(null, "", "/schemas/payments/checkout?tab=configuration");
+  });
+
+  it("opens straight from ?tab=configuration", () => {
+    nav.search = "tab=configuration";
+    renderWorkspace({ productCompatibility: compatibility });
+    expect(within(screen.getByRole("tabpanel")).getByTestId("product-compatibility-setting")).toBeInTheDocument();
+    expect(normalizeWorkspaceTab("configuration")).toBe("configuration");
+  });
+
+  it("is hidden without product settings, and its URL falls back to Entities", () => {
+    nav.search = "tab=configuration";
+    renderWorkspace();
+    expect(screen.queryByRole("tab", { name: "Configuration" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Entities" })).toHaveAttribute("aria-selected", "true");
+  });
+});

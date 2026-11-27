@@ -1,6 +1,6 @@
 "use client";
 
-// The product's own compatibility mode, on the product page under its contacts. Saving goes through `updateProductAction`, which keeps the
+// The product's own compatibility mode, in the product page's Configuration tab. Saving goes through `updateProductAction`, which keeps the
 // product's other fields as they are (the service only writes the fields it is given).
 import { CompatibilitySetting } from "@/components/custom/CompatibilitySetting";
 import type { CompatibilityMode } from "@/lib/compatibility/types";

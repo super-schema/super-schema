@@ -12,6 +12,7 @@ import {
   List,
   Trash2,
   Pencil,
+  Settings2,
 } from "lucide-react";
 import { EntityIcon, DataTypeIcon, ApiIcon, EventIcon } from "@/components/icons/feature-icons";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 
 const ProductDeploymentWorkflows = dynamic(() => import("@/components/custom/deployments/ProductDeploymentWorkflows").then((module) => module.ProductDeploymentWorkflows), { loading: () => <p role="status" className="text-sm text-muted-foreground">Loading workflows…</p> });
 
-export type DomainTab = "entities" | "data-types" | "apis" | "events" | "workflows";
+export type DomainTab = "entities" | "data-types" | "apis" | "events" | "workflows" | "configuration";
 
 /**
  * Normalize the `?tab=` query value to a workspace tab. The legacy `types`
@@ -56,7 +57,7 @@ export type DomainTab = "entities" | "data-types" | "apis" | "events" | "workflo
 export function normalizeWorkspaceTab(raw: string | null): DomainTab {
   if (raw === "types") return "data-types";
   if (raw === "traits") return "events";
-  if (raw === "data-types" || raw === "apis" || raw === "entities" || raw === "events" || raw === "workflows") return raw;
+  if (raw === "data-types" || raw === "apis" || raw === "entities" || raw === "events" || raw === "workflows" || raw === "configuration") return raw;
   return "entities";
 }
 
@@ -70,6 +71,7 @@ const domainTabs: { icon: React.ComponentType<{ className?: string }>; label: st
   { icon: ApiIcon, label: "APIs", id: "apis" },
   { icon: DataTypeIcon, label: "Data Types", id: "data-types" },
   { icon: WorkflowIcon, label: "Workflows", id: "workflows" },
+  { icon: Settings2, label: "Configuration", id: "configuration" },
 ];
 
 interface EntityData {
@@ -167,7 +169,10 @@ export function DomainWorkspace({
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const requestedTab = normalizeWorkspaceTab(tabParam);
-  const availableTab = requestedTab === "apis" && !apisEnabled ? "entities" : requestedTab;
+  // A tab whose content this workspace lacks (APIs off, no product settings) falls back to Entities.
+  const configurationEnabled = Boolean(productCompatibility);
+  const availableTab =
+    (requestedTab === "apis" && !apisEnabled) || (requestedTab === "configuration" && !configurationEnabled) ? "entities" : requestedTab;
   const [activeTab, setActiveTab] = useState<DomainTab>(availableTab);
 
   // Follow external URL changes (sidebar leaf links, back/forward).
@@ -183,7 +188,7 @@ export function DomainWorkspace({
   const [contactsOpen, setContactsOpen] = useState(false);
 
   function tabHref(tab: DomainTab) {
-    if (tab === "workflows") return assetHref({ kind: "product", domainSlug, productSlug }, { query: { tab: "workflows" } });
+    if (tab === "workflows" || tab === "configuration") return assetHref({ kind: "product", domainSlug, productSlug }, { query: { tab } });
     if (tab === "data-types") return assetHref({ kind: "dataTypes", domainSlug, productSlug });
     if (tab === "apis") return assetHref({ kind: "apis", domainSlug, productSlug });
     if (tab === "events") return assetHref({ kind: "events", domainSlug, productSlug });
@@ -398,12 +403,6 @@ export function DomainWorkspace({
         </Button>
       </div>
 
-      {productCompatibility && (
-        <div className="mb-space-4 max-w-2xl">
-          <ProductCompatibility productId={productId} value={productCompatibility.value} effective={productCompatibility.effective} />
-        </div>
-      )}
-
       {/* Domain tabs */}
       <Tabs value={activeTab} onValueChange={(value) => selectTab(value as DomainTab)} className="gap-0">
         <TabsList
@@ -412,7 +411,7 @@ export function DomainWorkspace({
           aria-label={`${productName} sections`}
           className="mb-space-6 w-full justify-start border-b border-border"
         >
-          {domainTabs.filter((tab) => tab.id !== "apis" || apisEnabled).map((tab) => (
+          {domainTabs.filter((tab) => (tab.id !== "apis" || apisEnabled) && (tab.id !== "configuration" || configurationEnabled)).map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">
               <tab.icon className="w-4 h-4" aria-hidden="true" />
               {tab.label}
@@ -423,6 +422,12 @@ export function DomainWorkspace({
       <TabsContent value="workflows" className={PANEL_CLASS}>
         <ProductDeploymentWorkflows owner={{ kind: "product", productId }} />
       </TabsContent>
+      {/* Configuration tab: product-level settings */}
+      {productCompatibility && <TabsContent value="configuration" className={PANEL_CLASS}>
+        <div className="max-w-2xl">
+          <ProductCompatibility productId={productId} value={productCompatibility.value} effective={productCompatibility.effective} />
+        </div>
+      </TabsContent>}
       {/* Data Types tab */}
       <TabsContent value="data-types" className={PANEL_CLASS}>
         <DomainTypesTab
