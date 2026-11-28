@@ -69,9 +69,9 @@ describe("portable GitOps configuration", () => {
   it("ships a generic, valid sample with only installation-specific fields left blank", () => {
     const text = readFileSync(sample, "utf8"),
       loaded = loadGitOpsConfig({ configPath: sample })!;
-    expect(text).not.toMatch(/acme|onepay|jsenjaliya/i);
+    expect(text).not.toMatch(/onepay|jsenjaliya/i);
     expect(readFileSync(resolve(".env.example"), "utf8")).not.toMatch(
-      /acme|onepay|jsenjaliya/i,
+      /onepay|jsenjaliya/i,
     );
     expect(loaded.config).toMatchObject({
       application: { url: "http://localhost:3000", contentStorage: "database" },

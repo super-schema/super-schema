@@ -97,7 +97,7 @@ describe("Accounts AsyncAPI 2.0 spec", () => {
       ["login_activity_event", "payload", "json-schema"], ["login_activity_event", "headers", "json-schema"],
       ["account-activation_event", "payload", "json-schema"], ["account_closed_event", "payload", "json-schema"],
     ]);
-    // the CloudEvents and the Acme OML schemaFormats are not unsupported placeholders: the schemas are ordinary JSON Schema objects
+    // the CloudEvents and the vendor OML schemaFormats are not unsupported placeholders: the schemas are ordinary JSON Schema objects
     expect(extracted.data.filter((p) => p.assumedFormat !== undefined).map((p) => p.messageKey)).toEqual(["account_closed_event"]);
     expect(all.some((w) => w.code === "KEY_ADJUSTED" || w.code === "UNSUPPORTED_PAYLOAD_FORMAT")).toBe(false);
   });

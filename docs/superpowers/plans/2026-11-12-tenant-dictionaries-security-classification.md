@@ -30,7 +30,7 @@ Then ship the `security-classification` pack as one dictionary entry.
 - Attribute values are stored only in the existing extension maps. No new value column.
 - Derived placeholders: `{class}`, `{level}`, `{name}`, `{type}`.
 - Scope `schema` = emitted everywhere. Scope `internal` = canonical TypeSpec + GitOps only, stripped from emitted target outputs.
-- Nothing Enterprise-specific is visible unless the tenant installs the pack. Pack categories (exact): `ConsumerPersonal`, `BusinessPersonal`, `BusinessCompany`, `EmployeePersonal`, `OrgCompany`, `Intrinsic`.
+- Nothing Acme-specific is visible unless the tenant installs the pack. Pack categories (exact): `ConsumerPersonal`, `BusinessPersonal`, `BusinessCompany`, `EmployeePersonal`, `OrgCompany`, `Intrinsic`.
 - A tenant with empty dictionaries gets byte-identical canonical source and emitted outputs compared with today.
 - Field-name case isn't normalized; aliases match case-insensitively.
 - Migrations are authored against PostgreSQL (`npm run db:migrate`), named `20261115000000_*` and later.

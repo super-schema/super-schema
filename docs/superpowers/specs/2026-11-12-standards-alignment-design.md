@@ -1,12 +1,12 @@
-# Standards alignment: Acme ABC vs. industry standards
+# Standards alignment: Enterprise ABC vs. industry standards
 
 **Status:** Proposal · **Date:** 2026-11-12
-**Source standards:** Acme Architecture Building Code (ABC) v2, `Engineering-Documentation-R/architecturebuildingcode`, `docs/abc-v2/design-standards/api-design-standards/{event,rest,api-security,common-data-types}`, `reference-guides/misc/cloud-event`, `urn`.
+**Source standards:** Enterprise Architecture Building Code (ABC) v2, `Engineering-Documentation-R/architecturebuildingcode`, `docs/abc-v2/design-standards/api-design-standards/{event,rest,api-security,common-data-types}`, `reference-guides/misc/cloud-event`, `urn`.
 
 ## 1. Principles
 
 1. **Open standards first.** Where an industry spec exists (AsyncAPI, CloudEvents, JSON Schema, W3C Trace Context, ISO, RFC), Super Schema follows it as the default.
-2. **Enterprise-specific rules are a profile, not core.** ABC rules marked *Acme Core* (PPaaS gateway, `pypl*` attributes, `x-slo`, folder layout, …) ship as an optional, switchable **standards profile**. Super Schema stays a neutral Apache project.
+2. **Enterprise-specific rules are a profile, not core.** ABC rules marked *Enterprise Core* (PPaaS gateway, `pypl*` attributes, `x-slo`, folder layout, …) ship as an optional, switchable **standards profile**. Super Schema stays a neutral Apache project.
 3. **Configurable where teams reasonably differ.** Naming case, extension key names, value vocabularies and lint severity are settings, not hardcoded rules.
 4. **No functional-noise rules.** We don't adopt rules that change formatting without changing meaning (e.g., JSON indent width).
 
@@ -95,7 +95,7 @@ Two tenant-level catalogs, managed like custom data types (`CustomScalar`, `Shar
 | Protobuf | custom options (`superschema/metadata_options.proto`) |
 | DDL, Java | Not representable. A warning lists the attributes that were skipped |
 
-### 3.5 Acme "Security Classification" pack (install on demand)
+### 3.5 Enterprise "Security Classification" pack (install on demand)
 
 A pack is a code-defined set of Metadata Attribute Dictionary entries; installing upserts them for the tenant. This pack adds one entry:
 
@@ -131,18 +131,18 @@ Without the pack, nothing Enterprise-specific appears in the UI or in emitted sc
 
 ## 4. Common data types
 
-**ABC rule:** money, address, percentage, country, currency and dates must reuse *one shared definition* (an `CommonComponentsSpecification`), not be redefined per API. For example, money is always `{currency_code: ISO-4217, value: decimal-string}`, never a float `amount`.
+**ABC rule:** money, address, percentage, country, currency and dates must reuse *one shared definition* (Enterprise `CommonComponentsSpecification`), not be redefined per API. For example, money is always `{currency_code: ISO-4217, value: decimal-string}`, never a float `amount`.
 
 **Decision:** common types are ordinary, per-tenant content. Nothing about them needs a special model.
 
 - A tenant creates a product (e.g. `common`) under any domain and authors or imports entities there (`Money`, `PostalAddress`, `CountryCode`, …). Because entities can be referenced across products and domains, they're available everywhere in the tenant.
 - No built-in library, no "common" flag, no seeding. The class number and metadata attributes (§3) apply to them like to any entity.
-- **On demand, optional:** the Standards Browser can offer a starter template ("Common types: ISO 4217 money, ISO 3166 country, RFC 3339 dates, E.164 phone, BCP 47 locale, schema.org PostalAddress") that a user imports *into a product they choose*. It creates regular entities they then own and edit. Acme can instead import `CommonComponentsSpecification` through the JSON Schema importer into its own common product.
+- **On demand, optional:** the Standards Browser can offer a starter template ("Common types: ISO 4217 money, ISO 3166 country, RFC 3339 dates, E.164 phone, BCP 47 locale, schema.org PostalAddress") that a user imports *into a product they choose*. It creates regular entities they then own and edit. Enterprise can instead import `CommonComponentsSpecification` through the JSON Schema importer into its own common product.
 - **Later / optional:** a lint hint ("`amount` is a float; the tenant has a `Money` entity") matching by entity name across the tenant. Off by default.
 
 ## 5. Rules not followed today: evaluation
 
-Verdicts: **Adopt** = core default · **Config** = core feature, off or neutral by default, the profile switches it on · **Metadata attribute (pack)** = no core feature; a Metadata Attribute Dictionary entry (§3.4), shipped in an installable pack · **Profile** = Acme profile only · **Relax** = don't implement.
+Verdicts: **Adopt** = core default · **Config** = core feature, off or neutral by default, the profile switches it on · **Metadata attribute (pack)** = no core feature; a Metadata Attribute Dictionary entry (§3.4), shipped in an installable pack · **Profile** = Enterprise profile only · **Relax** = don't implement.
 
 | # | ABC rule | Industry position | Verdict | Suggestion |
 |---|---|---|---|---|
@@ -151,19 +151,19 @@ Verdicts: **Adopt** = core default · **Config** = core feature, off or neutral 
 | 3 | Enum values `UPPER_SNAKE` | Not a standard; Avro requires `[A-Za-z_][A-Za-z0-9_]*`, Protobuf convention is `UPPER_SNAKE` | **Config** | Enum casing policy: `any` (default) / `UPPER_SNAKE` / `lower_snake` / `PascalCase`. Keep the Avro/Protobuf validity checks always on. |
 | 4 | `_date` / `_time` suffixes, plural arrays | Style only | **Relax** (lint opt-in) | Fold into the pluggable naming lint (`namingConventions` becomes structured rules); off by default. |
 | 5 | `x-visibility` (PUBLIC/PARTNER/COMPANY/INTERNAL/DOMAIN) + "never more restrictive" | No AsyncAPI/JSON Schema equivalent; audience visibility is a real need for doc portals | **Config** | Core concept "audience" on channel / operation / message / field, with a configurable vocabulary (default `public`, `partner`, `internal`). Emitted as `x-visibility: {extent}`; key name configurable. Bump rule: narrowing audience = MAJOR. Doc renderers filter by audience. |
-| 6 | `x-slo` (p95 latency, error rate) | No spec equivalent; useful operational metadata | **Metadata attribute (pack)** | A Metadata Attribute Dictionary entry `x-slo` (targets: operation; needs the operation target, added with this item). Ships in the Acme pack; any tenant can define its own. No bespoke core field. |
-| 7 | `x-serviceName` | Acme routing (topos) | **Metadata attribute (pack)** | Product ownership already covers owner/service generically. The Acme pack defines `serviceName` (channel/operation target) emitting `x-serviceName`. |
+| 6 | `x-slo` (p95 latency, error rate) | No spec equivalent; useful operational metadata | **Metadata attribute (pack)** | A Metadata Attribute Dictionary entry `x-slo` (targets: operation; needs the operation target, added with this item). Ships in the Enterprise pack; any tenant can define its own. No bespoke core field. |
+| 7 | `x-serviceName` | Enterprise routing (topos) | **Metadata attribute (pack)** | Product ownership already covers owner/service generically. The Enterprise pack defines `serviceName` (channel/operation target) emitting `x-serviceName`. |
 | 8 | `x-security` scopes + `x-securitySchemes` (appcontextauth) | AsyncAPI 3.0 has native `security` on servers/operations with `oauth2` scopes | **Adopt native, Profile for appcontextauth** | Use AsyncAPI 3.0 `security` (already modeled). The profile adds an `appcontextauth` custom scheme as an `x-` scheme. No `x-security` duplicate. |
 | 9 | `x-deprecated` on channel/operation | AsyncAPI 3.0 has `deprecated` on messages and operations only | **Adopt** | Add `deprecated` + `replacedBy` to channels/operations in the model. Emit native `deprecated` where the spec allows; elsewhere emit `x-deprecated: {see, since_version}`. Same shape as field deprecation. |
-| 10 | `x-supportedCountries` | Not standard | **Metadata attribute (pack)** | `string[]` attribute (ISO 3166 codes) emitting `x-supportedCountries`, in the Acme pack. |
+| 10 | `x-supportedCountries` | Not standard | **Metadata attribute (pack)** | `string[]` attribute (ISO 3166 codes) emitting `x-supportedCountries`, in the Enterprise pack. |
 | 11 | `x-requiredOverride`, `x-unsupportedFields` | Not standard; work around rigid shared components | **Relax** | Super Schema already handles this natively: entity versions, `@withOptionalProperties` / pick / omit projections. Import keeps these keys as extensions (already lossless). |
 | 12 | `x-pattern` (country-conditional regex files) | Not standard; JSON Schema `if/then` covers it | **Relax** | Use JSON Schema `if/then/else` or `dependentSchemas`. Import keeps `x-pattern` as an extension. |
-| 13 | `pypl*` CloudEvents extensions | CloudEvents allows vendor extensions | **Profile** | Ship a "Acme CloudEvents" library trait (`pyplcorrelationid`, `pyplsecuritycontext`, …) in the profile. Core gets a generic "custom CloudEvents extension" trait template that validates CE naming (lowercase alphanumeric, ≤ 20 chars). |
+| 13 | `pypl*` CloudEvents extensions | CloudEvents allows vendor extensions | **Profile** | Ship a "Enterprise CloudEvents" library trait (`pyplcorrelationid`, `pyplsecuritycontext`, …) in the profile. Core gets a generic "custom CloudEvents extension" trait template that validates CE naming (lowercase alphanumeric, ≤ 20 chars). |
 | 14 | `partitionkey` (CE Partitioning), `dataref` (claim check) | Official CloudEvents documented extensions | **Adopt** | Add built-in traits `cloudevents-partitioning@1.0` and `cloudevents-dataref@1.0`. Map the message key pin → `partitionkey` automatically. Also offer the CE Distributed Tracing extension next to W3C Trace Context (`traceparent` is the same value). |
-| 15 | `schemaFormat: application/cloudevents+json; version=1.0` | In AsyncAPI 3.0 `schemaFormat` describes the payload *schema* language, not the envelope; CE is expressed via headers/traits | **Relax** | Keep the correct 3.0 semantics. Expose CE mode as `x-cloudevents: {mode: structured\|binary, specversion}` plus the CE trait. Profile may emit the Acme string as `contentType` for structured mode. |
+| 15 | `schemaFormat: application/cloudevents+json; version=1.0` | In AsyncAPI 3.0 `schemaFormat` describes the payload *schema* language, not the envelope; CE is expressed via headers/traits | **Relax** | Keep the correct 3.0 semantics. Expose CE mode as `x-cloudevents: {mode: structured\|binary, specversion}` plus the CE trait. Profile may emit the Enterprise string as `contentType` for structured mode. |
 | 16 | Idempotency key = `source` + `id` | CloudEvents spec says the same (`source` + `id` unique) | **Adopt (document)** | Already stated in the trait description. Add an `x-idempotency-key` declaration (default `["source","id"]`, configurable) on messages and show it in docs. No runtime enforcement (not our layer). |
 | 17 | Repo layout `v#/{doc,sample,error_sample,schema/asyncapi.json}`, `RELEASENOTES`/`USERGUIDE` | Enterprise-specific | **Profile (GitOps layout)** | Make the GitOps export layout a template. Default stays the current layout; profile template emits the ABC layout, with release notes generated from `changeSummary` and samples from message `examples`. |
-| 18 | Error samples, error catalog, Event Gateway URI/POST/status codes | Acme gateway | **Profile** | Out of core scope. Profile can add error examples under `x-error-samples`. |
+| 18 | Error samples, error catalog, Event Gateway URI/POST/status codes | Enterprise gateway | **Profile** | Out of core scope. Profile can add error examples under `x-error-samples`. |
 | 19 | Headers/payload in separate files via `$ref` | Spec-neutral; both forms valid | **Adopt (already)** | Pinned entities already emit as separate components; multi-file GitOps export covers it. |
 
 ## 6. Mechanism: standards profiles

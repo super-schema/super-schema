@@ -15,7 +15,6 @@ export const SECURITY_DATA_CATEGORIES = [
  * Definitions are only added to a tenant when it installs this pack.
  */
 export const SECURITY_CLASSIFICATION_PACK: MetadataPack = {
-  // Keep the installation ID stable for tenants that already installed this pack.
   id: "security-classification",
   name: "Security classification",
   description: "Adds x-securityClassification: a data_class derived from the field's classification and a data_category chosen by the author.",

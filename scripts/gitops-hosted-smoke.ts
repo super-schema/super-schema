@@ -24,7 +24,7 @@ const run =
     randomUUID().slice(0, 8),
   prefix = `ss/gitops-proof/${run}`,
   root = `.superschema-gitops-proof/${run}`;
-const repository = "acme/event-schema-central",
+const repository = process.env.GITOPS_SMOKE_REPOSITORY || "acme/event-schema-central",
   url = `https://github.com/${repository}`;
 const token =
   process.env.GITOPS_TEST_TOKEN ??

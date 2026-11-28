@@ -1,4 +1,4 @@
-// Bulk "From URL" import of JSON Schema documents from an internal git host (git.example.com, fetched through the server's own `gh`
+// Bulk "From URL" import of JSON Schema documents from an internal git host (for example git.example.com, fetched through the server's own `gh`
 // credentials) into a domain and product, with the SAME importer and entity-creation code the app uses, so the result is what the
 // import dialog would persist, without clicking through it file by file.
 //

@@ -13,7 +13,7 @@ const INTENTS = [
   { value: "LOGIN_FAILURE", description: "The login failed." },
 ];
 
-describe("x-enum: the Acme enum-with-descriptions extension", () => {
+describe("x-enum: the enum-with-descriptions extension", () => {
   it("a root with only x-enum is a shared enum that keeps every description", () => {
     const r = parse({ type: "string", title: "login_intents", description: "Intents.", "x-enum": INTENTS });
     expect(r.success).toBe(true);
