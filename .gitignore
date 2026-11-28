@@ -16,6 +16,8 @@ _bmad-output
 .gemini
 .claude
 .agents
+.continue
+.trail/
 
 # testing
 /coverage
