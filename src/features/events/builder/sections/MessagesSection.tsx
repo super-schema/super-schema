@@ -344,7 +344,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
   const sentOn = sentOnChannels.map((c) => c.key);
   const carrier = sentOnChannels[0];
   const formValue = toFormValue(message);
-  // Git delivery names the message's files after its kebab-case key: shown on the message while it would be refused.
+  // Git delivery names the message's files after its key as written: shown on the message while it would be refused.
   const keyAdvice = messageKeyGitAdvice(message.key, doc.messages.filter((_, i) => i !== index).map((m) => m.key));
 
   /** A template form for the fields of one pane: it sees only its own keys and its edits are merged back into the message. */

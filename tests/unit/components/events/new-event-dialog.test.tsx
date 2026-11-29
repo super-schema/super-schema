@@ -171,8 +171,8 @@ describe("NewEventDialog: the name rules while typing", () => {
   it("warns, without blocking, when Git delivery would refuse the name", async () => {
     h.createEventAction.mockResolvedValue({ success: true, data: { id: "e1", slug: "orders-e1" } });
     setup();
-    type(nameInput(), "___");
-    expect(screen.getByTestId("new-event-name-warning").textContent).toBe("Git delivery needs at least one letter or digit in the name.");
+    type(nameInput(), ".orders");
+    expect(screen.getByTestId("new-event-name-warning").textContent).toMatch(/^Git delivery names the event's folder after it\. Use letters/);
     expect(nameInput().getAttribute("aria-invalid")).toBeNull();
     submit();
     await waitFor(() => expect(h.createEventAction).toHaveBeenCalled());

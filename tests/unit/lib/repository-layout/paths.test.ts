@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  kebabName, levelFilePath, schemaDir, schemaConfigPath, versionDir, payloadFileName, eventFileName, exampleFileName,
+  layoutName, levelFilePath, schemaDir, schemaConfigPath, versionDir, payloadFileName, eventFileName, exampleFileName,
   logicalSourceName, generatedLanguageDir, sharedTypePath, LOGICAL_DIR,
 } from "@/lib/repository-layout";
 
@@ -43,12 +43,19 @@ describe("repository layout paths", () => {
     expect(sharedTypePath("schemas", { tenant: "acme", domain: "payments", product: "money" }, "Trait", "audit", "2.0.0_snapshot"))
       .toBe("schemas/acme/payments/money/.superschema/traits/audit/2.0.0_snapshot/audit.superschema.yaml");
   });
-  it("derives kebab-case names and rejects names that have none", () => {
-    expect(kebabName("ScmCaseCreated")).toBe("scm-case-created");
-    expect(kebabName("Order Placed (v2)")).toBe("order-placed-v2");
-    expect(kebabName("already-kebab")).toBe("already-kebab");
-    expect(() => kebabName("  ")).toThrow(/kebab-case/);
-    expect(() => kebabName("日本")).toThrow(/kebab-case/);
+  it("keeps names exactly as written and rejects names that cannot name a file", () => {
+    expect(layoutName("ScmCaseCreated")).toBe("ScmCaseCreated");
+    expect(layoutName("Order_Placed.v2")).toBe("Order_Placed.v2");
+    expect(layoutName("already-kebab")).toBe("already-kebab");
+    expect(() => layoutName("  ")).toThrow(/file name/);
+    expect(() => layoutName("Order Placed")).toThrow(/file name/);
+    expect(() => layoutName(".hidden")).toThrow(/file name/);
+    expect(() => layoutName("trailing.")).toThrow(/file name/);
+    expect(() => layoutName("CON")).toThrow(/reserved device name/);
+    expect(() => layoutName("日本")).toThrow(/file name/);
+  });
+  it("places an event schema directory under its name as written", () => {
+    expect(schemaDir("schemas", { ...id, schema: "AccountActivationDecisionEvent" })).toBe(`${schemaDir("schemas", id).split("/").slice(0, -1).join("/")}/AccountActivationDecisionEvent`);
   });
   it("rejects invalid segments", () => {
     expect(() => versionDir("schemas", { ...id, domain: "Bad Domain" }, "1.0.0")).toThrow();

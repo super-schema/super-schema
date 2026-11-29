@@ -92,15 +92,13 @@ describe("reserved slugs", () => {
 });
 
 describe("eventSlug", () => {
-  it("kebab-cases camelCase, dotted and spaced names alike", () => {
-    expect(eventSlug("UserCreated")).toBe("user-created");
-    expect(eventSlug("user.created")).toBe("user-created");
-    expect(eventSlug("User Created")).toBe("user-created");
-    expect(eventSlug("HTTPRequestSent")).toBe("http-request-sent");
-    expect(eventSlug("com.acme:order/placed")).toBe("com-acme-order-placed");
-    expect(eventSlug("orderV2Placed")).toBe("order-v2-placed");
+  it("keeps the name exactly as written", () => {
+    expect(eventSlug("AccountActivationDecisionEvent")).toBe("AccountActivationDecisionEvent");
+    expect(eventSlug("user.created")).toBe("user.created");
+    expect(eventSlug("order_V2-placed")).toBe("order_V2-placed");
+    expect(eventSlug("  UserCreated  ")).toBe("UserCreated");
   });
-  it("falls back to 'event' for a name with no letter or digit", () => {
-    expect(eventSlug("--")).toBe("event");
+  it("falls back to 'event' for a blank name", () => {
+    expect(eventSlug("   ")).toBe("event");
   });
 });

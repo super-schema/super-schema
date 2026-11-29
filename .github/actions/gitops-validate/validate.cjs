@@ -29530,10 +29530,31 @@ var CodegenSelectionSchema = external_exports.preprocess(mergeLegacySelection, e
   options: external_exports.record(external_exports.string(), external_exports.union([external_exports.string().max(250), external_exports.boolean()])).default({})
 }).strict()).max(20).refine((s) => new Set(s.map((e) => e.generatorId)).size === s.length, "Each code generator can be selected once"));
 
+// src/lib/repository-layout/layout-name.ts
+var LAYOUT_NAME = /^[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
+var LAYOUT_NAME_MAX = 100;
+var WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+var LAYOUT_NAME_RULE = `Use letters, digits, ".", "_" and "-", starting with a letter, digit or "_" and not ending with ".", up to ${LAYOUT_NAME_MAX} characters`;
+function layoutNameProblem(name) {
+  if (!LAYOUT_NAME.test(name) || name.length > LAYOUT_NAME_MAX) return LAYOUT_NAME_RULE;
+  if (WINDOWS_RESERVED.test(name.split(".")[0])) return `"${name.split(".")[0]}" is a reserved device name on Windows`;
+  return null;
+}
+function layoutName(name) {
+  const s = String(name).trim();
+  const problem = layoutNameProblem(s);
+  if (problem) throw new Error(`"${name}" cannot be used as a file name: ${problem}`);
+  return s;
+}
+
 // src/lib/deployments/contracts.ts
 var METHODS = ["git", "http", "registry"];
 var identifier = external_exports.string().min(1).max(128);
 var segment = external_exports.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use a lowercase kebab-case identifier");
+var schemaSegment = external_exports.string().superRefine((s, ctx) => {
+  const problem = layoutNameProblem(s);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+});
 var contractVersion = external_exports.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:_snapshot)?$/, "Use a semantic version, such as 1.0.0_snapshot");
 var CredentialsSchema = external_exports.object({
   authType: external_exports.enum(["none", "bearer", "basic", "github-app"]).default("none"),
@@ -29630,25 +29651,16 @@ var PreviewSchema = external_exports.object({
   connectionId: identifier.optional(),
   baseBranch: branch.optional(),
   variables: WorkflowVariablesSchema.optional(),
-  /** Promoting an event snapshot to a production environment: release it first (production takes releases only), then deliver the release. */
-  releaseFirst: external_exports.boolean().optional()
+  /** Publishing while an earlier delivery's PR is open: add a commit to that PR, or open a new one (the earlier run is no longer waited on). */
+  pullRequest: external_exports.object({ mode: external_exports.enum(["append", "new"]), runId: identifier }).strict().optional()
 }).strict();
 var ExecuteSchema = external_exports.object({ runId: identifier, planHash: external_exports.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
-
-// src/lib/repository-layout/kebab.ts
-var KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-function kebabName(name) {
-  const ascii = String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  if (/[^\x20-\x7e]/.test(ascii)) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
-  const s = ascii.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!s || !KEBAB.test(s) || s.length > 100) throw new Error(`"${name}" needs a lowercase kebab-case name (letters a-z, digits, hyphens)`);
-  return s;
-}
 
 // src/lib/repository-layout/paths.ts
 var LOGICAL_DIR = ".superschema";
 var GENERATED_DIR = "generated";
 var seg = (value) => segment.parse(value);
+var schemaSeg = (value) => schemaSegment.parse(value);
 var join = (root2, ...parts) => [root2, ...parts].filter(Boolean).join("/");
 function tenantDir(root2, id2) {
   return join(root2, seg(id2.tenant));
@@ -29660,13 +29672,13 @@ function productDir(root2, id2) {
   return join(domainDir(root2, id2), seg(id2.product));
 }
 function schemaDir(root2, id2) {
-  return join(productDir(root2, id2), seg(id2.schema));
+  return join(productDir(root2, id2), schemaSeg(id2.schema));
 }
 function versionDir(root2, id2, version2) {
   return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
 }
 var eventFileName = (schema) => `${GENERATED_DIR}/asyncapi/${schema}.event.yaml`;
-var messageSegment = (key) => kebabName(key);
+var messageSegment = (key) => layoutName(key);
 var eventMetadataFileName = (event) => `${event}.metadata.yaml`;
 function logicalSourceName(schema, kind) {
   return `${LOGICAL_DIR}/${schema}.${kind === "tsp" ? "tsp" : "superschema.yaml"}`;
@@ -29692,7 +29704,7 @@ function ownerDir(root2, owner) {
 function sharedTypePath(root2, owner, kind, slug2, version2) {
   const dir = KIND_DIRS[kind];
   if (!dir) throw new Error(`${kind} is not a shared type kind`);
-  return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${dir}/${seg(slug2)}/${contractVersion.parse(version2)}/${slug2}.superschema.yaml`;
+  return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${dir}/${schemaSeg(slug2)}/${contractVersion.parse(version2)}/${slug2}.superschema.yaml`;
 }
 function levelLogicalPath(root2, owner) {
   const slug2 = owner.product ?? owner.domain ?? owner.tenant;
@@ -29944,12 +29956,12 @@ function compareVersion(a, b) {
 function documentSlug(d) {
   let s;
   try {
-    s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : kebabName(String(d.spec.record.name ?? d.id));
-  } catch {
-    throw new GitOpsError("The document needs a lowercase kebab-case slug");
+    s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : layoutName(String(d.spec.record.name ?? d.id));
+  } catch (e) {
+    throw new GitOpsError(`The document needs a usable file name: ${e.message}`);
   }
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))
-    throw new GitOpsError("The document needs a lowercase kebab-case slug");
+  const problem = layoutNameProblem(s);
+  if (problem) throw new GitOpsError(`The document needs a usable file name: ${problem}`);
   return s;
 }
 function canonicalPath(base, d, slug2 = documentSlug(d)) {
@@ -29962,11 +29974,14 @@ function canonicalPath(base, d, slug2 = documentSlug(d)) {
     return `${versionDir(base, { tenant, domain: domain2, product, schema: slug2 }, d.version)}/${logicalSourceName(slug2, "superschema")}`;
   return sharedTypePath(base, { tenant, domain: domain2, product }, d.kind, slug2, d.version);
 }
-var isCanonicalPath = (path) => /(?:^|\/)\.superschema\/(?:[^/]+\/)*[a-z0-9]+(?:-[a-z0-9]+)*\.superschema\.yaml$/.test(path);
+var isCanonicalPath = (path) => {
+  const m = /(?:^|\/)\.superschema\/(?:[^/]+\/)*([^/]+)\.superschema\.yaml$/.exec(path);
+  return !!m && LAYOUT_NAME.test(m[1]);
+};
 function storedSlug(base, d, path) {
   const file2 = path.split("/").pop() ?? "";
   const slug2 = file2.endsWith(".superschema.yaml") ? file2.slice(0, -".superschema.yaml".length) : "";
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug2)) return void 0;
+  if (layoutNameProblem(slug2)) return void 0;
   try {
     return canonicalPath(base, d, slug2) === path ? slug2 : void 0;
   } catch {

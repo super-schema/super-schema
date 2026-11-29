@@ -6,16 +6,18 @@ describe("name rules", () => {
     "catalog: %s", (name, expected) => expect(catalogNameProblem(name)).toBe(expected),
   );
 
-  it("Git: refuses what has no letter or digit, or is over 100 characters in kebab-case; never repeats the catalog's own rule", () => {
+  it("Git: refuses what cannot name a folder as written; never repeats the catalog's own rule", () => {
     expect(eventNameGitAdvice("Order_Placed")).toBeNull();
-    expect(eventNameGitAdvice("___")).toBe("Git delivery needs at least one letter or digit in the name.");
-    expect(eventNameGitAdvice("a".repeat(101))).toBe("Git delivery needs a name of at most 100 characters (written in kebab-case).");
+    expect(eventNameGitAdvice("AccountActivationDecisionEvent")).toBeNull();
+    expect(eventNameGitAdvice(".hidden")).toMatch(/^Git delivery names the event's folder after it\. Use letters/);
+    expect(eventNameGitAdvice("a".repeat(101))).toMatch(/up to 100 characters/);
     expect(eventNameGitAdvice("order placed")).toBeNull(); // the catalog's error says it
   });
 
-  it("message keys: the same kebab-case file name as another message, or none at all", () => {
-    expect(messageKeyGitAdvice("OrderPlaced", ["Order_Placed"])).toBe('Git delivery would name this message\'s files "order-placed", the same as message Order_Placed. Rename one of them.');
+  it("message keys: a key differing from another only in case, or one that cannot name a file", () => {
+    expect(messageKeyGitAdvice("OrderPlaced", ["orderplaced"])).toBe("Git delivery would name this message's files like message orderplaced (names differing only in case clash). Rename one of them.");
+    expect(messageKeyGitAdvice("OrderPlaced", ["Order_Placed"])).toBeNull();
     expect(messageKeyGitAdvice("OrderPlaced", ["OrderShipped"])).toBeNull();
-    expect(messageKeyGitAdvice("_", [])).toBe("Git delivery names this message's files after its key: use at least one letter or digit.");
+    expect(messageKeyGitAdvice(".x", [])).toMatch(/^Git delivery names this message's files after its key\. Use letters/);
   });
 });

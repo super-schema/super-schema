@@ -36,8 +36,10 @@ Code: `src/lib/repository-layout/`.
 - **`generated/` by kind.** Everything generated sits in a folder of its kind: `generated/asyncapi/` for the event
   document, `generated/<language>/` for code.
 - **Owner-prefixed names.** `<tenant>.tenant.yaml`, `<schema>.schema.avsc`, `generated/asyncapi/<schema>.event.yaml`.
-- **Schema directory = schema name.** Entities use their slug; events use the kebab-case form of their name
-  (`AccountChanged` → `account-changed`). A name with no letters or digits cannot be deployed until it is renamed.
+- **Schema directory = schema name.** Entities use their slug; events use their name exactly as written
+  (`AccountChanged` → `AccountChanged/`). A name that cannot name a folder (a leading `.`, a trailing `.`, a Windows device name
+  such as `CON`, over 100 characters) cannot be delivered to Git until it is renamed. Two names that differ only in case cannot
+  share a product: they would be one directory on macOS and Windows.
 - **Self-contained physical files.** Payloads and everything under `generated/` work on their own: Avro files inline
   referenced records, JSON Schema closures are bundled as one 2020-12 compound document (`$defs` with each sibling's
   `$id`), events embed their payloads. Protobuf cannot inline another package, so its imports point at the referenced
@@ -103,7 +105,7 @@ re-rendered), and the generated document:
 ```text
 <event>/<version>/
   <event>.schema.avsc|json                 # one message: its payload (the pinned entity, inlined)
-  <event>.<message>.schema.avsc|json       # several messages: one payload each (<message> = kebab-case message key)
+  <event>.<message>.schema.avsc|json       # several messages: one payload each (<message> = message key as written)
   <event>[.<message>].headers.schema.json  # application headers, when a message pins them
   <event>[.<message>].key.schema.avsc|json # Kafka key, when a message pins one
   <event>.metadata.yaml                    # CloudEvents extensions from the message traits (+ message map for several)

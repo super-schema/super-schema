@@ -734,15 +734,15 @@ describe("Git previews carry the repository layout context", () => {
     expect(h.prepare.mock.calls[1][0].settings.contractVersion).toBe("3.0.0_snapshot");
   });
 
-  it("I2: refuses a Git preview whose schema directory belongs to another entity or event of the product", async () => {
+  it("I2: refuses a Git preview whose schema directory belongs to another entity or event of the product, ignoring case", async () => {
     const workflow = await gitWorkflow("asyncapi");
-    await h.db.entity.create({ data: { id: "clash", name: "Account Changed", slug: "account-changed", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
+    await h.db.entity.create({ data: { id: "clash", name: "Account Changed", slug: "accountchanged", tenantId: "tenant", domainId: "domain", productId: "product", ownerId: "actor" } });
     await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
     await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.0.0" } }, sourceDocument: {}, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
-    await expect(previewDeployment({ kind: "event", id: "event", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/Account Changed already uses .*account-changed/);
+    await expect(previewDeployment({ kind: "event", id: "event", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/Account Changed already uses .*AccountChanged/);
   });
 
-  it("I9: an event whose name has no kebab-case form still deploys over HTTP", async () => {
+  it("I9: an event whose name cannot name a folder still deploys over HTTP", async () => {
     await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentTargetMethods: { avro: ["git", "http", "registry"], asyncapi: ["http"] } } });
     const workflow = (await saveProductDeploymentWorkflow("product", { name: "Event API", connectionId, supportedTargets: ["asyncapi"], environment: "staging", settings: {} }, ctx())).id;
     await h.db.eventSpec.create({ data: { id: "jp", name: "注文作成", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
@@ -765,19 +765,19 @@ describe("Git previews carry the repository layout context", () => {
     const subject = { kind: "event" as const, id: "event", productId: "product" };
     await previewDeployment(subject, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
     const bundle = h.prepare.mock.calls[0][0].bundle;
-    expect(bundle.entity.schema).toBe("account-changed");
-    expect(bundle.layout.files.map((f: { path: string }) => f.path)).toEqual(["account-changed.schema.json", "account-changed.example.yaml", "account-changed.metadata.yaml", "generated/asyncapi/account-changed.event.yaml"]);
+    expect(bundle.entity.schema).toBe("AccountChanged");
+    expect(bundle.layout.files.map((f: { path: string }) => f.path)).toEqual(["AccountChanged.schema.json", "AccountChanged.example.yaml", "AccountChanged.metadata.yaml", "generated/asyncapi/AccountChanged.event.yaml"]);
     expect(JSON.parse(bundle.layout.files[0].content)).toEqual(schema2020);
     // The logical schema: the TypeSpec source of the payload entity version the message is pinned to.
-    expect(bundle.layout.logical).toEqual([{ path: ".superschema/account-changed.tsp", content: "model Account { home: Address; }\n" }]);
+    expect(bundle.layout.logical).toEqual([{ path: ".superschema/AccountChanged.tsp", content: "model Account { home: Address; }\n" }]);
     expect(bundle.layout.levels.schema).toEqual({ kind: "Event", codegen: { packages: {} } });
     const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files;
-    const event = files.find((f) => f.path === "schemas/acme/identity/accounts/account-changed/1.0.0/generated/asyncapi/account-changed.event.yaml")!;
+    const event = files.find((f) => f.path === "schemas/acme/identity/accounts/AccountChanged/1.0.0/generated/asyncapi/AccountChanged.event.yaml")!;
     expect(event.content).toContain("x-superschema-input:");
     expect(event.content).toContain("x-superschema-entity:");
     expect(event.content).toContain("x-superschema-key: AccountChanged");
     expect(event.content).not.toContain("x-superschema-payload");
-    expect(files.some((f) => f.path.endsWith("account-changed/account-changed.yaml") || f.path.includes("/.superschema/asyncapi.manifest.json"))).toBe(false);
+    expect(files.some((f) => f.path.endsWith("AccountChanged/AccountChanged.yaml") || f.path.includes("/.superschema/asyncapi.manifest.json"))).toBe(false);
     expect(files.some((f) => f.path.endsWith("asyncapi.json"))).toBe(false);
 
     // One event = one topic: two channels are refused, whatever the tenant settings.

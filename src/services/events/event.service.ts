@@ -156,8 +156,8 @@ export async function validateDocumentRefs(ctx: Pick<ServiceContext, "assignment
 }
 
 /**
- * The event's URL name in its product: `eventSlug(name)`, or that with `-2`, `-3`… when another event of the product holds it (names are
- * unique case-insensitively, but `UserCreated` and `user.created` share a slug). Runs inside the name-registry lock, so two writers cannot pick
+ * The event's URL name in its product: `eventSlug(name)` (the name as written), or that with `-2`, `-3`… when another event of the product
+ * holds it (names are unique case-insensitively, so only a slug no rename has refreshed yet can clash). Runs inside the name-registry lock, so two writers cannot pick
  * the same one; `exclude` is the event being renamed.
  */
 async function uniqueEventSlug(tx: Prisma.TransactionClient, productId: string | null, name: string, exclude?: string): Promise<string> {

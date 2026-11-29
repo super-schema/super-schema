@@ -142,14 +142,14 @@ describe("MessagesSection: list and selection", () => {
 
   it("warns on the message, and in its rename box while typing, when Git delivery would give two messages the same file names", async () => {
     const doc = docWithReply();
-    doc.messages.push({ key: "order-created", payload: { entityId: "ent-2", entityVersionId: "ver-2" }, traitKeys: [] });
+    doc.messages.push({ key: "ordercreated", payload: { entityId: "ent-2", entityVersionId: "ver-2" }, traitKeys: [] });
     await renderMessages({ doc });
-    expect(text("message-key-git-warning")).toBe('Git delivery would name this message\'s files "order-created", the same as message order-created. Rename one of them. Rename it from the message tab (F2).');
+    expect(text("message-key-git-warning")).toBe("Git delivery would name this message's files like message ordercreated (names differing only in case clash). Rename one of them. Rename it from the message tab (F2).");
     click("message-row-RefundIssued");
     expect(missing("message-key-git-warning")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Rename message" }));
-    type(box("message-key"), "Order_Created");
-    expect(text("message-key-warning")).toContain('"order-created", the same as message OrderCreated');
+    type(box("message-key"), "orderCreated");
+    expect(text("message-key-warning")).toContain("like message OrderCreated (names differing only in case clash)");
     type(box("message-key"), "RefundIssuedV2");
     expect(missing("message-key-warning")).toBe(true);
   });

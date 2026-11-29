@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { eventLogicalSources, kebabName, payloadFileName, renderSchemaLayout, artifactTargetFiles } from "@/lib/repository-layout";
+import { eventLogicalSources, layoutName, payloadFileName, renderSchemaLayout, artifactTargetFiles } from "@/lib/repository-layout";
 import { isCanonicalPath } from "@/lib/gitops/canonical";
 import type { ArtifactBundle } from "@/lib/deployments/contracts";
 
@@ -9,13 +9,12 @@ describe("review fixes", () => {
     expect(isCanonicalPath("t/d/p/order-placed/1.0.0/.superschema/order-placed.tsp")).toBe(false);
   });
   it("names one TypeSpec file per message of a multi-message event and none for an inline payload", () => {
-    expect(eventLogicalSources("account", ["AccountOpened", "AccountClosed"], { AccountOpened: "a\n" }).map((f) => f.path)).toEqual([".superschema/account.account-opened.tsp"]);
+    expect(eventLogicalSources("account", ["AccountOpened", "AccountClosed"], { AccountOpened: "a\n" }).map((f) => f.path)).toEqual([".superschema/account.AccountOpened.tsp"]);
   });
-  it("I3: transliterates accents and rejects any other non-ASCII name", () => {
-    expect(kebabName("Événement Créé")).toBe("evenement-cree");
-    expect(kebabName("Café Opened")).toBe("cafe-opened");
-    expect(() => kebabName("Order ✓ Placed")).toThrow(/kebab-case/);
-    expect(() => kebabName("注文作成")).toThrow(/kebab-case/);
+  it("I3: rejects non-ASCII names rather than rewriting them", () => {
+    expect(() => layoutName("ÉvénementCréé")).toThrow(/file name/);
+    expect(() => layoutName("Order✓Placed")).toThrow(/file name/);
+    expect(() => layoutName("注文作成")).toThrow(/file name/);
   });
   it("I7: SQL targets get distinct owner-prefixed names", () => {
     expect(payloadFileName("account", "bigquery")).toBe("account.bigquery.sql");

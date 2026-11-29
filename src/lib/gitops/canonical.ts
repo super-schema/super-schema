@@ -5,7 +5,8 @@ import {
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { readFieldReference } from "@/lib/references/entity-reference";
 import { minimumVersion } from "./versioning";
-import { kebabName, levelLogicalPath, logicalSourceName, sharedTypePath, versionDir } from "@/lib/repository-layout/paths";
+import { levelLogicalPath, logicalSourceName, sharedTypePath, versionDir } from "@/lib/repository-layout/paths";
+import { LAYOUT_NAME, layoutName, layoutNameProblem } from "@/lib/repository-layout/layout-name";
 import { createHash } from "node:crypto";
 import { parseDocument, stringify } from "yaml";
 import {
@@ -322,13 +323,13 @@ export function compareVersion(a: string, b: string): number {
     y = versionParts(b);
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
-/** The object's directory/file slug: its stored slug, else the kebab-case of its name (same rule as deployments, `kebabName`). */
+/** The object's directory/file slug: its stored slug, else its name as written (same rule as deployments, `layoutName`). */
 export function documentSlug(d: CanonicalDocument): string {
   let s: string;
-  try { s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : kebabName(String(d.spec.record.name ?? d.id)); }
-  catch { throw new GitOpsError("The document needs a lowercase kebab-case slug"); }
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s))
-    throw new GitOpsError("The document needs a lowercase kebab-case slug");
+  try { s = typeof d.spec.record.slug === "string" ? d.spec.record.slug : layoutName(String(d.spec.record.name ?? d.id)); }
+  catch (e) { throw new GitOpsError(`The document needs a usable file name: ${(e as Error).message}`); }
+  const problem = layoutNameProblem(s);
+  if (problem) throw new GitOpsError(`The document needs a usable file name: ${problem}`);
   return s;
 }
 /**
@@ -349,12 +350,15 @@ export function canonicalPath(base: string, d: CanonicalDocument, slug: string =
   return sharedTypePath(base, { tenant, domain, product }, d.kind, slug, d.version);
 }
 /** A canonical document file: `…/.superschema/…/<slug>.superschema.yaml`. Level files, payloads and generated files never match. */
-export const isCanonicalPath = (path: string): boolean => /(?:^|\/)\.superschema\/(?:[^/]+\/)*[a-z0-9]+(?:-[a-z0-9]+)*\.superschema\.yaml$/.test(path);
+export const isCanonicalPath = (path: string): boolean => {
+  const m = /(?:^|\/)\.superschema\/(?:[^/]+\/)*([^/]+)\.superschema\.yaml$/.exec(path);
+  return !!m && LAYOUT_NAME.test(m[1]);
+};
 /** The slug a stored path carries for `d`, when it is laid out like `d` under another slug (a renamed released object). */
 function storedSlug(base: string, d: CanonicalDocument, path: string): string | undefined {
   const file = path.split("/").pop() ?? "";
   const slug = file.endsWith(".superschema.yaml") ? file.slice(0, -".superschema.yaml".length) : "";
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return undefined;
+  if (layoutNameProblem(slug)) return undefined;
   try { return canonicalPath(base, d, slug) === path ? slug : undefined; } catch { return undefined; }
 }
 export const stableVersionId = (

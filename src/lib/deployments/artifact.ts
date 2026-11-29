@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SchemaVersion } from "@/types/schema-version";
 import type { ArtifactBundle, ArtifactFile } from "./contracts";
-import { segment } from "./contracts";
+import { schemaSegment, segment } from "./contracts";
 import { LOGICAL_DIR, renderSchemaLayout, versionDir } from "@/lib/repository-layout";
 
 function canonical(value: unknown): unknown {
@@ -43,7 +43,8 @@ export function freezeArtifact(entity: ArtifactBundle["entity"], format: string,
   if (version.status !== "published" && version.status !== "deployed") throw new Error("Publish this schema version before deploying it");
   if (version.redacted) throw new Error("Deployment requires access to every referenced artifact");
   if (version.resolution?.entities.some((entry) => entry.ref.entityId !== entity.id && entry.source === "draft")) throw new Error("Publish referenced entities and regenerate before deploying");
-  for (const name of ["tenant", "domain", "product", "schema"] as const) segment.parse(entity[name]);
+  for (const name of ["tenant", "domain", "product"] as const) segment.parse(entity[name]);
+  schemaSegment.parse(entity.schema);
   const files: ArtifactFile[] = version.files?.length
     ? version.files.map((file) => ({ path: file.path, content: file.content, entityId: file.entityId }))
     : [{ path: `${entity.schema}${EXTENSIONS[format] ?? ".txt"}`, content: version.output, entityId: entity.id }];

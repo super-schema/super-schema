@@ -32,7 +32,7 @@ describe("buildEventInputs", () => {
     expect(generated["x-superschema-input"]).toEqual({ payload: "account-changed.schema.json", example: "account-changed.example.yaml" });
     expect(generated["x-superschema-entity"]).toEqual({ name: "AccountData", version: "1.0.0" });
     expect(generated.payload.schema).toEqual(rebased("AccountChanged"));
-    expect(out.messages).toEqual([{ key: "AccountChanged", message: "AccountChanged", segment: "account-changed", files: { payload: "account-changed.schema.json", example: "account-changed.example.yaml" }, entity: { id: "e1", name: "AccountData", version: "1.0.0" } }]);
+    expect(out.messages).toEqual([{ key: "AccountChanged", message: "AccountChanged", segment: "AccountChanged", files: { payload: "account-changed.schema.json", example: "account-changed.example.yaml" }, entity: { id: "e1", name: "AccountData", version: "1.0.0" } }]);
     expect(out.format).toBe("json-schema");
     expect(out.notes).toEqual([]);
   });
@@ -55,18 +55,18 @@ describe("buildEventInputs", () => {
       entities: {},
     });
     expect(out.files.map((f) => f.path).sort()).toEqual([
-      "account-lifecycle.account-closed.headers.schema.json", "account-lifecycle.account-closed.schema.avsc",
-      "account-lifecycle.account-opened.example.yaml", "account-lifecycle.account-opened.schema.avsc",
+      "account-lifecycle.AccountClosed.headers.schema.json", "account-lifecycle.AccountClosed.schema.avsc",
+      "account-lifecycle.AccountOpened.example.yaml", "account-lifecycle.AccountOpened.schema.avsc",
       "account-lifecycle.metadata.yaml", "generated/asyncapi/account-lifecycle.event.yaml",
     ]);
     expect(parse(file(out, "account-lifecycle.metadata.yaml")!)).toEqual({
       cloudEvents: { extensions: { pyplcasetype: { description: "Case type.", type: "string", required: true, enum: ["AML", "FRAUD"], example: "AML" } } },
       messages: {
-        "account-closed": { message: "AccountClosed", payload: "account-lifecycle.account-closed.schema.avsc", headers: "account-lifecycle.account-closed.headers.schema.json" },
-        "account-opened": { message: "AccountOpened", payload: "account-lifecycle.account-opened.schema.avsc", example: "account-lifecycle.account-opened.example.yaml" },
+        AccountClosed: { message: "AccountClosed", payload: "account-lifecycle.AccountClosed.schema.avsc", headers: "account-lifecycle.AccountClosed.headers.schema.json" },
+        AccountOpened: { message: "AccountOpened", payload: "account-lifecycle.AccountOpened.schema.avsc", example: "account-lifecycle.AccountOpened.example.yaml" },
       },
     });
-    expect(parse(file(out, "account-lifecycle.account-opened.example.yaml")!).datacontenttype).toBe("application/avro");
+    expect(parse(file(out, "account-lifecycle.AccountOpened.example.yaml")!).datacontenttype).toBe("application/avro");
     expect(out.notes).toEqual(["Message AccountClosed has no example; no example file was written", "Message AccountClosed declares contentType application/json for an Avro payload"]);
   });
 
@@ -85,17 +85,17 @@ describe("buildEventInputs", () => {
     ["a non-string extension", doc({ M: { name: "M", payload: { schemaFormat: AVRO, schema: avro("M") } } }),
       spec([message("M", [{ format: "avro", schema: avro("M") }], { traitRefs: ["T"] })], { traits: [{ id: "T", name: "Routing", kind: "MESSAGE", ownerSlug: "x", spec: { headers: { type: "object", properties: { priority: { type: "integer", description: "d" } } } } }] }),
       /Trait Routing, header priority: CloudEvents extensions are strings/],
-    ["clashing segments", doc({ OrderPlaced: { name: "OrderPlaced", payload: { schemaFormat: AVRO, schema: avro("A") } }, "Order-Placed": { name: "Order-Placed", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
-      spec([message("OrderPlaced", [{ format: "avro", schema: avro("A") }]), message("Order-Placed", [{ format: "avro", schema: avro("B") }])]), /same file name segment "order-placed"/],
-    ["a message key with no kebab-case form among several", doc({ _: { name: "_", payload: { schemaFormat: AVRO, schema: avro("A") } }, B: { name: "B", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
-      spec([message("_", [{ format: "avro", schema: avro("A") }]), message("B", [{ format: "avro", schema: avro("B") }])]), /Message key "_" needs a kebab-case name/],
+    ["segments differing only in case", doc({ OrderPlaced: { name: "OrderPlaced", payload: { schemaFormat: AVRO, schema: avro("A") } }, orderplaced: { name: "orderplaced", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
+      spec([message("OrderPlaced", [{ format: "avro", schema: avro("A") }]), message("orderplaced", [{ format: "avro", schema: avro("B") }])]), /same file name segment \(ignoring case\)/],
+    ["a message key that cannot name a file among several", doc({ ".x": { name: ".x", payload: { schemaFormat: AVRO, schema: avro("A") } }, B: { name: "B", payload: { schemaFormat: AVRO, schema: avro("B") } } }),
+      spec([message(".x", [{ format: "avro", schema: avro("A") }]), message("B", [{ format: "avro", schema: avro("B") }])]), /Message key ".x" names its files/],
   ])("refuses %s", (_, yaml, resolved, error) => {
     expect(() => buildEventInputs({ event: "e", yaml, resolved, entities: {} })).toThrow(error);
   });
 
-  it("accepts a single message whose key has no kebab-case form: its key names no file", () => {
-    const yaml = doc({ _: { name: "_", payload: { schemaFormat: AVRO, schema: avro("A") } } });
-    const resolved = spec([message("_", [{ format: "avro", schema: avro("A") }])]);
+  it("accepts a single message whose key cannot name a file: its key names no file", () => {
+    const yaml = doc({ ".x": { name: ".x", payload: { schemaFormat: AVRO, schema: avro("A") } } });
+    const resolved = spec([message(".x", [{ format: "avro", schema: avro("A") }])]);
     expect(gitDeliveryIssues(parse(yaml), resolved)).toEqual([]);
     expect(buildEventInputs({ event: "e", yaml, resolved, entities: {} }).files.map((f) => f.path)).toContain("e.schema.avsc");
   });

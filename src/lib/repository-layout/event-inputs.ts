@@ -13,7 +13,7 @@ import { normalizeProfile, payloadKindOf } from "@/lib/event-specs/schema-format
 import type { JsonObject, ResolvedEventSpec, ResolvedMessage, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
 import { CORE_ATTRIBUTES, describeHeaderIssue, scanHeaderExtensions, unprefixed, type Extension } from "./cloudevents-extensions";
 import { LOGICAL_DIR, eventExampleFileName, eventFileName, eventHeadersFileName, eventKeyFileName, eventMetadataFileName, eventPayloadFileName, messageSegment } from "./paths";
-import { kebabNameOrNull } from "./kebab";
+import { layoutNameOrNull, layoutNameProblem } from "./layout-name";
 
 export const INPUT_EXTENSION = "x-superschema-input";
 export const ENTITY_EXTENSION = "x-superschema-entity";
@@ -118,14 +118,15 @@ function deliveryAnalysis(published: PublishedDocument, resolved: ResolvedEventS
   const formatted = entries.filter((e) => e.format);
   const mixed = formatted.find((e) => e.format !== formatted[0].format);
   if (mixed) issues.push(`Messages ${formatted[0].name} (${formatted[0].format}) and ${mixed.name} (${mixed.format}) use different payload formats; one topic has one format`);
-  // D3: per-message file names when there are several messages; segments must be usable and unique. A single message names no file.
+  // D3: per-message file names when there are several messages; segments (the keys as written) must be usable and unique, ignoring case
+  // (a case-insensitive file system would write both to one file). A single message names no file.
   const segments = new Map<string, string>();
   for (const e of entries.length > 1 ? entries : []) {
-    const segment = kebabNameOrNull(e.resolvedMessage.id);
-    if (!segment) { issues.push(`Message key "${e.resolvedMessage.id}" needs a kebab-case name for its file names (letters a-z, digits, hyphens); rename it`); continue; }
-    const clash = segments.get(segment);
-    if (clash) issues.push(`Messages ${clash} and ${e.resolvedMessage.id} produce the same file name segment "${segment}"; rename one`);
-    else segments.set(segment, e.resolvedMessage.id);
+    const problem = layoutNameProblem(e.resolvedMessage.id);
+    if (problem) { issues.push(`Message key "${e.resolvedMessage.id}" names its files: ${problem}; rename it`); continue; }
+    const clash = segments.get(e.resolvedMessage.id.toLowerCase());
+    if (clash) issues.push(`Messages ${clash} and ${e.resolvedMessage.id} produce the same file name segment (ignoring case); rename one`);
+    else segments.set(e.resolvedMessage.id.toLowerCase(), e.resolvedMessage.id);
   }
 
   const extensions: Record<string, Extension> = {};
@@ -197,8 +198,8 @@ export function buildEventInputs(source: EventInputsSource): EventInputs {
   const messages: EventManifestMessage[] = [];
   const f = format;
   for (const { name, message, resolvedMessage: rm } of entries) {
-    // A single message's key names no file, so one that has no kebab-case form falls back to the event's name.
-    const segment = many ? messageSegment(rm.id) : kebabNameOrNull(rm.id) ?? event;
+    // A single message's key names no file, so one that is no usable file name falls back to the event's name.
+    const segment = many ? messageSegment(rm.id) : layoutNameOrNull(rm.id) ?? event;
     const fileSegment = many ? segment : undefined;
     // Payload: the resolved artifact in the event's format; the embedded copy is the same artifact rebased (consistency rule 1).
     const artifact = rm.payloads.find((a) => matches(a, f));

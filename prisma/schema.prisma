@@ -543,7 +543,7 @@ model Trait {
 model EventSpec {
   id                    String             @id @default(cuid())
   name                  String
-  /// URL name (`<product>/events/<slug>`), kebab-case of `name`, unique in the product; follows a rename. The service always sets it
+  /// URL name (`<product>/events/<slug>`), `name` as written, unique in the product; follows a rename. The service always sets it
   /// (`uniqueEventSlug`); the random default only covers rows written straight to the database (tests, fixtures).
   slug                  String             @default(dbgenerated("(gen_random_uuid())::text"))
   specType              String             @default("asyncapi@3.0")

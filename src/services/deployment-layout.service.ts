@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { kebabName, logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext } from "@/lib/repository-layout";
+import { sameLayoutName, logicalSourceName, type LayoutContext, type LevelConfigs, type ReferenceContext } from "@/lib/repository-layout";
 import type { ArtifactFile } from "@/lib/deployments/contracts";
 import type { SchemaVersionResolution } from "@/types/schema-version";
 import { formatVersionLabel, parseVersionLabel } from "@/lib/entity-versioning/version-math";
@@ -61,14 +61,14 @@ export async function entityLayoutContext(entity: { id: string; slug: string; te
 }
 
 /**
- * One object per schema directory: `<product>/<schema>/` belongs to the entity with that slug or the event whose name has that
- * kebab-case form. A second object resolving to it would interleave versions and flip `<schema>.yaml`.
+ * One object per schema directory: `<product>/<schema>/` belongs to the entity with that slug or the event with that name. A second
+ * object resolving to it (ignoring case: one directory on a case-insensitive file system) would interleave versions and flip `<schema>.yaml`.
  */
 export async function assertSchemaDirectoryAvailable(productId: string, schema: string, self: { kind: "entity" | "event"; id: string }): Promise<void> {
-  const entity = await prisma.entity.findFirst({ where: { productId, slug: schema, ...(self.kind === "entity" ? { id: { not: self.id } } : {}) }, select: { name: true } });
+  const entity = await prisma.entity.findFirst({ where: { productId, slug: { equals: schema, mode: "insensitive" }, ...(self.kind === "entity" ? { id: { not: self.id } } : {}) }, select: { name: true } });
   if (entity) throw new DeliveryError(`${entity.name} already uses the schema directory ${schema}/; rename one of them`);
   const events = await prisma.eventSpec.findMany({ where: { productId, ...(self.kind === "event" ? { id: { not: self.id } } : {}) }, select: { name: true } });
-  const event = events.find((e) => { try { return kebabName(e.name) === schema; } catch { return false; } });
+  const event = events.find((e) => sameLayoutName(e.name.trim(), schema));
   if (event) throw new DeliveryError(`${event.name} already uses the schema directory ${schema}/; rename one of them`);
 }
 

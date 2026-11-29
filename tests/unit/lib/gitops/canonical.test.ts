@@ -176,8 +176,8 @@ describe("canonical Git content and root ownership", () => {
     expect(canonicalPath("schemas", level("Tenant", {}, "Tenant"))).toBe("schemas/tenant/.superschema/tenant.superschema.yaml");
     expect(canonicalPath("schemas", level("Domain", { domainId: "d", domainSlug: "identity" }, "Identity"))).toBe("schemas/tenant/identity/.superschema/identity.superschema.yaml");
     expect(canonicalPath("schemas", level("Product", { domainId: "d", domainSlug: "identity", productId: "p", productSlug: "accounts" }, "Accounts"))).toBe("schemas/tenant/identity/accounts/.superschema/accounts.superschema.yaml");
-    expect(canonicalPath("schemas", { ...base, kind: "Event", spec: { ...base.spec, record: { name: "AccountOpened" } } })).toBe("schemas/tenant/identity/accounts/account-opened/1.0.0_snapshot/.superschema/account-opened.superschema.yaml");
-    expect(canonicalPath("schemas", { ...base, kind: "Enum", spec: { ...base.spec, record: { name: "Currency" } } })).toBe("schemas/tenant/identity/accounts/.superschema/enums/currency/1.0.0_snapshot/currency.superschema.yaml");
+    expect(canonicalPath("schemas", { ...base, kind: "Event", spec: { ...base.spec, record: { name: "AccountOpened" } } })).toBe("schemas/tenant/identity/accounts/AccountOpened/1.0.0_snapshot/.superschema/AccountOpened.superschema.yaml");
+    expect(canonicalPath("schemas", { ...base, kind: "Enum", spec: { ...base.spec, record: { name: "Currency" } } })).toBe("schemas/tenant/identity/accounts/.superschema/enums/Currency/1.0.0_snapshot/Currency.superschema.yaml");
     const tenantEntity = { ...base, scope: { tenantId: "t", tenantSlug: "tenant" } };
     expect(canonicalPath("", tenantEntity)).toBe("tenant/.superschema/entities/account/1.0.0_snapshot/account.superschema.yaml");
   });

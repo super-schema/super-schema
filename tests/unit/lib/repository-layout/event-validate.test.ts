@@ -157,7 +157,7 @@ describe("validateEventVersions", () => {
     const backToOne = version("2.0.0", [{ key: "AccountOpened", example: example() }]);
     expect(validateEventVersions([...one, ...two, ...backToOne])).toEqual([]);
     // Single-message files are renamed when a second message arrives, yet AccountOpened is still the same message.
-    expect(two.some((f) => f.path.endsWith("account-lifecycle.account-opened.schema.avsc"))).toBe(true);
+    expect(two.some((f) => f.path.endsWith("account-lifecycle.AccountOpened.schema.avsc"))).toBe(true);
     const removedInMinor = version("1.2.0", [{ key: "AccountOpened", example: example() }]);
     const addedInPatch = version("1.0.1", [{ key: "AccountOpened", example: example() }, { key: "AccountMoved", example: example() }]);
     expect(messages(validateEventVersions([...one, ...addedInPatch, ...two, ...removedInMinor]))).toEqual([

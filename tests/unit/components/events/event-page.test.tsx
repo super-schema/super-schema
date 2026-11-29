@@ -828,7 +828,7 @@ describe("EventPage: rename", () => {
     expect(h.rename).not.toHaveBeenCalled();
     type(input, "...");
     expect(screen.queryByTestId("event-rename-error")).toBeNull();
-    expect(screen.getByTestId("event-rename-warning").textContent).toBe("Git delivery needs at least one letter or digit in the name.");
+    expect(screen.getByTestId("event-rename-warning").textContent).toMatch(/^Git delivery names the event's folder after it\. Use letters/);
     expect(input.getAttribute("aria-describedby")).toBe("event-rename-warning");
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "..."));

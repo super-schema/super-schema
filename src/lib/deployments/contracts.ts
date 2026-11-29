@@ -5,11 +5,14 @@ import { branch as gitBranch } from "@/lib/gitops/contracts";
 import { CodegenSelectionSchema } from "@/lib/codegen/settings";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";
 import type { PayloadKind } from "@/lib/event-specs/schema-format";
+import { layoutNameProblem } from "@/lib/repository-layout/layout-name";
 
 export const METHODS = ["git", "http", "registry"] as const;
 export type DeploymentMethod = typeof METHODS[number];
 const identifier = z.string().min(1).max(128);
 export const segment = z.string().min(1).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use a lowercase kebab-case identifier");
+/** A schema directory: an entity slug or an event name, exactly as written (`layoutName`). */
+export const schemaSegment = z.string().superRefine((s, ctx) => { const problem = layoutNameProblem(s); if (problem) ctx.addIssue({ code: "custom", message: problem }); });
 export const contractVersion = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:_snapshot)?$/, "Use a semantic version, such as 1.0.0_snapshot");
 
 export const CredentialsSchema = z.object({

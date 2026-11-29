@@ -10,10 +10,10 @@
  * No collection directories; every file is prefixed with its owner's name; `.superschema/` holds logical artefacts only.
  * Spec: docs/superpowers/specs/2026-11-18-repository-layout-alignment-design.md
  */
-import { segment, contractVersion } from "@/lib/deployments/contracts";
-import { kebabName } from "./kebab";
+import { segment, schemaSegment, contractVersion } from "@/lib/deployments/contracts";
+import { layoutName } from "./layout-name";
 
-export { kebabName } from "./kebab";
+export { layoutName, layoutNameOrNull, layoutNameProblem, sameLayoutName } from "./layout-name";
 
 export type SchemaIdentity = { tenant: string; domain: string; product: string; schema: string };
 export type LevelKind = "tenant" | "domain" | "product";
@@ -22,6 +22,8 @@ export const LOGICAL_DIR = ".superschema";
 export const GENERATED_DIR = "generated";
 
 const seg = (value: string) => segment.parse(value);
+/** Schema directories (and shared-type directories) use the entity slug or the event name as written. */
+const schemaSeg = (value: string) => schemaSegment.parse(value);
 const join = (root: string | undefined, ...parts: string[]) => [root, ...parts].filter(Boolean).join("/");
 
 export function tenantDir(root: string | undefined, id: { tenant: string }): string {
@@ -34,7 +36,7 @@ export function productDir(root: string | undefined, id: { tenant: string; domai
   return join(domainDir(root, id), seg(id.product));
 }
 export function schemaDir(root: string | undefined, id: SchemaIdentity): string {
-  return join(productDir(root, id), seg(id.schema));
+  return join(productDir(root, id), schemaSeg(id.schema));
 }
 export function schemaConfigPath(root: string | undefined, id: SchemaIdentity): string {
   return `${schemaDir(root, id)}/${id.schema}.yaml`;
@@ -67,8 +69,8 @@ export const exampleFileName = (schema: string) => `${schema}.example.yaml`;
 
 // ── Event version inputs (spec 2026-11-18-event-version-inputs-design.md): one event = one topic, N messages ──
 const EVENT_PAYLOAD_SUFFIX: Record<string, string> = { avro: ".schema.avsc", "json-schema": ".schema.json" };
-/** The file-name segment of a message key (`AccountOpened` → `account-opened`). */
-export const messageSegment = (key: string) => kebabName(key);
+/** The file-name segment of a message key: the key as written (`AccountOpened` → `AccountOpened`). */
+export const messageSegment = (key: string) => layoutName(key);
 const eventBase = (event: string, message?: string) => (message ? `${event}.${message}` : event);
 function eventSuffix(format: string): string {
   const suffix = EVENT_PAYLOAD_SUFFIX[format];
@@ -105,7 +107,7 @@ export function ownerDir(root: string | undefined, owner: { tenant: string; doma
 export function sharedTypePath(root: string | undefined, owner: { tenant: string; domain?: string | null; product?: string | null }, kind: string, slug: string, version: string): string {
   const dir = KIND_DIRS[kind];
   if (!dir) throw new Error(`${kind} is not a shared type kind`);
-  return `${ownerDir(root, owner)}/${LOGICAL_DIR}/${dir}/${seg(slug)}/${contractVersion.parse(version)}/${slug}.superschema.yaml`;
+  return `${ownerDir(root, owner)}/${LOGICAL_DIR}/${dir}/${schemaSeg(slug)}/${contractVersion.parse(version)}/${slug}.superschema.yaml`;
 }
 /** Logical (canonical) document of a level: `<level dir>/.superschema/<slug>.superschema.yaml`. */
 export function levelLogicalPath(root: string | undefined, owner: { tenant: string; domain?: string | null; product?: string | null }): string {

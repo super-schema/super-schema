@@ -5,7 +5,7 @@ import { payloadKindOf, type PayloadKind } from "@/lib/event-specs/schema-format
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { DeliveryError, type ArtifactBundle } from "@/lib/deployments/contracts";
 import { prisma } from "@/lib/db";
-import { buildEventInputs, eventLogicalSources, kebabName, type EventEntityRef, type LayoutContext } from "@/lib/repository-layout";
+import { buildEventInputs, eventLogicalSources, layoutName, type EventEntityRef, type LayoutContext } from "@/lib/repository-layout";
 import type { ResolvedEventSpec } from "@/lib/event-specs/types";
 import { deepStripInternal } from "@/lib/metadata-attributes/deep-strip";
 import { loadInternalKeys } from "../metadata-emission.service";
@@ -13,17 +13,17 @@ import { loadLevelConfigs } from "../deployment-layout.service";
 import { eventRegistryNodes, type EventRegistryPlan } from "@/lib/deployments/event-registry";
 import type { SubjectStrategy } from "@/lib/deployments/contracts";
 
-/** The positional schema name of an event (kebab-case of its name), with a deployment-facing error. */
+/** The positional schema name of an event (its name, as written), with a deployment-facing error. */
 export function eventSchemaName(name: string): string {
-  try { return kebabName(name); } catch (e) { throw new DeliveryError(`Rename this event before deploying: ${(e as Error).message}`); }
+  try { return layoutName(name); } catch (e) { throw new DeliveryError(`Rename this event before deploying: ${(e as Error).message}`); }
 }
 
 /**
- * The positional schema slug of an event for non-Git uses (artifacts, code generation packages): its kebab-case name, else a
- * stable id-based fallback for names that have none. Git delivery enforces the real name through {@link eventSchemaName}.
+ * The positional schema slug of an event for non-Git uses (artifacts, code generation packages): its name as written, else a
+ * stable id-based fallback for a name that is no usable file name. Git delivery enforces the real name through {@link eventSchemaName}.
  */
 export function eventSchemaSlug(event: { id: string; name: string }): string {
-  try { return kebabName(event.name); } catch { return `event-${event.id.toLowerCase()}`; }
+  try { return layoutName(event.name); } catch { return `event-${event.id.toLowerCase()}`; }
 }
 
 /** Versions that can be deployed or recorded: releases and the open snapshot (the release candidate). */
@@ -74,7 +74,7 @@ export async function freezeEventArtifact(
   const version = (await deployableEventVersions(event.id, ctx)).find((v) => v.sequence === sequence);
   if (!version) throw new DeliveryError("Choose a released or snapshot event version before deploying");
   const versionLabel = formatVersionLabel(version, version.stage);
-  // Git needs the kebab-case name (enforced by eventLayoutContext); other deliveries keep a stable fallback for names without one.
+  // Git needs a usable name (enforced by eventLayoutContext); other deliveries keep a stable fallback for names without one.
   const schema = eventSchemaSlug(event);
   const { emitEventStoredVersion } = await import("./event-emit.service");
   const emitted = await emitEventStoredVersion(event.id, event.productId, versionLabel, ctx);
