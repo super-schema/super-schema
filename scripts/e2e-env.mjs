@@ -229,6 +229,7 @@ export const HERMETIC_DROPPED_NAMES = Object.freeze({
   TEST_EMAIL: "read by the browser run (which loads no .env); the seeded admin is the contract",
   TEST_PASSWORD: "read by the browser run like TEST_EMAIL; the seeded admin's password is the contract",
   PGLITE_ALLOW_CHANGED_MIGRATIONS: "a one-off repair switch for a developer's own database (src/lib/pglite-migrate.ts); the run's fresh database must refuse an edited migration",
+  DEV_ALLOWED_ORIGINS: "extra hosts `next dev` serves its HMR websocket to (next.config.ts); the run builds and starts the app, which ignores it",
 });
 
 /** Read by the app and passed through from the shell on purpose. */
