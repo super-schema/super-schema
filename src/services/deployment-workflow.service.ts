@@ -705,6 +705,11 @@ export async function processDeploymentRun(id: string): Promise<void> {
     if (changed.count === 1) await tx.deploymentAttempt.update({ where: { id: attempt.id }, data: { status, error: error ?? null, receipt: receipt ? json(receipt) : Prisma.DbNull, finishedAt: new Date() } });
     const record = changed.count === 1 && status === "SUCCEEDED" && run.method !== "git" ? runRecord(run) : null;
     if (record) await recordEnvironmentDeployment(tx, record);
+    // Once a PR is open, the Git previews made before it for the same subject and environment are spent: they are deleted so the run
+    // history shows the PR, not the drafts leading up to it. Previews made after this one, or for another environment, stay.
+    if (changed.count === 1 && prOpened) {
+      await tx.deploymentRun.deleteMany({ where: { tenantId: run.tenantId, entityId: run.entityId, eventSpecId: run.eventSpecId, environment: run.environment, method: "git", status: "PREVIEWED", createdAt: { lt: run.createdAt } } });
+    }
     // The open-PR run this one replaces (a commit on its PR, or the new PR chosen instead) is no longer waited on, nor is any older one
     // still open for the same subject and environment: only this delivery's PR decides what the environment gets.
     const supersedes = (run.snapshot as unknown as PreparedPlan).supersedesRunId;

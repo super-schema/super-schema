@@ -157,6 +157,45 @@ describe("deliveries record the version on the environment", () => {
   });
 });
 
+describe("previews are dropped once their PR opens", () => {
+  async function gitPreviews() {
+    const connection = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "t" } }, ctx());
+    const workflowId = (await saveDeploymentWorkflow("root", { name: "git", connectionId: connection.id, format: "avro", environment: "development", settings: {} }, ctx())).id;
+    const preview = async () => (await previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).run;
+    const stale = [await preview(), await preview()];
+    const run = await preview();
+    // Rows the cleanup must leave alone: another environment, another method, another subject, and a preview made after the delivered one.
+    const base = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: stale[0].id } });
+    const copy = (id: string, data: Record<string, unknown>) => h.db.deploymentRun.create({ data: { ...base, id, idempotencyKey: crypto.randomUUID(), snapshot: base.snapshot as object, receipt: undefined, ...data } });
+    const kept = [
+      await copy("staging-preview", { environment: "staging", createdAt: new Date(Date.now() - 60000) }),
+      await copy("http-preview", { method: "http", createdAt: new Date(Date.now() - 60000) }),
+      await copy("other-subject-preview", { entityId: "other", createdAt: new Date(Date.now() - 60000) }),
+      await copy("later-preview", { createdAt: new Date(Date.now() + 60000) }),
+    ].map((r) => r.id);
+    await queueDeployment("root", { runId: run.id, planHash: run.planHash }, ctx());
+    return { stale: stale.map((r) => r.id), run: run.id, kept };
+  }
+  const ids = async () => (await h.db.deploymentRun.findMany({ select: { id: true } })).map((r) => r.id).sort();
+
+  it("deletes the subject's earlier Git previews for that environment when the PR opens, and nothing else", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 61 });
+    const { stale, run, kept } = await gitPreviews();
+    await processDeploymentRun(run);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run } })).prState).toBe("open");
+    expect(await ids()).toEqual([run, ...kept].sort());
+    expect(stale.every((id) => !kept.includes(id))).toBe(true);
+  });
+
+  it("keeps every preview when the delivery fails", async () => {
+    h.deliver.mockRejectedValue(new Error("boom"));
+    const { stale, run, kept } = await gitPreviews();
+    await processDeploymentRun(run);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run } })).status).toBe("FAILED");
+    expect(await ids()).toEqual([...stale, run, ...kept].sort());
+  });
+});
+
 describe("PR checks are isolated, throttled, and use the delivery's credentials", () => {
   it("a database failure on one run does not stop the next run from being checked", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 50 });
