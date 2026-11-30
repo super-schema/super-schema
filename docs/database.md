@@ -187,7 +187,8 @@ has no creator: delete those, or give each a creator, first.
   nothing there. The compose stack runs this step in its `migrate` service (see Docker Compose below).
 - **PGlite is single-connection, single-process.** Do not use it for multi-instance
   or serverless fan-out — use `DB_PROVIDER=postgresql` there.
-- CI (`.github/workflows/ci.yml`) runs the suite against **both** providers.
+- CI (`.github/workflows/ci.yml`) is meant to run the suite against **both** providers. Today its PGlite leg migrates PGlite but runs the integration
+  tests against an empty PostgreSQL: see [testing/ci-status.md](testing/ci-status.md).
 
 ## Docker Compose
 

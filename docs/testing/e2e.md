@@ -263,8 +263,9 @@ older run; nothing else is cancelled.
 
 ### CI prerequisites: what `npm ci` needs on a runner
 
-`.github/workflows/e2e.yml` calls `npm ci` on `ubuntu-latest`, and **that cannot succeed on a GitHub-hosted runner as the repository is**. Nothing in this workflow has ever run on one (no job of it has been
-triggered anywhere yet), so treat what follows as what a maintainer has to set up, not as something that was tried:
+`.github/workflows/e2e.yml` calls `npm ci` on `ubuntu-latest`. The nightly jobs now run there, and `npm ci` succeeds without the sibling repository, but the
+emitters it links are then missing at runtime, and every nightly run has failed so far ([ci-status.md](ci-status.md), 2026-11-30). Treat what follows as what a
+maintainer has to set up, not as something that was tried:
 
 1. **The `file:` packages.** `package.json` links the emitters of the sibling repository `typespec`: `@typespec/avro`, `@typespec/bigquery`, `@typespec/java-pojo`, `@typespec/postgres` and `@typespec/spanner`, all
    `file:../typespec/packages/<name>`, and (inside this repository) `@superschema/typespec-enterprise` as `file:vendor/typespec-enterprise`. `npm ci` links them, it does not build them: the app runs their `dist`.

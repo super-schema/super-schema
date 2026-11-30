@@ -386,6 +386,7 @@ super-schema/
 | [`docs/ai-setup.md`](docs/ai-setup.md) | Connecting a local LLM |
 | [`docs/testing/e2e.md`](docs/testing/e2e.md) | The browser test suite |
 | [`docs/testing/known-defects.md`](docs/testing/known-defects.md) | Known defects and gaps |
+| [`docs/testing/ci-status.md`](docs/testing/ci-status.md) | What CI runs, why it fails today, what to fix |
 | [super-schema.github.io](https://super-schema.github.io/) | Product overview and the modeling workflow |
 
 ## Contributing
