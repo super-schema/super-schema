@@ -53,15 +53,15 @@ beforeEach(async () => {
   await h.db.userRole.create({ data: { userId: "actor", role: "ADMIN", scopeKey: "T:tenant", tenantId: "tenant" } });
   entityVersionId = (await h.db.entityVersion.create({ data: { entityId: "root", major: 1, minor: 0, patch: 0, stage: "SNAPSHOT", sequence: 1, resolvedSource: "", fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor" } })).id;
   await insertVersion(h.db, "root", "avro", { version: 1, status: "published", output: '{"type":"record","name":"Account","fields":[]}', generatedAt: "2026-11-27", entityVersion: 1 } as never);
-  h.prepare.mockImplementation(async (input) => ({ bundle: input.bundle, connectionConfig: input.config, settings: input.settings, environment: input.environment, workflowRevision: input.revision, validation: ["prepared"], fileChanges: [{ path: "a", status: "added" }] } as PreparedPlan));
+  h.prepare.mockImplementation(async (input) => ({ bundle: input.bundle, connectionConfig: input.config, settings: input.settings, environment: input.environment, workflowRevision: input.revision, validation: ["prepared"], ...(input.customBase ? { customBaseBranch: input.customBase.branch } : {}), fileChanges: [{ path: "a", status: "added" }] } as PreparedPlan));
 });
 
-async function deliver(method: "registry" | "git") {
+async function deliver(method: "registry" | "git", baseBranch?: string) {
   const connection = await saveDeploymentConnection("root", method === "git"
     ? { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "t" } }
     : { name: "Registry", method: "registry", config: { url: "https://registry.example" }, credentials: { authType: "none" } }, ctx());
   const workflowId = (await saveDeploymentWorkflow("root", { name: method, connectionId: connection.id, format: "avro", environment: "development", settings: method === "registry" ? { subject: "account-value" } : {} }, ctx())).id;
-  const { run } = await previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID() }, ctx());
+  const { run } = await previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID(), ...(baseBranch ? { baseBranch } : {}) }, ctx());
   await queueDeployment("root", { runId: run.id, planHash: run.planHash }, ctx());
   await processDeploymentRun(run.id);
   return h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
@@ -86,6 +86,16 @@ describe("deliveries record the version on the environment", () => {
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
     expect(h.prStatus).toHaveBeenCalledWith(42);
+  });
+
+  it("records nothing when a PR into a custom base branch merges: that branch is not the environment's", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 47, url: "https://github.com/acme/contracts/pull/47", customBaseBranch: "feature/try" });
+    const run = await deliver("git", "feature/try");
+    expect(h.prepare.mock.calls.at(-1)![0].customBase).toEqual({ branch: "feature/try", from: "development" });
+    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    expect(await confirmPullRequests()).toBe(1);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
+    expect(await records()).toEqual([]);
   });
 
   it("keeps the receipt's PR state in step with GitHub (draft included), which the deployments tab shows", async () => {

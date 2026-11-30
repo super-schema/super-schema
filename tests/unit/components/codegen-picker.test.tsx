@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -23,22 +23,45 @@ afterEach(cleanup);
 
 function Harness({ initial = [] as CodegenSelection, onChange = vi.fn(), generators = [zen, ts, paho], configureHref = null as string | null }) {
   const [value, setValue] = useState<CodegenSelection>(initial);
-  return <CodegenPicker generators={generators} value={value} destination="1.2.0" configureHref={configureHref} derivedPackages={{ event: { java: "com.acme.identity.accounts.accountchanged" }, payload: { java: "com.acme.identity.accounts.account" } }} onChange={(v) => { setValue(v); onChange(v); }} />;
+  return <CodegenPicker generators={generators} value={value} configureHref={configureHref} derivedPackages={{ event: { java: "com.acme.identity.accounts.accountchanged" }, payload: { java: "com.acme.identity.accounts.account" } }} onChange={(v) => { setValue(v); onChange(v); }} />;
 }
 
-it("groups generators by language", () => {
+/** Opens the language selector (on the right) and picks a language. */
+async function pickLanguage(name: RegExp) {
+  fireEvent.click(screen.getByTestId("codegen-language"));
+  const item = await screen.findByRole("menuitemradio", { name });
+  fireEvent.click(item);
+}
+
+it("starts on Java, shows only the chosen language's generators, and lists every catalogued language with how to make it available", async () => {
   render(<Harness />);
-  for (const language of ["Java", "TypeScript", "Python"]) expect(screen.getByRole("group", { name: language })).toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "Java" })).getByRole("checkbox", { name: /Code generator/ })).toBeInTheDocument();
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Java");
+  expect(screen.getByRole("checkbox", { name: /Code generator/ })).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /TypeScript models/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("codegen-language"));
+  const items = await screen.findAllByRole("menuitemradio");
+  expect(items[0]).toHaveAccessibleName("Java");
+  expect(screen.getByRole("menuitemradio", { name: "TypeScript" })).not.toHaveAttribute("aria-disabled", "true");
+  // Enabled but not installed, and not enabled at all: disabled, each saying how to make it available.
+  const python = screen.getByRole("menuitemradio", { name: /^Python:/ });
+  expect(python).toHaveAttribute("aria-disabled", "true");
+  expect(python).toHaveTextContent("not installed");
+  expect(python).toHaveAttribute("title", "The Python generator is enabled but not installed on this server. An administrator installs it in Admin › Workflows › Code generation.");
+  const kotlin = screen.getByRole("menuitemradio", { name: /^Kotlin:/ });
+  expect(kotlin).toHaveAttribute("aria-disabled", "true");
+  expect(kotlin).toHaveTextContent("not enabled");
+  expect(kotlin.getAttribute("title")).toContain("No Kotlin generator is enabled for this tenant. A tenant administrator enables one in Admin › Workflows › Code generation");
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "TypeScript" }));
+  expect(await screen.findByRole("checkbox", { name: /TypeScript models/ })).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /Code generator/ })).not.toBeInTheDocument();
 });
 
-it("adds a generator without pinning its defaults and shows the destination", () => {
+it("adds a generator without pinning its defaults and counts it on its language", () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} />);
-  expect(screen.getByText("None selected · the PR carries the schema files only")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: /Code generator/ }));
   expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "code", options: {} }]);
-  expect(screen.getByText("1 selected · goes to 1.2.0/generated/")).toBeInTheDocument();
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Java (1)");
 });
 
 it("shows effective values with where they come from", () => {
@@ -68,17 +91,18 @@ it("stores only the options a deployer changes, and can reset them", () => {
 });
 
 it("disables an unavailable generator and shows why", () => {
-  render(<Harness />);
-  expect(screen.getByRole("checkbox", { name: /Python Paho MQTT/ })).toBeDisabled();
-  expect(screen.getByText("Python Paho MQTT is not installed on this server")).toBeInTheDocument();
+  const extra = view({ id: "asyncapi-java-spring", label: "Java Spring Boot", engine: "asyncapi-template", available: false, reason: "Java Spring Boot is not installed on this server" });
+  render(<Harness generators={[zen, extra]} />);
+  expect(screen.getByRole("checkbox", { name: /Java Spring Boot/ })).toBeDisabled();
+  expect(screen.getByText("Java Spring Boot is not installed on this server")).toBeInTheDocument();
 });
 
-it("flags a stale default and drops it on the next change", () => {
+it("flags a stale default and drops it on the next change", async () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} initial={[{ generatorId: "asyncapi-html", options: {} }]} />);
   expect(screen.getByText("asyncapi-html — disabled by tenant settings")).toBeInTheDocument();
-  expect(screen.getByText("None selected · the PR carries the schema files only")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("checkbox", { name: /TypeScript models · Modelina/ }));
+  await pickLanguage(/^TypeScript$/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: /TypeScript models · Modelina/ }));
   expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "modelina-typescript", options: {} }]);
 });
 
@@ -88,9 +112,10 @@ it("explains when no generator is enabled and links to settings", () => {
   expect(screen.getByRole("link", { name: "Code generation settings" })).toHaveAttribute("href", "/admin/workflows/codegen");
 });
 
-it("lets a deployer untick a selected generator that is not installed on this server", () => {
+it("opens on the language of an existing selection, and lets a deployer untick a selected generator that is not installed", () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} initial={[{ generatorId: "asyncapi-python-paho", options: {} }]} />);
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Python (1)");
   const box = screen.getByRole("checkbox", { name: /Python Paho MQTT/ });
   expect(box).toBeChecked();
   expect(box).toBeEnabled();
@@ -98,9 +123,3 @@ it("lets a deployer untick a selected generator that is not installed on this se
   expect(onChange).toHaveBeenLastCalledWith([]);
 });
 
-it("says which generator fills header value sources, only when the event has any", () => {
-  const { rerender } = render(<CodegenPicker generators={[zen]} value={[]} onChange={vi.fn()} />);
-  expect(screen.queryByText("Only the Code generator fills headers from their value sources")).not.toBeInTheDocument();
-  rerender(<CodegenPicker generators={[zen]} value={[]} hasHeaderSources onChange={vi.fn()} />);
-  expect(screen.getByText("Only the Code generator fills headers from their value sources")).toBeInTheDocument();
-});

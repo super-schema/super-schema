@@ -150,6 +150,8 @@ export interface DeliveryReceipt {
   /** `pr-updated`: a commit added to an open PR of an earlier delivery (the publisher chose it over a new PR). */
   outcome: "pr-opened" | "pr-updated" | "delivered" | "accepted" | "registered";
   url?: string; commitSha?: string; prNumber?: number; branch?: string; state?: PullRequestState;
+  /** Git: the PR targets the deployer's own base branch, not the environment's: a dead end (its merge never counts, nothing is promoted from it). */
+  customBaseBranch?: string;
   httpStatus?: number; correlationId?: string;
   registrations?: { path: string; subject: string; id: number; version: number }[];
 }
@@ -164,6 +166,13 @@ export interface PreparedPlan {
   supersedesRunId?: string;
   /** Set when code generation failed: the plan carries the contract without generated code, and the review shows why. */
   codegenSkipped?: string;
+  /**
+   * Git: the deployer's own base branch instead of the environment's (environment lifecycle). Only a merge into the environment's branch
+   * puts a version on it, so this PR is a dead end: its merge is never recorded and nothing is promoted from it.
+   */
+  customBaseBranch?: string;
+  /** Git: the custom base branch does not exist yet; delivery creates it at `baseSha`, the head of the environment's branch `from`. */
+  createBaseBranch?: { from: string };
   /** Every planned file against the base commit, plus `deleted` entries: files a replaced event snapshot folder no longer has. */
   fileChanges?: { path: string; status: "added" | "modified" | "unchanged" | "deleted"; before?: string }[];
   validation: string[];
@@ -223,14 +232,17 @@ export interface DeploymentWorkspace {
   productWorkflowsHref: string | null;
   /** Events only: tenant-enabled code generators the deployer may add to a Git PR. */
   codeGenerators?: CodegenGeneratorView[];
-  /** Events only: the latest deployable version sets a header value source (the Code generator fills those headers). */
-  hasHeaderSources?: boolean;
   /** Events only: the draft has changes no published version carries (deployment delivers published versions only). */
   unpublishedChanges?: boolean;
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */
   gitDestinations?: Record<string, Record<string, GitDestinationView>>;
-  /** `source` (events): `RUN` rows were written by a delivery and only another delivery changes them; `MANUAL` rows can be removed. */
-  recorded: { target: string; environment: string; version: number; sourceVersion: number | null; source?: "RUN" | "MANUAL" }[];
+  /**
+   * What each environment has. Events: `label` is the label it was delivered as (the first environment keeps showing the snapshot it
+   * tested after the release), with the PR that put it there; `current` is false when the version changed after that delivery.
+   */
+  recorded: { target: string; environment: string; version: number; sourceVersion: number | null; label?: string; prNumber?: number | null; prUrl?: string | null; at?: string; current?: boolean }[];
+  /** Each workflow's environments in promotion order, starting at its own (first) environment: GitOps stages, else the tenant's. */
+  pipelines?: Record<string, string[]>;
 }
 export interface GitDestinationView {
   url: string; branch: string; gitRoot?: string;

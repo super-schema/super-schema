@@ -2,7 +2,7 @@
 
 How to set up Super Schema for local development.
 
-For schema publication, Git PR/API/registry delivery, connection setup and the independent deployment worker, see [Deployment workflows](deployment-workflows.md). For the specification version each target generates (Avro 1.12.2, OpenAPI 3.2.0, AsyncAPI 3.1.0, ...), see [Specification versions](specification-versions.md).
+For schema publication, Git PR/API/registry delivery, connection setup and the independent deployment worker, see [Deployment workflows](deployment-workflows.md) (including the environment lifecycle: publish to the first environment, promote one environment at a time). Events deploy from an environment-first page: [Event deployment](event-deployments.md). Repository pipelines that open promotion PRs follow the [Promotion standard](promotion-standard.md). For the specification version each target generates (Avro 1.12.2, OpenAPI 3.2.0, AsyncAPI 3.1.0, ...), see [Specification versions](specification-versions.md).
 
 ## Prerequisites
 

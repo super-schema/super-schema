@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { freezeArtifact } from "@/lib/deployments/artifact";
 import { DeliveryError, WorkflowSettingsSchema } from "@/lib/deployments/contracts";
-const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), event: vi.fn() }));
-vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; } }));
+const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), ensureBranch: vi.fn(), event: vi.fn() }));
+vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; ensureBranch = h.ensureBranch; } }));
 vi.mock("@/lib/deployments/event-contract", () => ({ prepareEventContract: h.event }));
 import { deliverPrepared, prepareDelivery } from "@/lib/deployments/adapters";
 const entity = { id: "account", name: "Account", tenant: "tenant", domain: "identity", product: "accounts", schema: "account" };
@@ -26,7 +26,7 @@ it("validates the layout-rendered files with the repository toolkit and adds the
   expect(h.event).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ files: expect.arrayContaining([expect.objectContaining({ path: `${V}/account.schema.avsc` })]) }));
   expect(plan.validation).toContain("Contract validated");
   expect(plan.fileChanges).toEqual([{ path: `${V}/.superschema/avro.manifest.json`, status: "added" }, { path: `${V}/account.schema.avsc`, status: "added" }, { path: files[0].path, status: "modified", before: baseline[0].content }]);
-  expect(plan.settings.title).toBe("Publish account: avro v3 → staging (1.0.0_snapshot)");
+  expect(plan.settings.title).toBe("Account: 1.0.0_snapshot → staging");
   expect(h.deliver).not.toHaveBeenCalled();
   await deliverPrepared("run", "git", plan, { authType: "none" }, "intent");
   expect(h.deliver).toHaveBeenCalledWith(expect.objectContaining({ baseSha: "base-sha", files: plan.files, title: plan.settings.title }));
@@ -72,6 +72,26 @@ it("targets the connection's base branch when the branch named after the environ
   const kept = await prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "dev", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "dev", fallbackBaseBranch: "main" }, { authType: "none" });
   expect(h.base).toHaveBeenCalledWith("dev");
   expect(kept.connectionConfig.baseBranch).toBe("dev");
+});
+it("plans a custom base branch as a dead end, creating it from the environment's branch when the repository lacks it", async () => {
+  h.tree.mockResolvedValue([]);
+  h.base.mockImplementation(async (branch: string) => `${branch}-head`);
+  const custom = () => prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "feature/try", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "dev", customBase: { branch: "feature/try", from: "dev" } }, { authType: "none" });
+  const plan = await custom();
+  expect(plan).toMatchObject({ customBaseBranch: "feature/try", createBaseBranch: { from: "dev" }, baseSha: "dev-head" });
+  expect(plan.validation).toEqual(expect.arrayContaining(["Custom base branch feature/try: a merge there does not put the version on dev, and nothing is promoted from it", "The repository has no feature/try branch; the delivery creates it from dev"]));
+  const receipt = await deliverPrepared("run", "git", plan, { authType: "none" }, "intent");
+  expect(h.ensureBranch).toHaveBeenCalledWith("feature/try", "dev-head");
+  expect(h.deliver).toHaveBeenCalledWith(expect.objectContaining({ baseBranch: "feature/try", baseSha: "dev-head" }));
+  expect(receipt).toMatchObject({ prNumber: 7, customBaseBranch: "feature/try" });
+  // An existing custom branch is used as it is: nothing to create, still a dead end.
+  h.branchExists.mockImplementation(async (name: string) => name === "feature/try");
+  h.ensureBranch.mockClear();
+  const existing = await custom();
+  expect(existing).toMatchObject({ customBaseBranch: "feature/try", baseSha: "feature/try-head" });
+  expect(existing.createBaseBranch).toBeUndefined();
+  await deliverPrepared("run", "git", existing, { authType: "none" }, "intent");
+  expect(h.ensureBranch).not.toHaveBeenCalled();
 });
 it("refuses to overwrite a different file another target wrote at the same path", async () => {
   const path = "tenant/identity/accounts/account/1.0.0_snapshot/account.schema.avsc";

@@ -6,7 +6,7 @@ import { CODEGEN_DIR, CODEGEN_MANIFEST, codegenTotals, generateCodeFiles } from 
 import type { GeneratorRunner } from "@/lib/codegen/runner";
 import type { ResolvedCodegen } from "@/lib/codegen/settings";
 import { branchDate, deliveryBranchName } from "./git-branch";
-import { DeliveryError, type ArtifactBundle, type ConnectionConfig, type Credentials, type DeploymentMethod, type PreparedPlan, type WorkflowSettings } from "./contracts";
+import { DeliveryError, type ArtifactBundle, type ConnectionConfig, type Credentials, type DeliveryReceipt, type DeploymentMethod, type PreparedPlan, type WorkflowSettings } from "./contracts";
 import { authHeaders, retryDelay } from "./http";
 import { GitHubClient } from "./github";
 import { RegistryClient } from "./registry";
@@ -21,17 +21,31 @@ export type DeliveryCodegen = { selection: (ResolvedCodegen[number] & { asyncapi
  * `fallbackBaseBranch`: used when `config.baseBranch` is only the guess named after the environment and the repository has no
  * such branch (the connection's own base branch, e.g. main). An explicit or configured branch never falls back.
  */
+/**
+ * `customBase`: the deployer's own base branch (`branch`) instead of the environment's (`from`). The plan says the PR is a dead end; a
+ * branch the repository does not have yet is created from the environment's branch when the delivery runs.
+ */
 /** `appendTo`: an open PR of an earlier delivery to add a commit to; the plan is diffed against that PR's merge base, not the base branch's head. */
-export async function prepareDelivery(input: { id: string; method: DeploymentMethod; bundle: ArtifactBundle; config: ConnectionConfig; settings: WorkflowSettings; revision: number; environment: string; codegen?: DeliveryCodegen; fallbackBaseBranch?: string; appendTo?: { prNumber: number; branch: string } }, credentials: Credentials): Promise<PreparedPlan> {
+export async function prepareDelivery(input: { id: string; method: DeploymentMethod; bundle: ArtifactBundle; config: ConnectionConfig; settings: WorkflowSettings; revision: number; environment: string; codegen?: DeliveryCodegen; fallbackBaseBranch?: string; customBase?: { branch: string; from: string }; appendTo?: { prNumber: number; branch: string } }, credentials: Credentials): Promise<PreparedPlan> {
   const plan: PreparedPlan = { bundle: input.bundle, connectionConfig: input.config, settings: input.settings, workflowRevision: input.revision, environment: input.environment, validation: ["Published artifact and complete file manifest verified"] };
   if (input.method === "git") {
-    plan.settings = { ...plan.settings, title: plan.settings.title.trim() || generatedGitPrTitle({ schema: input.bundle.subjectKind === "event" ? input.bundle.entity.name : input.bundle.entity.schema, format: input.bundle.format, version: input.bundle.versionLabel ?? input.bundle.version, environment: input.environment, contractVersion: plan.settings.contractVersion }) };
+    plan.settings = { ...plan.settings, title: plan.settings.title.trim() || generatedGitPrTitle({ name: input.bundle.entity.name, version: plan.settings.contractVersion || String(input.bundle.versionLabel ?? input.bundle.version), environment: input.environment }) };
     const client = new GitHubClient(input.config.url, credentials);
     await client.verify();
     const fallback = input.fallbackBaseBranch?.trim();
     if (fallback && fallback !== input.config.baseBranch && !(await client.branchExists(input.config.baseBranch))) {
       plan.connectionConfig = { ...plan.connectionConfig, baseBranch: fallback };
       plan.validation.push(`The repository has no ${input.config.baseBranch} branch for ${input.environment}; the PR targets ${fallback}`);
+    }
+    if (input.customBase) {
+      const { branch, from } = input.customBase;
+      plan.customBaseBranch = branch;
+      plan.validation.push(`Custom base branch ${branch}: a merge there does not put the version on ${input.environment}, and nothing is promoted from it`);
+      if (!(await client.branchExists(branch))) {
+        plan.createBaseBranch = { from };
+        plan.baseSha = await client.base(from);
+        plan.validation.push(`The repository has no ${branch} branch; the delivery creates it from ${from}`);
+      }
     }
     if (input.appendTo) {
       const open = await client.openPullRequest({ prNumber: input.appendTo.prNumber, branch: input.appendTo.branch, baseBranch: plan.connectionConfig.baseBranch });
@@ -40,7 +54,8 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       plan.pullRequest = { number: input.appendTo.prNumber, headSha: open.headSha };
       plan.validation.push(`Adds a commit to the open PR #${input.appendTo.prNumber}; its files become this delivery's`);
     } else {
-      plan.baseSha = await client.base(plan.connectionConfig.baseBranch);
+      // A custom base branch still to be created starts at the environment branch head read above.
+      plan.baseSha = plan.createBaseBranch && plan.baseSha ? plan.baseSha : await client.base(plan.connectionConfig.baseBranch);
       plan.branch = await availableBranch(client, { schema: input.bundle.entity.schema, contractVersion: plan.settings.contractVersion, date: branchDate() });
     }
     const existing = await client.tree(plan.baseSha);
@@ -170,14 +185,17 @@ export async function deliverPrepared(id: string, method: DeploymentMethod, plan
     // A replaced event snapshot folder: files the new snapshot no longer has are deleted in the same commit.
     const deletions = plan.fileChanges?.filter((file) => file.status === "deleted").map((file) => file.path) ?? [];
     const message = {
-      title: plan.settings.title || generatedGitPrTitle({ schema: plan.bundle.subjectKind === "event" ? plan.bundle.entity.name : plan.bundle.entity.schema, format: plan.bundle.format, version: plan.bundle.versionLabel ?? plan.bundle.version, environment: plan.environment, contractVersion: plan.settings.contractVersion }),
+      title: plan.settings.title || generatedGitPrTitle({ name: plan.bundle.entity.name, version: plan.settings.contractVersion || String(plan.bundle.versionLabel ?? plan.bundle.version), environment: plan.environment }),
       body: `Schema artifact ${plan.bundle.format} v${plan.bundle.versionLabel ?? plan.bundle.version}\n\nContract version: ${plan.settings.contractVersion}\n\nContent hash: ${plan.bundle.contentHash}\n\nEnvironment: ${plan.environment}\n\nValidation:\n${plan.validation.map((v) => `- ${v}`).join("\n")}\n\nSuper Schema run: ${id}`,
       marker: `SuperSchema-Delivery: ${id} ${plan.bundle.contentHash}`,
     };
+    // A dead-end PR says so on its receipt, so the page can tell it from a delivery to the environment.
+    const custom = (receipt: DeliveryReceipt): DeliveryReceipt => plan.customBaseBranch ? { ...receipt, customBaseBranch: plan.customBaseBranch } : receipt;
+    if (plan.createBaseBranch) await client.ensureBranch(plan.connectionConfig.baseBranch, plan.baseSha);
     if (plan.pullRequest) {
-      return client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, deletions, ...message });
+      return custom(await client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, deletions, ...message }));
     }
-    return client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, deletions, ...message });
+    return custom(await client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, deletions, ...message }));
   }
   if (method === "registry") return new RegistryClient(plan.connectionConfig.url, credentials).deliver(plan.bundle, plan.settings);
   const body = JSON.stringify({ payloadVersion: "1", event: "schema.deployment.requested", runId: id, idempotencyKey, ...(plan.bundle.subjectKind === "event" ? { subjectKind: "event", eventContract: plan.bundle.entity } : { entity: plan.bundle.entity }), environment: plan.environment,

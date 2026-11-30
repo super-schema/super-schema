@@ -85,10 +85,3 @@ export function describeHeaderSource(source: HeaderSource): string {
     case "constant": return `constant ${JSON.stringify(source.value)}`;
   }
 }
-
-/** Whether a stored `ResolvedEventSpec` has any header source: a message override or a trait's source. Tolerates any shape. */
-export function resolvedSpecHasHeaderSources(spec: unknown): boolean {
-  if (!isObject(spec)) return false;
-  const any = (items: unknown) => Array.isArray(items) && items.some((i) => isObject(i) && isObject(i.headerSources) && Object.keys(i.headerSources).length > 0);
-  return any(spec.messages) || any(spec.traits);
-}

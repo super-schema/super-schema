@@ -8,9 +8,13 @@ published contract. Consumers then get schema and code together, reviewed togeth
 1. A tenant admin enables generators in **Admin › Workflows › Code generation** (`/admin/workflows/codegen`). All are off
    until enabled. Each row also shows whether this server has the generator installed.
 2. A product workflow that supports **AsyncAPI (Events)** over Git can save default generators and their options.
-3. On an event's **Deployments** tab, **Generated code** lists the enabled generators, grouped by language. The workflow
-   defaults are preselected and can be changed for this delivery. A default the tenant has since disabled shows as removed
-   and is not sent.
+3. On an event's **Deployments** tab, the first environment's **Generated code** has a language selection box on its right (Java
+   first, then every catalogued language). A language with nothing usable is disabled and marked "not enabled" (a tenant admin
+   enables a generator here) or "not installed" (an admin installs it); its tooltip says how. The chosen language's generators
+   show with their options. Without
+   workflow defaults, the enabled, installed Java generators are selected. Workflow defaults are preselected and can be changed
+   for this delivery. A default the tenant has since disabled shows as removed and is not sent. A promotion to a later
+   environment does not ask: it uses the generators of the delivery that put the version on the environment before.
 4. **Validate and preview** runs the selected generators in parallel against the frozen published `asyncapi.yaml` (never the
    draft). Their files join the PR plan under `<tenant>/<domain>/<product>/<schema>/<version>/generated/<language>/` (generators sharing a language add `/<role>` or `/<generator-id>`), plus
    `.superschema/codegen.manifest.json` (generator, version, options, file hashes).

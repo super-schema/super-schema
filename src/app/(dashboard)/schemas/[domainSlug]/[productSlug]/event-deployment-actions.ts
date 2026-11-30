@@ -9,7 +9,6 @@ import { DeliveryError } from "@/lib/deployments/contracts";
 import { SecretBoxError } from "@/lib/crypto/secret-box";
 import type { ServiceContext } from "@/types/service-context";
 import * as workflows from "@/services/deployment-workflow.service";
-import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
 import { z } from "zod";
 import { getEventCodegenPackages, saveCodegenPackageOverride } from "@/services/codegen-packages.service";
 
@@ -43,12 +42,6 @@ export async function executeEventDeploymentAction(eventId: string, productId: s
 }
 export async function refreshEventDeploymentReceiptAction(eventId: string, productId: string, runId: string) {
   return call(productId, "deploy.read", (ctx) => workflows.refreshDeploymentReceipt({ kind: "event", id: eventId, productId }, runId, ctx));
-}
-export async function recordEventDeploymentAction(eventId: string, productId: string, input: unknown) {
-  return call(productId, "deploy.run", (ctx) => recordEventDeployment(eventId, productId, input, ctx));
-}
-export async function removeEventDeploymentRecordAction(eventId: string, productId: string, environment: string) {
-  return call(productId, "deploy.run", (ctx) => removeEventDeploymentRecord(eventId, productId, environment, ctx));
 }
 /** Packages each schema of one event version gets in generated code (own override or tenant pattern). */
 export async function getEventCodegenPackagesAction(eventId: string, productId: string, version: number) {

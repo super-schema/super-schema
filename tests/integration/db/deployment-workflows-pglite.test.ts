@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.f
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_target, property) { const value = Reflect.get(h.db, property); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
 import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
-import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
 import { renderSchemaLayout } from "@/lib/repository-layout";
 import { insertVersion, loadSchemaVersions } from "@/services/schema-versions.store";
 
@@ -418,29 +417,35 @@ describe("event deployments share the durable delivery pipeline", () => {
     await processDeploymentRun(result.run.id);
     expect(h.deliver).not.toHaveBeenCalled();
   });
-  it("never records a snapshot in a production environment; staging takes it, production takes the release", async () => {
-    await setup();
-    await expect(recordEventDeployment("event", "product", { version: 2, environment: "production" }, ctx())).rejects.toThrow(/v1\.2\.1_snapshot is a snapshot, and production is a production environment/);
-    await recordEventDeployment("event", "product", { version: 2, environment: "staging" }, ctx());
-    await recordEventDeployment("event", "product", { version: 1, environment: "production" }, ctx());
-    expect(await h.db.environmentDeployment.count()).toBe(2);
-  });
-  it("records published versions (release or snapshot) in configured environments, independently of receipts", async () => {
-    await setup();
-    await expect(recordEventDeployment("event", "product", { version: 99, environment: "staging" }, ctx())).rejects.toThrow(/released or snapshot/);
-    await expect(recordEventDeployment("event", "product", { version: 1, environment: "invented" }, ctx())).rejects.toThrow(/configured/);
-    await expect(recordEventDeployment("event", "foreign", { version: 1, environment: "staging" }, ctx())).rejects.toThrow(/not found/);
-    await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
-    expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([{ target: "asyncapi", environment: "staging", version: 1, sourceVersion: null, source: "MANUAL" }]);
-    expect(await h.db.deploymentRecord.count()).toBe(0);
-    await removeEventDeploymentRecord("event", "product", "staging", ctx());
-    expect(await h.db.environmentDeployment.count()).toBe(0);
+  describe("the workflow's environment path (environment lifecycle)", () => {
+    const pathTenant = () => h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentEnvironments: ["development", "staging", "integration", "production"] } });
+    const onEnvironment = (environment: string, eventSpecVersionId = "event-release") =>
+      h.db.environmentDeployment.create({ data: { tenantId: "tenant", eventSpecId: "event", eventSpecVersionId, environment, source: "RUN", recordedBy: "actor" } });
+
+    it("starts at the workflow's environment, refusing earlier ones, and keeps snapshots on it", async () => {
+      await pathTenant();
+      const id = await setup();
+      expect((await getDeploymentWorkspace(subject, ctx())).pipelines?.[id]).toEqual(["staging", "integration", "production"]);
+      await expect(previewDeployment(subject, { ...input(id), environment: "development" }, ctx())).rejects.toThrow(/development comes before staging, where this workflow starts/);
+      await expect(previewDeployment(subject, { ...input(id, 2), environment: "integration" }, ctx())).rejects.toThrow(/v1\.2\.1_snapshot is a snapshot: only staging takes snapshots/);
+      expect((await previewDeployment(subject, input(id, 2), ctx())).plan).toBeDefined();
+    });
+
+    it("promotes a released version only from the environment before, and shows what each environment has", async () => {
+      await pathTenant();
+      const id = await setup();
+      await expect(previewDeployment(subject, { ...input(id), environment: "integration" }, ctx())).rejects.toThrow(/v1\.2\.0 is not on staging yet: promote it to staging before integration/);
+      await onEnvironment("staging");
+      expect((await previewDeployment(subject, { ...input(id), environment: "integration" }, ctx())).plan.environment).toBe("integration");
+      await expect(previewDeployment(subject, { ...input(id), environment: "production" }, ctx())).rejects.toThrow(/not on integration yet/);
+      expect((await getDeploymentWorkspace(subject, ctx())).recorded).toEqual([expect.objectContaining({ target: "asyncapi", environment: "staging", version: 1, label: "1.2.0", current: true, prNumber: null })]);
+    });
   });
   it("cascades event delivery runs and environment records when the event is deleted", async () => {
     const id = await setup();
     const result = await previewDeployment(subject, input(id), ctx());
     await expect(h.db.deploymentRun.update({ where: { id: result.run.id }, data: { entityId: "root" } })).rejects.toThrow();
-    await recordEventDeployment("event", "product", { version: 1, environment: "staging" }, ctx());
+    await h.db.environmentDeployment.create({ data: { tenantId: "tenant", eventSpecId: "event", eventSpecVersionId: "event-release", environment: "staging", source: "RUN", recordedBy: "actor" } });
     await h.db.eventSpec.delete({ where: { id: "event" } });
     expect(await h.db.deploymentRun.count()).toBe(0);
     expect(await h.db.environmentDeployment.count()).toBe(0);

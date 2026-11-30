@@ -47,7 +47,7 @@ import { useEventPreview } from "./use-event-preview";
 import { VersionsTab } from "./VersionsTab";
 import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
 
-const EventDeploymentWorkflowsTab = lazy(() => import("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/components/DeploymentWorkflowsTab").then((m) => ({ default: m.EventDeploymentWorkflowsTab })));
+const EventDeployments = lazy(() => import("./EventDeployments").then((m) => ({ default: m.EventDeployments })));
 const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
@@ -198,6 +198,13 @@ function EventPageBody({ data }: { data: EventPageData }) {
     if (!result?.success) toast.error(result ? actionErrorText(result) : GENERIC_ACTION_ERROR);
     void refreshPublishStatus();
   }
+  // The default workflow's path past its first environment: the first promotion releases the snapshot (environment lifecycle), so
+  // the Versions tab offers Release only to a single-environment path, which never promotes.
+  const promotionPath = (() => {
+    const envs = publishStatus?.environments ?? [];
+    const first = envs.findIndex((e) => e.first);
+    return first >= 0 ? { from: envs[first].environment, to: envs[first + 1]?.environment ?? null } : null;
+  })();
   const buttonState: ButtonState = publishStatus
     ? publishButtonState(publishStatus, { dirty: draft.dirty, saving: draft.saving, problems: draft.problems.length })
     : { kind: "blocked", label: "Publish", sub: "checking…", enabled: false };
@@ -272,6 +279,8 @@ function EventPageBody({ data }: { data: EventPageData }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleteInFlight = useRef(false);
+  // Opens the header's Publish dialog from the Deployments tab (the unpublished candidate is delivered by publishing it).
+  const openPublish = useRef<(() => void) | null>(null);
   const { confirm, confirmDialog } = useConfirm();
 
   async function remove() {
@@ -374,7 +383,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
           </DropdownMenu>
           <PublishVersionButton
             subjectName={name} description="Publishing freezes the saved draft as an immutable version and delivers it, so producers and consumers can use it."
-            loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish"
+            loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish" openRef={openPublish}
             deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
             deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
             pullRequestChoice={publishStatus?.pending?.stage === "pr" ? { prNumber: publishStatus.pending.prNumber, prUrl: publishStatus.pending.prUrl, value: prChoice, onChange: setPrChoice } : undefined}
@@ -432,12 +441,14 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="versions" keepMounted data-testid="event-panel-versions" className="flex-none text-[length:inherit]">
           {tab === "versions" && (
-            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} compatibility={data.compatibility} onReleased={() => router.refresh()} releaseOnPromotion={!!publishStatus?.environments.some((e) => e.production)} />
+            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} compatibility={data.compatibility} onReleased={() => router.refresh()} releaseOnPromotion={promotionPath?.to ? { from: promotionPath.from, to: promotionPath.to } : undefined} />
           )}
         </TabsContent>
         <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
           {tab === "deployments" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading deployments…</p>}>
-            <EventDeploymentWorkflowsTab eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined} />
+            <EventDeployments eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined}
+              candidate={publishStatus?.hasChanges ? publishStatus.nextLabel : null}
+              onPublish={() => { if (buttonState.kind === "redeliver") void redeliver(); else openPublish.current?.(); }} />
           </Suspense>}
         </TabsContent>
         <TabsContent value="used-by" keepMounted data-testid="event-panel-used-by" className="flex-none text-[length:inherit]">

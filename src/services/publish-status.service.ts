@@ -13,9 +13,9 @@ import { deliveredIsCurrent } from "./deployments/environment-deployments";
 import { refreshSubjectPullRequests } from "./deployments/pr-confirmation";
 import { planEventPublishLabel } from "./events/event-publish.service";
 
-type VersionRow = { major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; sequence: number; updatedAt: Date };
+type VersionRow = { major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; sequence: number; updatedAt: Date; releasedAt: Date | null };
 const label = (v: VersionRow) => displayLabel(formatVersionLabel(v, v.stage));
-const VERSION = { select: { major: true, minor: true, patch: true, stage: true, sequence: true, updatedAt: true } } as const;
+const VERSION = { select: { major: true, minor: true, patch: true, stage: true, sequence: true, updatedAt: true, releasedAt: true } } as const;
 /** The PR of a Git delivery receipt (`DeliveryReceipt`: `prNumber` and the PR's `url`). */
 const prOf = (receipt: unknown) => {
   const r = (receipt ?? {}) as Pick<DeliveryReceipt, "prNumber" | "url">;

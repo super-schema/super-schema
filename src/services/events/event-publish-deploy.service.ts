@@ -83,7 +83,7 @@ async function publishAndDeploy(
     sequence = published.data.sequence;
   } else {
     // No changes: the latest version goes out again when the first environment does not have it (a refused delivery, a closed PR).
-    const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId }, orderBy: { sequence: "desc" }, select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true } });
+    const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: eventId }, orderBy: { sequence: "desc" }, select: { id: true, sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true, releasedAt: true } });
     const row = latest && await prisma.environmentDeployment.findFirst({ where: { eventSpecId: eventId, environment: workflow.environment, eventSpecVersionId: latest.id }, select: { recordedAt: true, run: { select: { createdAt: true } } } });
     // A snapshot rewritten after its delivery goes out again (its Git folder is replaced; see prepareDelivery).
     const there = latest && row && deliveredIsCurrent(latest, row);

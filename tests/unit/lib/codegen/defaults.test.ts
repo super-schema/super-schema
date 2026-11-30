@@ -3,22 +3,23 @@ import { defaultCodegenSelection } from "@/lib/codegen/defaults";
 import { payloadKindOf, SCHEMA_FORMATS } from "@/lib/event-specs/schema-format";
 
 const generators = [
-  { id: "code", enabled: true, available: true, engine: "zenwave" },
-  { id: "modelina-typescript", enabled: true, available: true, engine: "modelina" },
-  { id: "asyncapi-html", enabled: true, available: false, engine: "asyncapi-template" },
-  { id: "asyncapi-nodejs", enabled: false, available: true, engine: "asyncapi-template" },
+  { id: "code", enabled: true, available: true, engine: "zenwave", language: "Java" },
+  { id: "modelina-java", enabled: true, available: true, engine: "modelina", language: "Java" },
+  { id: "modelina-typescript", enabled: true, available: true, engine: "modelina", language: "TypeScript" },
+  { id: "asyncapi-html", enabled: true, available: false, engine: "asyncapi-template", language: "HTML" },
+  { id: "asyncapi-java-spring", enabled: false, available: true, engine: "asyncapi-template", language: "Java" },
 ];
 const ids = (kinds?: Parameters<typeof defaultCodegenSelection>[1]) => defaultCodegenSelection(generators, kinds).map((s) => s.generatorId);
 
 describe("defaultCodegenSelection", () => {
-  it("selects every enabled, installed generator with default options", () => {
-    expect(defaultCodegenSelection(generators)).toEqual([{ generatorId: "code", options: {} }, { generatorId: "modelina-typescript", options: {} }]);
+  it("selects the enabled, installed Java generators with default options; other languages are opt-in", () => {
+    expect(defaultCodegenSelection(generators)).toEqual([{ generatorId: "code", options: {} }, { generatorId: "modelina-java", options: {} }]);
   });
   it("leaves the Code generator out for Protobuf-only versions, and keeps it when any payload is JSON Schema or Avro", () => {
-    expect(ids(["protobuf"])).toEqual(["modelina-typescript"]);
-    expect(ids(["protobuf", "avro"])).toEqual(["code", "modelina-typescript"]);
-    expect(ids(["json-schema-draft-07"])).toEqual(["code", "modelina-typescript"]);
-    expect(ids([])).toEqual(["code", "modelina-typescript"]); // unknown means any
+    expect(ids(["protobuf"])).toEqual(["modelina-java"]);
+    expect(ids(["protobuf", "avro"])).toEqual(["code", "modelina-java"]);
+    expect(ids(["json-schema-draft-07"])).toEqual(["code", "modelina-java"]);
+    expect(ids([])).toEqual(["code", "modelina-java"]); // unknown means any
   });
 });
 

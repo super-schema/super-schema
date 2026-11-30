@@ -15,8 +15,7 @@ import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
 import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
 import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
 import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
-import { previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
-import { recordEventDeployment, removeEventDeploymentRecord } from "@/services/events/event-deployment-records.service";
+import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
 import { promoteEvent } from "@/services/events/event-publish.service";
 import { getPublishStatus } from "@/services/publish-status.service";
 import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
@@ -213,7 +212,7 @@ describe("publishAndDeployEvent", () => {
   });
 });
 
-describe("promotion to production takes releases; manual records skip the first environment", () => {
+describe("promotion to production takes releases; the release keeps the first environment", () => {
   async function productionWorkflow(productId: string) {
     const connection = await saveTenantDeploymentConnection(TENANT, { name: `Prod API ${++n}`, method: "http", config: { url: `https://prod.example/${n}`, supportsIdempotency: false }, credentials: { authType: "bearer", token: "secret-token" } }, ctx);
     return (await saveProductDeploymentWorkflow(productId, { name: `Prod ${n}`, connectionId: connection.id, supportedTargets: ["asyncapi"], environment: "production", settings: {} }, ctx)).id;
@@ -237,20 +236,17 @@ describe("promotion to production takes releases; manual records skip the first 
     expect(run.artifactVersionLabel).toBe("1.0.0");
   });
 
-  it("removes manual records only: a delivery's record stays", async () => {
+  it("keeps the first environment on the snapshot it was delivered as after the release, still current", async () => {
     const sc = await scope("http");
     holder.deliver.mockResolvedValue({ outcome: "delivered", httpStatus: 200 });
     const first = unwrap(await sc.publish());
     await processDeploymentRun(first.run!.id);
-    await expect(removeEventDeploymentRecord(sc.event.id, sc.product.id, "development", ctx)).rejects.toThrow(/recorded by a delivery/);
-    expect(await prisma().environmentDeployment.count({ where: { eventSpecId: sc.event.id, environment: "development" } })).toBe(1);
-  });
-
-  it("refuses a manual record on the first environment, and accepts a later one", async () => {
-    const sc = await scope("http");
-    unwrap(await sc.publish());
-    await expect(recordEventDeployment(sc.event.id, sc.product.id, { version: 1, environment: "development" }, ctx)).rejects.toThrow("development is recorded by publishing; record later environments only");
-    await recordEventDeployment(sc.event.id, sc.product.id, { version: 1, environment: "staging" }, ctx);
-    expect(await prisma().environmentDeployment.findMany({ where: { eventSpecId: sc.event.id }, select: { environment: true, source: true } })).toEqual([{ environment: "staging", source: "MANUAL" }]);
+    unwrap(await promoteEvent(sc.event.id, sc.product.id, ctx));
+    const status = await getPublishStatus({ kind: "event", id: sc.event.id, productId: sc.product.id });
+    expect(status).toMatchObject({ hasChanges: false, latestOnFirst: true });
+    const { recorded } = await getDeploymentWorkspace({ kind: "event", id: sc.event.id, productId: sc.product.id }, ctx);
+    expect(recorded).toEqual([expect.objectContaining({ environment: "development", label: "1.0.0_snapshot", current: true })]);
+    // Nothing to publish: the release changed the label, not what development tested.
+    expect(codeOf(await sc.publish())).toBe("NO_CHANGES");
   });
 });

@@ -20,7 +20,7 @@ import { openSecret, sealSecret } from "@/lib/crypto/secret-box";
 import { freezeArtifact, digest } from "@/lib/deployments/artifact";
 import { entityPolicy, eventPolicy } from "@/services/compatibility-policy.service";
 import { loadSchemaVersions, loadTargetVersions } from "@/services/schema-versions.store";
-import { isProductionEnvironment, snapshotInProductionMessage } from "@/lib/deployments/environments";
+import { isProductionEnvironment, snapshotBeyondFirstMessage, snapshotInProductionMessage, workflowPipeline } from "@/lib/deployments/environments";
 import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
@@ -31,7 +31,7 @@ import { getSchemaTargetCatalog, getSchemaTargetDefinition } from "@/lib/schema-
 import { privateTargetsAllowed, requestExternal } from "@/lib/webhook-transport";
 import {
   ConnectionConfigSchema, CredentialsSchema, DeliveryError, EnvironmentDetailsSchema, EnvironmentListSchema, SaveEnvironmentsSchema, ExecuteSchema, PreviewSchema, SaveConnectionSchema, SaveWorkflowSchema, WorkflowSettingsSchema, workflowTargets,
-  type ArtifactBundle, type ConnectionConfig, type ConnectionView, type EnvironmentDetails, type EnvironmentWorkflowUsage, type Credentials, type GitDestinationView, type DeploymentMethod, type DeploymentWorkspace, type DeliveryReceipt, type PreparedPlan, type RunView,
+  type ArtifactBundle, type ConnectionConfig, type ConnectionView, type EnvironmentDetails, type EnvironmentWorkflowUsage, type Credentials, type GitDestinationView, type DeploymentMethod, type DeploymentWorkspace, type DeliveryReceipt, type PreparedPlan, type RunView, type WorkflowSettings,
 } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
 import { assetHref } from "@/lib/navigation/asset-href";
@@ -39,8 +39,7 @@ import type { SchemaVersionsMap } from "@/types/schema-version";
 import { freezeEventArtifact, deployableEventVersions, eventLayoutContext, eventRegistryPlan, eventVersionPayloads } from "./events/event-deployment-artifact";
 import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
-import { resolvedSpecHasHeaderSources } from "@/lib/events/header-sources";
-import { recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
+import { deliveredIsCurrent, recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
 import { confirmPullRequest, confirmPullRequests } from "./deployments/pr-confirmation";
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 
@@ -109,19 +108,29 @@ function gitDestinationFor(config: ConnectionConfig, environment: string, detail
 }
 const environmentDetails = (raw: unknown): EnvironmentDetails => EnvironmentDetailsSchema.parse(raw ?? {});
 
+/** One environment of an event: the label it was delivered as and the PR that put it there (the first environment keeps its snapshot). */
+function eventRecordView(r: { environment: string; recordedAt: Date; eventSpecVersion: { sequence: number; major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; updatedAt: Date; releasedAt: Date | null }; run: { artifactVersionLabel: string | null; receipt: unknown; createdAt: Date } | null }): DeploymentWorkspace["recorded"][number] {
+  const receipt = (r.run?.receipt ?? null) as { prNumber?: unknown; url?: unknown } | null;
+  const v = r.eventSpecVersion;
+  return {
+    target: "asyncapi", environment: r.environment, version: v.sequence, sourceVersion: null,
+    label: r.run?.artifactVersionLabel ?? formatVersionLabel(v, v.stage),
+    prNumber: typeof receipt?.prNumber === "number" ? receipt.prNumber : null, prUrl: typeof receipt?.url === "string" ? receipt.url : null,
+    at: r.recordedAt.toISOString(), current: deliveredIsCurrent(v, r),
+  };
+}
+
 export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: ServiceContext): Promise<DeploymentWorkspace> {
   const entity = await subjectFor(subject, ctx, "deploy.read");
   const entityId = entity.id;
   const isEvent = entity.subjectKind === "event";
-  const [connections, workflows, runs, records, eventVersions, eventRecords, latestEventSpec, payloadLabels] = await Promise.all([
+  const [connections, workflows, runs, records, eventVersions, eventRecords, payloadLabels] = await Promise.all([
     prisma.deploymentConnection.findMany({ where: { tenantId: entity.tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
     prisma.deploymentWorkflow.findMany({ where: { tenantId: entity.tenantId, ...workflowWhere(entity) }, orderBy: { name: "asc" } }),
     prisma.deploymentRun.findMany({ where: { tenantId: entity.tenantId, ...subjectWhere(entity) }, select: RUN_VIEW_SELECT, orderBy: { createdAt: "desc" }, take: 50 }),
     isEvent ? [] : prisma.deploymentRecord.findMany({ where: { target: { startsWith: `${entityId}:` } } }),
     isEvent ? deployableEventVersions(entityId, ctx) : [],
-    isEvent ? prisma.environmentDeployment.findMany({ where: { eventSpecId: entityId }, include: { eventSpecVersion: { select: { sequence: true } } } }) : [],
-    // The Code generator fills headers from their value sources: the picker says so when the event has any.
-    isEvent ? prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entityId, stage: { in: ["RELEASED", "SNAPSHOT"] } }, orderBy: { sequence: "desc" }, select: { resolvedSpec: true } }) : null,
+    isEvent ? prisma.environmentDeployment.findMany({ where: { eventSpecId: entityId }, select: { environment: true, recordedAt: true, eventSpecVersion: { select: { sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true, releasedAt: true } }, run: { select: { artifactVersionLabel: true, receipt: true, createdAt: true } } } }) : [],
     isEvent ? eventVersionPayloads(entityId, ctx) : undefined,
   ]);
   const versions: SchemaVersionsMap = isEvent ? {} : await loadSchemaVersions(prisma, entityId);
@@ -135,14 +144,16 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
   const gitWorkflows = workflows.filter((w) => gitConnections.has(w.connectionId));
   const stages = await gitOpsStageDestinations(gitWorkflows.map((w) => w.id));
   const gitDestinations = Object.fromEntries(gitWorkflows.map((w) => [w.id, Object.fromEntries(entity.tenant.deploymentEnvironments.map((env) => [env, gitDestinationFor(gitConnections.get(w.connectionId)!, env, environmentDetails(entity.tenant.deploymentEnvironmentDetails), stages.get(w.id))]))]));
+  // Each workflow's promotion path starts at its own environment (GitOps stages, else the tenant's order).
+  const pipelines = Object.fromEntries(workflows.map((w) => [w.id, workflowPipeline(stages.get(w.id) ? Object.keys(stages.get(w.id)!.branches) : entity.tenant.deploymentEnvironments, w.environment)]));
   const legacyMarkers = Object.entries(versions).flatMap(([format, entries]) => entries.filter((v) => v.status === "deployed").map((v) => ({ format, version: v.version, deployedAt: v.deployedAt })));
   return { subjectKind: entity.subjectKind, subjectName: entity.name, entitySlug: entity.slug, targetMethods: TargetMethodMappingsSchema.parse(entity.tenant.deploymentTargetMethods), environments: entity.tenant.deploymentEnvironments, environmentDetails: environmentDetails(entity.tenant.deploymentEnvironmentDetails),
     productWorkflowsHref: entity.domain && entity.product ? assetHref({ kind: "product", domainSlug: entity.domain.slug, productSlug: entity.product.slug }, { query: { tab: "workflows" } }) : null,
-    recorded: isEvent ? eventRecords.map((r) => ({ target: "asyncapi", environment: r.environment, version: r.eventSpecVersion!.sequence, sourceVersion: null, source: r.source === "RUN" ? "RUN" as const : "MANUAL" as const })) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
-    gitDestinations, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
+    recorded: isEvent ? eventRecords.flatMap((r) => r.eventSpecVersion ? [eventRecordView(r as typeof r & { eventSpecVersion: NonNullable<typeof r.eventSpecVersion> })] : []) : records.map((r) => { const target = r.target.slice(entityId.length + 1); return { target, environment: r.environment, version: r.version, sourceVersion: versions[target]?.find((v) => v.version === r.version)?.entityVersion ?? null }; }),
+    gitDestinations, pipelines, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
     formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])), payloadLabels: payloadLabels?.labels, payloadKinds: payloadLabels?.kinds }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
     ...(entityVersionLabels ? { entityVersionLabels } : {}),
-    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators), hasHeaderSources: resolvedSpecHasHeaderSources(latestEventSpec?.resolvedSpec), unpublishedChanges: "hasUnpublishedChanges" in entity && entity.hasUnpublishedChanges === true } : {}),
+    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators), unpublishedChanges: "hasUnpublishedChanges" in entity && entity.hasUnpublishedChanges === true } : {}),
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }
 
@@ -527,6 +538,23 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     const label = entity.subjectKind === "event" ? bundle.versionLabel : await entityVersionLabel(entity.id, version!.entityVersion);
     if (label?.endsWith("_snapshot")) return asError(snapshotInProductionMessage(label, environment));
   }
+  // An event moves along its workflow's path (environment lifecycle): new content enters the first environment only, as a snapshot; every
+  // later environment takes a released version that is already on the environment before it, and a promotion that chooses no generators
+  // carries the selection of the delivery that put the version there.
+  let promotedCodegen: WorkflowSettings["codegen"] | undefined;
+  if (entity.subjectKind === "event") {
+    const pipeline = workflowPipeline(gitOps?.environments ?? entity.tenant.deploymentEnvironments, workflow.environment);
+    const position = pipeline.indexOf(environment);
+    if (position < 0) return asError(`${environment} comes before ${workflow.environment}, where this workflow starts: deliver to ${workflow.environment} or a later environment`);
+    if (position > 0) {
+      const label = bundle.versionLabel ?? String(input.version);
+      if (label.endsWith("_snapshot")) return asError(snapshotBeyondFirstMessage(label, environment, workflow.environment));
+      const previous = pipeline[position - 1];
+      const there = await prisma.environmentDeployment.findFirst({ where: { eventSpecId: entity.id, environment: previous, eventSpecVersion: { sequence: input.version } }, select: { run: { select: { snapshot: true } } } });
+      if (!there) return asError(`v${label} is not on ${previous} yet: promote it to ${previous} before ${environment}`);
+      promotedCodegen = (there.run?.snapshot as unknown as PreparedPlan | undefined)?.settings?.codegen;
+    }
+  }
   const settings = WorkflowSettingsSchema.parse({ ...WorkflowSettingsSchema.parse(workflow.settings), ...input.variables });
   // The destination version follows the published version unless the deployer overrides it: an entity's own contract and a
   // reference to it (pinned by that label) then share one directory.
@@ -537,6 +565,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   const baseConfig = destination(connection.config, methodOf(connection));
   let config: ConnectionConfig = baseConfig;
   let fallbackBaseBranch: string | undefined;
+  let customBase: { branch: string; from: string } | undefined;
   if (gitOps) {
     if (input.baseBranch && input.baseBranch !== gitOps.baseBranch) return asError(`GitOps delivers ${environment} to its stage branch ${gitOps.baseBranch}`);
     config = { ...baseConfig, url: gitOps.url, baseBranch: gitOps.baseBranch, gitRoot: gitOps.gitRoot };
@@ -546,12 +575,17 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     config = { ...baseConfig, url: target.url, baseBranch: input.baseBranch ?? target.branch, gitRoot: target.gitRoot };
     // A branch merely named after the environment is a guess: without it, the PR targets the connection's base branch.
     if (!input.baseBranch && target.source === "environment-name" && target.url === baseConfig.url) fallbackBaseBranch = baseConfig.baseBranch;
+    // Another base branch than the environment's is the deployer's own: a dead-end PR (created from the environment's branch if missing).
+    if (input.baseBranch && input.baseBranch !== target.branch) customBase = { branch: input.baseBranch, from: target.branch };
   } else if (input.baseBranch) return asError("A base branch applies only to Git deployments");
   // Code generation applies to an event's Git PR only; the tenant must still enable every selected generator. A delivery that does
-  // not choose (Publish, a saved workflow without a choice) generates with every tenant-enabled, installed generator, as the deploy
-  // panel preselects them; an explicit empty choice generates nothing.
+  // not choose (Publish, a saved workflow without a choice) generates with the tenant-enabled, installed Java generators, as the deploy
+  // panel preselects them; a promotion that does not choose carries the previous environment's selection; an explicit empty choice
+  // generates nothing.
   let codegenNote: string | undefined;
-  if (entity.subjectKind === "event" && methodOf(connection) === "git" && input.variables?.codegen === undefined && !settings.codegen.length) {
+  const copiesCodegen = !!promotedCodegen && input.variables?.codegen === undefined;
+  if (copiesCodegen) settings.codegen = promotedCodegen!;
+  if (entity.subjectKind === "event" && methodOf(connection) === "git" && !copiesCodegen && input.variables?.codegen === undefined && !settings.codegen.length) {
     const generators = await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators);
     settings.codegen = defaultCodegenSelection(generators, (await eventVersionPayloads(entity.id, ctx)).kinds[String(input.version)]);
     if (!settings.codegen.length) codegenNote = generators.length
@@ -598,7 +632,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     supersedesRunId = earlier.id;
     if (input.pullRequest.mode === "append") appendTo = { prNumber: receipt.prNumber, branch: receipt.branch };
   }
-  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}), ...(appendTo ? { appendTo } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
+  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}), ...(customBase ? { customBase } : {}), ...(appendTo ? { appendTo } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
   if (supersedesRunId) plan.supersedesRunId = supersedesRunId;
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.validation.push(...registryNotes);

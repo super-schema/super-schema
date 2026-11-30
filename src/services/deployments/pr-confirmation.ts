@@ -5,7 +5,7 @@
 // run open and says so.
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PullRequestState } from "@/lib/deployments/contracts";
+import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PreparedPlan, type PullRequestState } from "@/lib/deployments/contracts";
 import { GitHubClient } from "@/lib/deployments/github";
 import type { PublishSubject } from "@/lib/publish/status";
 import { credentialsOf } from "./connection-credentials";
@@ -49,7 +49,8 @@ async function check(run: OpenRun): Promise<void> {
   if (state === "merged") {
     await prisma.$transaction(async (tx) => {
       const changed = await tx.deploymentRun.updateMany({ where: { id: run.id, prState: { in: WATCHED } }, data: { prState: "merged", ...checked } });
-      const record = runRecord(run);
+      // A PR into the deployer's own base branch is a dead end: merging it does not put the version on the environment.
+      const record = (run.snapshot as unknown as PreparedPlan | null)?.customBaseBranch ? null : runRecord(run);
       // A PR merged after a newer delivery reached the environment (an abandoned PR merged late) does not replace that delivery.
       const subject = run.eventSpecId ? { eventSpecId: run.eventSpecId } : { entityId: run.entityId };
       const newer = record && await tx.environmentDeployment.findFirst({ where: { ...subject, environment: run.environment, recordedAt: { gt: run.createdAt } }, select: { id: true } });

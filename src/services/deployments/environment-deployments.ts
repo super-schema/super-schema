@@ -31,11 +31,18 @@ export function runRecord(run: { tenantId: string; id: string; entityId: string 
   return null;
 }
 
+/** How far apart a release's `releasedAt` and `updatedAt` may be: one write sets both. */
+const RELEASE_WRITE_MS = 5_000;
+
 /**
- * Whether an environment still has the version's current content. A snapshot is rewritten in place (same row, same label), and a
- * release rewrites its label: a version changed after the delivery was prepared (or after a manual record) is not on the environment
- * any more, so the header offers it again and Publish re-delivers it.
+ * Whether an environment still has the version's current content. A snapshot is rewritten in place (same row, same label): a version
+ * changed after the delivery was prepared (or recorded) is not on the environment any more, so the header offers it again and Publish
+ * re-delivers it. The release is the exception: it rewrites the label (and so `updatedAt`) of content the first environment already
+ * tested, which keeps showing that snapshot (environment lifecycle), so a release after the delivery alone changes nothing.
  */
-export function deliveredIsCurrent(version: { updatedAt: Date }, row: { recordedAt: Date; run?: { createdAt: Date } | null }): boolean {
-  return version.updatedAt.getTime() <= (row.run?.createdAt ?? row.recordedAt).getTime();
+export function deliveredIsCurrent(version: { updatedAt: Date; releasedAt?: Date | null }, row: { recordedAt: Date; run?: { createdAt: Date } | null }): boolean {
+  const delivered = (row.run?.createdAt ?? row.recordedAt).getTime();
+  if (version.updatedAt.getTime() <= delivered) return true;
+  const released = version.releasedAt?.getTime();
+  return released !== undefined && released >= delivered && version.updatedAt.getTime() - released <= RELEASE_WRITE_MS;
 }

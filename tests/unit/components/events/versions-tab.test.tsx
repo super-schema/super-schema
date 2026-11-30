@@ -362,11 +362,11 @@ describe("VersionsTab: release on promotion", () => {
     expect(await screen.findByTestId("release-snapshot-panel")).toBeDefined();
   });
 
-  it("hides Release when the workflow has a production environment: promoting to it releases the snapshot", async () => {
+  it("hides Release when the workflow's path goes past its first environment: the first promotion releases the snapshot", async () => {
     snapshotFirst();
-    render(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.2_snapshot" version={null} onVersionChange={() => undefined} releaseOnPromotion />);
+    render(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.2_snapshot" version={null} onVersionChange={() => undefined} releaseOnPromotion={{ from: "dev", to: "staging" }} />);
     await screen.findByTestId("event-version-list");
     expect(screen.queryByTestId("release-snapshot-panel")).toBeNull();
-    expect(screen.getByTestId("event-release-on-promotion").textContent).toContain("Promoting to production releases v1.2_snapshot");
+    expect(screen.getByTestId("event-release-on-promotion").textContent).toContain("Promoting from dev to staging releases v1.2_snapshot");
   });
 });

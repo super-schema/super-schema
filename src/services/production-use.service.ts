@@ -1,6 +1,6 @@
 /**
  * Whether an entity is in production: a confirmed delivery of it to a production environment (`environment_deployments`: a registry
- * or API delivery that succeeded, a Git PR that merged, or a manual record), a deployment record that says so, or an event whose
+ * or API delivery that succeeded, or a Git PR that merged), a deployment record that says so, or an event whose
  * version pinning it is there. An open or unmerged PR is only a proposal and does not count. Retiring what production uses needs care (deprecate with a sunset
  * date and take it out of production first); retiring what never reached production does not.
  */

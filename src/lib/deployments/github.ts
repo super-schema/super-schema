@@ -55,6 +55,15 @@ export class GitHubClient {
   async branchExists(branch: string): Promise<boolean> {
     return !!(await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(branch)}`, undefined, true));
   }
+  /** Creates `branch` at `sha` (a custom base branch, from the environment's branch head the preview read); an existing one must still be there. */
+  async ensureBranch(branch: string, sha: string): Promise<void> {
+    const existing = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(branch)}`, undefined, true);
+    if (existing) {
+      if (existing.object.sha !== sha) throw new DeliveryError(`Branch ${branch} was created meanwhile at another commit; create a new validated preview`);
+      return;
+    }
+    await this.request("POST", "/git/refs", { ref: `refs/heads/${branch}`, sha });
+  }
   async base(branch: string): Promise<string> {
     if (!branch || /[\x00-\x20~^:?*\[\\]/.test(branch) || branch.includes("..") || branch.startsWith("-") || branch.endsWith("/")) throw new DeliveryError("Invalid Git base branch");
     const result = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(branch)}`, undefined, true);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -34,11 +34,13 @@ export interface PublishVersionButtonProps {
   deliveryTitle?: { value: string; onChange: (next: string) => void };
   /** An earlier delivery's PR is still open: the dialog asks whether to add a commit to it or open a new one. */
   pullRequestChoice?: PublishEntityDialogProps["pullRequestChoice"];
+  /** Set to the function that opens the dialog, for a caller elsewhere on the page (the event's Deployments tab). */
+  openRef?: RefObject<(() => void) | null>;
 }
 
 /** Publish button + the shared raise-only publish dialog (same UX as entities, spec §5.3 / §7.4). */
 export function PublishVersionButton({
-  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button", trigger, deliversTo, deliveryTitle, pullRequestChoice,
+  subjectName, description, loadPreview, publish, onPublished, disabled, title, testId = "publish-version-button", trigger, deliversTo, deliveryTitle, pullRequestChoice, openRef,
 }: PublishVersionButtonProps) {
   const router = useRouter();
   const hintId = useId();
@@ -65,6 +67,12 @@ export function PublishVersionButton({
       setLoadError(GENERIC_ACTION_ERROR);
     }
   }
+
+  useEffect(() => {
+    if (!openRef) return;
+    openRef.current = () => { void openDialog(); };
+    return () => { openRef.current = null; };
+  });
 
   async function confirm(input: PublishInput) {
     setPublishing(true);

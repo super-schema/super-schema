@@ -14,13 +14,13 @@ pin rule follow in Plan 2.
   optional override. A product default that cannot deliver events (no AsyncAPI target) is skipped for events, and the Publish menu
   says the tenant default is used instead; nothing is refused.
 - **Production use.** Only confirmed deliveries count as being on an environment (`environment_deployments`): a registry or API
-  delivery that succeeded, a Git PR that **merged**, or a manual record. An open, abandoned or closed PR is a proposal, so it never
-  makes a version "in production" (for example when deciding whether an entity can be retired).
+  delivery that succeeded, or a Git PR that **merged** into the environment's branch. An open, abandoned or closed PR is a proposal,
+  so it never makes a version "in production" (for example when deciding whether an entity can be retired).
 - **Publish.** The event header's **Publish {version}** versions the saved draft (a snapshot, as before) and queues delivery to the
   default workflow in one action. The dialog says where it goes and offers the PR title under "Delivery settings". A refused delivery
   keeps the version; the next Publish delivers it again without a new one. A second Publish while a delivery is queued, running or
-  waiting for its PR is refused (`PUBLISH_PENDING`). A Git delivery from Publish generates code with every tenant-enabled, installed
-  generator (the default the deploy panel preselects); when none is, the PR's validation notes say so. Tenant, domain, product and
+  waiting for its PR is refused (`PUBLISH_PENDING`). A Git delivery from Publish generates code with the tenant-enabled, installed Java
+  generators (the default the deploy panel preselects); when none is, the PR's validation notes say so. Tenant, domain, product and
   `<event>.yaml` files are written only when they carry configuration ([repository layout](repository-layout.md#level-configuration-files)).
 - **When it counts.** A registry or API delivery counts when its run succeeds. A Git delivery counts when its PR **merges**: the worker
   (`npm run deployments:worker`) checks open PRs on every pass, and the event page checks its own on load, so a merge shows even without
@@ -28,14 +28,44 @@ pin rule follow in Plan 2.
   publish again without waiting for a PR (close it on GitHub yourself if it will never merge; if it merges later, the merge is still
   recorded unless a newer delivery reached the environment first), and cancels a delivery still queued. While a delivery is pending
   the header follows it.
-- **Where versions are.** Each confirmed delivery writes one row per subject and environment (`environment_deployments`, source
-  `RUN`). Manual records (source `MANUAL`) are for later environments only. The caret of the Publish button lists every environment of
-  the default workflow with its version.
-- **Promotion.** Deliver an existing version to later environments from **Deployments**. Delivering an event snapshot to a production
-  environment needs a release first: the panel offers **Release v…** (confirmed, irreversible), then Preview delivers the release.
-  Preview never releases, so a cancelled or failed preview leaves nothing behind. The Versions tab offers no separate Release.
+- **Where versions are.** Each confirmed delivery writes a row in `environment_deployments`. Nobody records an environment by hand:
+  the environment-to-branch mapping decides. The caret of the Publish button lists every environment of the default workflow with
+  its version.
+- **Promotion.** A version moves one environment up from **Deployments**; see the lifecycle below.
 
-## Use the two tabs
+### Environment lifecycle
+
+Decided 2026-11-30 ([spec](superpowers/specs/2026-11-26-publish-is-deploy-design.md#environment-lifecycle-2026-11-30)).
+
+1. Environments are an ordered pipeline (tenant environments, or GitOps stages), each mapped to one Git branch (see
+   [Environments and base branches](#environments-and-base-branches)). The default workflow's environment is the first.
+2. New content enters only the first environment, only through **Publish**, as a snapshot (`1.1.0_snapshot`), and is tested there.
+   Until it is promoted, republishing updates that snapshot in place.
+3. A version is available on an environment once its PR merges into that environment's branch (registry or API: once the delivery
+   succeeds). This is automatic; there is no manual record.
+4. Promotion carries a version, unchanged, to the next environment. The **first promotion** (first environment → second) releases
+   the snapshot (`1.1.0_snapshot` → `1.1.0`); this is the only time a version's name changes. Later promotions carry the same release.
+5. Environments accumulate: a promoted version is available in addition to the versions already on that environment.
+6. Above the first environment nothing is edited. A change is a new Publish and a new promotion chain.
+7. The first environment keeps showing the snapshot it tested (`1.1.0_snapshot`); the release shows from the second environment up.
+   A pipeline with a single environment never promotes, so its Versions tab keeps **Release**.
+8. Only the environment's own branch counts. A PR into another base branch (the deployer's own, created from the environment's
+   branch if missing) is a dead end: its merge does not put the version on the environment, and nothing is promoted from it.
+9. Super Schema and the repository's own pipeline can both open promotion PRs. Both follow the
+   [promotion standard](promotion-standard.md): the environment branch's content decides availability, PR trailers link a promotion
+   to its origin, and the release files of a first promotion are always rendered by Super Schema.
+
+**Built for events** (2026-11-30, the [event Deployments page](event-deployments.md)): no manual records; snapshots stay on the
+first environment; a later environment takes only a version on the environment before it; a snapshot is released on its first
+promotion; promotions reuse the previous delivery's generators; the first environment keeps showing the snapshot after the release.
+**Not built yet** ([remaining work](superpowers/specs/2026-11-26-publish-is-deploy-design.md#remaining-work-2026-11-30)): entities
+(their page still has manual records and a free version × environment choice), environments keeping every version (one row per
+environment today), the one-step promote, and the [promotion standard](promotion-standard.md).
+
+## Use the two tabs (schemas)
+
+This section and the next describe a schema's (entity's) Deployments tab. An event has its own environment-first page: see
+[event deployment](event-deployments.md).
 
 **Schemas** generates and inspects artifacts. Its horizontal version tabs put drafts first, then published versions newest first. The sidebar summarizes the latest published version, falling back to the latest draft. Older versions are historical; their order does not establish retirement. **Publish schema** freezes an artifact for delivery. Regenerating an existing draft updates that draft; regenerating after publication creates a new artifact version.
 
@@ -47,7 +77,7 @@ Define reusable workflows from the rightmost **Product → Workflows** tab (`/sc
 
 From a schema's **Deployments** tab, select a target, exact published version and saved workflow. Choose an environment, then supply only the workflow variables (for example PR title/contract version or registry subject). Git workflows inherit their repository and base branch; they are read-only on the deployment form and enforced on the server. API and registry flows can select another active tenant connection of the same method. **New workflow** opens the product Workflows tab. Connection credentials are edited only in tenant settings. The target selector sits above the workflow tabs. Avro, JSON Schema and Protobuf default to Git + schema registry; database and other targets default to Git + API. Tenant administrators can change the allowed methods per target and the fallback for other targets under **Target deployment methods** in deployment settings. Registry delivery remains limited to supported schema formats and the implemented Confluent-compatible protocol; native Pulsar admin/schema APIs require an adapter. Existing workflow methods are preserved as explicit mappings during migration. Active workflows must be updated or disabled before their method can be removed. Each available method shows its own variables, preview, execution action and history. Validate, review, then execute explicitly. Any selection or variable change clears the preview, as do method changes and Refresh. The preview expires after 30 minutes; changed connection/workflow revisions require a new preview.
 
-The **Target versions** matrix compares recorded artifact versions across targets and environments. Artifact numbers are local to a target; the source entity version shown below a recorded artifact is the common identity for comparing generated outputs. An empty cell means no recorded deployment, not a failed delivery. Manual recording lets the user choose an exact published version of each target and a configured environment.
+The **Target versions** matrix (schemas only; an event shows each environment's version on its environment tab) compares recorded artifact versions across targets and environments. Artifact numbers are local to a target; the source entity version shown below a recorded artifact is the common identity for comparing generated outputs. An empty cell means nothing has reached that environment yet, not a failed delivery. Cells are filled by deliveries (a merged PR or a successful registry/API delivery), never by hand.
 
 Artifact versions, source entity versions, destination contract SemVer, and registry subject versions are separate identities. Deployment never regenerates or rewrites the selected schema. A full file manifest and root file are frozen with a content hash. Partial/redacted bundles and references generated from unpublished entities cannot be delivered.
 
@@ -114,15 +144,15 @@ The generic artifact layout is opinionated:
 
 ### Environments and base branches
 
-Tenant deployment settings define environments as an ordered promotion pipeline (first stage → production), each with an optional description and Git branch. Reorder by dragging or with the arrow buttons. Order lives in `Tenant.deploymentEnvironments`; descriptions and branches in `Tenant.deploymentEnvironmentDetails`.
+Tenant deployment settings define environments as an ordered promotion pipeline (first stage → production), each with an optional description and Git branch. The order is the promotion path: an event moves from each environment only to the next one. Reorder by dragging or with the arrow buttons. Order lives in `Tenant.deploymentEnvironments`; descriptions and branches in `Tenant.deploymentEnvironmentDetails`.
 
 Git connections have no base branch setting. Each environment maps to one base branch: the GitOps product stage branch for GitOps-managed workflows; otherwise the environment's configured branch, or a branch named after the environment (`Pre Prod` → `pre-prod`).
 
-On the deployment form, environments are a row of buttons (a dropdown above six environments). Under them, the base branch is shown as a branch label with where it comes from ("Configured branch for production", "Named after staging…", "GitOps stage branch for prod"). **Override** swaps in an input for this PR only, and **Reset** returns to the environment's branch; an override equal to the environment's branch is not sent. GitOps stage branches have no Override: their promotion order is enforced.
+On a schema's deployment form, environments are a row of buttons (a dropdown above six environments); an event's page shows one tab per environment of the workflow, in this order, starting at the workflow's own environment. On a schema's form the base branch is shown under them as a branch label with where it comes from ("Configured branch for production", "Named after staging…", "GitOps stage branch for prod"); **Override** swaps in an input for this PR only, and **Reset** returns to the environment's branch. On an event's page the branch is on the environment's tab: the pencil edits it in place and ✕ returns to the environment's branch. Either way an override equal to the environment's branch is not sent; another branch is created from the environment's branch if the repository lacks it, and its PR is a dead end (its merge is not recorded as the environment, and nothing is promoted from it). GitOps stage branches cannot be changed: their promotion order is enforced.
 
 The delivery branch is `<schema>-<contractVersion>-<YYYY-MM-DD>` (UTC), with `-2`, `-3`… when that day's name already exists.
 
-The deployment form generates `Publish <schema>: <format> v<artifact-version> → <environment> (<contract-version>)`. Users can edit the PR title or use **Reset to generated**. The reviewed title is the title submitted to GitHub.
+The deployment form (and Publish) generates `<entity or event name>: <version> → <environment>`, the version being the one the PR carries (for example `AccountChanged: 1.2.0_snapshot → dev`). Users can edit the PR title or use **Reset to generated**. The reviewed title is the title submitted to GitHub.
 
 Preview reads the actual base commit, validates the complete file set, rejects unsafe paths, collisions, symlinks and oversized/incomplete trees, and performs no Git writes. Its file browser lists every prepared path, including companion files/manifests, and classifies added, modified and unchanged files against that pinned base. **Content** shows the exact proposed file with read-only syntax highlighting; **Changes** shows added/deleted lines. Large diffs are explicitly bounded while Content/Copy retain the complete proposed file. A preview with no changed files cannot create a PR. The before-content, proposed files, title, branch and base commit are part of the frozen reviewed plan. Execution verifies the base is unchanged, creates a tree based on that commit, commits only the reviewed files, creates the reviewed delivery branch, then opens a real PR. Recovery checks the branch parent, complete unrelated base content, intended file bytes and delivery marker before reusing it. It never force-pushes. A moved base or conflicting branch requires a new preview.
 

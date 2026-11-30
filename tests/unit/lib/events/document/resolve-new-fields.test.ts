@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveDocument, type ResolveDocumentInput } from "@/lib/events/document/resolve";
 import type { EventDocument } from "@/lib/events/document/types";
-import { resolvedSpecHasHeaderSources, type HeaderSources } from "@/lib/events/header-sources";
+import type { HeaderSources } from "@/lib/events/header-sources";
 import type { ResolvedEventSpec } from "@/lib/event-specs/types";
 import { resolveInput } from "./fixtures/compat-pipeline";
 import { libraryTraits, slice1Minimal } from "./fixtures/slice1-documents";
@@ -180,18 +180,6 @@ describe("header sources and CloudEvents defaults", () => {
     const t = resolveRich({}, d).traits.find((x) => x.id === "Envelope");
     expect(t?.headerSources).toEqual(sources);
     expect(t?.spec).toEqual({ summary: "Envelope" });
-  });
-
-  it("resolvedSpecHasHeaderSources reads the shape the resolver stores", () => {
-    expect(resolvedSpecHasHeaderSources(resolveRich())).toBe(false);
-    const viaTrait = rich();
-    viaTrait.traits[0] = { key: "Envelope", kind: "MESSAGE", spec: { summary: "Envelope", "x-header-sources": sources } };
-    expect(resolvedSpecHasHeaderSources(resolveRich({}, viaTrait))).toBe(true);
-    const viaMessage = rich();
-    viaMessage.messages[0] = { ...viaMessage.messages[0], headerSources: { id: { kind: "caller" } } };
-    expect(resolvedSpecHasHeaderSources(resolveRich({}, viaMessage))).toBe(true);
-    // what is stored is JSON: the check holds after a round trip
-    expect(resolvedSpecHasHeaderSources(JSON.parse(JSON.stringify(resolveRich({}, viaTrait))))).toBe(true);
   });
 
   it("leaves headerSources unset for a trait without sources", () => {
