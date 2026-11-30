@@ -25,6 +25,17 @@ export interface CommandPaletteField {
   productSlug: string | null;
 }
 
+/** An event, from /api/command-palette-events. Events live under a product, so every slug is set. */
+export interface CommandPaletteEvent {
+  id: string;
+  name: string;
+  slug: string;
+  status?: string;
+  domainName: string;
+  domainSlug: string;
+  productSlug: string;
+}
+
 export interface CommandPaletteAction {
   id: string;
   label: string;

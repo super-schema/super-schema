@@ -17,7 +17,7 @@ import {
   Zap,
   ArrowRight,
 } from "lucide-react";
-import { EntityIcon } from "@/components/icons/feature-icons";
+import { EntityIcon, EventIcon } from "@/components/icons/feature-icons";
 import { Badge } from "@/components/ui/badge";
 import {
   getRecentEntityEntries,
@@ -31,6 +31,7 @@ import type { ExplorerTree } from "@/lib/navigation/build-explorer-tree";
 import type {
   CommandPaletteProps,
   CommandPaletteEntity,
+  CommandPaletteEvent,
   CommandPaletteField,
 } from "./CommandPalette.types";
 
@@ -79,6 +80,7 @@ export function CommandPalette({
   const router = useRouter();
   const [entities, setEntities] = useState<CommandPaletteEntity[]>([]);
   const [fields, setFields] = useState<CommandPaletteField[]>([]);
+  const [events, setEvents] = useState<CommandPaletteEvent[]>([]);
   const [recentEntries, setRecentEntries] = useState<RecentEntityEntry[]>([]);
 
   // Fetch entity & field data when palette opens
@@ -88,6 +90,18 @@ export function CommandPalette({
     const recentTimer = window.setTimeout(() => {
       setRecentEntries(getRecentEntityEntries());
     }, 0);
+
+    // Events are only counted in the domains tree, never listed: they come from their own route. A caller without `event.read` gets a
+    // non-ok answer and simply sees no events.
+    async function fetchEvents() {
+      try {
+        const res = await fetch("/api/command-palette-events");
+        if (res.ok) setEvents(await res.json());
+      } catch {
+        // Silently fail
+      }
+    }
+    fetchEvents();
 
     // Fetch domains tree for entities
     async function fetchData() {
@@ -182,6 +196,13 @@ export function CommandPalette({
     [goTo]
   );
 
+  const navigateToEvent = useCallback(
+    (event: CommandPaletteEvent) => {
+      goTo(assetHref({ kind: "event", slug: event.slug, domainSlug: event.domainSlug, productSlug: event.productSlug }));
+    },
+    [goTo]
+  );
+
   // Build recent entities from entries + fetched entities. The fetched list
   // wins (it has the current slugs); otherwise an entry navigates from the
   // slugs stored with it. A legacy entry without stored slugs is hidden until
@@ -228,13 +249,13 @@ export function CommandPalette({
       open={isOpen}
       onOpenChange={(open) => { if (!open) onClose(); }}
       title="Command palette"
-      description="Search entities, fields and actions"
+      description="Search entities, events, fields and actions"
       className="top-[20vh] sm:max-w-[640px]"
     >
         <Command loop>
           <CommandInput
             autoFocus
-            placeholder="Search entities, fields, actions..."
+            placeholder="Search entities, events, fields, actions..."
             className="h-12 text-body border-b border-border"
           />
           <CommandList className="max-h-[340px] overflow-y-auto">
@@ -283,6 +304,29 @@ export function CommandPalette({
                       <span className="text-caption text-muted-foreground">
                         {entity.domainName}
                       </span>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+
+            {/* Events section */}
+            {events.length > 0 && (
+              <CommandGroup heading="Events">
+                {events.map((event) => (
+                  <CommandItem
+                    key={`event-${event.id}`}
+                    value={`event ${event.name} ${event.domainName} ${event.id}`}
+                    onSelect={() => navigateToEvent(event)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <EventIcon className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <span className="font-mono text-body-small">{event.name}</span>
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      {event.status && (
+                        <span className={`w-2 h-2 rounded-full ${getStatusColor(event.status)}`} />
+                      )}
+                      <span className="text-caption text-muted-foreground">{event.domainName}</span>
                     </div>
                   </CommandItem>
                 ))}

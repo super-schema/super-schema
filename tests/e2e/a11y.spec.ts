@@ -221,7 +221,7 @@ test.describe("a workspace", () => {
     await page.goto("/schemas");
     await waitForHydration(page.getByTestId("topbar"));
     await page.keyboard.press("ControlOrMeta+k");
-    await expect(page.getByPlaceholder("Search entities, fields, actions...")).toBeVisible();
+    await expect(page.getByPlaceholder("Search entities, events, fields, actions...")).toBeVisible();
     await checkState(page, "overlay:command-palette");
   });
 

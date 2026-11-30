@@ -144,6 +144,33 @@ describe("CommandPalette recent entries", () => {
     expect(push).not.toHaveBeenCalledWith(expect.stringContaining("/entities/e1"));
   });
 
+  describe("event search", () => {
+    it("lists events and finds one by name, navigating to its event page", async () => {
+      global.fetch = vi.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        if (u.includes("domains-tree")) return { ok: true, json: async () => emptyTree } as Response;
+        if (u.includes("command-palette-events")) {
+          return {
+            ok: true,
+            json: async () => [
+              { id: "ev1", name: "AccountActivationDecisionEvent", slug: "AccountActivationDecisionEvent", status: "ACTIVE", domainName: "Identity", domainSlug: "identity", productSlug: "accounts" },
+              { id: "ev2", name: "OrderPlaced", slug: "OrderPlaced", status: "ACTIVE", domainName: "Payments", domainSlug: "payments", productSlug: "checkout" },
+            ],
+          } as Response;
+        }
+        return { ok: false, json: async () => ({}) } as Response;
+      }) as typeof fetch;
+      render(<CommandPalette isOpen onClose={vi.fn()} />);
+
+      await screen.findByText("AccountActivationDecisionEvent");
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "AccountActivation" } });
+      await waitFor(() => expect(screen.queryByText("OrderPlaced")).toBeNull());
+
+      fireEvent.click(screen.getByText("AccountActivationDecisionEvent"));
+      expect(push).toHaveBeenCalledWith("/schemas/identity/accounts/events/AccountActivationDecisionEvent");
+    });
+  });
+
   describe("field navigation", () => {
     function stubFieldFetch(fields: unknown[]) {
       global.fetch = vi.fn(async (url: string | URL | Request) => {

@@ -59,7 +59,7 @@ test.afterAll(async () => {
 // Command palette
 // ---------------------------------------------------------------------------
 
-const paletteInput = (page: Page): Locator => page.getByPlaceholder("Search entities, fields, actions...");
+const paletteInput = (page: Page): Locator => page.getByPlaceholder("Search entities, events, fields, actions...");
 const paletteOption = (page: Page, name: string | RegExp): Locator => page.getByRole("option", { name });
 /** An entity's entry ("Entity", then its domain): the entry of one of its fields reads "Entity -> field" and is another option. */
 const entityOption = (page: Page, entity: string, domain: string): Locator => paletteOption(page, new RegExp(`^${entity}\\s+${domain}$`));
