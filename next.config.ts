@@ -32,6 +32,14 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: __dirname,
   },
+  // `next dev` serves its own resources (the HMR websocket `/_next/hmr`, dev chunks) only to `localhost` by default. A page opened at any other
+  // host (`127.0.0.1`, the machine's network address, an embedded browser) gets its HMR websocket refused as cross-origin; the dev client keeps
+  // retrying and then reloads the whole page, again and again (the login page in a refresh loop). `127.0.0.1` is always allowed; more hosts
+  // (a LAN IP, `*.local`) come from DEV_ALLOWED_ORIGINS, comma-separated. Development only: `next build` / `next start` ignore it.
+  allowedDevOrigins: [
+    "127.0.0.1",
+    ...(process.env.DEV_ALLOWED_ORIGINS ?? "").split(",").map((host) => host.trim()).filter(Boolean),
+  ],
   experimental: {
     // Reuse a dynamic page's RSC payload for 30s on ANY client navigation to a
     // page visited in that window (sidebar clicks and links as well as
