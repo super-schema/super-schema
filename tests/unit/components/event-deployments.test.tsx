@@ -53,8 +53,11 @@ describe("event deployments: frame", () => {
     page();
     expect(await screen.findByTestId("deployment-workflow")).toHaveTextContent("Event PR· Git PR · default");
     const line = screen.getByTestId("workflow-destination");
-    expect(within(line).getByText("Contracts")).toBeInTheDocument();
-    expect(within(line).getByRole("link", { name: /github\.com\/acme\/contracts/ })).toHaveAttribute("href", URL_);
+    // The connection name is the repository link; the URL shows on hover, not as separate text.
+    const repo = within(line).getByRole("link", { name: "Contracts" });
+    expect(repo).toHaveAttribute("href", URL_);
+    expect(repo).toHaveAttribute("title", "github.com/acme/contracts");
+    expect(line).not.toHaveTextContent("github.com");
     expect(within(line).getByRole("link", { name: /schemas\// })).toHaveAttribute("href", `${URL_}/tree/HEAD/schemas`);
     const tabs = within(screen.getByRole("tablist", { name: "Environments" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["developmentpublish1.3.0", "stagingpromote1.2.0", "productionpromote—"]);

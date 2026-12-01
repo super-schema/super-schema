@@ -171,12 +171,11 @@ function WorkflowMenu({ workflows, workflow, data, onChange }: { workflows: Work
   </div>;
 }
 
-/** The workflow's destination on one line: connection name, repository (or endpoint) link, root folder. */
+/** The workflow's destination on one line: the connection name linking to its repository (or endpoint, shown on hover), then the root folder. */
 function RepositoryLine({ name, url, root }: { name: string; url: string; root?: string }) {
   const tree = root ? `${url.replace(/\/$/, "")}/tree/HEAD/${root.split("/").map(encodeURIComponent).join("/")}` : null;
   return <p className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground" data-testid="workflow-destination">
-    <span className="shrink-0 font-medium text-foreground">{name}</span><span aria-hidden="true">·</span>
-    <a href={url} target="_blank" rel="noopener noreferrer" title={url} className="inline-flex min-w-0 items-center gap-0.5 text-primary hover:underline"><span className="truncate">{url.replace(/^https?:\/\//, "")}</span><ArrowUpRight className="size-3 shrink-0" aria-hidden="true" /></a>
+    <a href={url} target="_blank" rel="noopener noreferrer" title={url.replace(/^https?:\/\//, "")} className="inline-flex min-w-0 items-center gap-0.5 font-medium text-primary hover:underline"><span className="truncate">{name}</span><ArrowUpRight className="size-3 shrink-0" aria-hidden="true" /></a>
     {tree && <><span aria-hidden="true">·</span><a href={tree} target="_blank" rel="noopener noreferrer" title="Repository root for deliveries" className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground hover:underline"><Folder className="size-3.5 shrink-0" aria-hidden="true" />{root}/</a></>}
   </p>;
 }
