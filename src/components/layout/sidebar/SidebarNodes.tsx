@@ -196,13 +196,13 @@ export const SidebarCategory = memo(function SidebarCategory({
         }}
       >
         {expanded ? (
-          <ChevronDown className="w-2.5 h-2.5 shrink-0" />
+          <ChevronDown className="w-3 h-3 shrink-0" />
         ) : (
-          <ChevronRight className="w-2.5 h-2.5 shrink-0" />
+          <ChevronRight className="w-3 h-3 shrink-0" />
         )}
       </button>
-      <Icon className="w-3 h-3 shrink-0" />
-      <span className="text-[11px] truncate flex-1">{label}</span>
+      <Icon className="w-3.5 h-3.5 shrink-0" />
+      <span className="text-body-small truncate flex-1">{label}</span>
       {pending && <PendingSpinner />}
       <CountBadge count={count} />
     </div>
@@ -243,10 +243,10 @@ export const SidebarLeafCategory = memo(function SidebarLeafCategory({
       )}
       onClick={() => onNavigate(href)}
     >
-      <span className="ml-[14px]">
-        <Icon className="w-3 h-3 shrink-0" />
+      <span className="ml-[18px]">
+        <Icon className="w-3.5 h-3.5 shrink-0" />
       </span>
-      <span className="text-[11px] truncate flex-1">{label}</span>
+      <span className="text-body-small truncate flex-1">{label}</span>
       {pending && <PendingSpinner />}
       {count > 0 && <CountBadge count={count} />}
     </div>
