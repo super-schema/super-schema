@@ -496,6 +496,18 @@ describe("event previews resolve code generators for Git workflows", () => {
     expect(selected.asyncapiYaml).toContain("asyncapi: 3.0.0");
   });
 
+  it("previews with every verified generator at once, each given the document its engine reads", async () => {
+    const all = ["code", "modelina-typescript", "modelina-java", "modelina-python", "modelina-go", "modelina-kotlin", "modelina-rust", "asyncapi-markdown"];
+    const id = await setup(Object.fromEntries(all.map((g) => [g, true])));
+    await previewDeployment(subject, input(id, { codegen: all.map((generatorId) => ({ generatorId, options: {} })) }), ctx());
+    const selection = h.prepare.mock.calls[0][0].codegen.selection as { entry: { id: string; engine: string }; asyncapiYaml?: string }[];
+    expect(selection.map((s) => s.entry.id)).toEqual(all);
+    for (const s of selection) {
+      if (s.entry.engine === "asyncapi-template") expect(s.asyncapiYaml, s.entry.id).toBeUndefined();
+      else expect(s.asyncapiYaml, s.entry.id).toMatch(/^asyncapi: 3\.0\.0$/m);
+    }
+  });
+
   it("uses the per-delivery selection over the workflow default", async () => {
     const id = await setup({ code: true });
     await previewDeployment(subject, input(id, { codegen: [{ generatorId: "code", options: { role: "provider" } }] }), ctx());
@@ -533,7 +545,7 @@ describe("event previews resolve code generators for Git workflows", () => {
     const id = await setup({}, []);
     const { plan } = await previewDeployment(subject, input(id), ctx());
     expect(h.prepare.mock.calls[0][0].codegen).toBeUndefined();
-    expect(plan.validation).toContain("No code generator is enabled; this PR carries no generated code (Admin › Emitters › Code generation)");
+    expect(plan.validation).toContain("No code generator is enabled; this PR carries no generated code (Admin › Code Generation › Code generators)");
   });
 
   it("refuses a generator the tenant has not enabled", async () => {
@@ -546,7 +558,7 @@ describe("event previews resolve code generators for Git workflows", () => {
     const id = await setup({ "code": true });
     const result = await previewDeployment(subject, input(id), ctx());
     await setCodegen({});
-    await expect(queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow("Code generator was disabled in code generation settings; create a new preview");
+    await expect(queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow("Java code generation was disabled in code generation settings; create a new preview");
   });
 
   it("execute refuses after queue if disabled", async () => {
@@ -573,7 +585,7 @@ describe("event previews resolve code generators for Git workflows", () => {
     const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
     const save = (codegen: unknown) => saveProductDeploymentWorkflow("product", { name: "Event PR", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: { codegen } }, ctx());
     await expect(save([{ generatorId: "gone", options: {} }])).rejects.toThrow(/Unknown code generator gone/);
-    await expect(save([{ generatorId: "code", options: { apiPackage: "--x" } }])).rejects.toThrow(/Code generator/);
+    await expect(save([{ generatorId: "code", options: { apiPackage: "--x" } }])).rejects.toThrow(/Java code generation/);
     await expect(save([{ generatorId: "code", options: { role: "client" } }])).resolves.toMatchObject({ id: expect.any(String) });
   });
 
@@ -609,7 +621,7 @@ describe("generated code packages: owners, patterns and per-schema overrides", (
       ["entity", "Money", "Finance / Billing", "com.acme.finance.billing.money"],
       ["entity", "OrderPlaced", "Identity / Accounts", "com.acme.identity.accounts.orderplaced"],
     ]);
-    expect(view.owners.find((o) => o.name === "Money")!.packages.csharp.value).toBe("Com.Acme.Finance.Billing.Money");
+    expect(view.owners.find((o) => o.name === "Money")!.packages.kotlin.value).toBe("com.acme.finance.billing.money");
     expect(view.payloadOwnerId).toBe("order");
   });
 

@@ -3,7 +3,7 @@ import { groupPlanFiles, sourceFormatFor } from "@/lib/deployments/file-groups";
 
 const root = "identity/accounts/account-changed/1.2.0";
 const manifest = { generators: [
-  { id: "code", label: "Code generator", version: "2.2.0", options: { role: "provider" }, dir: "generated/code", files: [] },
+  { id: "code", label: "Java code generation", version: "2.2.0", options: { role: "provider" }, dir: "generated/code", files: [] },
   { id: "modelina-typescript", label: "TypeScript models · Modelina", version: "5.10.1", options: {}, dir: "generated/modelina-typescript", files: [] },
 ] };
 const files = [
@@ -19,7 +19,7 @@ describe("groupPlanFiles", () => {
     const groups = groupPlanFiles(files);
     expect(groups.map((g) => [g.key, g.label, g.files.map((f) => f.path.slice(root.length + 1))])).toEqual([
       ["schema", "Schema files", ["asyncapi.yaml"]],
-      ["code", "Java · Code generator (provider)", ["generated/code/src/A.java"]],
+      ["code", "Java code generation (provider)", ["generated/code/src/A.java"]],
       ["modelina-typescript", "TypeScript models · Modelina", ["generated/modelina-typescript/AccountChanged.ts"]],
       ["logical", "Super Schema source", [".superschema/asyncapi.manifest.json", ".superschema/codegen.manifest.json"]],
     ]);

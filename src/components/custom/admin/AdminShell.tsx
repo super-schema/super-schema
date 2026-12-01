@@ -16,7 +16,7 @@ const ADMIN_TABS: ReadonlyArray<{ id: TabId; label: string; icon: typeof Users; 
   { id: "settings", label: "Settings", icon: Settings, href: "/admin/settings", needs: null },
   { id: "users", label: "Users", icon: Users, href: "/admin", needs: "users" },
   { id: "tenant", label: "Tenant", icon: Building2, href: "/admin/tenant", needs: "domains" },
-  { id: "emitters", label: "Emitters", icon: Zap, href: "/admin/emitters", needs: "emitters" },
+  { id: "emitters", label: "Code Generation", icon: Zap, href: "/admin/emitters", needs: "emitters" },
   { id: "health", label: "Health", icon: Activity, href: "/admin/health", needs: "health" },
   { id: "ai", label: "AI", icon: Sparkles, href: "/admin/ai", needs: "ai" },
 ];

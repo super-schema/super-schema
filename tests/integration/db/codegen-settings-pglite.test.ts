@@ -42,8 +42,8 @@ describe("platform code generation settings", () => {
       const globex = await getTenantWorkflowConfiguration("globex", tenantAdmin("globex"));
       expect(globex.codeGenerators.map((g) => g.id)).toEqual(["code"]);
       const view = await getCodeGeneratorSettings(platformAdmin());
-      expect(view.generators.find((g) => g.id === "code")).toMatchObject({ enabled: true, available: true, label: "Code generator", category: "code" });
-      // Generators that have not passed the smoke test are not offered at all.
+      expect(view.generators.find((g) => g.id === "code")).toMatchObject({ enabled: true, available: true, label: "Java code generation", category: "code" });
+      // Only generators that passed the smoke test are catalogued and offered; removed ones are unknown.
       expect(view.generators.find((g) => g.id === "asyncapi-nodejs")).toBeUndefined();
     } finally { setGeneratorRunnerForTests(null); }
   });

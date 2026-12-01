@@ -3,7 +3,7 @@
 import { EmitterCardGrid } from "@/components/custom/admin/EmitterCardGrid";
 
 /**
- * Admin › Emitters › Emitters.
+ * Admin › Code Generation › Target Schema generator.
  * Enable/disable emitters and manage type mapping policies.
  */
 export default function AdminEmittersPage() {

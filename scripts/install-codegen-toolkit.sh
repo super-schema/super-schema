@@ -12,6 +12,8 @@ for flag in "$@"; do case "$flag" in --skip-node) skip_node=true ;; --skip-zenwa
 case "$dest" in /*) ;; *) echo "dest must be an absolute path" >&2; exit 2 ;; esac
 here="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$dest"
+# The real path: `npm ci --prefix` through a symlink (macOS /tmp, /var) reads the folder as a dependency and calls the lockfile out of sync.
+dest="$(cd "$dest" && pwd -P)"
 
 if [ "$skip_node" = false ]; then
   # Every transitive version is pinned by the committed lockfile; never resolve versions at install time.

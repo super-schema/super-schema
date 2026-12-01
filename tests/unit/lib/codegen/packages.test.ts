@@ -10,19 +10,13 @@ describe("package naming", () => {
     expect(renderPackagePattern("java", "com.{tenant}.{schema}", { ...ctx, schema: "class" })).toBe("com.acme.class_");
   });
 
-  it("renders PascalCase namespaces for C# and PHP", () => {
-    expect(renderPackagePattern("csharp", "{tenant}.{domain}.{product}.{schema}", ctx)).toBe("Acme.Identity.Accounts.AccountChanged");
-    expect(renderPackagePattern("php", "{tenant}.{schema}", ctx)).toBe("Acme.AccountChanged");
-    expect(renderPackagePattern("csharp", "com.{tenant}.{schema}", ctx)).toBe("Com.Acme.AccountChanged");
-  });
-
   it("renders a single lower-case identifier for Go from the pattern's last segment", () => {
     expect(renderPackagePattern("go", "{schema}", ctx)).toBe("accountchanged");
     expect(renderPackagePattern("go", DEFAULT_PACKAGE_PATTERN, ctx)).toBe("accountchanged");
   });
 
   it("has one valid default pattern shared by every language with a package concept", () => {
-    expect([...PACKAGE_LANGUAGES].sort()).toEqual(["csharp", "go", "java", "kotlin", "php"]);
+    expect([...PACKAGE_LANGUAGES].sort()).toEqual(["go", "java", "kotlin"]);
     expect(validatePackagePattern(DEFAULT_PACKAGE_PATTERN)).toBeNull();
   });
 
@@ -35,7 +29,7 @@ describe("package naming", () => {
   it("prefers a per-schema override, then the tenant pattern, then the default", () => {
     expect(packageFor("java", ctx, {})).toBe("com.acme.identity.accounts.accountchanged");
     expect(packageFor("java", ctx, { pattern: "org.{product}" })).toBe("org.accounts");
-    expect(packageFor("csharp", ctx, { pattern: "org.{product}" })).toBe("Org.Accounts");
+    expect(packageFor("go", ctx, { pattern: "org.{product}" })).toBe("accounts");
     expect(packageFor("java", ctx, { pattern: "org.{product}", override: "com.legacy.accounts" })).toBe("com.legacy.accounts");
   });
 });

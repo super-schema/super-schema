@@ -33,7 +33,7 @@ it("copies the frozen file bytes including its final newline", async () => {
 describe("grouped generated code", () => {
   const root = "identity/accounts/account-changed/1.2.0";
   const manifest = { generators: [
-    { id: "code", label: "Code generator", version: "2.2.0", options: { role: "provider" }, dir: "generated/code", files: [] },
+    { id: "code", label: "Java code generation", version: "2.2.0", options: { role: "provider" }, dir: "generated/code", files: [] },
     { id: "modelina-typescript", label: "TypeScript models · Modelina", version: "5.10.1", options: {}, dir: "generated/modelina-typescript", files: [] },
   ] };
   const java = Array.from({ length: 30 }, (_, i) => ({ path: `${root}/generated/code/src/C${i}.java`, content: `class C${i} {}` }));
@@ -51,7 +51,7 @@ describe("grouped generated code", () => {
     const nav = screen.getByRole("navigation", { name: "Files in Git PR" });
     expect(within(nav).getByTestId("git-tree-root")).toHaveTextContent(`${root}/`);
     expect(within(nav).getByRole("button", { name: /^\.superschema/ })).toBeInTheDocument();
-    const code = within(nav).getByRole("button", { name: /^code.*Java · Code generator \(provider\).*30$/ });
+    const code = within(nav).getByRole("button", { name: /^code.*Java code generation \(provider\).*30$/ });
     expect(code).toHaveAttribute("aria-expanded", "true");
     // `src` is the only folder inside `code`, so it is shown alone (not merged into the labelled generator folder).
     expect(within(nav).getByRole("button", { name: /^src30$/ })).toBeInTheDocument();

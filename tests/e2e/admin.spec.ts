@@ -477,7 +477,7 @@ test.describe("domains with entities", () => {
 
 async function openEmitters(page: Page): Promise<void> {
   await page.goto("/admin/emitters");
-  await expect(centerPanel(page).getByRole("heading", { name: "Emitters", level: 2 })).toBeVisible();
+  await expect(centerPanel(page).getByRole("heading", { name: "Code Generation", level: 2 })).toBeVisible();
   await expect(centerPanel(page).getByText("Loading emitters…")).toHaveCount(0);
 }
 

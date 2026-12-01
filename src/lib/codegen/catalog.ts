@@ -8,6 +8,15 @@ import type { PackageLanguage } from "./packages";
  */
 export type CodegenEngine = "asyncapi-template" | "zenwave" | "modelina";
 /**
+ * The toolkit part an engine runs from, installed on its own: `node` (AsyncAPI templates and Modelina, one pinned lockfile, so
+ * they install together) or `java` (the ZenWave classpath behind the code generator).
+ */
+export type CodegenToolkitPart = "node" | "java";
+export const CODEGEN_TOOLKIT_PARTS: readonly CodegenToolkitPart[] = ["node", "java"];
+export function toolkitPartOf(engine: CodegenEngine): CodegenToolkitPart { return engine === "zenwave" ? "java" : "node"; }
+/** The tool behind each engine, named with its version under a generator. */
+export const CODEGEN_TOOLS: Record<CodegenEngine, string> = { zenwave: "ZenWave SDK", modelina: "Modelina", "asyncapi-template": "AsyncAPI template" };
+/**
  * What a ZenWave step needs from the contract: operations (messaging code), JSON Schema payloads (jsonschema2pojo) or Avro payloads (the
  * Avro compiler). A step whose need the contract does not meet is skipped.
  */
@@ -20,7 +29,7 @@ export type CodegenOptionField = {
   choices?: string[];
   default: string | boolean;
   help?: string;
-  /** Text fields only: `package` restricts to dotted identifiers (Java/Kotlin/C# style). */
+  /** Text fields only: `package` restricts to dotted identifiers (Java/Kotlin style). */
   format?: "package";
   /**
    * A package / namespace option. Empty (the default) means derived: the event's package (`source: "event"`) or the package
@@ -32,6 +41,8 @@ export interface CodegenEntry {
   id: string;
   label: string;
   language: string;
+  /** What sets it apart from another generator of the same language (framework or output kind), shown under the language when both are listed. */
+  flavor?: string;
   category: CodegenCategory;
   engine: CodegenEngine;
   /** npm package (template), ZenWave plugin class, or Modelina language. */
@@ -62,20 +73,18 @@ function optionsSchema(fields: CodegenOptionField[]): z.ZodType<Record<string, s
   return z.object(shape).strict() as unknown as z.ZodType<Record<string, string | boolean>>;
 }
 
-const text = (key: string, label: string, value: string, help?: string): CodegenOptionField => ({ key, label, kind: "text", default: value, help });
 /** A package option derived from the hierarchy unless set (empty default). */
 const pkg = (key: string, label: string, language: PackageLanguage, source: "event" | "payload" = "event"): CodegenOptionField =>
   ({ key, label, kind: "text", default: "", format: "package", package: { language, source }, help: "Leave empty to derive it from the schema's place in the hierarchy." });
 const select = (key: string, label: string, choices: string[], help?: string): CodegenOptionField => ({ key, label, kind: "select", choices, default: choices[0], help });
 const pojo = (key: string, label: string, value: boolean): CodegenOptionField => flag(`jsonschema2pojo.${key}`, label, value);
 const flag = (key: string, label: string, value: boolean): CodegenOptionField => ({ key, label, kind: "boolean", default: value });
-const server = text("server", "Server", "", "Server name from the contract's servers; leave empty when it has none.");
 
 type Def = Omit<CodegenEntry, "options" | "verified">;
-const template = (id: string, label: string, language: string, artifact: string, version: string, fields: CodegenOptionField[], category: CodegenCategory = "code"): Def =>
-  ({ id: `asyncapi-${id}`, label, language, category, engine: "asyncapi-template", artifact, version, fields });
+const template = (id: string, label: string, language: string, flavor: string | undefined, artifact: string, version: string, fields: CodegenOptionField[], category: CodegenCategory = "code"): Def =>
+  ({ id: `asyncapi-${id}`, label, language, ...(flavor ? { flavor } : {}), category, engine: "asyncapi-template", artifact, version, fields });
 const modelina = (language: string, label: string, fields: CodegenOptionField[] = []): Def =>
-  ({ id: `modelina-${language}`, label: `${label} models · Modelina`, language: label, category: "models", engine: "modelina", artifact: language, version: MODELINA_VERSION, fields });
+  ({ id: `modelina-${language}`, label: `${label} models · Modelina`, language: label, flavor: "Plain models", category: "models", engine: "modelina", artifact: language, version: MODELINA_VERSION, fields });
 
 const MODELINA_VERSION = "5.10.1";
 const ZENWAVE_VERSION = "2.8.1";
@@ -89,20 +98,11 @@ export const CODE_GENERATOR_ID = "code";
 const LEGACY_IDS: Record<string, string> = { "zenwave-spring-cloud-streams": CODE_GENERATOR_ID, "zenwave-jsonschema-pojo": CODE_GENERATOR_ID };
 
 const DEFINITIONS: Def[] = [
-  template("nodejs", "Node.js", "Node.js", "@asyncapi/nodejs-template", "3.0.4", [server]),
-  template("nodejs-ws", "Node.js WebSockets", "Node.js", "@asyncapi/nodejs-ws-template", "0.10.0", [server]),
-  template("java-spring", "Java Spring Boot", "Java", "@asyncapi/java-spring-template", "1.6.0", [pkg("javaPackage", "Java package", "java")]),
-  template("java-spring-cloud-stream", "Java Spring Cloud Stream", "Java", "@asyncapi/java-spring-cloud-stream-template", "0.13.0", [pkg("javaPackage", "Java package", "java")]),
-  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.13", []),
-  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.75", [text("moduleName", "Go module", "example.com/events")]),
-  template("dotnet-rabbitmq", ".NET RabbitMQ", "C#", "@asyncapi/dotnet-rabbitmq-template", "1.0.0", [server]),
-  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
-  template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
-  template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
+  template("markdown", "Markdown documentation", "Markdown", undefined, "@asyncapi/markdown-template", "1.6.6", [], "docs"),
   // The code generator: payload model classes (JSON Schema: each shared entity in its owner's package; Avro: in its Avro namespace) plus the Spring Cloud Stream
   // producers and consumers that import them, from one selection. Built on the ZenWave SDK, which stays an implementation detail.
   {
-    id: CODE_GENERATOR_ID, label: "Code generator", language: "Java", category: "code", engine: "zenwave",
+    id: CODE_GENERATOR_ID, label: "Java code generation", language: "Java", flavor: "Spring Cloud Stream + models", category: "code", engine: "zenwave",
     artifact: SCS_PLUGIN, version: ZENWAVE_VERSION,
     steps: [
       { artifact: POJO_PLUGIN, label: "payload models", options: ["modelPackage", ...POJO_OPTIONS], requires: "json-schema" },
@@ -127,15 +127,17 @@ const DEFINITIONS: Def[] = [
   modelina("java", "Java", [pkg("packageName", "Package", "java"), select("collectionType", "Collection type", ["List", "Array"]), flag("jackson", "Jackson annotations", true), flag("constraints", "Bean Validation constraints", true), flag("commonMethods", "equals(), hashCode() and toString()", true)]),
   modelina("python", "Python"),
   modelina("go", "Go", [pkg("packageName", "Package", "go")]),
-  modelina("csharp", "C#", [pkg("packageName", "Namespace", "csharp"), select("collectionType", "Collection type", ["Array", "List"]), flag("autoImplementedProperties", "Auto-implemented properties", true)]),
   modelina("kotlin", "Kotlin", [pkg("packageName", "Package", "kotlin"), select("collectionType", "Collection type", ["List", "Array"])]),
   modelina("rust", "Rust"),
-  modelina("php", "PHP", [pkg("packageName", "Namespace", "php")]),
 ];
 
 // Generators that passed the smoke test on an installed toolkit. Add an id only after `CODEGEN_TOOLKIT=… npx vitest run
 // tests/integration/codegen` passes for it (docs/code-generation.md).
-const VERIFIED = new Set([CODE_GENERATOR_ID]);
+const VERIFIED = new Set([
+  CODE_GENERATOR_ID,
+  "asyncapi-markdown",
+  ...["typescript", "java", "python", "go", "kotlin", "rust"].map((language) => `modelina-${language}`),
+]);
 
 const CATALOG: readonly CodegenEntry[] = DEFINITIONS.map((d) => ({ ...d, options: optionsSchema(d.fields), verified: VERIFIED.has(d.id) }));
 const BY_ID = new Map(CATALOG.map((e) => [e.id, e]));

@@ -7,7 +7,7 @@ import { DeliveryError } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
 import * as service from "@/services/codegen-settings.service";
 
-/** Platform-wide code generation (Admin › Emitters › Code generation): a platform administrator's (`emitter.manage`). */
+/** Platform-wide code generation (Admin › Code Generation › Code generators): a platform administrator's (`emitter.manage`). */
 async function call<T>(run: (ctx: ServiceContext) => Promise<T>) {
   try {
     const access = await guardActiveTenant("emitter.manage", { label: "Tenant" });
@@ -24,5 +24,5 @@ async function call<T>(run: (ctx: ServiceContext) => Promise<T>) {
 }
 
 export async function getCodeGeneratorSettingsAction() { return call((ctx) => service.getCodeGeneratorSettings(ctx)); }
-export async function installCodeGeneratorsAction() { return call((ctx) => service.installCodeGenerators(ctx)); }
+export async function installCodeGeneratorsAction(parts: unknown) { return call((ctx) => service.installCodeGenerators(parts, ctx)); }
 export async function saveCodeGeneratorSettingsAction(input: unknown) { return call((ctx) => service.saveCodeGeneratorSettings(input, ctx)); }

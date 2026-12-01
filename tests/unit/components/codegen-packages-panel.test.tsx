@@ -7,7 +7,7 @@ vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-a
 import { CodegenPackagesPanel } from "@/components/custom/deployments/CodegenPackagesPanel";
 import type { EventCodegenPackages } from "@/services/codegen-packages.service";
 
-const pkg = (java: string, overridden = false) => ({ java: { value: java, overridden }, kotlin: { value: java, overridden: false }, csharp: { value: "Acme.X", overridden: false }, go: { value: "x", overridden: false }, php: { value: "Acme.X", overridden: false } });
+const pkg = (java: string, overridden = false) => ({ java: { value: java, overridden }, kotlin: { value: java, overridden: false }, go: { value: "x", overridden: false } });
 const data: EventCodegenPackages = {
   payloadOwnerId: "order",
   owners: [

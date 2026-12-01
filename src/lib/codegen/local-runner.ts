@@ -61,7 +61,9 @@ export class LocalGeneratorRunner implements GeneratorRunner {
       if (await this.installed(entry)) return [id, { available: true }] as const;
       // ZenWave installed but no JRE: installing again would not help, so say what is missing.
       const needsJava = entry.engine === "zenwave" && !!this.toolkit && path.isAbsolute(this.toolkit) && await zenwaveInstalled(path.join(this.toolkit, ZENWAVE_LIB));
-      return [id, { available: false, reason: needsJava ? `${entry.label} needs Java 17+ on this server's PATH` : notInstalled(entry), ...(!needsJava && entry.engine === "zenwave" ? { installable: true } : {}) }] as const;
+      // Install can fetch the missing part into a configured toolkit; a missing JRE is not something it installs.
+      const installable = !needsJava && !!this.toolkit && path.isAbsolute(this.toolkit);
+      return [id, { available: false, reason: needsJava ? `${entry.label} needs Java 17+ on this server's PATH` : notInstalled(entry), ...(installable ? { installable: true } : {}) }] as const;
     }));
     return Object.fromEntries(entries);
   }
@@ -70,9 +72,12 @@ export class LocalGeneratorRunner implements GeneratorRunner {
     if (!(await this.installed(entry))) throw new DeliveryError(notInstalled(entry));
     // ZenWave generates Java from JSON Schema and Avro payloads; with neither (Protobuf only) it would write nothing. Say why instead.
     const hasJsonSchema = hasJsonSchemaPayloads(asyncapiYaml);
-    const avroFiles = entry.engine === "zenwave" && entry.steps?.some((step) => step.requires === "avro") ? avroNamedTypeFiles(avroPayloads(asyncapiYaml)) : new Map<string, string>();
-    if (entry.engine === "zenwave" && !hasJsonSchema && avroFiles.size === 0) {
-      throw new DeliveryError(`${entry.label} generates Java from JSON Schema and Avro payloads, and this version has neither (Protobuf): untick it for this PR`);
+    // Avro payloads: ZenWave compiles one `.avsc` per named type; Modelina reads each payload schema whole (its AsyncAPI input cannot).
+    const avroFiles = entry.engine === "zenwave" && entry.steps?.some((step) => step.requires === "avro") ? avroNamedTypeFiles(avroPayloads(asyncapiYaml))
+      : entry.engine === "modelina" ? new Map(avroPayloads(asyncapiYaml).map((p, i) => [`${String(i).padStart(3, "0")}-${p.message.replace(/[^\w.-]/g, "_")}.json`, JSON.stringify(p.schema)]))
+      : new Map<string, string>();
+    if ((entry.engine === "zenwave" || entry.engine === "modelina") && !hasJsonSchema && avroFiles.size === 0) {
+      throw new DeliveryError(`${entry.label} generates ${entry.engine === "zenwave" ? "Java" : "models"} from JSON Schema and Avro payloads, and this version has neither (Protobuf): untick it for this PR`);
     }
     const timeout = Number(process.env.CODEGEN_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
     const directory = await mkdtemp(path.join(tmpdir(), "superschema-codegen-"));
@@ -85,7 +90,8 @@ export class LocalGeneratorRunner implements GeneratorRunner {
       const stop = Math.min(deadline, Date.now() + timeout);
       const hasOperations = hasAsyncApiOperations(asyncapiYaml);
       let modelsInput: string | undefined;
-      const synthetic = !hasOperations && entry.steps ? withMessageOperations(asyncapiYaml) : null;
+      // Models of a contract without operations: a copy with one send operation per message, so generators that walk operations see every message.
+      const synthetic = !hasOperations && (entry.steps || entry.engine === "modelina") ? withMessageOperations(asyncapiYaml) : null;
       if (synthetic) { modelsInput = path.join(directory, "asyncapi.models.yaml"); await writeFile(modelsInput, synthetic); }
       // The Code generator only: header value sources are filled by a generated interceptor, not by ZenWave (header-helper.ts).
       const helper = entry.id === CODE_GENERATOR_ID && hasOperations && options.role !== "client";

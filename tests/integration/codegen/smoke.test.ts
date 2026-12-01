@@ -7,6 +7,8 @@ import path from "node:path";
 import { getCodegenCatalog } from "@/lib/codegen/catalog";
 import { LocalGeneratorRunner } from "@/lib/codegen/local-runner";
 import { applyDerivedPackages } from "@/lib/codegen/settings";
+import { codegenInputFor } from "@/lib/codegen/document";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 
 const toolkit = process.env.CODEGEN_TOOLKIT;
 const runner = new LocalGeneratorRunner(toolkit);
@@ -18,7 +20,7 @@ describe.skipIf(!toolkit)("code generator smoke tests", () => {
   for (const entry of getCodegenCatalog()) {
     it.runIf(availability[entry.id]?.available)(`${entry.id} generates deterministic output`, async () => {
       // Package options are derived in the real flow (applyDerivedPackages); derive them from a fixed package here.
-      const packages = { java: "com.example.smoke", kotlin: "com.example.smoke", csharp: "Example.Smoke", go: "smoke", php: "Example.Smoke" };
+      const packages = { java: "com.example.smoke", kotlin: "com.example.smoke", go: "smoke" };
       const { options } = applyDerivedPackages({ entry, options: entry.options.parse(defaults(entry.fields)) }, { event: packages, payload: packages });
       const run = () => runner.run({ entry, options, asyncapiYaml, sourceDateEpoch: 1700000000, deadline: Date.now() + 240_000 });
       const first = await run();
@@ -152,4 +154,29 @@ describe.skipIf(!availability["code"]?.available)("Avro payloads (code generator
     expect(order).toContain("private com.acme.orders.customer.Customer customer;");
     expect(await run()).toEqual(out);
   }, 600_000);
+});
+
+// Every offered generator on the contract shapes previews hand it, prepared exactly as a preview prepares them (codegenInputFor).
+// Messages-only contracts and Avro payloads are what "Validate and preview" failed on for Modelina (no models: the whole step failed).
+const messagesOnly = (yaml: string) => { const doc = parseYaml(yaml) as Record<string, unknown>; delete doc.channels; delete doc.operations; return stringifyYaml(doc); };
+// Published event documents are AsyncAPI 3.1.0 (docs/specification-versions.md), with a payload's local refs rebased onto its message.
+const published31 = publishedShape.replace(/^asyncapi: 3\.0\.0$/m, "asyncapi: 3.1.0").replace("'#/$defs/Money'", "'#/components/messages/OrderPlaced/payload/schema/$defs/Money'");
+const shapes: Record<string, string> = {
+  "JSON Schema payload with operations": published31,
+  "JSON Schema payload, messages only": messagesOnly(published31),
+  "Avro payload, messages only": readFileSync(path.join(__dirname, "../../fixtures/codegen/avro-messages-only.asyncapi.yaml"), "utf8"),
+};
+describe.skipIf(!toolkit)("every verified generator on the published contract shapes", () => {
+  const packages = { java: "com.example.smoke", kotlin: "com.example.smoke", go: "smoke" };
+  for (const entry of getCodegenCatalog().filter((e) => e.verified)) for (const [shape, yaml] of Object.entries(shapes)) {
+    it.runIf(availability[entry.id]?.available)(`${entry.id}: ${shape}`, async () => {
+      const { options } = applyDerivedPackages({ entry, options: entry.options.parse(defaults(entry.fields)) }, { event: packages, payload: packages });
+      const out = await runner.run({ entry, options, asyncapiYaml: codegenInputFor(entry.engine, yaml, {}) ?? yaml, sourceDateEpoch: 1700000000, deadline: Date.now() + 240_000 });
+      expect(out.files.length).toBeGreaterThan(0);
+      if (entry.engine === "modelina") {
+        expect(out.files.map((f) => f.path).join(" ")).not.toMatch(/anonymous/i);
+        expect(out.files.every((f) => f.content.trim().length > 40), "no empty models").toBe(true);
+      }
+    }, 600_000);
+  }
 });

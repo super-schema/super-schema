@@ -179,7 +179,8 @@ describe("layout files outside the version directory", () => {
 describe("generated code in Git PR plans", () => {
   const eventBundle = () => ({ ...bundle(), subjectKind: "event" as const, versionLabel: "1.2.0", format: "asyncapi", primaryFile: "asyncapi.yaml", files: [{ path: "asyncapi.json", content: "{}\n" }, { path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }] });
   const runner = { availability: vi.fn(), run: vi.fn(async () => ({ files: [{ path: "src/Main.java", content: "class Main {}\n" }], skippedBinary: [] })) };
-  const codegen = () => ({ selection: [{ entry: codegenEntry("code")!, options: { role: "provider", style: "imperative", apiPackage: "a.b", modelPackage: "a.b.m" } }], runner, sourceDateEpoch: 1 });
+  const java = { entry: codegenEntry("code")!, options: { role: "provider", style: "imperative", apiPackage: "a.b", modelPackage: "a.b.m" } };
+  const codegen = (selection: { entry: NonNullable<ReturnType<typeof codegenEntry>>; options: Record<string, string | boolean> }[] = [java]) => ({ selection, runner, sourceDateEpoch: 1 });
   const prepareGeneric = (b: ReturnType<typeof bundle>, withCodegen = true) => prepareDelivery({ id: "run", method: "git", bundle: b, config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ contractVersion: "1.2.0" }), revision: 1, environment: "staging", ...(withCodegen ? { codegen: codegen() } : {}) }, { authType: "none" });
 
   it("adds generated files and their manifest to the plan, diffed like schema files", async () => {
@@ -188,7 +189,7 @@ describe("generated code in Git PR plans", () => {
     const root = "tenant/identity/accounts/account/1.2.0";
     expect(plan.files!.map((f) => f.path)).toEqual([`${root}/generated/asyncapi/account.event.yaml`, `${root}/generated/java/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
     expect(plan.fileChanges!.every((c) => c.status === "added")).toBe(true);
-    expect(plan.validation).toContain("Generated 1 file with Code generator " + codegenEntry("code")!.version);
+    expect(plan.validation).toContain("Generated 1 file with Java code generation " + codegenEntry("code")!.version);
     expect(runner.run).toHaveBeenCalledWith(expect.objectContaining({ asyncapiYaml: "asyncapi: 3.0.0\n", sourceDateEpoch: 1 }));
   });
 
@@ -202,11 +203,22 @@ describe("generated code in Git PR plans", () => {
 
   it("still prepares the PR when code generation fails, without generated code, and says why", async () => {
     h.tree.mockResolvedValue([]);
-    runner.run.mockRejectedValueOnce(new DeliveryError("Code generator failed: missing package"));
+    runner.run.mockRejectedValueOnce(new DeliveryError("Java code generation failed: missing package"));
     const plan = await prepareGeneric(eventBundle());
     expect(plan.files!.map((f) => f.path)).toEqual(["tenant/identity/accounts/account/1.2.0/generated/asyncapi/account.event.yaml"]);
-    expect(plan.codegenSkipped).toBe("Code generation failed (Code generator failed: missing package); this PR carries the contract without generated code");
+    expect(plan.codegenSkipped).toBe("Code generation failed: Java code generation (failed: missing package); this PR carries the contract without generated code");
     expect(plan.validation).toContain(plan.codegenSkipped);
+  });
+
+  it("keeps the code of the generators that worked when another fails, and names the one skipped", async () => {
+    h.tree.mockResolvedValue([]);
+    runner.run.mockImplementationOnce(async () => ({ files: [{ path: "src/Main.java", content: "class Main {}\n" }], skippedBinary: [] }))
+      .mockRejectedValueOnce(new DeliveryError("Python models · Modelina failed: no models"));
+    const plan = await prepareDelivery({ id: "run", method: "git", bundle: eventBundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({ contractVersion: "1.2.0" }), revision: 1, environment: "staging", codegen: codegen([java, { entry: codegenEntry("modelina-python")!, options: {} }]) }, { authType: "none" });
+    const root = "tenant/identity/accounts/account/1.2.0";
+    expect(plan.files!.map((f) => f.path)).toEqual([`${root}/generated/asyncapi/account.event.yaml`, `${root}/generated/java/src/Main.java`, `${root}/.superschema/codegen.manifest.json`]);
+    expect(plan.codegenSkipped).toBe("Skipped Python models · Modelina (failed: no models); this PR carries the other generators' code");
+    expect(plan.validation).toContain("Skipped Python models · Modelina: failed: no models; its code is not in this PR");
   });
 
   it("says so when only the generated code differs at a released version", async () => {

@@ -17,8 +17,8 @@ import { EventDeployments } from "@/features/events/event-page/EventDeployments"
 
 const URL_ = "https://github.com/acme/contracts";
 const destination = (branch: string) => ({ url: URL_, branch, gitRoot: "schemas", source: "environment-override" as const });
-const zen: CodegenGeneratorView = { id: "code", label: "Code generator", language: "Java", category: "code", engine: "zenwave", version: "2.8.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [] };
-const tsModels: CodegenGeneratorView = { id: "modelina-typescript", label: "TypeScript models · Modelina", language: "TypeScript", category: "models", engine: "modelina", version: "5.10.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [] };
+const zen: CodegenGeneratorView = { id: "code", label: "Code generator", language: "Java", category: "code", engine: "zenwave", part: "java", version: "2.8.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [] };
+const tsModels: CodegenGeneratorView = { id: "modelina-typescript", label: "TypeScript models · Modelina", language: "TypeScript", category: "models", engine: "modelina", part: "node", version: "5.10.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [] };
 
 function workspace(): DeploymentWorkspace {
   return {
@@ -152,11 +152,28 @@ describe("event deployments: the first environment delivers", () => {
     expect(form.getByText("asyncapi-html — disabled in code generation settings")).toBeInTheDocument();
     fireEvent.click(form.getByRole("button", { name: "Options" }));
     fireEvent.click(form.getByTestId("codegen-language"));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "TypeScript" }));
-    fireEvent.click(await form.findByRole("checkbox", { name: /TypeScript models/ }));
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "TypeScript" }));
+    expect(await form.findByRole("checkbox", { name: /TypeScript models/ })).toBeChecked();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(form.getByRole("button", { name: "Validate and preview" }));
     await screen.findByTestId("deployment-preview");
     expect(h.preview.mock.calls[0][2].variables.codegen).toEqual([{ generatorId: "code", options: {} }, { generatorId: "modelina-typescript", options: {} }]);
+  });
+
+  it("Validate and preview sends a generator for every language ticked, Java first", async () => {
+    const models = (lang: string, label: string): CodegenGeneratorView => ({ ...tsModels, id: `modelina-${lang}`, label: `${label} models · Modelina`, language: label });
+    const markdown: CodegenGeneratorView = { ...tsModels, id: "asyncapi-markdown", label: "Markdown documentation", language: "Markdown", category: "docs", engine: "asyncapi-template" };
+    const others = [models("typescript", "TypeScript"), models("python", "Python"), models("go", "Go"), models("kotlin", "Kotlin"), models("rust", "Rust"), markdown];
+    h.load.mockResolvedValue({ success: true, data: { ...workspace(), codeGenerators: [zen, ...others] } });
+    page({ initialVersion: "1.3.0" });
+    const form = within(await screen.findByTestId("deployment-deliver"));
+    fireEvent.click(form.getByRole("button", { name: "Options" }));
+    fireEvent.click(form.getByTestId("codegen-language"));
+    for (const g of others) fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: g.language }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(form.getByRole("button", { name: "Validate and preview" }));
+    await screen.findByTestId("deployment-preview");
+    expect(h.preview.mock.calls[0][2].variables.codegen.map((c: { generatorId: string }) => c.generatorId)).toEqual(["code", ...others.map((g) => g.id)]);
   });
 
   it("shows a preview refusal next to the button", async () => {

@@ -32,7 +32,12 @@ export function commandsFor(
   p: { toolkit: string; input: string; out: string },
   doc: { hasOperations: boolean; hasJsonSchema?: boolean; avroDir?: string; modelsInput?: string; messagingInput?: string } = { hasOperations: true },
 ): { commands: Command[]; skipped: string[] } {
-  if (entry.engine !== "zenwave" || !entry.steps) return { commands: [commandFor(entry, options, p)], skipped: [] };
+  if (entry.engine !== "zenwave" || !entry.steps) {
+    // Modelina reads the operations-complete copy of a contract without operations, plus the Avro payloads directly.
+    if (entry.engine !== "modelina") return { commands: [commandFor(entry, options, p)], skipped: [] };
+    const models = { ...p, input: !doc.hasOperations && doc.modelsInput ? doc.modelsInput : p.input };
+    return { commands: [commandFor(entry, options, models, { hasJsonSchema: doc.hasJsonSchema, avroDir: doc.avroDir })], skipped: [] };
+  }
   const meets = (requires: CodegenStepRequirement | undefined) =>
     requires === "operations" ? doc.hasOperations : requires === "json-schema" ? doc.hasJsonSchema ?? true : requires === "avro" ? !!doc.avroDir : true;
   const runs = entry.steps.filter((step) => meets(step.requires));
@@ -91,8 +96,11 @@ export function hasAsyncApiOperations(asyncapiYaml: string): boolean {
   } catch { return true; }
 }
 
-/** The argv for a single-process generator run. */
-export function commandFor(entry: CodegenEntry, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }): Command {
+/**
+ * The argv for a single-process generator run. Modelina: `doc.avroDir` holds the Avro payload schemas it reads directly, and
+ * `doc.hasJsonSchema === false` skips its AsyncAPI input (which would write an empty model for a contract without JSON Schema payloads).
+ */
+export function commandFor(entry: CodegenEntry, options: Record<string, string | boolean>, p: { toolkit: string; input: string; out: string }, doc: { hasJsonSchema?: boolean; avroDir?: string } = {}): Command {
   switch (entry.engine) {
     case "asyncapi-template":
       return {
@@ -104,7 +112,9 @@ export function commandFor(entry: CodegenEntry, options: Record<string, string |
     case "modelina":
       return {
         executable: process.execPath,
-        args: [path.join(p.toolkit, MODELINA_SCRIPT), "--language", entry.artifact, "--input", p.input, "--out", p.out, ...setOptions(options).flatMap(([k, v]) => [`--${k}`, String(v)])],
+        args: [path.join(p.toolkit, MODELINA_SCRIPT), "--language", entry.artifact, "--input", p.input, "--out", p.out,
+          ...(doc.avroDir ? ["--avro", doc.avroDir] : []), ...(doc.hasJsonSchema === false ? ["--asyncapi", "false"] : []),
+          ...setOptions(options).flatMap(([k, v]) => [`--${k}`, String(v)])],
       };
   }
 }

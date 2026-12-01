@@ -7,9 +7,9 @@ describe("tenant code generator settings", () => {
   beforeEach(() => { vi.stubEnv("CODEGEN_ALLOW_UNVERIFIED", "true"); });
   afterEach(() => { vi.unstubAllEnvs(); });
   it("drops unknown ids and treats absent ids as disabled", () => {
-    const settings = parseCodegenSettings({ enabled: { "asyncapi-nodejs": true, gone: true } });
-    expect(settings.enabled).toEqual({ "asyncapi-nodejs": true });
-    expect(isCodegenEnabled(settings, "asyncapi-nodejs")).toBe(true);
+    const settings = parseCodegenSettings({ enabled: { "asyncapi-markdown": true, gone: true } });
+    expect(settings.enabled).toEqual({ "asyncapi-markdown": true });
+    expect(isCodegenEnabled(settings, "asyncapi-markdown")).toBe(true);
     expect(isCodegenEnabled(settings, "asyncapi-html")).toBe(false);
     expect(parseCodegenSettings(null)).toEqual({ enabled: {}, defaults: {}, locked: {}, });
   });
@@ -24,9 +24,9 @@ describe("tenant code generator settings", () => {
 
   it("refuses disabled, unknown and invalid selections", () => {
     const settings = parseCodegenSettings({ enabled: { "code": true } });
-    expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-nodejs", options: {} }], settings)).toThrow(/not enabled in code generation settings/);
+    expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-markdown", options: {} }], settings)).toThrow(/not enabled in code generation settings/);
     expect(() => resolveCodegenSelection([{ generatorId: "gone", options: {} }], settings)).toThrow(/Unknown code generator gone/);
-    expect(() => resolveCodegenSelection([{ generatorId: "code", options: { apiPackage: "-x" } }], settings)).toThrow(/Code generator/);
+    expect(() => resolveCodegenSelection([{ generatorId: "code", options: { apiPackage: "-x" } }], settings)).toThrow(/Java code generation/);
   });
 
   it("refuses duplicate generator ids", () => {
@@ -35,18 +35,10 @@ describe("tenant code generator settings", () => {
 
   it("workflow settings default to no generators and variables accept codegen", () => {
     expect(WorkflowSettingsSchema.parse({}).codegen).toEqual([]);
-    expect(WorkflowVariablesSchema.parse({ codegen: [{ generatorId: "asyncapi-nodejs", options: {} }] }).codegen).toHaveLength(1);
+    expect(WorkflowVariablesSchema.parse({ codegen: [{ generatorId: "asyncapi-markdown", options: {} }] }).codegen).toHaveLength(1);
   });
 });
 
-describe("unverified generators", () => {
-  afterEach(() => { vi.unstubAllEnvs(); });
-  it("count as disabled and are refused in a preview unless the operator opts in", () => {
-    const settings = parseCodegenSettings({ enabled: { "asyncapi-nodejs": true } });
-    expect(isCodegenEnabled(settings, "asyncapi-nodejs")).toBe(false);
-    expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-nodejs", options: {} }], settings)).toThrow("Node.js is not available: it has not passed the AsyncAPI 3 smoke test on this server");
-  });
-});
 
 describe("merged code generator", () => {
   it("reads settings stored under the two former ZenWave ids as the one code generator", () => {

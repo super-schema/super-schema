@@ -1,7 +1,7 @@
 import { applyDerivedPackages, resolveCodegenSelection, validateCodegenOptions, type CodeGeneratorSettings, type CodegenSelection } from "@/lib/codegen/settings";
 import { loadCodegenSettings } from "./codegen-settings.service";
 import { getGeneratorRunner } from "@/lib/codegen/runner";
-import { prepareCodegenDocument } from "@/lib/codegen/document";
+import { codegenInputFor } from "@/lib/codegen/document";
 import { eventCodegenPlanInputs } from "./codegen-packages.service";
 import { assertCodegenStillEnabled } from "@/lib/codegen/plan";
 import { defaultCodegenSelection } from "@/lib/codegen/defaults";
@@ -447,16 +447,16 @@ function isUniqueViolation(e: unknown): boolean {
 
 /**
  * An event's code generation for one preview: options resolved against the platform settings with packages derived from the hierarchy (the event's
- * and the payload owner's), and for ZenWave a prepared document that puts every shared entity in its owner's package.
+ * and the payload owner's), and a prepared document: for ZenWave every shared entity in its owner's package, for Modelina payloads as named schemas.
  */
 async function eventCodegen(event: { id: string; productId: string | null }, sequence: number, selection: CodegenSelection, bundle: ArtifactBundle) {
   const settings = await loadCodegenSettings();
   const resolved = resolveCodegenSelection(selection, settings);
   const inputs = await eventCodegenPlanInputs(event, sequence, settings);
   const published = bundle.files.find((f) => f.path === "asyncapi.yaml")?.content ?? "";
-  const zenwave = resolved.some((r) => r.entry.engine === "zenwave") ? prepareCodegenDocument(published, { payloadNames: inputs.payloadNames, javaPackages: inputs.javaPackages }).yaml : undefined;
+  const prepared = new Map([...new Set(resolved.map((r) => r.entry.engine))].map((engine) => [engine, codegenInputFor(engine, published, { payloadNames: inputs.payloadNames, javaPackages: inputs.javaPackages })]));
   return {
-    selection: resolved.map((r) => ({ ...applyDerivedPackages(r, inputs.derived), ...(r.entry.engine === "zenwave" ? { asyncapiYaml: zenwave } : {}) })),
+    selection: resolved.map((r) => ({ ...applyDerivedPackages(r, inputs.derived), ...(prepared.get(r.entry.engine) ? { asyncapiYaml: prepared.get(r.entry.engine) } : {}) })),
     runner: getGeneratorRunner(), sourceDateEpoch: Math.floor(Date.parse(bundle.generatedAt) / 1000) || 0,
   };
 }
@@ -564,8 +564,8 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     const generators = await enabledCodeGenerators(await loadCodegenSettings());
     settings.codegen = defaultCodegenSelection(generators, (await eventVersionPayloads(entity.id, ctx)).kinds[String(input.version)]);
     if (!settings.codegen.length) codegenNote = generators.length
-      ? "No enabled code generator is installed; this PR carries no generated code (Admin › Emitters › Code generation)"
-      : "No code generator is enabled; this PR carries no generated code (Admin › Emitters › Code generation)";
+      ? "No enabled code generator is installed; this PR carries no generated code (Admin › Code Generation › Code generators)"
+      : "No code generator is enabled; this PR carries no generated code (Admin › Code Generation › Code generators)";
   }
   const codegen = entity.subjectKind === "event" && methodOf(connection) === "git" && settings.codegen.length
     ? await eventCodegen(entity, input.version, settings.codegen, bundle)

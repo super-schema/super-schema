@@ -32,7 +32,7 @@ if (mode === "hang") { process.on("SIGTERM", () => {}); setInterval(() => {}, 10
 `;
 
 let toolkit: string;
-const entry = codegenEntry("asyncapi-nodejs")!;
+const entry = codegenEntry("asyncapi-markdown")!;
 const runner = () => new LocalGeneratorRunner(toolkit);
 const run = (mode: string, extra = "", deadline = Date.now() + 20_000) =>
   runner().run({ entry, options: { server: "production" }, asyncapiYaml: `asyncapi: 3.0.0\n# mode: ${mode}\n${extra}`, sourceDateEpoch: 1700000000, deadline });
@@ -40,8 +40,8 @@ const run = (mode: string, extra = "", deadline = Date.now() + 20_000) =>
 beforeAll(async () => {
   toolkit = await mkdtemp(path.join(tmpdir(), "codegen-toolkit-"));
   await mkdir(path.join(toolkit, "node_modules/.bin"), { recursive: true });
-  await mkdir(path.join(toolkit, "node_modules/@asyncapi/nodejs-template"), { recursive: true });
-  await writeFile(path.join(toolkit, "node_modules/@asyncapi/nodejs-template/package.json"), "{}");
+  await mkdir(path.join(toolkit, "node_modules/@asyncapi/markdown-template"), { recursive: true });
+  await writeFile(path.join(toolkit, "node_modules/@asyncapi/markdown-template/package.json"), "{}");
   await writeFile(path.join(toolkit, "node_modules/.bin/asyncapi"), FAKE_CLI);
   await chmod(path.join(toolkit, "node_modules/.bin/asyncapi"), 0o755);
 });
@@ -67,20 +67,20 @@ describe("LocalGeneratorRunner", () => {
   });
 
   it("rejects a symlink in output", async () => {
-    await expect(run("symlink")).rejects.toThrow(/Node\.js produced unsafe output/);
+    await expect(run("symlink")).rejects.toThrow(/Markdown documentation produced unsafe output/);
   });
 
   it("fails when a generator exits cleanly without writing output", async () => {
-    await expect(run("none")).rejects.toThrow("Node.js produced no files");
-    await expect(run("empty")).rejects.toThrow("Node.js produced no files");
+    await expect(run("none")).rejects.toThrow("Markdown documentation produced no files");
+    await expect(run("empty")).rejects.toThrow("Markdown documentation produced no files");
   });
 
   it("refuses an output folder replaced by a symlink", async () => {
-    await expect(run("outlink")).rejects.toThrow(/Node\.js produced unsafe output/);
+    await expect(run("outlink")).rejects.toThrow(/Markdown documentation produced unsafe output/);
   });
 
   it("refuses hard-linked output files", async () => {
-    await expect(run("hardlink")).rejects.toThrow(/Node\.js produced unsafe output/);
+    await expect(run("hardlink")).rejects.toThrow(/Markdown documentation produced unsafe output/);
   });
 
   it("passes only the allowed env", async () => {
@@ -93,8 +93,8 @@ describe("LocalGeneratorRunner", () => {
   it("fails with sanitized stderr tail", async () => {
     const error = await run("fail").catch((e: Error) => e);
     expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toMatch(/^Node\.js failed: x+TAIL$/);
-    expect((error as Error).message.length).toBeLessThanOrEqual("Node.js failed: ".length + 2000);
+    expect((error as Error).message).toMatch(/^Markdown documentation failed: x+TAIL$/);
+    expect((error as Error).message.length).toBeLessThanOrEqual("Markdown documentation failed: ".length + 2000);
   });
 
   it("enforces the 2,000 file per-generator cap", async () => {
@@ -108,17 +108,17 @@ describe("LocalGeneratorRunner", () => {
   it("kills a hanging generator at the deadline", async () => {
     const pidfile = path.join(toolkit, "hang.pid");
     const started = Date.now();
-    await expect(run("hang", `# pidfile: ${pidfile}\n`, Date.now() + 1500)).rejects.toThrow(/Node\.js timed out/);
+    await expect(run("hang", `# pidfile: ${pidfile}\n`, Date.now() + 1500)).rejects.toThrow(/Markdown documentation timed out/);
     expect(Date.now() - started).toBeLessThan(3500);
     const pid = Number(await readFile(pidfile, "utf8"));
     expect(() => process.kill(pid, 0)).toThrow();
   });
 
   it("availability reports missing toolkit pieces", async () => {
-    const result = await runner().availability(["asyncapi-nodejs", "asyncapi-html", "code", "modelina-typescript"]);
-    expect(result["asyncapi-nodejs"]).toEqual({ available: true });
-    expect(result["asyncapi-html"]).toEqual({ available: false, reason: "HTML documentation is not installed on this server" });
-    expect(result["code"]).toEqual({ available: false, reason: "Code generator is not installed on this server", installable: true });
+    const result = await runner().availability(["asyncapi-markdown", "asyncapi-html", "code", "modelina-typescript"]);
+    expect(result["asyncapi-markdown"]).toEqual({ available: true });
+    expect(result["asyncapi-html"]).toEqual({ available: false, reason: "Unknown code generator asyncapi-html" });
+    expect(result["code"]).toEqual({ available: false, reason: "Java code generation is not installed on this server", installable: true });
     expect(result["modelina-typescript"].available).toBe(false);
   });
 
@@ -127,12 +127,12 @@ describe("LocalGeneratorRunner", () => {
     await mkdir(lib, { recursive: true });
     await writeFile(path.join(lib, "zenwave-sdk-cli-2.8.1.jar"), "");
     try {
-      expect((await runner().availability(["code"]))["code"]).toEqual({ available: false, reason: "Code generator is not installed on this server", installable: true });
+      expect((await runner().availability(["code"]))["code"]).toEqual({ available: false, reason: "Java code generation is not installed on this server", installable: true });
     } finally { await rm(path.join(toolkit, ZENWAVE_LIB.split("/")[0]), { recursive: true, force: true }); }
   });
 
   it("reports everything unavailable without a toolkit", async () => {
-    expect(await new LocalGeneratorRunner(undefined).availability(["asyncapi-nodejs"])).toEqual({ "asyncapi-nodejs": { available: false, reason: "Node.js is not installed on this server" } });
+    expect(await new LocalGeneratorRunner(undefined).availability(["asyncapi-markdown"])).toEqual({ "asyncapi-markdown": { available: false, reason: "Markdown documentation is not installed on this server" } });
     await expect(new LocalGeneratorRunner(undefined).run({ entry, options: {}, asyncapiYaml: "", sourceDateEpoch: 0, deadline: Date.now() + 1000 })).rejects.toThrow(/not installed on this server/);
   });
 });

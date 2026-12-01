@@ -5,7 +5,7 @@ published contract. Consumers then get schema and code together, reviewed togeth
 
 ## How it works
 
-1. A platform administrator enables generators in **Admin › Emitters › Code generation** (`/admin/emitters/codegen`). The setting is
+1. A platform administrator enables generators in **Admin › Code Generation › Code generators** (`/admin/emitters/codegen`). The setting is
    platform-wide: one for every tenant. All are off until enabled. Each row also shows whether this server has the generator installed.
 2. A product workflow that supports **AsyncAPI (Events)** over Git can save default generators and their options.
 3. On an event's **Deployments** tab, the first environment's **Generated code** has a language selection box on its right (Java
@@ -31,13 +31,15 @@ only an identical file set can be delivered there again. Choose a new contract v
 event snapshot (`<version>_snapshot`) is the exception: it changes until it is released, so a delivery replaces its folder,
 deleting files the new snapshot no longer has (the review lists them).
 
+The delivery picker generates in one or more languages: tick languages in its selector (ticking one selects its first available generator, unticking drops its generators); each ticked language shows its generators and options, and every selected generator runs in the same preview. Each generator stands alone: one that fails (an error, a timeout, its limits, or the PR totals it would exceed) is skipped, the preview names it and why, and the other generators' code stays in the PR. Only when every selected generator fails does the PR carry the contract without generated code. In the delivery picker each generator is subtitled with its tool and version (e.g. *ZenWave SDK v2.8.1*, *Modelina v5.10.1*); a selected one also shows the folder it writes in the PR: `generated/<language>/`, or `generated/<language>/<role or id>/` when two selected generators share a language.
+
 ## Options: where each setting lives
 
 | Setting | Lives at | Notes |
 |---------|----------|-------|
-| Which generators exist | Platform (**Admin › Emitters › Code generation**) | Off until enabled; only verified generators are offered. One setting for every tenant. |
+| Which generators exist | Platform (**Admin › Code Generation › Code generators**) | Off until enabled; only verified generators are offered. One setting for every tenant. Every change saves itself (half a second after the last one); an invalid package pattern is not saved until fixed. |
 | Style defaults (e.g. POJO `toString()`, date-time type, Modelina collection type) | Platform | Open **Configure** on an enabled generator. **Enforce** fixes a value for every workflow and deployment. |
-| Package naming pattern (one for every language) | Platform | `{tenant}`, `{domain}`, `{product}`, `{schema}`; default `com.{tenant}.{domain}.{product}.{schema}`. Each language applies its casing: C#/PHP PascalCase, Go keeps the last segment. |
+| Package naming pattern (one for every language) | Platform | `{tenant}`, `{domain}`, `{product}`, `{schema}`; default `com.{tenant}.{domain}.{product}.{schema}`. Segments are lower-case identifiers; Go keeps the last segment only. |
 | Package override for one schema | That entity or event | From an event's **Deployments** tab, **Packages** table (needs deploy rights on the schema's product). |
 | Role, framework style, anything not enforced | Product workflow | The workflow's **Generated code** picker; only changed options are stored, so platform defaults keep applying. |
 | Small tweaks | Delivery | The same picker on the Deployments tab, for this PR only. |
@@ -69,15 +71,15 @@ Limits today:
 
 | Id | Engine | Language | Notes |
 |----|--------|----------|-------|
-| `code` (**Code generator**) | ZenWave SDK 2.8.1 | Java | One generator, steps into one folder: payload models, then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). JSON Schema payloads become POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type). Avro payloads become Avro `SpecificRecord` classes from the official Avro compiler (`avro-schema-compiler`, Avro 1.12), in its entity's **Java package**: event payloads are published with each entity's Java package as the Avro namespace of its records (the same package table as JSON Schema payloads: an override, else the tenant's pattern; nested types follow their entity), so the published full name, the registry's schema and the class agree. The former level namespace (e.g. `Acme.Payments.Checkout`) stays on each record as an alias, so a version published before stays compatible. A package change reaches Avro when a new version is published, with `String` strings and `BigDecimal` decimals; each named type is compiled once even when several messages embed it, and one name defined two ways (two versions of one entity) is refused. Protobuf payloads get no Java. Verified. ZenWave is an implementation detail and is not named in the UI. |
-| `asyncapi-nodejs`, `asyncapi-nodejs-ws` | AsyncAPI template | Node.js | Official templates. |
-| `asyncapi-java-spring`, `asyncapi-java-spring-cloud-stream` | AsyncAPI template | Java | Official templates. |
-| `asyncapi-python-paho` | AsyncAPI template | Python | MQTT (Paho). |
-| `asyncapi-go-watermill` | AsyncAPI template | Go | Watermill. |
-| `asyncapi-dotnet-rabbitmq` | AsyncAPI template | C# | RabbitMQ. |
-| `asyncapi-ts-nats` | AsyncAPI template | TypeScript | NATS. |
-| `asyncapi-html`, `asyncapi-markdown` | AsyncAPI template | Docs | Rendered documentation. |
-| `modelina-<language>` | Modelina | TypeScript, Java, Python, Go, C#, Kotlin, Rust, PHP | Payload models only. |
+| `code` (**Java code generation**) | ZenWave SDK 2.8.1 | Java | One generator, steps into one folder: payload models, then the Spring Cloud Stream producer/consumer that imports them (role `provider`/`client`, style `imperative`/`reactive`). JSON Schema payloads become POJOs in their owners' packages (toString/equals, Jakarta validation, long integers, date-time type). Avro payloads become Avro `SpecificRecord` classes from the official Avro compiler (`avro-schema-compiler`, Avro 1.12), in its entity's **Java package**: event payloads are published with each entity's Java package as the Avro namespace of its records (the same package table as JSON Schema payloads: an override, else the tenant's pattern; nested types follow their entity), so the published full name, the registry's schema and the class agree. The former level namespace (e.g. `Acme.Payments.Checkout`) stays on each record as an alias, so a version published before stays compatible. A package change reaches Avro when a new version is published, with `String` strings and `BigDecimal` decimals; each named type is compiled once even when several messages embed it, and one name defined two ways (two versions of one entity) is refused. Protobuf payloads get no Java. Verified. Its maven layout is kept: `generated/java/src/main/java/<packages>` and in-memory test doubles in `src/test/java/<packages>`. |
+| `modelina-<language>` | Modelina 5.10.1 | TypeScript, Java, Python, Go, Kotlin, Rust | Payload models only, every model in the one package it is given. JSON Schema payloads arrive as named schemas (models are named after them, not `anonymous_schema1`) in a copy declared AsyncAPI 3.0.0, the newest Modelina reads (it finds nothing in a 3.1.0 document). Avro payloads are read directly, because Modelina's AsyncAPI input cannot read them; Java models from Avro skip Bean Validation (Avro has no constraints). A contract without operations gets one synthetic send operation per message. Protobuf-only versions are refused with a note. Verified on JSON Schema and Avro payloads, with and without operations. |
+| `asyncapi-markdown` | AsyncAPI template | Docs | Rendered Markdown documentation. Verified. |
+
+Removed 2026-12-01: the official AsyncAPI templates for Node.js (Hermes, WebSockets), Java Spring Boot, Java Spring Cloud Stream,
+Python Paho MQTT, Go Watermill and TypeScript NATS read AsyncAPI 2.x only and refuse every published contract (3.1.0), and the HTML
+template needs a newer generator than the pinned `@asyncapi/cli` bundles (its headless Chrome dependency also made the Node install
+heavy). Python, TypeScript, Go and the other languages get payload models (Modelina); Java also gets messaging code. A messaging client
+for another language needs an AsyncAPI 3 generator, added and smoke-tested as in [Adding a generator](#adding-a-generator).
 
 Header value sources: for a provider, each send message gets (when any message of the event has a header source, and the message has a source or a required header) a generated `<Message>HeaderSourcesInterceptor` (a Spring `@GlobalChannelInterceptor`) next to the producer. It keeps a caller-supplied header, fills an absent one from its source (payload field, UUID, RFC 3339 time, named `Supplier` bean, `default`/`const`), and throws `IllegalStateException("Missing required header <name>")` when a required header is still absent. ZenWave's own header expressions are removed from its input, because its supplier code would overwrite a caller's value. A `$name` supplier needs a `Supplier` bean of that name in the application (CloudEvents id and time need none). The interceptor acts only on its message's payload class, so messages sharing a channel do not affect each other. The interceptors are generated only when the event has at least one header source; an event without any gets none and ZenWave's output is untouched. A message on a shared binding whose payload class cannot be determined (not a named schema, or a `javaType` that is not a plain class name) gets no interceptor, and a generation note says so; it then also has no required-header check. A missing or non-`Supplier` bean named by a `$name` source logs a warning, and throws `IllegalStateException("Missing required header <name>: no Supplier bean named <bean>")` when the header is required. An API or model package that is not a valid Java package name generates no interceptors, with a note.
 
@@ -88,15 +90,25 @@ Avro media type (`version=1.9.0`, the only one AsyncAPI defines), so the AsyncAP
 as opaque schemas; see [specification versions](specification-versions.md).
 
 Only **verified** generators are offered to tenants: they passed `tests/integration/codegen/smoke.test.ts` on an installed
-toolkit (the `VERIFIED` set in `src/lib/codegen/catalog.ts`). The others are catalogued but not offered (never shown as
-broken) until verified. An operator who installed the Node toolkit and ran the smoke test can offer every catalogued
-generator with `CODEGEN_ALLOW_UNVERIFIED=true`; better, add the ids that passed to `VERIFIED`.
+toolkit (the `VERIFIED` set in `src/lib/codegen/catalog.ts`). Today every catalogued generator is verified; a new one is added
+unverified and not offered (never shown as broken) until it passes. An operator who installed it and ran the smoke test can
+offer unverified generators with `CODEGEN_ALLOW_UNVERIFIED=true`; better, add the ids that passed to `VERIFIED`.
 
 ## Installing the toolkit (operators)
 
-The Docker image ships the code generator (ZenWave) preinstalled. In a source checkout without `CODEGEN_TOOLKIT`, the app uses `./data/codegen`
-and **Admin › Emitters › Code generation** shows **Install** on the code generator row: it runs the script below with `--skip-node`
-(needs Maven on the server's `PATH`; running needs a JRE 17+). Install from the app is allowed outside production, or with
+The Docker image ships every generator preinstalled. In a source checkout without `CODEGEN_TOOLKIT`, the app uses `./data/codegen`,
+and **Admin › Code Generation › Code generators** lists the toolkit in two parts, each with its own **Install** (plus **Install all** when
+both are missing), so an administrator installs only what they use:
+
+| Part | Generators | Install needs | Run needs |
+|------|------------|---------------|-----------|
+| Node generators | Modelina models, AsyncAPI templates (Markdown docs) | `npm` on `PATH`, registry access | Node.js (the app's own) |
+| Java code generator | `code` (ZenWave) | Maven (`mvn`) on `PATH` | JRE 17+ |
+
+The Node generators share one pinned lockfile, so they install together, never one by one. Install runs the script below, skipping
+the part not chosen (`--skip-node` / `--skip-zenwave`); one install runs at a time. The npm install reads the server user's
+`~/.npmrc` and passes through `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_REGISTRY` and `NPM_CONFIG_CACHE`, so a private registry
+works. Install from the app is allowed outside production, or with
 `CODEGEN_ALLOW_INSTALL=true`. A selected generator that is not installed is skipped by **Validate and preview**; with none
 left, the PR carries the schema files only.
 
@@ -117,7 +129,7 @@ CODEGEN_TOOLKIT=/opt/codegen npx vitest run tests/integration/codegen   # smoke-
   `npm install --package-lock-only --ignore-scripts` in `tools/codegen`, then point its URLs at the public registry with
   `node scripts/lockfile-registry.mjs --file tools/codegen/package-lock.json --registry https://registry.npmjs.org` before
   committing (a mirror host must never be committed; `npm ci` maps the public host to your configured registry).
-- If the Node part fails (`npm ci` reported an out-of-sync lockfile once), `--skip-node` still installs ZenWave, which is all the Code generator needs. The ZenWave `pom.xml` did not list every runtime dependency for a Maven-only classpath (`kotlinx-coroutines-core-jvm`, `snakeyaml-engine-kmp-jvm`, `urlencoder-lib-jvm`, `okio-jvm`, `json-smart`); the toolkit install resolves them, a hand-built classpath may not.
+- `npm ci` through a symlinked destination (macOS `/tmp`, `/var`) calls the lockfile out of sync; the script resolves the destination's real path first. If the Node part fails anyway, `--skip-node` still installs ZenWave, which is all the Code generator needs. The ZenWave `pom.xml` did not list every runtime dependency for a Maven-only classpath (`kotlinx-coroutines-core-jvm`, `snakeyaml-engine-kmp-jvm`, `urlencoder-lib-jvm`, `okio-jvm`, `json-smart`); the toolkit install resolves them, a hand-built classpath may not.
 - `--skip-node` / `--skip-zenwave` install a subset. Maven resolves the ZenWave classpath with strict checksums (`-C`).
 - The Docker image builds the toolkit in a `codegen` stage, adds a headless JRE and sets `CODEGEN_TOOLKIT=/opt/codegen`.
 

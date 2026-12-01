@@ -69,18 +69,20 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       plan.validation.push(...layout.notes);
       const root = layout.versionRoot;
       // Generated code joins the same file set before the immutability, collision and diff checks below.
-      // Generated code is an extra: when it fails (a generator error, a timeout, a limit, a missing package), the PR still carries the
-      // contract, without generated code, and the review says why. Code can be generated afterwards.
+      // Generated code is an extra: a generator that fails (an error, a timeout, a limit, a missing package) is left out and the review says
+      // why; the others' code is kept. When every one fails, the PR carries the contract without generated code. Code can be generated afterwards.
       if (input.codegen?.selection.length && input.bundle.subjectKind === "event") {
         try {
           const generated = await generateCodeFiles({ bundle: input.bundle, root, selection: input.codegen.selection, runner: input.codegen.runner, sourceDateEpoch: input.codegen.sourceDateEpoch });
           validateFiles(generated.files, codegenTotals());
           plan.files = [...plan.files, ...generated.files];
           plan.validation.push(...generated.validation);
+          // Generators that failed are left out; the others' code is in the PR.
+          if (generated.skipped.length) plan.codegenSkipped = `Skipped ${generated.skipped.join("; ")}; this PR carries the other generators' code`;
         } catch (e) {
           const reason = e instanceof DeliveryError ? e.message : "an unexpected generator error";
           if (!(e instanceof DeliveryError)) console.error("[codegen] generation failed", e);
-          plan.codegenSkipped = `Code generation failed (${reason}); this PR carries the contract without generated code`;
+          plan.codegenSkipped = `Code generation failed: ${reason}; this PR carries the contract without generated code`;
           plan.validation.push(plan.codegenSkipped);
         }
       }

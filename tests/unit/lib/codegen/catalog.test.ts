@@ -31,7 +31,7 @@ describe("code generator catalog", () => {
 
   it("offers one code generator (JSON Schema or Avro models, then messaging code) and reads the merged ids as it", () => {
     const entry = codegenEntry("code");
-    expect(entry).toMatchObject({ label: "Code generator", engine: "zenwave", language: "Java", category: "code" });
+    expect(entry).toMatchObject({ label: "Java code generation", engine: "zenwave", language: "Java", category: "code" });
     expect(entry!.steps!.map((s) => [s.artifact.split(".").pop(), s.requires])).toEqual([["AsyncApiJsonSchema2PojoPlugin", "json-schema"], ["AvroSchemaGeneratorPlugin", "avro"], ["SpringCloudStreams3Plugin", "operations"]]);
     expect(codegenEntry("zenwave-spring-cloud-streams")).toBeUndefined();
     expect(canonicalCodegenId("zenwave-spring-cloud-streams")).toBe("code");
@@ -43,7 +43,7 @@ describe("code generator catalog", () => {
   it("covers official templates, ZenWave and Modelina", () => {
     const engines = new Set(getCodegenCatalog().map((e) => e.engine));
     expect(engines).toEqual(new Set(["asyncapi-template", "zenwave", "modelina"]));
-    expect(codegenEntry("asyncapi-nodejs")?.artifact).toBe("@asyncapi/nodejs-template");
+    expect(codegenEntry("asyncapi-markdown")?.artifact).toBe("@asyncapi/markdown-template");
     expect(codegenEntry("modelina-typescript")).toMatchObject({ engine: "modelina", artifact: "typescript", category: "models" });
   });
 });
@@ -51,13 +51,17 @@ describe("code generator catalog", () => {
 describe("verification gate", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
   it("offers only generators that passed the AsyncAPI 3 smoke test", () => {
-    expect(getCodegenCatalog().filter((e) => e.verified).map((e) => e.id).sort()).toEqual(["code"]);
+    expect(getCodegenCatalog().filter((e) => e.verified).map((e) => e.id).sort()).toEqual([
+      "asyncapi-markdown", "code", "modelina-go", "modelina-java", "modelina-kotlin", "modelina-python", "modelina-rust", "modelina-typescript",
+    ]);
     expect(isCodegenOffered(codegenEntry("code")!)).toBe(true);
-    expect(isCodegenOffered(codegenEntry("asyncapi-nodejs")!)).toBe(false);
+    // Every catalogued generator is verified: the AsyncAPI 2.x-only templates were removed, not kept hidden.
+    expect(getCodegenCatalog().every((e) => e.verified)).toBe(true);
+    expect(isCodegenOffered({ ...codegenEntry("asyncapi-markdown")!, verified: false })).toBe(false);
   });
   it("lets an operator opt in to unverified generators after testing them", () => {
     vi.stubEnv("CODEGEN_ALLOW_UNVERIFIED", "true");
-    expect(isCodegenOffered(codegenEntry("asyncapi-nodejs")!)).toBe(true);
+    expect(isCodegenOffered({ ...codegenEntry("asyncapi-markdown")!, verified: false })).toBe(true);
   });
 });
 
@@ -66,7 +70,7 @@ describe("generator options", () => {
     const zen = codegenEntry("code")!;
     expect(zen.fields.find((f) => f.key === "apiPackage")).toMatchObject({ default: "", package: { language: "java", source: "event" } });
     expect(zen.fields.find((f) => f.key === "modelPackage")).toMatchObject({ default: "", package: { language: "java", source: "payload" } });
-    expect(codegenEntry("modelina-csharp")!.fields.find((f) => f.key === "packageName")).toMatchObject({ package: { language: "csharp", source: "event" } });
+    expect(codegenEntry("modelina-kotlin")!.fields.find((f) => f.key === "packageName")).toMatchObject({ package: { language: "kotlin", source: "event" } });
     expect(zen.options.parse({}).apiPackage).toBe("");
   });
 

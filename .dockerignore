@@ -17,6 +17,9 @@ vitest.config.ts
 # `next build` writes its own.
 next-env.d.ts
 coverage
+# Local runtime state of a source checkout (gitignored): the embedded database (./data/pglite) and the code generation toolkit
+# Install writes (./data/codegen, thousands of npm packages). The image builds its own toolkit and uses PostgreSQL.
+data
 # Scratch of the in-process TypeSpec compiler (src/lib/compiler/typespec-compiler.ts; gitignored): local compile jobs, not source.
 .typespec-work
 .docker

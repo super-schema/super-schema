@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import { prepareCodegenDocument } from "@/lib/codegen/document";
+import { codegenInputFor, prepareCodegenDocument } from "@/lib/codegen/document";
 
 const published = stringify({
   asyncapi: "3.0.0",
@@ -119,5 +119,27 @@ describe("prepareCodegenDocument", () => {
 
   it("is deterministic", () => {
     expect(prepareCodegenDocument(published, {}).yaml).toBe(prepareCodegenDocument(published, {}).yaml);
+  });
+});
+
+describe("codegenInputFor", () => {
+  const published = `asyncapi: 3.1.0
+info: { title: OrderPlaced, version: 1.0.0 }
+components:
+  messages:
+    OrderPlaced:
+      payload:
+        schemaFormat: application/schema+json;version=draft-07
+        schema: { title: OrderPlaced, type: object, properties: { orderId: { type: string } } }
+`;
+  it("gives Modelina named schemas declared as AsyncAPI 3.0.0, which is the newest it reads", () => {
+    const doc = parse(codegenInputFor("modelina", published, {})!);
+    expect(doc.asyncapi).toBe("3.0.0");
+    expect(doc.components.schemas.OrderPlaced).toMatchObject({ type: "object" });
+    expect(doc.components.messages.OrderPlaced.payload).toEqual({ $ref: "#/components/schemas/OrderPlaced" });
+  });
+  it("keeps the version for ZenWave and gives templates the published document", () => {
+    expect(parse(codegenInputFor("zenwave", published, {})!).asyncapi).toBe("3.1.0");
+    expect(codegenInputFor("asyncapi-template", published, {})).toBeUndefined();
   });
 });

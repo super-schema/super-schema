@@ -7,7 +7,7 @@ import { CodegenPicker } from "@/components/custom/deployments/CodegenPicker";
 import type { CodegenSelection } from "@/lib/codegen/settings";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";
 
-const view = (over: Partial<CodegenGeneratorView>): CodegenGeneratorView => ({ id: "x", label: "X", language: "Java", category: "code", engine: "zenwave", version: "2.8.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [], ...over });
+const view = (over: Partial<CodegenGeneratorView>): CodegenGeneratorView => ({ id: "x", label: "X", language: "Java", category: "code", engine: "zenwave", version: "2.8.1", available: true, enabled: true, fields: [], defaults: {}, tenantDefaults: {}, locked: [], ...over, part: over.part ?? (over.engine && over.engine !== "zenwave" ? "node" : "java") });
 const zen = view({
   id: "code", label: "Code generator",
   fields: [
@@ -29,7 +29,7 @@ function Harness({ initial = [] as CodegenSelection, onChange = vi.fn(), generat
 /** Opens the language selector (on the right) and picks a language. */
 async function pickLanguage(name: RegExp) {
   fireEvent.click(screen.getByTestId("codegen-language"));
-  const item = await screen.findByRole("menuitemradio", { name });
+  const item = await screen.findByRole("menuitemcheckbox", { name });
   fireEvent.click(item);
 }
 
@@ -39,20 +39,21 @@ it("starts on Java, shows only the chosen language's generators, and lists every
   expect(screen.getByRole("checkbox", { name: /Code generator/ })).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: /TypeScript models/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByTestId("codegen-language"));
-  const items = await screen.findAllByRole("menuitemradio");
+  const items = await screen.findAllByRole("menuitemcheckbox");
   expect(items[0]).toHaveAccessibleName("Java");
-  expect(screen.getByRole("menuitemradio", { name: "TypeScript" })).not.toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("menuitemcheckbox", { name: "TypeScript" })).not.toHaveAttribute("aria-disabled", "true");
   // Enabled but not installed, and not enabled at all: disabled, each saying how to make it available.
-  const python = screen.getByRole("menuitemradio", { name: /^Python:/ });
+  const python = screen.getByRole("menuitemcheckbox", { name: /^Python:/ });
   expect(python).toHaveAttribute("aria-disabled", "true");
   expect(python).toHaveTextContent("not installed");
-  expect(python).toHaveAttribute("title", "The Python generator is enabled but not installed on this server. A platform administrator installs it in Admin › Emitters › Code generation.");
-  const kotlin = screen.getByRole("menuitemradio", { name: /^Kotlin:/ });
+  expect(python).toHaveAttribute("title", "The Python generator is enabled but not installed on this server. A platform administrator installs it in Admin › Code Generation › Code generators.");
+  const kotlin = screen.getByRole("menuitemcheckbox", { name: /^Kotlin:/ });
   expect(kotlin).toHaveAttribute("aria-disabled", "true");
   expect(kotlin).toHaveTextContent("not enabled");
-  expect(kotlin.getAttribute("title")).toContain("No Kotlin generator is enabled. A platform administrator enables one in Admin › Emitters › Code generation");
-  fireEvent.click(screen.getByRole("menuitemradio", { name: "TypeScript" }));
-  expect(await screen.findByRole("checkbox", { name: /TypeScript models/ })).toBeInTheDocument();
+  expect(kotlin.getAttribute("title")).toContain("No Kotlin generator is enabled. A platform administrator enables one in Admin › Code Generation › Code generators");
+  // Ticking a language selects its first available generator and shows it.
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "TypeScript" }));
+  expect(await screen.findByRole("checkbox", { name: /TypeScript models/ })).toBeChecked();
   expect(screen.queryByRole("checkbox", { name: /Code generator/ })).not.toBeInTheDocument();
 });
 
@@ -64,7 +65,7 @@ it("adds a generator without pinning its defaults and counts it on its language"
   expect(screen.getByTestId("codegen-language")).toHaveTextContent(/^Java$/);
   expect(screen.getByTestId("codegen-summary")).toHaveTextContent("Java Code generator");
   fireEvent.click(screen.getByTestId("codegen-language"));
-  expect(await screen.findByRole("menuitemradio", { name: "Java" })).toHaveTextContent("1 selected");
+  expect(await screen.findByRole("menuitemcheckbox", { name: "Java" })).toHaveTextContent("1 selected");
 });
 
 it("starts collapsed on one line: a Generate code switch, a summary, and Options to expand", () => {
@@ -132,7 +133,6 @@ it("flags a stale default and drops it on the next change", async () => {
   render(<Harness onChange={onChange} initial={[{ generatorId: "asyncapi-html", options: {} }]} />);
   expect(screen.getByText("asyncapi-html — disabled in code generation settings")).toBeInTheDocument();
   await pickLanguage(/^TypeScript$/);
-  fireEvent.click(await screen.findByRole("checkbox", { name: /TypeScript models · Modelina/ }));
   expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "modelina-typescript", options: {} }]);
 });
 
@@ -153,3 +153,41 @@ it("opens on the language of an existing selection, and lets a deployer untick a
   expect(onChange).toHaveBeenLastCalledWith([]);
 });
 
+
+it("subtitles each generator with its tool and version, and a selected one with the folder it writes in the PR", () => {
+  render(<Harness initial={[{ generatorId: "code", options: {} }]} />);
+  expect(screen.getByTestId("codegen-subtitle-code")).toHaveTextContent(/^ZenWave SDK v2\.8\.1 · generated\/java\/$/);
+});
+
+it("puts two selected generators of one language in role or id subfolders, like the preview", () => {
+  const javaModels = view({ id: "modelina-java", label: "Java models · Modelina", category: "models", engine: "modelina", version: "5.10.1" });
+  render(<Harness generators={[zen, javaModels]} initial={[{ generatorId: "code", options: {} }, { generatorId: "modelina-java", options: {} }]} />);
+  expect(screen.getByTestId("codegen-subtitle-code")).toHaveTextContent("ZenWave SDK v2.8.1 · generated/java/provider/");
+  expect(screen.getByTestId("codegen-subtitle-modelina-java")).toHaveTextContent("Modelina v5.10.1 · generated/java/modelina-java/");
+});
+
+it("shows only the tool and version for a generator that is not selected", () => {
+  render(<Harness />);
+  expect(screen.getByTestId("codegen-subtitle-code")).toHaveTextContent(/^ZenWave SDK v2\.8\.1$/);
+});
+
+it("does not repeat the language in the summary when the generator's name starts with it", () => {
+  const javaCode = view({ ...zen, label: "Java code generation" });
+  render(<Harness generators={[javaCode, ts]} initial={[{ generatorId: "code", options: {} }, { generatorId: "modelina-typescript", options: {} }]} defaultOpen={false} />);
+  expect(screen.getByTestId("codegen-summary")).toHaveTextContent(/^Java code generation · TypeScript models · Modelina$/);
+});
+
+it("generates in several languages at once: each ticked language shows its generators, unticking one drops them", async () => {
+  const onChange = vi.fn();
+  render(<Harness onChange={onChange} initial={[{ generatorId: "code", options: {} }]} />);
+  await pickLanguage(/^TypeScript$/);
+  expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "code", options: {} }, { generatorId: "modelina-typescript", options: {} }]);
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Java, TypeScript");
+  expect(screen.getByRole("group", { name: "Java" })).toContainElement(screen.getByRole("checkbox", { name: /Code generator/ }));
+  expect(screen.getByRole("group", { name: "TypeScript" })).toContainElement(screen.getByRole("checkbox", { name: /TypeScript models/ }));
+  expect(screen.getByTestId("codegen-summary")).toHaveTextContent("Java Code generator · TypeScript models · Modelina");
+  // The menu stays open for more choices; unticking Java drops its generator and its group.
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Java" }));
+  expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "modelina-typescript", options: {} }]);
+  expect(screen.queryByRole("group", { name: "Java" })).toBeNull();
+});

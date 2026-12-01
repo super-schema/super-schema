@@ -4,6 +4,7 @@ import { CODEGEN_MANIFEST, generateCodeFiles } from "@/lib/codegen/plan";
 import type { GeneratorRunner, GeneratorRunInput } from "@/lib/codegen/runner";
 import { payloadHash, validateFiles } from "@/lib/deployments/artifact";
 import type { ArtifactBundle } from "@/lib/deployments/contracts";
+import { DeliveryError } from "@/lib/deployments/errors";
 
 const bundle: ArtifactBundle = {
   subjectKind: "event", versionLabel: "1.2.0", format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-10T00:00:00.000Z",
@@ -42,11 +43,11 @@ describe("generateCodeFiles", () => {
     expect(result.files[0].content).toBe("code:asyncapi: 3.0.0\n");
     expect(runner.run.mock.calls[0][0]).toMatchObject({ sourceDateEpoch: 1731196800, options: zen.options });
     const manifest = JSON.parse(result.files[2].content);
-    expect(manifest.generators[0]).toEqual({ id: "code", label: "Code generator", version: zen.entry.version, options: zen.options, dir: "generated/java", files: [{ path: "src/A.txt", hash: payloadHash(result.files[0].content) }] });
+    expect(manifest.generators[0]).toEqual({ id: "code", label: "Java code generation", version: zen.entry.version, options: zen.options, dir: "generated/java", files: [{ path: "src/A.txt", hash: payloadHash(result.files[0].content) }] });
     expect(result.files[2].content.endsWith("\n")).toBe(true);
     expect(result.validation).toEqual([
-      `Generated 1 file with Code generator ${zen.entry.version}`,
-      "Skipped 1 binary file from Code generator: gradle/wrapper.jar",
+      `Generated 1 file with Java code generation ${zen.entry.version}`,
+      "Skipped 1 binary file from Java code generation: gradle/wrapper.jar",
       `Generated 1 file with TypeScript models · Modelina ${ts.entry.version}`,
     ]);
   });
@@ -58,27 +59,56 @@ describe("generateCodeFiles", () => {
   });
 
   it("returns nothing for an empty selection", async () => {
-    expect(await generate(fakeRunner(), [])).toEqual({ files: [], validation: [] });
+    expect(await generate(fakeRunner(), [])).toEqual({ files: [], validation: [], skipped: [] });
   });
 
-  it("fails whole step when one generator fails", async () => {
-    const runner = fakeRunner(async (input) => { if (input.entry.engine === "modelina") throw new Error("TypeScript models · Modelina failed: boom"); return { files: [{ path: "a", content: "a" }], skippedBinary: [] }; });
-    await expect(generate(runner)).rejects.toThrow("TypeScript models · Modelina failed: boom");
+  it("skips a failing generator, says why, and keeps the others' code and manifest entries", async () => {
+    const runner = fakeRunner(async (input) => { if (input.entry.engine === "modelina") throw new DeliveryError("TypeScript models · Modelina failed: boom"); return { files: [{ path: "a", content: "a" }], skippedBinary: [] }; });
+    const out = await generate(runner);
+    expect(out.skipped).toEqual(["TypeScript models · Modelina (failed: boom)"]);
+    expect(out.validation).toContain("Skipped TypeScript models · Modelina: failed: boom; its code is not in this PR");
+    expect(out.files.map((f) => f.path)).toEqual(["identity/accounts/account-changed/1.2.0/generated/java/a", `identity/accounts/account-changed/1.2.0/${CODEGEN_MANIFEST}`]);
+    expect(JSON.parse(out.files[1].content).generators.map((g: { id: string }) => g.id)).toEqual(["code"]);
   });
 
-  it("enforces the 3,000 file total", async () => {
+  it("fails only when every generator fails, naming each with why", async () => {
+    const runner = fakeRunner(async (input) => { throw new DeliveryError(`${input.entry.label} failed: boom`); });
+    await expect(generate(runner)).rejects.toThrow("Java code generation (failed: boom); TypeScript models · Modelina (failed: boom)");
+  });
+
+  it("hides an unexpected generator error behind a generic reason", async () => {
+    const runner = fakeRunner(async (input) => { if (input.entry.engine === "modelina") throw new Error("ENOENT /secret/path"); return { files: [{ path: "a", content: "a" }], skippedBinary: [] }; });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect((await generate(runner)).skipped).toEqual(["TypeScript models · Modelina (an unexpected generator error)"]); } finally { error.mockRestore(); }
+  });
+
+  it("skips the generator that would pass the 3,000 file total and keeps the one before it", async () => {
     const many = Array.from({ length: 1600 }, (_, i) => ({ path: `f${i}.txt`, content: "x" }));
-    await expect(generate(fakeRunner(async () => ({ files: many, skippedBinary: [] })))).rejects.toThrow(/more than 3,000 files/);
+    const out = await generate(fakeRunner(async () => ({ files: many, skippedBinary: [] })));
+    expect(out.files).toHaveLength(1601);
+    expect(out.skipped).toEqual(["TypeScript models · Modelina (more than 3,000 generated files in this PR with it; select fewer generators)"]);
   });
 
-  it("enforces the 40 MB total", async () => {
+  it("skips the generator that would pass the 40 MB total and keeps the ones before it", async () => {
     const big = [{ path: "big.txt", content: "x".repeat(15 * 1024 * 1024) }];
-    await expect(generate(fakeRunner(async () => ({ files: big, skippedBinary: [] })), [zen, ts, { entry: codegenEntry("modelina-python")!, options: {} }])).rejects.toThrow(/more than 40 MB/);
+    const out = await generate(fakeRunner(async () => ({ files: big, skippedBinary: [] })), [zen, ts, { entry: codegenEntry("modelina-python")!, options: {} }]);
+    expect(out.skipped).toEqual(["Python models · Modelina (more than 40 MB of generated code in this PR with it; select fewer generators)"]);
+    expect(JSON.parse(out.files.at(-1)!.content).generators.map((g: { id: string }) => g.id)).toEqual(["code", "modelina-typescript"]);
   });
 
-  it("names the generators that did not finish within the budget", async () => {
-    const runner = fakeRunner(async (input) => { await new Promise((r) => setTimeout(r, Math.max(0, input.deadline - Date.now()) + 50)); throw new Error(`${input.entry.label} timed out`); });
-    await expect(generate(runner, [zen, ts], 100)).rejects.toThrow(/did not finish: Code generator, TypeScript models · Modelina/);
+  it("keeps the generators that finished within the budget and skips the ones that did not", async () => {
+    const runner = fakeRunner(async (input) => {
+      if (input.entry.engine === "modelina") { await new Promise((r) => setTimeout(r, Math.max(0, input.deadline - Date.now()) + 50)); throw new DeliveryError(`${input.entry.label} timed out`); }
+      return { files: [{ path: "a", content: "a" }], skippedBinary: [] };
+    });
+    const out = await generate(runner, [zen, ts], 100);
+    expect(out.skipped).toEqual(["TypeScript models · Modelina (did not finish within the code generation time budget)"]);
+    expect(out.files.some((f) => f.path.includes("generated/java/"))).toBe(true);
+  });
+
+  it("fails when no generator finishes within the budget", async () => {
+    const runner = fakeRunner(async (input) => { await new Promise((r) => setTimeout(r, Math.max(0, input.deadline - Date.now()) + 50)); throw new DeliveryError(`${input.entry.label} timed out`); });
+    await expect(generate(runner, [zen, ts], 100)).rejects.toThrow(/Java code generation \(did not finish within the code generation time budget\); TypeScript models · Modelina \(did not finish/);
   });
 
   it("output order is deterministic", async () => {

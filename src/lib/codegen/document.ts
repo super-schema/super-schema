@@ -92,3 +92,18 @@ export function prepareCodegenDocument(yaml: string, opts: { payloadNames?: Reco
   if (Object.keys(schemas).length) components.schemas = schemas;
   return { yaml: stringify(doc), payloadSchemas };
 }
+
+/**
+ * The document one engine reads in a preview, when it is not the published YAML: ZenWave gets every shared entity in its owner's
+ * package (`javaType`), Modelina gets payloads as named schemas (inline ones would be named anonymous_schema1). Templates read the published YAML.
+ */
+export function codegenInputFor(engine: string, published: string, opts: { payloadNames?: Record<string, string>; javaPackages?: Record<string, string> }): string | undefined {
+  if (engine === "zenwave") return prepareCodegenDocument(published, opts).yaml;
+  if (engine === "modelina") {
+    // Modelina 5.10 reads AsyncAPI up to 3.0.0 and silently finds nothing in a 3.1.0 document; 3.1 only adds to 3.0, payloads are unchanged.
+    const doc = parse(prepareCodegenDocument(published, { payloadNames: opts.payloadNames }).yaml) as Obj;
+    if (typeof doc.asyncapi === "string" && /^3\.[1-9]\d*\./.test(doc.asyncapi)) doc.asyncapi = "3.0.0";
+    return stringify(doc);
+  }
+  return undefined;
+}

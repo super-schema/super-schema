@@ -1,0 +1,34 @@
+# The shape that broke Modelina in previews: an Avro payload (schemaFormat avro+json), messages under components only (no channels or
+# operations), a nested enum and a nullable enum union.
+asyncapi: 3.1.0
+info:
+  title: LoanDecided
+  version: 1.0.0
+components:
+  messages:
+    LoanDecided:
+      name: LoanDecided
+      contentType: application/avro
+      payload:
+        schemaFormat: application/vnd.apache.avro+json;version=1.9.0
+        schema:
+          type: record
+          name: LoanDecision
+          namespace: com.example.lending.loans
+          fields:
+            - name: loan_id
+              type: string
+            - name: decision
+              type:
+                type: enum
+                name: LoanDecisionOutcome
+                symbols: [APPROVED, DECLINED, PENDING]
+            - name: previous_decision
+              type:
+                - "null"
+                - type: enum
+                  name: LoanDecisionPreviousOutcome
+                  symbols: [APPROVED, DECLINED, PENDING]
+              default: null
+            - name: amount
+              type: { type: bytes, logicalType: decimal, precision: 12, scale: 2 }

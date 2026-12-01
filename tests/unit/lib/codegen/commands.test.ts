@@ -7,15 +7,15 @@ const p = { toolkit: "/opt/codegen", input: "/tmp/w/asyncapi.yaml", out: "/tmp/w
 
 describe("commandFor", () => {
   it("runs official templates through the pinned AsyncAPI CLI with -p parameters", () => {
-    const cmd = commandFor(codegenEntry("asyncapi-java-spring")!, { javaPackage: "com.acme" }, p);
+    const cmd = commandFor(codegenEntry("asyncapi-markdown")!, { outFilename: "events.md" }, p);
     expect(cmd.executable).toBe("/opt/codegen/node_modules/.bin/asyncapi");
-    expect(cmd.args.slice(0, 8)).toEqual(["generate", "fromTemplate", p.input, "/opt/codegen/node_modules/@asyncapi/java-spring-template", "-o", p.out, "--force-write", "--no-interactive"]);
-    expect(cmd.args.slice(8)).toEqual(["-p", "javaPackage=com.acme"]);
+    expect(cmd.args.slice(0, 8)).toEqual(["generate", "fromTemplate", p.input, "/opt/codegen/node_modules/@asyncapi/markdown-template", "-o", p.out, "--force-write", "--no-interactive"]);
+    expect(cmd.args.slice(8)).toEqual(["-p", "outFilename=events.md"]);
   });
 
   it("omits empty text options and passes booleans as true/false", () => {
-    expect(commandFor(codegenEntry("asyncapi-nodejs")!, { server: "" }, p).args).not.toContain("-p");
-    expect(commandFor(codegenEntry("asyncapi-html")!, { singleFile: true }, p).args.slice(-2)).toEqual(["-p", "singleFile=true"]);
+    expect(commandFor(codegenEntry("asyncapi-markdown")!, { server: "" }, p).args).not.toContain("-p");
+    expect(commandFor(codegenEntry("asyncapi-markdown")!, { singleFile: true }, p).args.slice(-2)).toEqual(["-p", "singleFile=true"]);
   });
 
   it("runs the code generator as models then messaging code, each step with only its own options", () => {
@@ -26,7 +26,7 @@ describe("commandFor", () => {
     expect(cmds.map((c) => c.executable)).toEqual(["java", "java"]);
     expect(cmds[0].args).toEqual([...head("AsyncApiJsonSchema2PojoPlugin"), "modelPackage=a.b.m", "jsonschema2pojo.includeToString=false"]);
     expect(cmds[1].args).toEqual([...head("SpringCloudStreams3Plugin"), "role=client", "style=imperative", "apiPackage=a.b", "modelPackage=a.b.m"]);
-    expect(commandsFor(codegenEntry("asyncapi-html")!, {}, p).commands).toHaveLength(1);
+    expect(commandsFor(codegenEntry("asyncapi-markdown")!, {}, p).commands).toHaveLength(1);
   });
 
   it("runs only the models step for a contract without operations", () => {
@@ -74,3 +74,19 @@ describe("the code generator's Avro models step", () => {
   });
 });
 
+
+describe("Modelina inputs", () => {
+  const p = { toolkit: "/tk", input: "/w/asyncapi.yaml", out: "/w/out" };
+  it("reads Avro payloads directly and skips its AsyncAPI input when there are no JSON Schema payloads", () => {
+    const { commands } = commandsFor(codegenEntry("modelina-python")!, {}, p, { hasOperations: false, hasJsonSchema: false, avroDir: "/w/avro", modelsInput: "/w/asyncapi.models.yaml" });
+    expect(commands).toHaveLength(1);
+    expect(commands[0].args).toEqual(expect.arrayContaining(["--avro", "/w/avro", "--asyncapi", "false"]));
+    expect(commands[0].args[commands[0].args.indexOf("--input") + 1]).toBe("/w/asyncapi.models.yaml");
+  });
+  it("reads the contract alone when it has JSON Schema payloads and operations", () => {
+    const { commands } = commandsFor(codegenEntry("modelina-typescript")!, {}, p, { hasOperations: true, hasJsonSchema: true });
+    expect(commands[0].args).not.toContain("--avro");
+    expect(commands[0].args).not.toContain("--asyncapi");
+    expect(commands[0].args[commands[0].args.indexOf("--input") + 1]).toBe("/w/asyncapi.yaml");
+  });
+});

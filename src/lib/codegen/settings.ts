@@ -6,7 +6,7 @@ import { validatePackagePattern, type PackageLanguage } from "./packages";
 type OptionValue = string | boolean;
 const optionValues = z.record(z.string(), z.union([z.string().max(250), z.boolean()]));
 /**
- * Platform code generation settings (one for every tenant, Admin › Emitters › Code generation): which generators are enabled, the
+ * Platform code generation settings (one for every tenant, Admin › Code Generation › Code generators): which generators are enabled, the
  * default options per generator, the options it enforces (locked: workflows and deliveries cannot change them) and the one package naming pattern every language uses
  * (unset = the default pattern).
  */
@@ -156,7 +156,7 @@ export function resolveCodegenSelection(selection: CodegenSelection, settings: C
   return selection.map(({ generatorId, options }) => {
     const { entry } = resolveOne(generatorId, options);
     if (!isCodegenOffered(entry)) throw new DeliveryError(`${entry.label} is not available: it has not passed the AsyncAPI 3 smoke test on this server`);
-    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${entry.label} is not enabled in code generation settings (Admin › Emitters › Code generation)`);
+    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${entry.label} is not enabled in code generation settings (Admin › Code Generation › Code generators)`);
     const defaults = tenantDefaultsFor(entry, settings);
     const chosen = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== ""));
     const enforced = Object.fromEntries((settings.locked[entry.id] ?? []).map((key) => [key, defaults[key]]));

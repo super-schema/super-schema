@@ -164,7 +164,7 @@ export interface PreparedPlan {
   pullRequest?: { number: number; headSha: string };
   /** The open-PR run this delivery replaces (a commit on its PR, or a new PR the publisher chose instead): no longer waited on once this succeeds. */
   supersedesRunId?: string;
-  /** Set when code generation failed: the plan carries the contract without generated code, and the review shows why. */
+  /** Set when code generators failed: each is named with why. Some failed: the plan carries the others' code; all failed: the contract only. */
   codegenSkipped?: string;
   /**
    * Git: the deployer's own base branch instead of the environment's (environment lifecycle). Only a merge into the environment's branch
