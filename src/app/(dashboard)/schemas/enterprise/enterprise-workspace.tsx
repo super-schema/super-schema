@@ -133,7 +133,7 @@ export function EnterpriseWorkspace({ tenantId, entities, dataTypes, traits }: E
           variant="line"
           activateOnFocus
           aria-label={`${label} sections`}
-          className="mb-space-6 w-full justify-start border-b border-border"
+          className="mb-space-6"
         >
           {TABS.map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">

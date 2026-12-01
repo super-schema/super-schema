@@ -62,7 +62,7 @@ export function GovernanceDashboard({
       <div className="w-1/2 border-r border-border overflow-y-auto p-4 space-y-4">
         {/* Tabs */}
         <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)}>
-          <TabsList variant="line" aria-label="Governance requests" className="w-full justify-start border-b border-border">
+          <TabsList variant="line" aria-label="Governance requests">
             {tabs.map((tab) => (
               <TabsTrigger
                 key={tab.key}

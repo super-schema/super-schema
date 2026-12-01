@@ -89,10 +89,11 @@ describe("PaneRail", () => {
     expect(screen.queryByRole("tab", { name: "Metadata" })).toBeNull();
   });
 
-  it("renders a vertical tab list with one tab per pane, wired to a tab panel", () => {
+  it("renders a horizontal segmented tab list (L4) with one tab per pane, wired to a tab panel", () => {
     render(<Rail />);
     const list = screen.getByRole("tablist");
-    expect(list.getAttribute("aria-orientation")).toBe("vertical");
+    expect(list.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(list.getAttribute("data-variant")).toBe("default");
     expect(within(list).getAllByRole("tab").map((t) => t.getAttribute("data-testid"))).toEqual([
       "x-card-payload-toggle", "x-card-details-toggle", "x-card-examples-toggle", "x-card-more-toggle",
     ]);
@@ -167,18 +168,10 @@ describe("PaneRail", () => {
     await press("more", "Home", "payload");
   });
 
-  it("lets a long title wrap inside the rail instead of running into the pane, and keeps it on one line in the pills", () => {
+  it("keeps titles on one line and wraps the row instead of scrolling it", () => {
     render(<Rail />);
-    const title = screen.getByText("Details");
-    expect(title.className).toContain("whitespace-nowrap");
-    expect(title.className).toContain("@xl:whitespace-normal");
-  });
-
-  it("lays out as pills below a container width and as a rail above it", () => {
-    render(<Rail />);
-    const wrapper = screen.getByTestId("x-card-rail");
-    expect(wrapper.className).toContain("@container");
-    expect(screen.getByRole("tablist").className).toContain("@xl:flex-col");
+    expect(screen.getByText("Details").className).toContain("whitespace-nowrap");
+    expect(screen.getByRole("tablist").className).toContain("flex-wrap");
   });
 });
 

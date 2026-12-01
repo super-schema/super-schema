@@ -70,25 +70,28 @@ export function TenantDetailsSettings({ initial }: { initial: TenantDetails }) {
         <p className="text-body-small text-muted-foreground">The name is shown across Super Schema. The slug identifies the tenant in Git paths and generated code.</p>
       </header>
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="tenant-name">Name</FieldLabel>
-          <Input id="tenant-name" value={values.name} maxLength={100} disabled={busy} onChange={set("name")} />
-        </Field>
+        {/* Name and slug side by side: the slug is the name's machine form. */}
+        <div className="grid items-start gap-space-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="tenant-name">Name</FieldLabel>
+            <Input id="tenant-name" value={values.name} maxLength={100} disabled={busy} onChange={set("name")} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="tenant-slug">Slug</FieldLabel>
+            <Input id="tenant-slug" value={values.slug} maxLength={100} disabled={busy} readOnly={!slugEditable}
+              aria-invalid={slugInvalid || undefined} aria-describedby="tenant-slug-description" className="font-mono"
+              onChange={set("slug")} />
+            <FieldDescription id="tenant-slug-description">
+              {!initial.canChangeSlug
+                ? "Only a platform administrator can change the slug."
+                : initial.slugLock ?? <>Git deployments write under <code>{`<root>/${values.slug.trim() || "…"}/<domain>/<product>/…`}</code>.</>}
+            </FieldDescription>
+            {slugInvalid && <FieldError>Use lowercase letters, digits and hyphens, such as acme or acme-payments.</FieldError>}
+          </Field>
+        </div>
         <Field>
           <FieldLabel htmlFor="tenant-description">Description</FieldLabel>
           <Textarea id="tenant-description" value={values.description} maxLength={2000} disabled={busy} onChange={set("description")} />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="tenant-slug">Slug</FieldLabel>
-          <Input id="tenant-slug" value={values.slug} maxLength={100} disabled={busy} readOnly={!slugEditable}
-            aria-invalid={slugInvalid || undefined} aria-describedby="tenant-slug-description" className="font-mono"
-            onChange={set("slug")} />
-          <FieldDescription id="tenant-slug-description">
-            {!initial.canChangeSlug
-              ? "Only a platform administrator can change the slug."
-              : initial.slugLock ?? <>Git deployments write under <code>{`<root>/${values.slug.trim() || "…"}/<domain>/<product>/…`}</code>.</>}
-          </FieldDescription>
-          {slugInvalid && <FieldError>Use lowercase letters, digits and hyphens, such as acme or acme-payments.</FieldError>}
         </Field>
       </FieldGroup>
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}

@@ -160,7 +160,7 @@ export function ApiImportDialog({ serviceId, domainId, entityId, entityName, onI
 
             {!found ? (
               <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)} className="gap-space-3">
-                <TabsList variant="line" activateOnFocus aria-label="Document source" className="w-full justify-start border-b border-border">
+                <TabsList activateOnFocus aria-label="Document source">
                   {([
                     { id: "paste" as const, label: "Paste", icon: ClipboardPaste },
                     { id: "file" as const, label: "Upload file", icon: FileText },

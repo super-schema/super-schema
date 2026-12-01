@@ -409,7 +409,7 @@ export function DomainWorkspace({
           variant="line"
           activateOnFocus
           aria-label={`${productName} sections`}
-          className="mb-space-6 w-full justify-start border-b border-border"
+          className="mb-space-6"
         >
           {domainTabs.filter((tab) => (tab.id !== "apis" || apisEnabled) && (tab.id !== "configuration" || configurationEnabled)).map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">

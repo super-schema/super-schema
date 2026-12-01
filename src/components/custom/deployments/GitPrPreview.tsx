@@ -89,7 +89,7 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
       </nav>
       {selected && <div className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex min-w-0 items-start justify-between gap-2"><p className="min-w-0 font-mono text-xs" data-testid="git-selected-path" title={selected.path}><PathText path={selected.path} emphasizeName /></p><Button variant="ghost" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(selected.content); toast.success("File content copied"); } catch { toast.error("Could not copy file content"); } }}><Copy data-icon="inline-start" />Copy</Button></div>
-        <Tabs defaultValue="content" className="min-w-0"><TabsList variant="line" aria-label="File preview"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="changes" disabled={!change}>Changes</TabsTrigger></TabsList>
+        <Tabs defaultValue="content" className="min-w-0"><TabsList aria-label="File preview"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="changes" disabled={!change}>Changes</TabsTrigger></TabsList>
           <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly format={sourceFormatFor(selected.path)} /></TabsContent>
           <TabsContent value="changes" className="min-w-0">
             {change && diff ? <>

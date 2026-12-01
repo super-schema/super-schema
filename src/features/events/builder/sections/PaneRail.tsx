@@ -1,16 +1,15 @@
 "use client";
 
 // src/features/events/builder/sections/PaneRail.tsx
-// The parts of one item (a message's Payload, Details, Examples, …) as a vertical rail of tabs with ONE part showing, in place of the
-// accordion of stacked cards: the part being worked on gets the whole height. Below `@xl` (36rem) of the form's own width the rail is a
-// row of pills above the part instead; the row wraps (never scrolls sideways), so the last part (Metadata) is always in view. A part is rendered the first time it is shown (and the ones named in `keepMounted`,
+// The parts of one item (a message's Payload, Details, Examples, …) as a segmented switch (an L4 view in the tab hierarchy scheme: the
+// builder outline is the L3 rail) with ONE part showing, in place of the accordion of stacked cards: the part being worked on gets the
+// whole width. The row wraps (never scrolls sideways), so the last part (Metadata) is always in view. A part is rendered the first time it is shown (and the ones named in `keepMounted`,
 // and the ones that hold a problem, from the start) and then stays mounted, hidden when another part shows, so what it holds (focus order, a half-typed field's
 // validation, an editor's state) is not rebuilt on every switch. Which part shows lives in `usePaneState`, kept by the SECTION so the
 // choice survives switching from one item to another.
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
 
 import { NativeSelect } from "@/components/ui/native-select";
 export interface PaneState {
@@ -69,9 +68,9 @@ export function PaneRail({ idPrefix, panes, active: requestedActive, onSelect, k
   // A pane that holds a problem is built even when it is not showing: its error text must be in the page, and its tab says where to look.
   const mounted = new Set([...visited, active, ...panes.filter((pane) => pane.broken).map((pane) => pane.id)]);
 
-  // The tabs list answers left / right (and Home / End) itself. The rail also answers up / down, which it hands on as left / right.
+  // The tabs list answers left / right (and Home / End) itself; up / down are handed on as left / right.
   function onListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (corePanes || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     e.target.dispatchEvent(new KeyboardEvent("keydown", { key: e.key === "ArrowDown" ? "ArrowRight" : "ArrowLeft", bubbles: true, cancelable: true }));
   }
@@ -80,26 +79,20 @@ export function PaneRail({ idPrefix, panes, active: requestedActive, onSelect, k
     <div data-testid={`${idPrefix}-rail`} className="@container">
       <Tabs
         value={active ?? null} onValueChange={(id) => { if (typeof id === "string") onSelect(id); }}
-        className={cn("flex-col gap-space-4", !corePanes && "@xl:grid @xl:grid-cols-[9rem_minmax(0,1fr)] @xl:items-start")}
+        className="flex-col gap-space-4"
       >
         <div className="flex min-w-0 flex-wrap items-start gap-space-2">
         <TabsList
-          variant="line" activateOnFocus aria-label={label} aria-orientation={corePanes ? "horizontal" : "vertical"} onKeyDown={onListKeyDown}
-          className={cn(
-            "h-auto min-w-0 flex-wrap justify-start gap-space-1 p-0 group-data-horizontal/tabs:h-auto",
-            !corePanes && "@xl:flex-col @xl:flex-nowrap",
-          )}
+          activateOnFocus aria-label={label} aria-orientation="horizontal" onKeyDown={onListKeyDown}
+          className="flex-wrap"
         >
           {visible.map((pane) => (
               <TabsTrigger
                 key={pane.id} value={pane.id}
                 data-testid={`${idPrefix}-${pane.id}-toggle`}
-                className={cn(
-                  "h-auto flex-none shrink-0 justify-start gap-space-2 px-3 py-2 text-left group-data-horizontal/tabs:after:bottom-0",
-                  !corePanes && "@xl:w-full",
-                )}
+                className="gap-space-2"
               >
-                <span className="whitespace-nowrap @xl:whitespace-normal">{pane.title}</span>
+                <span className="whitespace-nowrap">{pane.title}</span>
                 {pane.count !== undefined && pane.count > 0 && (
                   <Badge variant="secondary">
                     <span aria-hidden="true" data-testid={`${idPrefix}-${pane.id}-count`}>{pane.count}</span>

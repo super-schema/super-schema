@@ -263,9 +263,9 @@ export function StandardsBrowser({ onSelect, onBack }: StandardsBrowserProps) {
 
       {/* Library tabs: built-in first, then one per tenant library */}
       <Tabs value={effectiveTab} onValueChange={(value) => selectTab(value)}>
-        <TabsList variant="line" className="w-full justify-start border-b border-border flex-wrap h-auto">
+        <TabsList variant="line" className="flex-wrap">
           {BUILT_IN_TABS.map((tab) => (
-            <TabsTrigger key={tab.id} value={tab.id} className="flex-none px-space-3">
+            <TabsTrigger key={tab.id} value={tab.id} className="flex-none">
               {tab.label}
             </TabsTrigger>
           ))}

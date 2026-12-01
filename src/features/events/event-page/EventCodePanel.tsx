@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { JsonEditor } from "@/features/events/builder/template/controls/JsonEditor";
 import { DiagnosticsList } from "@/features/events/event-specs/DiagnosticsList";
@@ -83,14 +84,18 @@ export function EventCodePanel({ eventId, productId, productSlug, doc, problems,
           )}
         </div>
         <div className="flex items-center gap-space-2">
-          <div role="group" aria-label="Code format" data-testid="code-format" className="flex items-center gap-0.5 rounded-lg border border-border p-0.5">
+          {/* An L4 view switch (tab hierarchy scheme): grey track, raised pill. */}
+          <div role="group" aria-label="Code format" data-testid="code-format" className="flex items-center gap-0.5 rounded-lg bg-muted p-[3px]">
             {(["visual", "yaml", "json"] as const).map((f) => (
-              <Button
-                key={f} type="button" size="xs" variant={format === f ? "secondary" : "ghost"} aria-pressed={format === f}
-                data-testid={`code-format-${f}`} onClick={() => setFormat(f)}
+              <button
+                key={f} type="button" aria-pressed={format === f} data-testid={`code-format-${f}`} onClick={() => setFormat(f)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  format === f ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
               >
                 {FORMAT_LABEL[f]}
-              </Button>
+              </button>
             ))}
           </div>
           <Button type="button" size="xs" variant="outline" disabled={!hasCode} onClick={() => { void copy(); }} data-testid="code-copy" className="gap-1">

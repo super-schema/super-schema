@@ -415,9 +415,9 @@ function EventPageBody({ data }: { data: EventPageData }) {
       <EventLifecycleBanner status={event.status} deprecation={event.deprecation} replacement={data.replacementEvent ?? null} />
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as EventTab)} className="gap-4">
-        <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`} className="w-full justify-start border-b border-border">
+        <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`}>
           {EVENT_TABS.map((id) => (
-            <TabsTrigger key={id} value={id} id={tabDomId(id)} data-testid={tabDomId(id)} className="flex-none px-4">
+            <TabsTrigger key={id} value={id} id={tabDomId(id)} data-testid={tabDomId(id)} className="flex-none">
               {TAB_LABELS[id]}
             </TabsTrigger>
           ))}

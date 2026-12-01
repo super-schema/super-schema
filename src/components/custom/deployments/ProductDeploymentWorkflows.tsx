@@ -69,7 +69,7 @@ export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) 
       </section>
       {editing && <section className="flex min-w-0 flex-col gap-4" aria-label="Workflow editor">
         <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{editing === "new" ? "New workflow" : data.workflows.find((w) => w.id === editing)?.name}</h3><Button variant="ghost" size="sm" onClick={() => setEditing(null)}>Close editor</Button></div>
-        {editing === "new" ? <Tabs value={method} onValueChange={(v) => setMethod(v as DeploymentMethod)}><div className="min-w-0 overflow-x-auto"><TabsList variant="line" aria-label="Workflow types">{DEPLOYMENT_METHODS.map((m) => <TabsTrigger key={m.value} value={m.value}>{m.label}</TabsTrigger>)}</TabsList></div><TabsContent value={method}>{definition}</TabsContent></Tabs> : <><p className="text-sm text-muted-foreground">{DEPLOYMENT_METHODS.find((m) => m.value === method)?.label}</p>{definition}</>}
+        {editing === "new" ? <Tabs value={method} onValueChange={(v) => setMethod(v as DeploymentMethod)}><div className="min-w-0 overflow-x-auto"><TabsList aria-label="Workflow types">{DEPLOYMENT_METHODS.map((m) => <TabsTrigger key={m.value} value={m.value}>{m.label}</TabsTrigger>)}</TabsList></div><TabsContent value={method}>{definition}</TabsContent></Tabs> : <><p className="text-sm text-muted-foreground">{DEPLOYMENT_METHODS.find((m) => m.value === method)?.label}</p>{definition}</>}
       </section>}
     </div>}
   </div>;

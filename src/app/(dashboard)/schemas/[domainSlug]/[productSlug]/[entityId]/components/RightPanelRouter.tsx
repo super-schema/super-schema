@@ -79,7 +79,7 @@ export function RightPanelRouter({
   useEffect(() => {
     const rightPanelTabBar = (
       <Tabs value={rightPanelTab} onValueChange={(value) => onTabChange(value as typeof rightPanelTab)} className="gap-0">
-        <TabsList variant="line" activateOnFocus aria-label="Editor panel" className="w-full justify-start px-space-3 border-b border-border/50">
+        <TabsList variant="line" activateOnFocus aria-label="Editor panel" className="px-space-3">
           {TABS.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id} data-testid={`right-panel-tab-${tab.id}`} className="flex-none">
               {tab.label}

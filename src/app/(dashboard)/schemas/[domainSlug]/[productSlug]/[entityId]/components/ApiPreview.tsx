@@ -56,7 +56,7 @@ export function ApiPreview({ entityId }: ApiPreviewProps) {
     <div data-testid="api-preview" className="flex flex-col gap-space-3">
       <div className="flex items-center justify-between gap-space-2">
         <Tabs value={view} onValueChange={(value) => setView(value as View)} className="gap-0">
-          <TabsList variant="line" activateOnFocus aria-label="Preview view" className="border-b border-border">
+          <TabsList activateOnFocus aria-label="Preview view">
             {(["operations", "yaml"] as const).map((v) => (
               <TabsTrigger key={v} value={v} className="flex-none">
                 {v === "operations" ? "Operations" : "OpenAPI YAML"}

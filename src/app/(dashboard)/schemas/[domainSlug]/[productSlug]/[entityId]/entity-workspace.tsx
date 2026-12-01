@@ -1020,9 +1020,9 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
       />
 
       <Tabs value={workspaceTab} onValueChange={(value) => handleTabChange(value as ViewTab)} className="min-w-0">
-        <TabsList ref={tabsListRef} variant="line" aria-label="Entity workspace views" className="mb-space-4 h-auto w-full min-w-0 flex-nowrap justify-start gap-space-1 overflow-x-auto border-b border-border pb-space-2 group-data-horizontal/tabs:h-auto">
+        <TabsList ref={tabsListRef} variant="line" aria-label="Entity workspace views" className="mb-space-4">
                 {VIEW_GROUPS.flatMap<[ViewTab, string]>((group) => group.tabs).filter(([tab]) => tab !== "api" || (level === "PRODUCT" && apisEnabled)).map(([tab, label]) => (
-            <TabsTrigger key={tab} value={tab} onClick={() => { if (tab === "editor" && activeTab === "typespec") handleTabChange("editor"); }} data-testid={`tab-${tab}`} data-alert-count={tab === "alerts" ? alertCount : undefined} className="min-h-9 flex-none px-space-3">
+            <TabsTrigger key={tab} value={tab} onClick={() => { if (tab === "editor" && activeTab === "typespec") handleTabChange("editor"); }} data-testid={`tab-${tab}`} data-alert-count={tab === "alerts" ? alertCount : undefined} className="flex-none">
               {label}{tab === "alerts" && alertCount > 0 ? ` (${alertCount})` : ""}
             </TabsTrigger>
           ))}

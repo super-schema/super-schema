@@ -89,7 +89,7 @@ export function TenantDeploymentSettings({ view = "all" }: { view?: DeploymentSe
       {show("connections") && <section className="flex min-w-0 flex-col gap-3" aria-labelledby="connections-heading">
         <div><h2 id="connections-heading" className="text-base font-semibold">Tenant connections</h2><p className="text-sm text-muted-foreground">Configure repositories, API destinations and schema registries once. Credentials stay encrypted on the server.</p></div>
         <Tabs value={method} onValueChange={(v) => setMethod(v as DeploymentMethod)}>
-          <div className="overflow-x-auto"><TabsList variant="line" aria-label="Connection types">{DEPLOYMENT_METHODS.map((m) => <TabsTrigger key={m.value} value={m.value}>{m.label}</TabsTrigger>)}</TabsList></div>
+          <div className="overflow-x-auto"><TabsList aria-label="Connection types">{DEPLOYMENT_METHODS.map((m) => <TabsTrigger key={m.value} value={m.value}>{m.label}</TabsTrigger>)}</TabsList></div>
           {DEPLOYMENT_METHODS.map((m) => <TabsContent key={m.value} value={m.value}>{method === m.value && <ConnectionEditor key={m.value} method={m.value} data={data} reload={load} />}</TabsContent>)}
         </Tabs>
       </section>}

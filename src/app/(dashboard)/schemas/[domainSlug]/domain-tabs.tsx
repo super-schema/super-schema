@@ -134,7 +134,7 @@ export function DomainTabs({
           variant="line"
           activateOnFocus
           aria-label={`${domain.name} sections`}
-          className="mb-space-6 w-full justify-start border-b border-border"
+          className="mb-space-6"
         >
           {TABS.filter((tab) => tab.id !== "apis" || apisEnabled).map((tab) => (
             <TabsTrigger key={tab.id} id={tabDomId(tab.id)} value={tab.id} className="flex-none">

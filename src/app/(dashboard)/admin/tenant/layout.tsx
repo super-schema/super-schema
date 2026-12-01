@@ -6,7 +6,7 @@ import { TenantShell } from "@/components/custom/admin/TenantShell";
 import { loadTenantTabs } from "@/services/tenant-tabs.service";
 import { newTenantOptions } from "@/services/tenant-storage.service";
 
-/** Admin › Tenant: the tenant tabs, the active tenant's header and its configuration sections (details, domains, storage, …, workflows). */
+/** Admin › Tenant: the tenant tabs and the active tenant's configuration sections (details, domains, storage, …, workflows). */
 export default async function TenantLayout({ children }: { children: React.ReactNode }) {
   const { principal, tenantId } = await requirePageAccess();
   const ctx = contextOf(principal);

@@ -595,8 +595,8 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
   return (
     <div data-testid="schemas-tab">
       {selected && (
-        <Tabs value={contentTab} onValueChange={(value) => setContentTab(value as ContentTab)} className="mb-space-3 min-w-0 max-w-full gap-0 border-b border-border/50">
-          <TabsList variant="line" activateOnFocus data-testid="schema-content-tabs" aria-label="Schema views" className="h-auto max-w-full flex-wrap">
+        <Tabs value={contentTab} onValueChange={(value) => setContentTab(value as ContentTab)} className="mb-space-3 min-w-0 max-w-full gap-0">
+          <TabsList activateOnFocus data-testid="schema-content-tabs" aria-label="Schema views" className="max-w-full flex-wrap">
             <TabsTrigger value="schema" data-testid="schema-content-tab-schema" className="flex-none">Generated Schema</TabsTrigger>
             {selected.supportsFieldOverrides && (
               <TabsTrigger value="overrides" data-testid="schema-content-tab-overrides" className="flex-none">Manual Override</TabsTrigger>
@@ -710,7 +710,7 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <div className="min-w-0 flex-1 overflow-x-auto p-1">
-                        <TabsList variant="line" activateOnFocus aria-label={`${selected.displayName} schema versions`}>
+                        <TabsList activateOnFocus aria-label={`${selected.displayName} schema versions`}>
                           {selectedVersions.map((version) => {
                             const status = version.status === "draft" ? "Draft" : "Published";
                             const label = `v${version.version} — ${status}`;

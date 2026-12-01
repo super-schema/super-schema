@@ -635,14 +635,14 @@ export function ImportDialog({
                   onValueChange={(value) => setActiveTab(value as ImportTab)}
                   className="mb-space-4"
                 >
-                  <TabsList variant="line" className="w-full justify-start border-b border-border">
+                  <TabsList variant="line">
                     {([
                       { id: "paste" as const, label: "Paste Schema", icon: ClipboardPaste },
                       { id: "build" as const, label: "Build Visually", icon: Sparkles },
                       { id: "single" as const, label: "Upload File", icon: FileText },
                       { id: "bulk" as const, label: "Bulk Import", icon: Upload },
                     ]).map((tab) => (
-                      <TabsTrigger key={tab.id} value={tab.id} className="flex-none px-space-3">
+                      <TabsTrigger key={tab.id} value={tab.id} className="flex-none">
                         <tab.icon className="size-4" />
                         {tab.label}
                       </TabsTrigger>

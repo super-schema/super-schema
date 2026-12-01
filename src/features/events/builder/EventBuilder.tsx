@@ -222,7 +222,7 @@ export function EventBuilder({ draft, options, section, onSectionChange, item, o
                       className={cn(
                         "relative flex w-full items-center justify-between gap-space-2 rounded-lg px-space-3 py-space-2 text-left text-body-small outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
                         OUTLINE_BUTTON[mode],
-                        isActive ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                        isActive ? "bg-muted font-medium text-foreground @lg:before:absolute @lg:before:inset-y-2 @lg:before:left-0 @lg:before:w-0.5 @lg:before:rounded-full @lg:before:bg-muted-foreground @lg:before:content-['']" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                       )}
                     >
                       <span className="flex min-w-0 items-center gap-space-2">

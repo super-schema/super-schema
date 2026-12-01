@@ -21,20 +21,15 @@ const shell = (props: Partial<Parameters<typeof TenantShell>[0]> = {}) => render
 beforeEach(() => { vi.clearAllMocks(); h.pathname = "/admin/tenant/details"; h.setActive.mockResolvedValue({ success: true }); });
 afterEach(cleanup);
 
-it("shows one tab per tenant and the active tenant's name, slug and description", () => {
+it("shows one tab per tenant, with the description in the tooltip and no separate header", () => {
   shell();
   const tabs = within(screen.getByRole("navigation", { name: "Tenants" }));
   expect(tabs.getAllByTestId("tenant-tab").map((t) => t.textContent)).toEqual(["Acme", "Globex"]);
-  expect(tabs.getByRole("button", { name: "Acme" })).toHaveAttribute("aria-current", "true");
-  expect(tabs.getByRole("button", { name: "Globex" })).not.toHaveAttribute("aria-current");
-  expect(screen.getByRole("heading", { level: 2, name: "Acme" })).toBeInTheDocument();
-  expect(screen.getByText("acme")).toBeInTheDocument();
-  expect(screen.getByText("Payments and identity events.")).toBeInTheDocument();
-});
-
-it("says how to add a description when the tenant has none", () => {
-  shell({ active: globex });
-  expect(screen.getByText("No description yet. Add one in Details.")).toBeInTheDocument();
+  expect(tabs.getByRole("tab", { name: "Acme" })).toHaveAttribute("aria-selected", "true");
+  expect(tabs.getByRole("tab", { name: "Globex" })).toHaveAttribute("aria-selected", "false");
+  expect(tabs.getByRole("tab", { name: "Acme" })).toHaveAttribute("title", "Acme — Payments and identity events.");
+  expect(tabs.getByRole("tab", { name: "Globex" })).toHaveAttribute("title", "Globex");
+  expect(screen.queryByRole("heading", { level: 2, name: "Acme" })).not.toBeInTheDocument();
 });
 
 it("switching a tenant tab sets the active tenant, announces it and reloads the section without its query", async () => {
@@ -42,7 +37,7 @@ it("switching a tenant tab sets the active tenant, announces it and reloads the 
   const heard = vi.fn();
   window.addEventListener(TENANTS_CHANGED_EVENT, heard);
   shell();
-  fireEvent.click(screen.getByRole("button", { name: "Globex" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Globex" }));
   await waitFor(() => expect(h.refresh).toHaveBeenCalled());
   expect(h.setActive).toHaveBeenCalledWith("globex");
   expect(h.replace).toHaveBeenCalledWith("/admin/tenant/workflows/gitops");
@@ -53,10 +48,10 @@ it("switching a tenant tab sets the active tenant, announces it and reloads the 
 
 it("does nothing when the active tenant's tab is clicked, and reports a refused switch", async () => {
   shell();
-  fireEvent.click(screen.getByRole("button", { name: "Acme" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Acme" }));
   expect(h.setActive).not.toHaveBeenCalled();
   h.setActive.mockResolvedValue({ error: "Tenant not found" });
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Globex" })); });
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Globex" })); });
   expect(h.refresh).not.toHaveBeenCalled();
   expect((await import("sonner")).toast.error).toHaveBeenCalledWith("Tenant not found");
 });
