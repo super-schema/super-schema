@@ -1225,11 +1225,13 @@ describe("ServersSection: a new server starts focused", () => {
   });
 });
 
-describe("ServersSection: the item tab strip", () => {
-  it("picks items from a tab strip with the add button pinned beside it, not in the header", () => {
+describe("ServersSection: the item picker", () => {
+  it("picks items from a dropdown with the add button beside it, not in the header", () => {
     const { probe } = renderBuilder({ section: "servers" });
-    const strip = screen.getByRole("tablist", { name: "Servers" });
-    expect(within(strip).getAllByRole("tab").map((t) => t.getAttribute("data-testid"))).toEqual(["server-row-kafka-prod", "server-row-kafka-dev"]);
+    const picker = screen.getByTestId("server-picker");
+    const strip = screen.getByTestId("server-picker-panel");
+    expect(Array.from(strip.querySelectorAll("[data-option]")).map((t) => t.getAttribute("data-testid"))).toEqual(["server-row-kafka-prod", "server-row-kafka-dev"]);
+    expect(picker.getAttribute("aria-label")).toContain("Servers: ");
     expect(screen.getByTestId("server-row-kafka-prod").getAttribute("aria-current")).toBe("true");
     const add = screen.getByTestId("server-add");
     expect(strip.contains(add)).toBe(false);

@@ -28,7 +28,7 @@ import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, s
 import { pruneMessageOverrides, traitsResolve } from "../header-source-rows";
 import { MessageHeadersCard } from "./MessageHeadersCard";
 import { MessagePropertiesCard } from "./MessagePropertiesCard";
-import { ItemTabs } from "./ItemTabs";
+import { ItemPicker } from "./ItemPicker";
 import { duplicateMessage, removeMessageAt } from "./message-actions";
 import { useAfterDelay } from "./use-after-delay";
 import { useUndoToast } from "./use-undo-toast";
@@ -166,7 +166,7 @@ export function MessagesSection({ draft, options, selectedItem, onSelectItem, on
         </div>
       ) : (
         <div className="space-y-space-4">
-          <ItemTabs
+          <ItemPicker
             label="Messages" prefix="message" activeIndex={activeIndex} onSelect={selectMessage}
             onAdd={addMessage} addLabel="Add message" addTestId="message-add" focusSignal={stripFocus}
             rename={{

@@ -1057,11 +1057,13 @@ describe("ChannelsSection: a new channel starts focused", () => {
   });
 });
 
-describe("ChannelsSection: the item tab strip", () => {
-  it("picks items from a tab strip with the add button pinned beside it, not in the header", () => {
+describe("ChannelsSection: the item picker", () => {
+  it("picks items from a dropdown with the add button beside it, not in the header", () => {
     const { probe } = renderSection(ChannelsSection, { doc: sampleDocument() });
-    const strip = screen.getByRole("tablist", { name: "Channels" });
-    expect(within(strip).getAllByRole("tab").map((t) => t.getAttribute("data-testid"))).toEqual(["channel-row-orders", "channel-row-refunds"]);
+    const picker = screen.getByTestId("channel-picker");
+    const strip = screen.getByTestId("channel-picker-panel");
+    expect(Array.from(strip.querySelectorAll("[data-option]")).map((t) => t.getAttribute("data-testid"))).toEqual(["channel-row-orders", "channel-row-refunds"]);
+    expect(picker.getAttribute("aria-label")).toContain("Channels: ");
     expect(screen.getByTestId("channel-row-orders").getAttribute("aria-current")).toBe("true");
     const add = screen.getByTestId("channel-add");
     expect(strip.contains(add)).toBe(false);

@@ -1070,11 +1070,13 @@ describe("OperationsSection: a new operation starts focused", () => {
   });
 });
 
-describe("OperationsSection: the item tab strip", () => {
-  it("picks items from a tab strip with the add button pinned beside it, not in the header", () => {
+describe("OperationsSection: the item picker", () => {
+  it("picks items from a dropdown with the add button beside it, not in the header", () => {
     const { probe } = renderSection(OperationsSection, { doc: sampleDocument() });
-    const strip = screen.getByRole("tablist", { name: "Operations" });
-    expect(within(strip).getAllByRole("tab").map((t) => t.getAttribute("data-testid"))).toEqual(["operation-row-publishOrder"]);
+    const picker = screen.getByTestId("operation-picker");
+    const strip = screen.getByTestId("operation-picker-panel");
+    expect(Array.from(strip.querySelectorAll("[data-option]")).map((t) => t.getAttribute("data-testid"))).toEqual(["operation-row-publishOrder"]);
+    expect(picker.getAttribute("aria-label")).toContain("Operations: ");
     expect(screen.getByTestId("operation-row-publishOrder").getAttribute("aria-current")).toBe("true");
     const add = screen.getByTestId("operation-add");
     expect(strip.contains(add)).toBe(false);

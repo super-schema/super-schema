@@ -30,7 +30,7 @@ import { buildReferenceContext } from "../references";
 import { BindingsForm, TemplateForm, type TemplateFormContext } from "../template";
 import type { DraftState } from "../use-event-draft";
 import { useFocusOnAdd } from "./focus-on-add";
-import { ItemTabs } from "./ItemTabs";
+import { ItemPicker } from "./ItemPicker";
 import { SectionHeading } from "./SectionHeading";
 import {
   aliasPointers, allChannelKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, pointerSegment,
@@ -182,7 +182,7 @@ export function ChannelsSection({ draft, options, selectedItem, onSelectItem }: 
         </div>
       ) : (
         <div className="space-y-space-4">
-          <ItemTabs
+          <ItemPicker
             label="Channels" prefix="channel" activeIndex={activeIndex} onSelect={(key) => { setAddedKey(null); onSelectItem(key); }}
             onAdd={addChannel} addLabel="Add channel" addTestId="channel-add"
             items={channels.map((c, i) => ({

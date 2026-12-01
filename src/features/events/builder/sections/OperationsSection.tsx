@@ -5,7 +5,7 @@
 // because they can only offer valid combinations. The channel may be one of the event's own or an external channel reference, and a
 // local channel may allow external messages (Channels); they are marked "(external)". Everything else the AsyncAPI operation object
 // defines (title, summary, description, traits, security, tags, external docs, bindings) comes from the template form. The operations are a
-// tab strip (`ItemTabs`) and the form under it a rail of panes (`PaneRail`), one showing at a time:
+// dropdown (`ItemPicker`) and the form under it a switch of panes (`PaneRail`), one showing at a time:
 //   Basics (action, channel, messages) · Reply · Operation properties (Trait) · Details (title, summary, description) · Bindings · Docs & tags · Security
 // A pane shows how many fields are set, keeps showing while switching operations, and shows by itself when it holds a problem. The key is generated: a placeholder until the user leaves the form, then named from the title or `${action}-${channel}`;
 // the "Identifier" is the only place it shows. The parser's own problems still show under the field they belong to.
@@ -29,7 +29,7 @@ import { BindingsForm, TemplateForm, type TemplateFormContext } from "../templat
 import type { DraftState } from "../use-event-draft";
 import { allMessageKeys, CheckboxGroup, Notice, renameAndSelect } from "./ChannelsSection";
 import { useFocusOnAdd } from "./focus-on-add";
-import { ItemTabs } from "./ItemTabs";
+import { ItemPicker } from "./ItemPicker";
 import { PaneRail, usePaneState, type PaneDef, type PaneState } from "./PaneRail";
 import { SectionHeading } from "./SectionHeading";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
@@ -187,7 +187,7 @@ export function OperationsSection({ draft, options, selectedItem, onSelectItem, 
         )
       ) : (
         <div className="space-y-space-4">
-          <ItemTabs
+          <ItemPicker
             label="Operations" prefix="operation" activeIndex={activeIndex} onSelect={(key) => { setAddedKey(null); onSelectItem(key); }}
             onAdd={needsChannel ? undefined : addOperation} addLabel="Add operation" addTestId="operation-add"
             items={operations.map((o, i) => ({

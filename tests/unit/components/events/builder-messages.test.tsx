@@ -1027,17 +1027,17 @@ describe("MessagesSection: generated key", () => {
     expect(probe.draft.doc.messages[0].key).toBe("OrderCreated");
   });
 
-  it("shows the identifier in the tab and edits it there without a separate section", async () => {
+  it("shows the identifier in the picker and edits it there without a separate section", async () => {
     await renderMessages();
     expect(screen.queryByTestId("message-key-disclosure")).toBeNull();
     expect(screen.queryByTestId("message-key")).toBeNull();
     expect(text("message-key-value")).toBe("OrderCreated");
-    fireEvent.doubleClick(screen.getByTestId("message-row-OrderCreated"));
+    fireEvent.keyDown(screen.getByTestId("message-picker"), { key: "F2" });
     expect(box("message-key").value).toBe("OrderCreated");
     expect(document.activeElement).toBe(box("message-key"));
     fireEvent.keyDown(box("message-key"), { key: "Escape" });
     expect(screen.queryByTestId("message-key")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId("message-row-OrderCreated"));
+    expect(document.activeElement).toBe(screen.getByTestId("message-picker"));
   });
 
   it("renaming through the tab rewrites channel and operation references, keeps the message selected and the document valid", async () => {
@@ -1204,12 +1204,11 @@ describe("MessagesSection: remove message", () => {
     expect(lastToast().options.duration).toBeGreaterThanOrEqual(15_000);
   });
 
-  it("Undo selects the message it brings back, and Remove moves focus to the strip", async () => {
+  it("Undo selects the message it brings back, and Remove moves focus to the picker", async () => {
     const { probe } = await renderMessages({ doc: docWithReply(), item: "RefundIssued" });
     click("message-remove");
     const active = document.activeElement as HTMLElement;
-    expect(active.getAttribute("data-testid")).toMatch(/^message-row-/);
-    expect(active.getAttribute("aria-selected")).toBe("true");
+    expect(active.getAttribute("data-testid")).toBe("message-picker");
     expect(probe.item).toBeNull();
     await undo();
     expect(probe.item).toBe("RefundIssued");
@@ -1349,11 +1348,13 @@ describe("MessagesSection: external references", () => {
   });
 });
 
-describe("MessagesSection: the item tab strip", () => {
-  it("picks items from a tab strip with the add button pinned beside it, not in the header", async () => {
+describe("MessagesSection: the item picker", () => {
+  it("picks items from a dropdown with the add button beside it, not in the header", async () => {
     const { probe } = await renderMessages();
-    const strip = screen.getByRole("tablist", { name: "Messages" });
-    expect(within(strip).getAllByRole("tab").map((t) => t.getAttribute("data-testid"))).toEqual(["message-row-OrderCreated"]);
+    const picker = screen.getByTestId("message-picker");
+    const strip = screen.getByTestId("message-picker-panel");
+    expect(Array.from(strip.querySelectorAll("[data-option]")).map((t) => t.getAttribute("data-testid"))).toEqual(["message-row-OrderCreated"]);
+    expect(picker.getAttribute("aria-label")).toContain("Messages: ");
     expect(screen.getByTestId("message-row-OrderCreated").getAttribute("aria-current")).toBe("true");
     const add = screen.getByTestId("message-add");
     expect(strip.contains(add)).toBe(false);
@@ -1364,10 +1365,10 @@ describe("MessagesSection: the item tab strip", () => {
     expect(probe.item).toBe(probe.draft.doc.messages[before].key);
   });
 
-  it("starts directly with the message tabs without a duplicate section heading", async () => {
+  it("starts directly with the message picker without a duplicate section heading", async () => {
     await renderMessages();
     expect(screen.queryByRole("heading", { name: "Messages" })).toBeNull();
-    expect(screen.getByRole("tablist", { name: "Messages" })).toBeDefined();
+    expect(screen.getByTestId("message-picker")).toBeDefined();
   });
 
   it("puts what the list row used to show under its name in the tab's title", async () => {

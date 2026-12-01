@@ -19,7 +19,7 @@ import { problemMessage, problemsByField, uniqueProblems } from "../problems";
 import { buildReferenceContext } from "../references";
 import { BindingsForm, TemplateForm } from "../template";
 import { useFocusOnAdd } from "./focus-on-add";
-import { ItemTabs } from "./ItemTabs";
+import { ItemPicker } from "./ItemPicker";
 import { SectionHeading } from "./SectionHeading";
 
 const DEFAULT_PROTOCOL = "kafka";
@@ -145,7 +145,7 @@ export function ServersSection({ draft, options, selectedItem, onSelectItem }: S
         </div>
       ) : (
         <div className="space-y-space-4">
-          <ItemTabs
+          <ItemPicker
             label="Servers" prefix="server" activeIndex={activeIndex} onSelect={(key) => { setAddedKey(null); onSelectItem(key); }}
             onAdd={addServer} addLabel="Add server" addTestId="server-add"
             items={servers.map((s, i) => ({ key: s.key, label: listLabel(s), subtitle: s.protocol, broken: problemsByField(problems, `/servers/${i}`).length > 0 }))}
