@@ -21,9 +21,9 @@ const ts = view({ id: "modelina-typescript", label: "TypeScript models · Modeli
 const paho = view({ id: "asyncapi-python-paho", label: "Python Paho MQTT", language: "Python", engine: "asyncapi-template", available: false, reason: "Python Paho MQTT is not installed on this server" });
 afterEach(cleanup);
 
-function Harness({ initial = [] as CodegenSelection, onChange = vi.fn(), generators = [zen, ts, paho], configureHref = null as string | null }) {
+function Harness({ initial = [] as CodegenSelection, onChange = vi.fn(), generators = [zen, ts, paho], configureHref = null as string | null, defaultOpen = true }) {
   const [value, setValue] = useState<CodegenSelection>(initial);
-  return <CodegenPicker generators={generators} value={value} configureHref={configureHref} derivedPackages={{ event: { java: "com.acme.identity.accounts.accountchanged" }, payload: { java: "com.acme.identity.accounts.account" } }} onChange={(v) => { setValue(v); onChange(v); }} />;
+  return <CodegenPicker generators={generators} value={value} configureHref={configureHref} defaultOpen={defaultOpen} derivedPackages={{ event: { java: "com.acme.identity.accounts.accountchanged" }, payload: { java: "com.acme.identity.accounts.account" } }} onChange={(v) => { setValue(v); onChange(v); }} />;
 }
 
 /** Opens the language selector (on the right) and picks a language. */
@@ -56,12 +56,42 @@ it("starts on Java, shows only the chosen language's generators, and lists every
   expect(screen.queryByRole("checkbox", { name: /Code generator/ })).not.toBeInTheDocument();
 });
 
-it("adds a generator without pinning its defaults and counts it on its language", () => {
+it("adds a generator without pinning its defaults and counts it on its language", async () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} />);
   fireEvent.click(screen.getByRole("checkbox", { name: /Code generator/ }));
   expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "code", options: {} }]);
-  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Java (1)");
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent(/^Java$/);
+  expect(screen.getByTestId("codegen-summary")).toHaveTextContent("Java Code generator");
+  fireEvent.click(screen.getByTestId("codegen-language"));
+  expect(await screen.findByRole("menuitemradio", { name: "Java" })).toHaveTextContent("1 selected");
+});
+
+it("starts collapsed on one line: a Generate code switch, a summary, and Options to expand", () => {
+  const onChange = vi.fn();
+  render(<Harness onChange={onChange} defaultOpen={false} initial={[{ generatorId: "code", options: { role: "client" } }]} />);
+  expect(screen.getByTestId("codegen-summary")).toHaveTextContent("Java Code generator");
+  expect(screen.queryByRole("checkbox", { name: /Code generator/ })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("codegen-language")).not.toBeInTheDocument();
+  // Off drops every generator; on again restores the last selection.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Generate code" }));
+  expect(onChange).toHaveBeenLastCalledWith([]);
+  expect(screen.getByTestId("codegen-summary")).toHaveTextContent("Off");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Generate code" }));
+  expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "code", options: { role: "client" } }]);
+  const toggle = screen.getByRole("button", { name: "Options" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("checkbox", { name: /Code generator/ })).toBeChecked();
+  expect(screen.getByLabelText("Role")).toHaveValue("client");
+});
+
+it("turns on the first available generator of the language when nothing was selected before", () => {
+  const onChange = vi.fn();
+  render(<Harness onChange={onChange} defaultOpen={false} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Generate code" }));
+  expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "code", options: {} }]);
 });
 
 it("shows effective values with where they come from", () => {
@@ -115,7 +145,7 @@ it("explains when no generator is enabled and links to settings", () => {
 it("opens on the language of an existing selection, and lets a deployer untick a selected generator that is not installed", () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} initial={[{ generatorId: "asyncapi-python-paho", options: {} }]} />);
-  expect(screen.getByTestId("codegen-language")).toHaveTextContent("Python (1)");
+  expect(screen.getByTestId("codegen-language")).toHaveTextContent(/^Python$/);
   const box = screen.getByRole("checkbox", { name: /Python Paho MQTT/ });
   expect(box).toBeChecked();
   expect(box).toBeEnabled();

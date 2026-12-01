@@ -109,7 +109,7 @@ function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: Wor
       <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.eventContract} onChange={(e) => setSettings((s) => ({ ...s, eventContract: e.target.checked }))} />Validate with the repository&apos;s Event Schema Central toolkit</label>
       {settings.eventContract && <p className="text-xs text-muted-foreground">The PR files are written under schemas/ and checked by the destination&apos;s own validate and evolution gates before the PR is opened.</p>}
     </FieldGroup>}
-    {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} />}
+    {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} defaultOpen />}
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
     <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} editStrategy />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>

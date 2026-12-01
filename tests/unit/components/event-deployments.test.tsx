@@ -58,6 +58,8 @@ describe("event deployments: frame", () => {
     expect(within(line).getByRole("link", { name: /schemas\// })).toHaveAttribute("href", `${URL_}/tree/HEAD/schemas`);
     const tabs = within(screen.getByRole("tablist", { name: "Environments" })).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["developmentpublish1.3.0", "stagingpromote1.2.0", "productionpromote—"]);
+    // Sensitivity rises along the path: one more meter bar lit per environment.
+    expect(["development", "staging", "production"].map((env) => screen.getByTestId(`environment-sensitivity-${env}`).getAttribute("title"))).toEqual(["Sensitivity 1 of 3", "Sensitivity 2 of 3", "Sensitivity 3 of 3"]);
     expect(["development", "staging", "production"].map((env) => screen.getByTestId(`environment-branch-${env}`).textContent)).toEqual(["develop", "staging", "main"]);
     // Version, workflow and repository sit together, keys in one column.
     const settings = screen.getByTestId("deployment-settings");
@@ -106,7 +108,9 @@ describe("event deployments: the first environment delivers", () => {
     expect(form.getByTestId("deployment-contract-version")).toHaveTextContent("1.3.0");
     expect(form.queryByRole("textbox", { name: "Version" })).not.toBeInTheDocument();
     expect(form.queryByTestId("git-base-branch")).not.toBeInTheDocument();
-    expect(form.getByTestId("codegen-language")).toHaveTextContent("Java (1)");
+    expect(form.getByTestId("codegen-summary")).toHaveTextContent("Java");
+    expect(form.getByRole("checkbox", { name: "Generate code" })).toBeChecked();
+    expect(form.queryByTestId("codegen-language")).not.toBeInTheDocument();
     fireEvent.click(form.getByRole("button", { name: "Validate and preview" }));
     await screen.findByTestId("deployment-preview");
     expect(h.preview).toHaveBeenCalledWith("event", "product", expect.objectContaining({ workflowId: "workflow", format: "asyncapi", version: 2, environment: "development",
@@ -143,6 +147,7 @@ describe("event deployments: the first environment delivers", () => {
     page({ initialVersion: "1.3.0" });
     const form = within(await screen.findByTestId("deployment-deliver"));
     expect(form.getByText("asyncapi-html — disabled in code generation settings")).toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Options" }));
     fireEvent.click(form.getByTestId("codegen-language"));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "TypeScript" }));
     fireEvent.click(await form.findByRole("checkbox", { name: /TypeScript models/ }));

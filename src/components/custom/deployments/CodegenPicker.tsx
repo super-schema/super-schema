@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Lock from "lucide-react/icons/lock";
 import { Badge } from "@/components/ui/badge";
@@ -28,19 +28,24 @@ function provenanceOf(g: CodegenGeneratorView, f: CodegenOptionField, chosen: Re
 }
 
 /**
- * Choose the code generators whose output joins an AsyncAPI Git PR: pick a language in the selector on the right (Java, the default,
- * first), then its generators and options. A language with nothing installed is listed disabled with how to make it available. Only tenant-enabled generators are offered. Each option
+ * Choose the code generators whose output joins an AsyncAPI Git PR. One line by default: a "Generate code" switch (off drops every
+ * generator; on again restores the last selection) and a summary of what runs; "Options" expands the configuration (and `children`,
+ * e.g. package names). Expanded: pick a language in the selector on the right (Java, the default, first), then its generators and options. A language with nothing installed is listed disabled with how to make it available. Only tenant-enabled generators are offered. Each option
  * shows its effective value and where it comes from (default, platform default, enforced, derived package, custom); only the
  * options a deployer changes are stored, so later platform defaults still apply. A saved selection naming a generator that is
  * no longer offered is shown as removed and never sent again.
  */
-export function CodegenPicker({ generators, value, onChange, configureHref, derivedPackages }: {
+export function CodegenPicker({ generators, value, onChange, configureHref, derivedPackages, defaultOpen = false, children }: {
   generators: CodegenGeneratorView[];
   value: CodegenSelection;
   onChange: (value: CodegenSelection) => void;
   configureHref?: string | null;
   /** Packages that empty package options resolve to (shown as placeholders). */
   derivedPackages?: DerivedPackages;
+  /** Start expanded (a workflow's defaults are edited there; a delivery starts collapsed). */
+  defaultOpen?: boolean;
+  /** More configuration shown when expanded, under the generators. */
+  children?: ReactNode;
 }) {
   const offered = new Map(generators.map((g) => [g.id, g]));
   const current = value.filter((s) => offered.has(s.generatorId));
@@ -70,33 +75,58 @@ export function CodegenPicker({ generators, value, onChange, configureHref, deri
   // Until the deployer picks one: the first language with a selection, else Java, else the first usable language.
   const language = chosenLanguage && usable(chosenLanguage) ? chosenLanguage
     : languages.find((l) => count(l) > 0) ?? (usable(DEFAULT_CODEGEN_LANGUAGE) ? DEFAULT_CODEGEN_LANGUAGE : languages.find(usable) ?? DEFAULT_CODEGEN_LANGUAGE);
-  const shown = (l: string) => count(l) ? `${l} (${count(l)})` : l;
+  const [open, setOpen] = useState(defaultOpen);
+  const bodyId = useId();
+  // The selection before "Generate code" was unticked, restored when it is ticked again.
+  const remembered = useRef<CodegenSelection>([]);
+  const on = current.length > 0;
+  const toggleAll = (next: boolean) => {
+    if (!next) { remembered.current = current; emit([]); return; }
+    const restore = remembered.current.filter((s) => offered.get(s.generatorId)?.available);
+    const first = generators.find((g) => g.language === language && g.available) ?? generators.find((g) => g.available);
+    emit(restore.length ? restore : first ? [{ generatorId: first.id, options: {} }] : []);
+  };
+  const summary = languages.filter((l) => count(l) > 0)
+    .map((l) => ({ language: l, labels: current.filter((s) => offered.get(s.generatorId)?.language === l).map((s) => offered.get(s.generatorId)!.label) }));
 
-  return <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4" data-testid="codegen-picker">
-    <legend className="px-1 text-sm font-medium">Generated code</legend>
-    {generators.length > 0 && <div className="flex min-w-0 items-center justify-between gap-3">
-      <p className="text-xs text-muted-foreground">{language} generators and their options</p>
-      <DropdownMenu>
-        <DropdownMenuTrigger data-testid="codegen-language" aria-label={`Language: ${shown(language)}`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-sm font-medium hover:bg-accent">
-          {shown(language)}<ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuRadioGroup value={language} onValueChange={(v) => setLanguage(String(v))}>
-            {languages.map((l) => {
-              const reason = unavailable(l);
-              return <DropdownMenuRadioItem key={l} value={l} disabled={!!reason} title={reason ?? undefined} aria-label={reason ? `${l}: ${reason}` : shown(l)}>
-                <span className="flex w-full min-w-0 items-center gap-2"><span>{shown(l)}</span>{reason && <span className="ml-auto text-xs text-muted-foreground">{generators.some((g) => g.language === l) ? "not installed" : "not enabled"}</span>}</span>
-              </DropdownMenuRadioItem>;
-            })}
-          </DropdownMenuRadioGroup>
-          <p className="border-t border-border px-2 pt-2 pb-1 text-xs text-muted-foreground">Unavailable languages: a platform administrator enables and installs generators in Admin › Emitters › Code generation. Hover one for details.</p>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>}
-    {stale.length > 0 && <div className="flex flex-wrap gap-2">{stale.map((s) => <Badge key={s.generatorId} variant="warning">{s.generatorId} — disabled in code generation settings</Badge>)}</div>}
-    {!generators.length ? <p className="text-sm text-muted-foreground">No code generators are enabled.{configureHref && <> <Link href={configureHref} className="text-primary underline">Code generation settings</Link></>}</p>
-      : <div className="grid min-w-0 gap-3">{[language].map((language) => <div key={language} role="group" aria-label={language} className="flex min-w-0 flex-col gap-2">
+  return <fieldset aria-label="Generated code" className="flex min-w-0 flex-col rounded-lg border border-border" data-testid="codegen-picker">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
+      <label className="flex shrink-0 items-center gap-2 text-sm font-medium">
+        <Checkbox checked={on} disabled={!on && !generators.some((g) => g.available)} onChange={(e) => toggleAll(e.target.checked)} data-testid="codegen-enabled" />Generate code
+      </label>
+      {!generators.length
+        ? <p className="min-w-0 flex-1 text-xs text-muted-foreground">No code generators are enabled.{configureHref && <> <Link href={configureHref} className="text-primary underline">Code generation settings</Link></>}</p>
+        : <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-testid="codegen-summary" title={summary.map((g) => `${g.language}: ${g.labels.join(", ")}`).join(" · ") || undefined}>
+          {summary.length ? summary.map((g, i) => <span key={g.language}>{i > 0 && " · "}<span className="font-medium text-foreground">{g.language}</span> {g.labels.join(", ")}</span>) : "Off: the PR carries the contract only"}
+        </p>}
+      {generators.length > 0 && <div className="ml-auto flex shrink-0 items-center gap-1">
+        {open && <DropdownMenu>
+          <DropdownMenuTrigger data-testid="codegen-language" aria-label={`Language: ${language}`}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-sm font-medium hover:bg-accent">
+            {language}<ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-72">
+            <DropdownMenuRadioGroup value={language} onValueChange={(v) => setLanguage(String(v))}>
+              {languages.map((l) => {
+                const reason = unavailable(l);
+                return <DropdownMenuRadioItem key={l} value={l} disabled={!!reason} title={reason ?? undefined} aria-label={reason ? `${l}: ${reason}` : l}>
+                  <span className="flex w-full min-w-0 items-center gap-2"><span>{l}</span>
+                    {count(l) > 0 && <span className="ml-auto text-xs text-muted-foreground">{count(l)} selected</span>}
+                    {reason && <span className="ml-auto text-xs text-muted-foreground">{generators.some((g) => g.language === l) ? "not installed" : "not enabled"}</span>}</span>
+                </DropdownMenuRadioItem>;
+              })}
+            </DropdownMenuRadioGroup>
+            <p className="border-t border-border px-2 pt-2 pb-1 text-xs text-muted-foreground">Unavailable languages: a platform administrator enables and installs generators in Admin › Emitters › Code generation. Hover one for details.</p>
+          </DropdownMenuContent>
+        </DropdownMenu>}
+        <Button type="button" variant="ghost" size="sm" aria-expanded={open} aria-controls={bodyId} data-testid="codegen-toggle" onClick={() => setOpen(!open)}>
+          Options<ChevronDown data-icon="inline-end" className={cn("transition-transform", open && "rotate-180")} aria-hidden="true" />
+        </Button>
+      </div>}
+    </div>
+    {stale.length > 0 && <div className="flex flex-wrap gap-2 px-4 pb-2.5">{stale.map((s) => <Badge key={s.generatorId} variant="warning">{s.generatorId} — disabled in code generation settings</Badge>)}</div>}
+    {open && generators.length > 0 && <div id={bodyId} className="flex min-w-0 flex-col gap-3 border-t border-border px-4 py-3">
+      <div className="grid min-w-0 gap-3">{[language].map((language) => <div key={language} role="group" aria-label={language} className="flex min-w-0 flex-col gap-2">
         {generators.filter((g) => g.language === language).map((g) => {
           const choice = selected(g.id);
           const chosen = choice?.options ?? {};
@@ -129,6 +159,8 @@ export function CodegenPicker({ generators, value, onChange, configureHref, deri
             })}</div>}
           </div>;
         })}
-      </div>)}</div>}
+      </div>)}</div>
+      {children}
+    </div>}
   </fieldset>;
 }

@@ -1,12 +1,16 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import ArrowUpRight from "lucide-react/icons/arrow-up-right";
 import ChevronDown from "lucide-react/icons/chevron-down";
 import ChevronRight from "lucide-react/icons/chevron-right";
+import ClipboardCheck from "lucide-react/icons/clipboard-check";
+import FlaskConical from "lucide-react/icons/flask-conical";
 import Folder from "lucide-react/icons/folder";
 import GitBranch from "lucide-react/icons/git-branch";
+import GitPullRequest from "lucide-react/icons/git-pull-request";
+import Globe from "lucide-react/icons/globe";
 import Loader2 from "lucide-react/icons/loader-circle";
 import Pencil from "lucide-react/icons/pencil";
 import RefreshCw from "lucide-react/icons/refresh-cw";
@@ -217,8 +221,17 @@ function VersionMenu({ data, value, candidate, onChange }: { data: DeploymentWor
 }
 
 /**
+ * An environment's sensitivity from its place on the path: the first is the least sensitive, the last the most. Its color runs from green
+ * through amber to red (an OKLCH hue, so any number of environments gets its own step), and its icon from sandbox to live traffic.
+ */
+function environmentTone(index: number, count: number) {
+  const t = count > 1 ? index / (count - 1) : 0;
+  return { hue: Math.round(155 - t * 130), Icon: t < 1 / 3 ? FlaskConical : t < 2 / 3 ? ClipboardCheck : Globe };
+}
+
+/**
  * One tab per environment of the workflow's path, in promotion order, spread across the full width: the version each has, a delivery on
- * its way, and its branch. The selected environment's branch can be changed in place (pencil): the deployer's own branch makes the PR a
+ * its way, and its branch. Each is tinted by its sensitivity (environmentTone): a color stripe, an icon and a meter. The selected environment's branch can be changed in place (pencil): the deployer's own branch makes the PR a
  * dead end (see DeliveryForm). GitOps stage branches are fixed.
  */
 function EnvironmentTabs({ pipeline, value, recorded, destination, pending, onChange, overrides, editable, onOverride }: {
@@ -232,14 +245,29 @@ function EnvironmentTabs({ pipeline, value, recorded, destination, pending, onCh
       const selected = env === value;
       const coming = pending(env);
       const comingLabel = coming ? coming.artifactVersionLabel ?? String(coming.artifactVersion) : null;
+      const tone = environmentTone(i, pipeline.length);
       return <Fragment key={env}>
         {i > 0 && <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" aria-hidden="true" />}
-        <div className={cn("flex min-w-40 flex-1 flex-col rounded-lg border transition-colors", selected ? "border-primary bg-primary/5 shadow-sm" : "border-border hover:bg-accent/50")}>
+        <div style={{ "--env-h": tone.hue, ...(selected ? { borderColor: "color-mix(in oklch, var(--env) 55%, transparent)" } : {}),
+          backgroundImage: `linear-gradient(135deg, color-mix(in oklch, var(--env) ${selected ? 16 : 6}%, transparent), transparent ${selected ? 75 : 60}%)` } as CSSProperties}
+          className={cn("relative flex min-w-40 flex-1 flex-col overflow-hidden rounded-lg border transition-colors [--env:oklch(0.62_0.16_var(--env-h))] dark:[--env:oklch(0.74_0.14_var(--env-h))]",
+            selected ? "bg-card shadow-sm" : "border-border hover:bg-muted/50")}>
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-(--env)" />
           <button type="button" role="tab" aria-selected={selected} data-testid={`environment-tab-${env}`} onClick={() => onChange(env)}
-            className="flex flex-col items-start gap-0.5 rounded-t-lg px-3 pt-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-            <span className="flex w-full items-center gap-2 text-sm font-medium">{env}<span className="ml-auto text-[11px] font-normal text-muted-foreground">{i === 0 ? "publish" : "promote"}</span></span>
-            <span className={cn("font-mono text-xs", r ? "text-foreground" : "text-muted-foreground")} data-testid={`environment-version-${env}`}>{r?.label ?? "—"}{r && r.current === false && <span className="ml-1 font-sans text-warning" title="The version changed after this delivery">· outdated</span>}</span>
-            {coming && <span className="text-[11px] text-warning" data-testid={`environment-pending-${env}`}>{coming.receipt?.prNumber ? `PR #${coming.receipt.prNumber} open` : coming.status === "QUEUED" ? "queued" : "delivering"} · {comingLabel}{coming.receipt?.customBaseBranch ? ` · into ${coming.receipt.customBaseBranch}` : ""}</span>}
+            className="flex items-start gap-2.5 rounded-t-lg px-3 pt-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            <span aria-hidden="true" className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-(--env)" style={{ background: "color-mix(in oklch, var(--env) 15%, transparent)" }}><tone.Icon className="size-3.5" /></span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex w-full items-center gap-2 text-sm font-medium"><span className="truncate">{env}</span>
+                <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] font-normal text-muted-foreground">{i === 0 ? "publish" : "promote"}
+                  <span className="flex h-2.5 items-end gap-px" data-testid={`environment-sensitivity-${env}`} title={`Sensitivity ${i + 1} of ${pipeline.length}`}>
+                    {pipeline.map((_, k) => <span key={k} aria-hidden="true" className={cn("w-[3px] rounded-[1px]", k > i && "bg-muted-foreground/25")}
+                      style={{ height: `${40 + (pipeline.length > 1 ? (k / (pipeline.length - 1)) * 60 : 60)}%`, ...(k <= i ? { background: "var(--env)" } : {}) }} />)}
+                  </span>
+                </span>
+              </span>
+              <span className={cn("font-mono text-xs", r ? "text-foreground" : "text-muted-foreground")} data-testid={`environment-version-${env}`}>{r?.label ?? "—"}{r && r.current === false && <span className="ml-1 font-sans text-warning" title="The version changed after this delivery">· outdated</span>}</span>
+              {coming && <span className="text-[11px] text-warning" data-testid={`environment-pending-${env}`}>{coming.receipt?.prNumber ? `PR #${coming.receipt.prNumber} open` : coming.status === "QUEUED" ? "queued" : "delivering"} · {comingLabel}{coming.receipt?.customBaseBranch ? ` · into ${coming.receipt.customBaseBranch}` : ""}</span>}
+            </span>
           </button>
           <TabBranch env={env} target={destination(env)} override={overrides[env] ?? ""} editable={selected && editable(env)} onOverride={(branch) => onOverride(env, branch)} />
         </div>
@@ -251,16 +279,16 @@ function EnvironmentTabs({ pipeline, value, recorded, destination, pending, onCh
 /** An environment's branch on its tab: the workflow's (with where it comes from), or the deployer's own, edited in place. */
 function TabBranch({ env, target, override, editable, onOverride }: { env: string; target: GitDestinationView | undefined; override: string; editable: boolean; onOverride: (branch: string) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
-  if (!target) return <span className="pb-2" />;
+  if (!target) return <span className="pb-2.5" />;
   const custom = override && override !== target.branch;
   const source = target.source === "gitops-stage" ? `GitOps stage branch for ${env}` : target.source === "environment-override" ? `Configured branch for ${env}` : `Named after ${env}; set another in deployment settings`;
   const commit = () => { if (draft !== null) onOverride(draft.trim()); setDraft(null); };
-  if (draft !== null) return <div className="flex min-w-0 items-center gap-1 px-3 pt-0.5 pb-2">
+  if (draft !== null) return <div className="flex min-w-0 items-center gap-1 pt-0.5 pr-3 pb-2.5 pl-[2.875rem]">
     <GitBranch className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
     <Input aria-label={`Base branch for ${env}`} className="h-6 min-w-0 flex-1 px-1.5 font-mono text-[11px]" spellCheck={false} maxLength={200} autoFocus value={draft}
       onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") setDraft(null); }} />
   </div>;
-  return <div className="flex min-w-0 items-center gap-1 px-3 pt-0.5 pb-2 font-mono text-[11px]" data-testid={`environment-branch-${env}`}>
+  return <div className="flex min-w-0 items-center gap-1 pt-0.5 pr-3 pb-2.5 pl-[2.875rem] font-mono text-[11px]" data-testid={`environment-branch-${env}`}>
     <GitBranch className={cn("size-3 shrink-0", custom ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
     <span className={cn("truncate", custom ? "text-warning" : "text-muted-foreground")} title={custom ? `Your own branch: a PR into it is a dead end (${target.branch} is ${env}'s branch)` : source}>{custom ? override : target.branch}</span>
     {custom && <span className="shrink-0 font-sans text-[10px] text-warning">custom</span>}
@@ -437,19 +465,23 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
     setPreview(null); await load(); toast.success(r.data.status === "QUEUED" ? "Delivery queued" : `Delivery ${r.data.status.toLowerCase()}`);
   }
 
-  return <fieldset disabled={!!busy || !data.canRun} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4" data-testid={`deployment-${mode}`}>
-    <legend className="px-1 text-sm font-medium">{mode === "deliver" ? `Deliver to ${environment}` : `Promote to ${environment}`}</legend>
-    {method === "git" ? <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <label htmlFor="deployment-title" className="text-sm font-medium">PR title</label>
-        <div className="flex min-w-0 items-center gap-1"><Input id="deployment-title" maxLength={250} value={effective.title} onChange={(e) => { invalidate(); setTitleEdited(!!e.target.value.trim()); setSettings({ ...settings, title: e.target.value }); }} />
-          {titleEdited && <Button type="button" variant="ghost" size="sm" onClick={() => { invalidate(); setTitleEdited(false); }}>Reset</Button>}</div>
+  const heading = mode === "deliver" ? `Deliver to ${environment}` : `Promote to ${environment}`;
+  // Git: the PR title is the form's heading line (edited in place), with the destination version on the right.
+  return <fieldset disabled={!!busy || !data.canRun} aria-label={heading} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4" data-testid={`deployment-${mode}`}>
+    {method !== "git" && <legend className="px-1 text-sm font-medium">{heading}</legend>}
+    {method === "git" ? <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2" data-testid="deployment-title-line">
+      <div className="flex min-w-0 flex-1 basis-72 items-center gap-1.5">
+        <GitPullRequest className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Input id="deployment-title" aria-label="PR title" title="PR title" placeholder="PR title" maxLength={250} value={effective.title}
+          className="h-9 min-w-0 flex-1 border-transparent bg-transparent px-2 text-base font-semibold shadow-none hover:border-border focus-visible:border-ring dark:bg-transparent"
+          onChange={(e) => { invalidate(); setTitleEdited(!!e.target.value.trim()); setSettings({ ...settings, title: e.target.value }); }} />
+        {titleEdited && <Button type="button" variant="ghost" size="sm" onClick={() => { invalidate(); setTitleEdited(false); }}>Reset</Button>}
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <label htmlFor="deployment-contract-version" className="text-sm font-medium">Version</label>
+      <div className="flex shrink-0 items-center gap-2">
+        <label htmlFor="deployment-contract-version" className="text-xs font-medium text-muted-foreground">Version</label>
         {editingVersion
-          ? <div className="flex items-center gap-1"><Input id="deployment-contract-version" className="w-40 font-mono" value={settings.contractVersion} onChange={(e) => { invalidate(); setSettings({ ...settings, contractVersion: e.target.value }); }} /><Button type="button" variant="ghost" size="sm" onClick={() => { invalidate(); setSettings({ ...settings, contractVersion: label }); setEditingVersion(false); }}>Reset</Button></div>
-          : <div className="flex h-9 items-center gap-1"><span id="deployment-contract-version" className="font-mono text-sm" data-testid="deployment-contract-version">{settings.contractVersion}</span><Button type="button" variant="ghost" size="icon-sm" aria-label="Edit version" title="Use another destination version for this PR only" onClick={() => setEditingVersion(true)}><Pencil /></Button></div>}
+          ? <div className="flex items-center gap-1"><Input id="deployment-contract-version" className="h-8 w-36 font-mono" value={settings.contractVersion} onChange={(e) => { invalidate(); setSettings({ ...settings, contractVersion: e.target.value }); }} /><Button type="button" variant="ghost" size="sm" onClick={() => { invalidate(); setSettings({ ...settings, contractVersion: label }); setEditingVersion(false); }}>Reset</Button></div>
+          : <div className="flex h-8 items-center gap-0.5 rounded-md border border-border bg-muted/30 pr-0.5 pl-2"><span id="deployment-contract-version" className="font-mono text-sm" data-testid="deployment-contract-version">{settings.contractVersion}</span><Button type="button" variant="ghost" size="icon-xs" aria-label="Edit version" title="Use another destination version for this PR only" onClick={() => setEditingVersion(true)}><Pencil /></Button></div>}
       </div>
     </div> : <div className="flex min-w-0 flex-col gap-3">
       {alternatives.length > 1 && <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">{method === "registry" ? "Schema registry" : "API endpoint"}<NativeSelect value={connectionId} onChange={(e) => { invalidate(); setConnectionId(e.target.value); }}>{alternatives.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</NativeSelect></label>}
@@ -459,8 +491,9 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
       This PR goes into <span className="font-mono">{branchOverride}</span>, your own branch (created from <span className="font-mono">{destination?.branch}</span> if the repository lacks it), not {environment}&apos;s.
       It is a dead end: merging it does not put v{label} on {environment}{later.length ? <>, and it cannot be promoted to {later.join(" or ")}</> : null}.
     </p>}
-    {codegenActive && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} derivedPackages={derivedPackages} onChange={(codegen) => { invalidate(); setSettings((current) => ({ ...current, codegen })); }} />}
-    {codegenActive && packages && offeredCodegen.length > 0 && <section aria-label="Packages" className="flex min-w-0 flex-col gap-2"><h3 className="text-sm font-medium">Packages</h3><CodegenPackagesPanel eventId={eventId} productId={productId} data={packages} languages={packageLanguages} onChanged={async () => { invalidate(); await loadPackages(); }} /></section>}
+    {codegenActive && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} derivedPackages={derivedPackages} onChange={(codegen) => { invalidate(); setSettings((current) => ({ ...current, codegen })); }}>
+      {packages && offeredCodegen.length > 0 && <section aria-label="Packages" className="flex min-w-0 flex-col gap-2 border-t border-border pt-3"><h3 className="text-sm font-medium">Packages</h3><CodegenPackagesPanel eventId={eventId} productId={productId} data={packages} languages={packageLanguages} onChanged={async () => { invalidate(); await loadPackages(); }} /></section>}
+    </CodegenPicker>}
     {mode === "promote" && method === "git" && <p className="text-xs text-muted-foreground" data-testid="promotion-codegen">Generated code: as delivered to the environment before, regenerated for this version.</p>}
     {busy === "preview" && codegenActive && offeredCodegen.length > 0 && <ul role="status" aria-label="Code generation progress" className="flex flex-col gap-1 text-sm text-muted-foreground">{offeredCodegen.map((s) => <li key={s.generatorId} className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" aria-hidden="true" />Generating {data.codeGenerators?.find((g) => g.id === s.generatorId)?.label ?? s.generatorId}…</li>)}</ul>}
     {error && !shownPreview && <p role="alert" className="break-words rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
