@@ -30,20 +30,11 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { TenantGitProfile } from "@/lib/gitops/tenant-storage-contracts";
 import type { getTenantStorageSettings } from "@/services/tenant-storage.service";
 import {
   bootstrapTenantStorageAction,
-  createTenantStorageAction,
   saveTenantStorageAppAction,
   saveTenantStorageProfileAction,
   setTenantStorageAction,
@@ -126,7 +117,7 @@ export function StorageChoice({
   );
 }
 
-function TextField({
+export function TextField({
   label,
   description,
   ...props
@@ -394,7 +385,7 @@ function AppConfiguration({
             user authorization and subscribe to pull_request,
             pull_request_review, check_run, check_suite, status and push events.{" "}
             <Link
-              href="/admin/workflows/gitops"
+              href="/admin/tenant/workflows/gitops"
               className="underline underline-offset-2"
             >
               App setup guide
@@ -466,185 +457,6 @@ function AppConfiguration({
   );
 }
 
-function NewTenantDialog({
-  data,
-  open,
-  onOpenChange,
-  onCreated,
-}: {
-  data: Snapshot;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated: () => Promise<void>;
-}) {
-  const [name, setName] = useState(""),
-    [description, setDescription] = useState(""),
-    [mode, setMode] = useState<Mode>("database");
-  const [domainName, setDomainName] = useState("General"),
-    [productName, setProductName] = useState("Workspace");
-  const [profile, setProfile] = useState<TenantGitProfile>({
-    binding: {
-      repositoryUrl: "",
-      installationId: "",
-      branch: data.defaults.branch,
-      basePath: "schemas",
-      enabled: true,
-    },
-    owners: [],
-    stages: data.defaults.stages,
-  });
-  const [rootEdited, setRootEdited] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState<string>();
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!busy) onOpenChange(value);
-      }}
-    >
-      <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
-        showCloseButton={!busy}
-      >
-        <DialogHeader>
-          <DialogTitle>New tenant</DialogTitle>
-          <DialogDescription>
-            Give this workspace its own content backend and access boundary.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setError(undefined);
-            try {
-              const result = await createTenantStorageAction({
-                name,
-                description,
-                storage: mode,
-                domainName,
-                productName,
-                ...(mode === "git" ? { git: profile } : {}),
-              });
-              if (result.error) {
-                setError(result.error);
-                return;
-              }
-              if (result.data?.notice) toast.message(result.data.notice);
-              else toast.success("Tenant created");
-              await onCreated();
-              onOpenChange(false);
-            } catch {
-              setError("Could not reach the server. Retry tenant setup.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
-            <TextField
-              label="Tenant name"
-              value={name}
-              required
-              maxLength={100}
-              placeholder="Schema workspace"
-              onChange={(e) => {
-                setName(e.target.value);
-                if (!rootEdited) {
-                  const slug = e.target.value
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-|-$/g, "");
-                  setProfile((old) => ({
-                    ...old,
-                    binding: {
-                      ...old.binding,
-                      basePath: `superschema${slug ? `/${slug}` : ""}`,
-                    },
-                  }));
-                }
-              }}
-            />
-            <TextField
-              label="Description"
-              value={description}
-              maxLength={2000}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What belongs in this tenant?"
-            />
-            <StorageChoice
-              value={mode}
-              onChange={setMode}
-              database={data.database}
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <TextField
-                label="Initial domain"
-                value={domainName}
-                onChange={(e) => setDomainName(e.target.value)}
-                required
-              />
-              <TextField
-                label="Initial product"
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                required
-              />
-            </div>
-            {mode === "git" && (
-              <div className="flex min-w-0 flex-col gap-4 border-t pt-4">
-                {!data.app && (
-                  <p className="rounded-lg bg-muted p-3 text-sm">
-                    Configure the shared GitHub App on the Storage page before
-                    creating a Git-backed tenant.
-                  </p>
-                )}
-                <GitProfileFields
-                  value={profile}
-                  onChange={(next) => {
-                    if (next.binding.basePath !== profile.binding.basePath)
-                      setRootEdited(true);
-                    setProfile(next);
-                  }}
-                />
-                <p className="text-xs leading-5 text-muted-foreground">
-                  We verify repository access before creating the tenant. You
-                  can then connect your GitHub account, review the initial
-                  import PR and index the merged contracts.
-                </p>
-              </div>
-            )}
-          </fieldset>
-          {error && <FieldError className="my-4">{error}</FieldError>}
-          <DialogFooter className="mt-5">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={busy || (mode === "git" && !data.app)}
-            >
-              {busy && (
-                <LoaderCircle
-                  className="animate-spin"
-                  data-icon="inline-start"
-                />
-              )}
-              Create tenant
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 const STATUS: Record<string, string> = {
   database: "Database active",
   app_required: "App required",
@@ -663,8 +475,7 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
     [mode, setMode] = useState<Mode>(initial.tenant.mode),
     [profile, setProfile] = useState<TenantGitProfile>(initial.profile);
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string>(),
-    [newTenant, setNewTenant] = useState(false);
+    [error, setError] = useState<string>();
   async function reload(reset = false) {
     const result = await tenantStorageSettingsAction();
     if (result.error || !result.data)
@@ -721,12 +532,6 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
             · Choose where this tenant&apos;s contracts live.
           </p>
         </div>
-        {data.canCreateTenant && (
-          <Button onClick={() => setNewTenant(true)}>
-            <Plus data-icon="inline-start" />
-            New tenant
-          </Button>
-        )}
       </header>
       <section
         aria-label="Current storage"
@@ -978,7 +783,7 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
             <Button
               variant="outline"
               nativeButton={false}
-              render={<Link href="/admin/workflows/gitops" />}
+              render={<Link href="/admin/tenant/workflows/gitops" />}
             >
               Open GitOps workspace
             </Button>
@@ -1000,15 +805,6 @@ export function TenantStorageSettings({ initial }: { initial: Snapshot }) {
           data={data}
           busy={busy}
           run={run}
-        />
-      )}
-      {data.canCreateTenant && (
-        <NewTenantDialog
-          key={newTenant ? "open" : "closed"}
-          data={data}
-          open={newTenant}
-          onOpenChange={setNewTenant}
-          onCreated={() => reload(true)}
         />
       )}
     </div>

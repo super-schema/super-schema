@@ -1024,6 +1024,13 @@ describe("GitOps on actual migrated PGlite tables", () => {
     expect(other.changeSets.some((c) => c.state === "DRAFT")).toBe(false);
     expect(JSON.stringify(other)).not.toContain("private edit");
   });
+  it("opens on the tenant's own product when the link names another tenant's product (a tenant switch keeps the old query)", async () => {
+    await h.db.tenant.create({ data: { id: "elsewhere", name: "Elsewhere", slug: "elsewhere" } });
+    await h.db.domain.create({ data: { id: "foreign-domain", tenantId: "elsewhere", name: "Foreign", slug: "foreign" } });
+    await h.db.product.create({ data: { id: "foreign", domainId: "foreign-domain", name: "Foreign", slug: "foreign" } });
+    const workspace = await getGitOpsWorkspace("tenant", "foreign", ctx());
+    expect(workspace.selectedProductId).toBe("product");
+  });
   it("projects a changed snapshot after its PR merges and updates that PR on later submissions", async () => {
     await bootstrap();
     const row = await entityDoc(),

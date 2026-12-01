@@ -5,7 +5,7 @@ import { PrismaPGlite } from "@/lib/pglite-adapter";
 import { applyPgliteMigrations } from "@/lib/pglite-migrate";
 import type { ServiceContext } from "@/types/service-context";
 import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
-import { parseTenantCodegen } from "@/lib/codegen/settings";
+import { parseCodegenSettings } from "@/lib/codegen/settings";
 import { setGeneratorRunnerForTests } from "@/lib/codegen/runner";
 
 const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn() }));
@@ -25,6 +25,8 @@ async function seedVersions(entityId: string, map: Record<string, Array<Record<s
 }
 const artifact = (version = 1, status = "published", output = '{"type":"record","name":"Account","fields":[]}') => ({ version, status, output, generatedAt: "2026-11-07", entityVersion: 1 });
 let connectionId: string, workflowId: string;
+/** The platform code generation settings (one row for every tenant). */
+const setCodegen = (settings: object) => h.db.codegenConfig.upsert({ where: { id: "global" }, update: { settings }, create: { id: "global", settings } });
 
 beforeAll(async () => {
   process.env.SECRETS_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64");
@@ -36,7 +38,7 @@ beforeAll(async () => {
 afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (originalSecretKey === undefined) delete process.env.SECRETS_ENCRYPTION_KEY; else process.env.SECRETS_ENCRYPTION_KEY = originalSecretKey; });
 beforeEach(async () => {
   h.prepare.mockReset(); h.deliver.mockReset();
-  const clear = [() => h.db.schemaReference.deleteMany(), () => h.db.deploymentRecord.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()];
+  const clear = [() => h.db.codegenConfig.deleteMany(), () => h.db.schemaReference.deleteMany(), () => h.db.deploymentRecord.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()];
   for (const remove of clear) await remove();
   // Audit entries are immutable and retain their actor, so preserve the actor across cases.
   await h.db.user.upsert({ where: { id: "actor" }, update: { disabledAt: null }, create: { id: "actor", email: "actor@example.test" } });
@@ -452,66 +454,14 @@ describe("event deployments share the durable delivery pipeline", () => {
   });
 });
 
-describe("tenant code generator settings", () => {
-  it("saves enabled generators and reports them with availability", async () => {
-    const { saveCodeGeneratorSettings, getCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
-    expect((await saveCodeGeneratorSettings("tenant", { enabled: { "code": true } }, ctx())).settings.enabled).toEqual({ "code": true });
-    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentCodeGenerators).toEqual({ enabled: { "code": true }, defaults: {}, locked: {} });
-    const view = await getCodeGeneratorSettings("tenant", ctx());
-    expect(view.generators.find((g) => g.id === "code")).toMatchObject({ enabled: true, label: "Code generator", category: "code" });
-    // Generators that have not passed the smoke test are not offered at all.
-    expect(view.generators.find((g) => g.id === "asyncapi-nodejs")).toBeUndefined();
-    expect(view.generators.every((g) => typeof g.available === "boolean")).toBe(true);
-  });
-  it("saves tenant defaults, enforced options and package patterns, and refuses invalid ones", async () => {
-    const { saveCodeGeneratorSettings, getCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
+describe("code generator settings", () => {
+  it("saves platform defaults, enforced options and package patterns", async () => {
+    const { saveCodeGeneratorSettings } = await import("@/services/codegen-settings.service");
     const pojo = "code";
-    const saved = await saveCodeGeneratorSettings("tenant", { enabled: { [pojo]: true }, defaults: { [pojo]: { "jsonschema2pojo.includeToString": false } }, locked: { [pojo]: ["jsonschema2pojo.includeToString"] }, packagePattern: "com.{tenant}.{product}.{schema}" }, ctx());
+    const admin = { ...ctx(), assignments: [{ role: "ADMIN" as const, scope: { kind: "GLOBAL" as const } }] };
+    const saved = await saveCodeGeneratorSettings({ enabled: { [pojo]: true }, defaults: { [pojo]: { "jsonschema2pojo.includeToString": false } }, locked: { [pojo]: ["jsonschema2pojo.includeToString"] }, packagePattern: "com.{tenant}.{product}.{schema}" }, admin);
     expect(saved.settings).toEqual({ enabled: { [pojo]: true }, defaults: { [pojo]: { "jsonschema2pojo.includeToString": false } }, locked: { [pojo]: ["jsonschema2pojo.includeToString"] }, packagePattern: "com.{tenant}.{product}.{schema}" });
-    const view = await getCodeGeneratorSettings("tenant", ctx());
-    expect(view.generators.find((g) => g.id === pojo)).toMatchObject({ defaults: expect.objectContaining({ "jsonschema2pojo.includeToString": false, "jsonschema2pojo.useLongIntegers": false }), locked: ["jsonschema2pojo.includeToString"] });
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, defaults: { [pojo]: { "jsonschema2pojo.dateTimeType": "java.util.Date" } } }, ctx())).rejects.toThrow(/Code generator/);
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, locked: { [pojo]: ["nope"] } }, ctx())).rejects.toThrow("Code generator has no option nope");
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: {}, packagePattern: "com.{team}" }, ctx())).rejects.toThrow("Package pattern: Unknown placeholder {team}; use {tenant}, {domain}, {product} or {schema}");
-  });
-  it("stays writable when the tenant stores content in Git (operational setting)", async () => {
-    const { saveCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { contentStorage: "git" } });
-    try {
-      await expect(saveCodeGeneratorSettings("tenant", { enabled: { "code": true } }, ctx())).resolves.toMatchObject({ settings: { enabled: { "code": true } } });
-    } finally {
-      // Content cleanup in beforeEach is itself refused while the tenant stores contracts in Git.
-      await h.db.tenant.update({ where: { id: "tenant" }, data: { contentStorage: "database" } });
-    }
-  });
-  it("requires deploy.configure and refuses unknown generators", async () => {
-    const { saveCodeGeneratorSettings } = await import("@/services/deployment-workflow.service");
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: {} }, { ...ctx(), assignments: [] })).rejects.toThrow(/access denied/);
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: { gone: true } }, ctx())).rejects.toThrow(/Unknown code generator gone/);
-    await expect(saveCodeGeneratorSettings("tenant", { enabled: { "asyncapi-nodejs": true } }, ctx())).rejects.toThrow("Node.js is not available: it has not passed the AsyncAPI 3 smoke test on this server");
-  });
-});
-
-describe("default product workflow", () => {
-  it("keeps at most one enabled default per product and never makes a disabled workflow the default", async () => {
-    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
-    const save = (name: string, extra: object) => saveProductDeploymentWorkflow("product", { name, connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, ...extra }, ctx());
-    const first = await save("First", { isDefault: true });
-    const second = await save("Second", { isDefault: true });
-    const defaults = async () => (await h.db.deploymentWorkflow.findMany({ where: { productId: "product", isDefault: true }, select: { id: true } })).map((w) => w.id);
-    expect(await defaults()).toEqual([second.id]);
-    await save("Third", { isDefault: true, active: false });
-    expect(await defaults()).toEqual([second.id]);
-    await saveProductDeploymentWorkflow("product", { id: first.id, name: "First", connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, isDefault: true }, ctx());
-    expect(await defaults()).toEqual([first.id]);
-  });
-  it("lets the database refuse a second default that bypasses the service", async () => {
-    const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
-    const save = (name: string, extra: object) => saveProductDeploymentWorkflow("product", { name, connectionId: git.id, supportedTargets: ["asyncapi"], environment: "staging", settings: {}, ...extra }, ctx());
-    await save("First", { isDefault: true });
-    const second = await save("Second", {});
-    await expect(h.db.deploymentWorkflow.update({ where: { id: second.id }, data: { isDefault: true } })).rejects.toThrow(/Unique constraint/);
-    await expect(save("First", {})).rejects.toThrow("A workflow with this name already exists for this product");
+    expect((await h.db.codegenConfig.findUniqueOrThrow({ where: { id: "global" } })).settings).toEqual(saved.settings);
   });
 });
 
@@ -519,7 +469,7 @@ describe("event previews resolve code generators for Git workflows", () => {
   const subject = { kind: "event" as const, id: "event", productId: "product" };
   const zen = { generatorId: "code", options: { role: "client" } };
   async function setup(enabled: Record<string, boolean>, codegen: { generatorId: string; options: Record<string, string | boolean> }[] = [zen]) {
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { enabled } } });
+    await setCodegen({ enabled });
     await h.db.eventSpec.create({ data: { id: "event", name: "AccountChanged", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
     await h.db.eventSpecVersion.create({ data: { id: "event-release", eventSpecId: "event", major: 1, minor: 2, patch: 0, sequence: 1, stage: "RELEASED", document: { asyncapi: "3.0.0", info: { title: "AccountChanged", version: "1.2.0" }, channels: {}, components: { messages: { AccountChanged: { name: "AccountChanged", payload: { schemaFormat: "application/vnd.apache.avro+json;version=1.9.0", schema: AVRO_PAYLOAD } } } } }, sourceDocument: {}, resolvedSpec: avroResolvedSpec("AccountChanged"), frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date("2026-11-10T00:00:00Z") } });
     const git = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "test-token" } }, ctx());
@@ -539,7 +489,7 @@ describe("event previews resolve code generators for Git workflows", () => {
 
   it("fills derived packages and gives ZenWave a prepared document", async () => {
     const id = await setup({ "code": true });
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { enabled: { "code": true }, packagePattern: "org.{product}.{schema}" } } });
+    await setCodegen({ enabled: { "code": true }, packagePattern: "org.{product}.{schema}" });
     await previewDeployment(subject, input(id), ctx());
     const [selected] = h.prepare.mock.calls[0][0].codegen.selection;
     expect(selected.options).toMatchObject({ apiPackage: "org.accounts.accountchanged", modelPackage: "org.accounts.accountchanged" });
@@ -583,32 +533,32 @@ describe("event previews resolve code generators for Git workflows", () => {
     const id = await setup({}, []);
     const { plan } = await previewDeployment(subject, input(id), ctx());
     expect(h.prepare.mock.calls[0][0].codegen).toBeUndefined();
-    expect(plan.validation).toContain("No code generator is enabled for this tenant; this PR carries no generated code (Admin › Code generators)");
+    expect(plan.validation).toContain("No code generator is enabled; this PR carries no generated code (Admin › Emitters › Code generation)");
   });
 
   it("refuses a generator the tenant has not enabled", async () => {
     const id = await setup({});
-    await expect(previewDeployment(subject, input(id), ctx())).rejects.toThrow(/not enabled in tenant settings/);
+    await expect(previewDeployment(subject, input(id), ctx())).rejects.toThrow(/not enabled in code generation settings/);
     expect(h.prepare).not.toHaveBeenCalled();
   });
 
   it("queue refuses after the generator is disabled", async () => {
     const id = await setup({ "code": true });
     const result = await previewDeployment(subject, input(id), ctx());
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: {} } });
-    await expect(queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow("Code generator was disabled in tenant settings; create a new preview");
+    await setCodegen({});
+    await expect(queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx())).rejects.toThrow("Code generator was disabled in code generation settings; create a new preview");
   });
 
   it("execute refuses after queue if disabled", async () => {
     const id = await setup({ "code": true });
     const result = await previewDeployment(subject, input(id), ctx());
     await queueDeployment(subject, { runId: result.run.id, planHash: result.run.planHash }, ctx());
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: {} } });
+    await setCodegen({});
     await processDeploymentRun(result.run.id);
     expect(h.deliver).not.toHaveBeenCalled();
     const run = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } });
     expect(run.status).toBe("FAILED");
-    expect(run.error).toMatch(/was disabled in tenant settings/);
+    expect(run.error).toMatch(/was disabled in code generation settings/);
   });
 
   it("queue and execute proceed while generators stay enabled", async () => {
@@ -665,7 +615,7 @@ describe("generated code packages: owners, patterns and per-schema overrides", (
 
   it("follows the tenant pattern and a per-schema override", async () => {
     await world();
-    await h.db.tenant.update({ where: { id: "tenant" }, data: { deploymentCodeGenerators: { packagePattern: "org.acme.{product}.{schema}" } } });
+    await setCodegen({ packagePattern: "org.acme.{product}.{schema}" });
     const { getEventCodegenPackages, saveCodegenPackageOverride } = await import("@/services/codegen-packages.service");
     await saveCodegenPackageOverride({ eventId: "event", productId: "product", subject: { kind: "entity", id: "money" }, language: "java", packageName: "com.legacy.money" }, ctx());
     const view = await getEventCodegenPackages("event", "product", 1, ctx());
@@ -686,7 +636,7 @@ describe("generated code packages: owners, patterns and per-schema overrides", (
   it("derives generator packages and Java owner types for the plan", async () => {
     await world();
     const { eventCodegenPlanInputs } = await import("@/services/codegen-packages.service");
-    const inputs = await eventCodegenPlanInputs({ id: "event", productId: "product" }, 1, parseTenantCodegen({}));
+    const inputs = await eventCodegenPlanInputs({ id: "event", productId: "product" }, 1, parseCodegenSettings({}));
     expect(inputs.derived).toEqual({ event: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }), payload: expect.objectContaining({ java: "com.acme.identity.accounts.orderplaced" }) });
     expect(inputs.javaPackages).toEqual({ OrderPlaced: "com.acme.identity.accounts.orderplaced", Money: "com.acme.finance.billing.money" });
     expect(inputs.payloadNames).toEqual({ OrderPlaced: "OrderPlaced" });

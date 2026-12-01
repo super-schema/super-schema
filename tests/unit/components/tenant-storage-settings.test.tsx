@@ -40,6 +40,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it("leaves creating tenants to the tenant tabs (Admin › Tenant › New tenant)", () => {
+  render(<TenantStorageSettings initial={storageFixture()} />);
+  expect(screen.queryByRole("button", { name: "New tenant" })).not.toBeInTheDocument();
+});
 it("selects a backend without changing persisted storage until the explicit action", async () => {
   render(<TenantStorageSettings initial={storageFixture()} />);
   fireEvent.click(screen.getByRole("button", { name: /^GitHub/ }));
@@ -94,7 +98,6 @@ it("hides platform actions from tenant administrators and blocks reversing a ten
     <TenantStorageSettings
       initial={{
         ...storageFixture("git"),
-        canCreateTenant: false,
         canManageApp: false,
       }}
     />,
@@ -111,69 +114,6 @@ it("hides platform actions from tenant administrators and blocks reversing a ten
     screen.getByText(/requires an explicit content migration/),
   ).toBeInTheDocument();
 });
-it("onboards a private database tenant without requiring a GitHub App or repository", async () => {
-  render(
-    <TenantStorageSettings initial={{ ...storageFixture(), app: null }} />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "New tenant" }));
-  const dialog = within(await screen.findByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Tenant name"), {
-    target: { value: "Private schemas" },
-  });
-  fireEvent.click(dialog.getByRole("button", { name: "Create tenant" }));
-  await waitFor(() =>
-    expect(h.create).toHaveBeenCalledWith({
-      name: "Private schemas",
-      description: "",
-      storage: "database",
-      domainName: "General",
-      productName: "Workspace",
-    }),
-  );
-});
-it("onboards a Git tenant with the customized root and environment mappings", async () => {
-  render(<TenantStorageSettings initial={storageFixture()} />);
-  fireEvent.click(screen.getByRole("button", { name: "New tenant" }));
-  const dialog = within(await screen.findByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Tenant name"), {
-    target: { value: "Git schemas" },
-  });
-  fireEvent.click(dialog.getByRole("button", { name: /^GitHub/ }));
-  expect(dialog.getByLabelText("Repository root")).toHaveValue(
-    "superschema/git-schemas",
-  );
-  fireEvent.change(dialog.getByLabelText("Repository root"), {
-    target: { value: "catalog" },
-  });
-  fireEvent.change(dialog.getByLabelText("Tenant name"), {
-    target: { value: "Git schemas renamed" },
-  });
-  fireEvent.change(dialog.getByLabelText("Repository URL"), {
-    target: { value: "https://github.com/example/catalog" },
-  });
-  fireEvent.change(dialog.getByLabelText("Installation ID"), {
-    target: { value: "12" },
-  });
-  fireEvent.change(dialog.getByLabelText("Branch 2"), {
-    target: { value: "release/staging" },
-  });
-  fireEvent.click(dialog.getByRole("button", { name: "Create tenant" }));
-  await waitFor(() =>
-    expect(h.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        storage: "git",
-        git: expect.objectContaining({
-          binding: expect.objectContaining({ basePath: "catalog" }),
-          stages: expect.arrayContaining([
-            expect.objectContaining({ branch: "release/staging" }),
-          ]),
-        }),
-      }),
-    ),
-  );
-});
-
-
 it("uses development authentication without App setup, installation fields or OAuth prompts", () => {
   const initial = {
     ...storageFixture("git"),

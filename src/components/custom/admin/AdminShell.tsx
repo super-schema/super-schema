@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users, Building2, Zap, Activity, Settings, ShieldOff, Sparkles, Workflow } from "lucide-react";
+import { Users, Building2, Zap, Activity, Settings, ShieldOff, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { AdminCapabilities } from "@/lib/access/capabilities";
 
-type TabId = "settings" | "users" | "tenant" | "workflows" | "emitters" | "health" | "ai";
+type TabId = "settings" | "users" | "tenant" | "emitters" | "health" | "ai";
 
 /**
  * The tabs of the Admin area, each with the capability that lets a person use it (`null`: every signed-in person, personal settings). The capabilities are
@@ -16,7 +16,6 @@ const ADMIN_TABS: ReadonlyArray<{ id: TabId; label: string; icon: typeof Users; 
   { id: "settings", label: "Settings", icon: Settings, href: "/admin/settings", needs: null },
   { id: "users", label: "Users", icon: Users, href: "/admin", needs: "users" },
   { id: "tenant", label: "Tenant", icon: Building2, href: "/admin/tenant", needs: "domains" },
-  { id: "workflows", label: "Workflows", icon: Workflow, href: "/admin/workflows", needs: "workflows" },
   { id: "emitters", label: "Emitters", icon: Zap, href: "/admin/emitters", needs: "emitters" },
   { id: "health", label: "Health", icon: Activity, href: "/admin/health", needs: "health" },
   { id: "ai", label: "AI", icon: Sparkles, href: "/admin/ai", needs: "ai" },
@@ -26,7 +25,7 @@ const ADMIN_TABS: ReadonlyArray<{ id: TabId; label: string; icon: typeof Users; 
 export function tabOfPath(pathname: string): TabId {
   if (pathname === "/admin") return "users";
   // Bookmarked configuration routes belong to Tenant while Next redirects them.
-  if (["/admin/domains", "/admin/classifications", "/admin/settings/storage", "/admin/settings/dictionaries"].some((path) => pathname === path || pathname.startsWith(path + "/"))) return "tenant";
+  if (["/admin/domains", "/admin/classifications", "/admin/settings/storage", "/admin/settings/dictionaries", "/admin/settings/deployments"].some((path) => pathname === path || pathname.startsWith(path + "/"))) return "tenant";
   for (const tab of ADMIN_TABS) {
     if (tab.href !== "/admin" && (pathname === tab.href || pathname.startsWith(tab.href + "/"))) return tab.id;
   }

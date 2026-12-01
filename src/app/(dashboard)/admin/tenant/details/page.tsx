@@ -13,8 +13,8 @@ export default async function TenantDetailsPage() {
   const schemaPolicy = await loadTenantSchemaPolicy(tenantId, serviceContext);
   return (
     <div className="space-y-space-10">
-      <TenantDetailsSettings key={tenantId} initial={result.data} />
-      {schemaPolicy.success && <TenantSchemaPolicySettings key={tenantId} initial={schemaPolicy.data} />}
+      <TenantDetailsSettings key={`details-${tenantId}`} initial={result.data} />
+      {schemaPolicy.success && <TenantSchemaPolicySettings key={`policy-${tenantId}`} initial={schemaPolicy.data} />}
     </div>
   );
 }

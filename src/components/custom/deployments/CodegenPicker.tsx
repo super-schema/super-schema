@@ -17,7 +17,7 @@ import type { CodegenGeneratorView } from "@/lib/codegen/view";
 import { DEFAULT_CODEGEN_LANGUAGE } from "@/lib/codegen/defaults";
 
 type Value = string | boolean;
-const PROVENANCE = { enforced: "Enforced by tenant", tenant: "Tenant default", custom: "Custom", default: "Default", derived: "Derived" } as const;
+const PROVENANCE = { enforced: "Enforced by platform", tenant: "Platform default", custom: "Custom", default: "Default", derived: "Derived" } as const;
 type Provenance = keyof typeof PROVENANCE;
 
 function provenanceOf(g: CodegenGeneratorView, f: CodegenOptionField, chosen: Record<string, Value>): Provenance {
@@ -30,8 +30,8 @@ function provenanceOf(g: CodegenGeneratorView, f: CodegenOptionField, chosen: Re
 /**
  * Choose the code generators whose output joins an AsyncAPI Git PR: pick a language in the selector on the right (Java, the default,
  * first), then its generators and options. A language with nothing installed is listed disabled with how to make it available. Only tenant-enabled generators are offered. Each option
- * shows its effective value and where it comes from (default, tenant default, enforced, derived package, custom); only the
- * options a deployer changes are stored, so later tenant defaults still apply. A saved selection naming a generator that is
+ * shows its effective value and where it comes from (default, platform default, enforced, derived package, custom); only the
+ * options a deployer changes are stored, so later platform defaults still apply. A saved selection naming a generator that is
  * no longer offered is shown as removed and never sent again.
  */
 export function CodegenPicker({ generators, value, onChange, configureHref, derivedPackages }: {
@@ -63,8 +63,8 @@ export function CodegenPicker({ generators, value, onChange, configureHref, deri
   const unavailable = (language: string): string | null => {
     if (usable(language)) return null;
     return generators.some((g) => g.language === language)
-      ? `The ${language} generator is enabled but not installed on this server. An administrator installs it in Admin › Workflows › Code generation.`
-      : `No ${language} generator is enabled for this tenant. A tenant administrator enables one in Admin › Workflows › Code generation; an operator offers catalogued generators that are not verified yet with CODEGEN_ALLOW_UNVERIFIED=true.`;
+      ? `The ${language} generator is enabled but not installed on this server. A platform administrator installs it in Admin › Emitters › Code generation.`
+      : `No ${language} generator is enabled. A platform administrator enables one in Admin › Emitters › Code generation; an operator offers catalogued generators that are not verified yet with CODEGEN_ALLOW_UNVERIFIED=true.`;
   };
   const [chosenLanguage, setLanguage] = useState<string | null>(null);
   // Until the deployer picks one: the first language with a selection, else Java, else the first usable language.
@@ -90,12 +90,12 @@ export function CodegenPicker({ generators, value, onChange, configureHref, deri
               </DropdownMenuRadioItem>;
             })}
           </DropdownMenuRadioGroup>
-          <p className="border-t border-border px-2 pt-2 pb-1 text-xs text-muted-foreground">Unavailable languages: a tenant administrator enables and installs generators in Admin › Workflows › Code generation. Hover one for details.</p>
+          <p className="border-t border-border px-2 pt-2 pb-1 text-xs text-muted-foreground">Unavailable languages: a platform administrator enables and installs generators in Admin › Emitters › Code generation. Hover one for details.</p>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>}
-    {stale.length > 0 && <div className="flex flex-wrap gap-2">{stale.map((s) => <Badge key={s.generatorId} variant="warning">{s.generatorId} — disabled by tenant settings</Badge>)}</div>}
-    {!generators.length ? <p className="text-sm text-muted-foreground">No code generators are enabled for this tenant.{configureHref && <> <Link href={configureHref} className="text-primary underline">Code generation settings</Link></>}</p>
+    {stale.length > 0 && <div className="flex flex-wrap gap-2">{stale.map((s) => <Badge key={s.generatorId} variant="warning">{s.generatorId} — disabled in code generation settings</Badge>)}</div>}
+    {!generators.length ? <p className="text-sm text-muted-foreground">No code generators are enabled.{configureHref && <> <Link href={configureHref} className="text-primary underline">Code generation settings</Link></>}</p>
       : <div className="grid min-w-0 gap-3">{[language].map((language) => <div key={language} role="group" aria-label={language} className="flex min-w-0 flex-col gap-2">
         {generators.filter((g) => g.language === language).map((g) => {
           const choice = selected(g.id);

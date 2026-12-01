@@ -10,6 +10,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import type { TenantDetails } from "@/services/tenant-details.service";
 import { saveTenantDetailsAction } from "@/app/(dashboard)/admin/tenant/details/actions";
+import { announceTenantsChanged } from "@/lib/tenant-events";
 
 // Mirrors the layout `segment` rule (src/lib/deployments/contracts.ts); the server validates again.
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -53,6 +54,7 @@ export function TenantDetailsSettings({ initial }: { initial: TenantDetails }) {
       setValues(next);
       if (result.data.notice) setNotice(result.data.notice);
       toast.success("Tenant details saved");
+      announceTenantsChanged();
       router.refresh();
     } catch {
       setError("Could not save the tenant details. Try again.");

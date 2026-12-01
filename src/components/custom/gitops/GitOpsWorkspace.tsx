@@ -232,7 +232,7 @@ export function GitOpsWorkspace({ initial }: { initial: Workspace }) {
               label: `${p.domainSlug} / ${p.name}`,
             }))}
             onChange={(value) =>
-              router.push(`/admin/workflows/gitops?productId=${encodeURIComponent(value)}`)
+              router.push(`/admin/tenant/workflows/gitops?productId=${encodeURIComponent(value)}`)
             }
           />
         </Field>

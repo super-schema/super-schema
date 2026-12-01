@@ -49,7 +49,7 @@ export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) 
   return <div className="flex min-w-0 flex-col gap-4" data-testid="product-deployment-workflows">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">{owner.kind === "tenant" ? "Tenant deployment workflows" : "Deployment workflows"}</h2><p className="text-sm text-muted-foreground">{owner.kind === "tenant" ? "Publishing delivers to the tenant default workflow for enterprise schemas and for products without a default of their own." : "Reusable delivery settings for this product. Publishing delivers to its default workflow. Select a workflow to view or edit its configuration."}</p></div>
-      <div className="flex flex-wrap items-center gap-3"><Link href="/admin/workflows/connections" className="text-sm text-primary underline">Tenant connections and environments</Link><Button disabled={!data?.canManage} onClick={() => open()}>New workflow</Button></div>
+      <div className="flex flex-wrap items-center gap-3"><Link href="/admin/tenant/workflows/connections" className="text-sm text-primary underline">Tenant connections and environments</Link><Button disabled={!data?.canManage} onClick={() => open()}>New workflow</Button></div>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {!data ? <Button variant="outline" className="self-start" onClick={() => void load().catch((e: Error) => setError(e.message))}>Reload workflows</Button> : <div className={cn("grid min-w-0 gap-5", editing && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
@@ -109,7 +109,7 @@ function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: Wor
       <label className="flex items-center gap-2 text-sm"><Checkbox checked={settings.eventContract} onChange={(e) => setSettings((s) => ({ ...s, eventContract: e.target.checked }))} />Validate with the repository&apos;s Event Schema Central toolkit</label>
       {settings.eventContract && <p className="text-xs text-muted-foreground">The PR files are written under schemas/ and checked by the destination&apos;s own validate and evolution gates before the PR is opened.</p>}
     </FieldGroup>}
-    {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref="/admin/workflows/codegen" />}
+    {method === "git" && supportedTargets.includes("asyncapi") && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} onChange={(codegen) => setSettings((s) => ({ ...s, codegen }))} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} />}
     <p className="text-sm text-muted-foreground">Optional default variables can be overridden for each deployment.</p>
     <WorkflowVariablesFields method={method} settings={settings} onChange={setSettings} referenceJson={referenceJson} onReferenceChange={setReferenceJson} editStrategy />
     <label className="flex items-center gap-2 text-sm"><Checkbox checked={active} onChange={(e) => setActive(e.target.checked)} />Workflow enabled</label>

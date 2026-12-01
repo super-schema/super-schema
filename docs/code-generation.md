@@ -5,8 +5,8 @@ published contract. Consumers then get schema and code together, reviewed togeth
 
 ## How it works
 
-1. A tenant admin enables generators in **Admin › Workflows › Code generation** (`/admin/workflows/codegen`). All are off
-   until enabled. Each row also shows whether this server has the generator installed.
+1. A platform administrator enables generators in **Admin › Emitters › Code generation** (`/admin/emitters/codegen`). The setting is
+   platform-wide: one for every tenant. All are off until enabled. Each row also shows whether this server has the generator installed.
 2. A product workflow that supports **AsyncAPI (Events)** over Git can save default generators and their options.
 3. On an event's **Deployments** tab, the first environment's **Generated code** has a language selection box on its right (Java
    first, then every catalogued language). A language with nothing usable is disabled and marked "not enabled" (a tenant admin
@@ -35,14 +35,14 @@ deleting files the new snapshot no longer has (the review lists them).
 
 | Setting | Lives at | Notes |
 |---------|----------|-------|
-| Which generators exist | Tenant (**Admin › Workflows › Code generation**) | Off until enabled; only verified generators are offered. |
-| Style defaults (e.g. POJO `toString()`, date-time type, Modelina collection type) | Tenant | Open **Configure** on an enabled generator. **Enforce** fixes a value for every workflow and deployment. |
-| Package naming pattern (one for every language) | Tenant | `{tenant}`, `{domain}`, `{product}`, `{schema}`; default `com.{tenant}.{domain}.{product}.{schema}`. Each language applies its casing: C#/PHP PascalCase, Go keeps the last segment. |
+| Which generators exist | Platform (**Admin › Emitters › Code generation**) | Off until enabled; only verified generators are offered. One setting for every tenant. |
+| Style defaults (e.g. POJO `toString()`, date-time type, Modelina collection type) | Platform | Open **Configure** on an enabled generator. **Enforce** fixes a value for every workflow and deployment. |
+| Package naming pattern (one for every language) | Platform | `{tenant}`, `{domain}`, `{product}`, `{schema}`; default `com.{tenant}.{domain}.{product}.{schema}`. Each language applies its casing: C#/PHP PascalCase, Go keeps the last segment. |
 | Package override for one schema | That entity or event | From an event's **Deployments** tab, **Packages** table (needs deploy rights on the schema's product). |
-| Role, framework style, anything not enforced | Product workflow | The workflow's **Generated code** picker; only changed options are stored, so tenant defaults keep applying. |
+| Role, framework style, anything not enforced | Product workflow | The workflow's **Generated code** picker; only changed options are stored, so platform defaults keep applying. |
 | Small tweaks | Delivery | The same picker on the Deployments tab, for this PR only. |
 
-Each option in the picker shows where its value comes from: *Default*, *Tenant default*, *Enforced by tenant* (locked),
+Each option in the picker shows where its value comes from: *Default*, *Platform default*, *Enforced by platform* (locked),
 *Derived* (packages) or *Custom* (with **Reset**). The resolved values, including derived packages, are recorded in
 `codegen.manifest.json`, so a changed default never alters an existing PR.
 
@@ -95,7 +95,7 @@ generator with `CODEGEN_ALLOW_UNVERIFIED=true`; better, add the ids that passed 
 ## Installing the toolkit (operators)
 
 The Docker image ships the code generator (ZenWave) preinstalled. In a source checkout without `CODEGEN_TOOLKIT`, the app uses `./data/codegen`
-and **Admin › Workflows › Code generation** shows **Install** on the code generator row: it runs the script below with `--skip-node`
+and **Admin › Emitters › Code generation** shows **Install** on the code generator row: it runs the script below with `--skip-node`
 (needs Maven on the server's `PATH`; running needs a JRE 17+). Install from the app is allowed outside production, or with
 `CODEGEN_ALLOW_INSTALL=true`. A selected generator that is not installed is skipped by **Validate and preview**; with none
 left, the PR carries the schema files only.

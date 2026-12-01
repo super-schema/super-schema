@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { setActiveTenantAction } from "@/app/(dashboard)/schemas/tenant-actions";
+import { TENANTS_CHANGED_EVENT } from "@/lib/tenant-events";
 
 interface TenantOption {
   id: string;
@@ -46,8 +47,12 @@ export function TenantSwitcher() {
       }
     }
     void load();
+    // A tenant switched from the Tenant admin tabs, created or renamed: show the new list and label.
+    const reload = () => void load();
+    window.addEventListener(TENANTS_CHANGED_EVENT, reload);
     return () => {
       cancelled = true;
+      window.removeEventListener(TENANTS_CHANGED_EVENT, reload);
     };
   }, []);
 

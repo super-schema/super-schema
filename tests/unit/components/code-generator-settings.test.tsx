@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
-vi.mock("@/app/(dashboard)/deployments/settings-actions", () => ({ getCodeGeneratorSettingsAction: h.get, saveCodeGeneratorSettingsAction: h.save }));
+vi.mock("@/app/(dashboard)/admin/emitters/codegen/actions", () => ({ getCodeGeneratorSettingsAction: h.get, saveCodeGeneratorSettingsAction: h.save }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 import { CodeGeneratorSettings } from "@/components/custom/deployments/CodeGeneratorSettings";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";

@@ -3,7 +3,8 @@ import { ctxCan } from "@/lib/access/context";
 import { withAudit } from "@/lib/audit";
 import { DeliveryError } from "@/lib/deployments/errors";
 import { PACKAGE_LANGUAGES, packageFor, packageNameProblem, type PackageContext, type PackageLanguage } from "@/lib/codegen/packages";
-import { parseTenantCodegen, type CodeGeneratorSettings, type DerivedPackages } from "@/lib/codegen/settings";
+import { type CodeGeneratorSettings, type DerivedPackages } from "@/lib/codegen/settings";
+import { loadCodegenSettings } from "./codegen-settings.service";
 import type { ServiceContext } from "@/types/service-context";
 import { eventSchemaSlug } from "./events/event-deployment-artifact";
 
@@ -63,7 +64,7 @@ const packagesOf = (owner: Owner, settings: CodeGeneratorSettings) => Object.fro
 export async function getEventCodegenPackages(eventId: string, productId: string, sequence: number, ctx: ServiceContext): Promise<EventCodegenPackages> {
   const event = await ownedEvent(eventId, productId, ctx, "deploy.read");
   const { owners, payloadEntityByMessage } = await ownersOf(event, sequence);
-  const settings = parseTenantCodegen(event.tenant.deploymentCodeGenerators);
+  const settings = await loadCodegenSettings();
   return {
     owners: owners.map((o) => {
       const packages = packagesOf(o, settings);

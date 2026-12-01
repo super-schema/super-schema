@@ -1,7 +1,6 @@
-import { getCodegenCatalog } from "@/lib/codegen/catalog";
-import { applyDerivedPackages, parseTenantCodegen, resolveCodegenSelection, validateCodegenOptions, validateTenantCodegen, type CodeGeneratorSettings, type CodegenSelection } from "@/lib/codegen/settings";
+import { applyDerivedPackages, resolveCodegenSelection, validateCodegenOptions, type CodeGeneratorSettings, type CodegenSelection } from "@/lib/codegen/settings";
+import { loadCodegenSettings } from "./codegen-settings.service";
 import { getGeneratorRunner } from "@/lib/codegen/runner";
-import { installZenwave } from "@/lib/codegen/install";
 import { prepareCodegenDocument } from "@/lib/codegen/document";
 import { eventCodegenPlanInputs } from "./codegen-packages.service";
 import { assertCodegenStillEnabled } from "@/lib/codegen/plan";
@@ -153,7 +152,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     gitDestinations, pipelines, legacyGit, legacyMarkers, connections: connections.map(connectionView), workflows: workflows.map((w) => ({ id: w.id, name: w.name, format: w.format, supportedTargets: [...workflowTargets(w)], environment: w.environment, connectionId: w.connectionId, settings: WorkflowSettingsSchema.parse(w.settings), revision: w.revision, active: w.active, isDefault: w.isDefault, scope: w.productId ? "product" as const : "schema" as const })), runs: runs.map(runView),
     formats: isEvent ? [{ key: "asyncapi", versions: eventVersions.map((v) => v.sequence), versionLabels: Object.fromEntries(eventVersions.map((v) => [String(v.sequence), formatVersionLabel(v, v.stage)])), payloadLabels: payloadLabels?.labels, payloadKinds: payloadLabels?.kinds }] : Object.entries(versions).map(([key, entries]) => ({ key, sourceVersions: Object.fromEntries(entries.map((v) => [String(v.version), v.entityVersion])), versions: entries.filter((v) => v.status === "published" || v.status === "deployed").map((v) => v.version).sort((a, b) => b - a) })).filter((f) => f.key),
     ...(entityVersionLabels ? { entityVersionLabels } : {}),
-    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators), unpublishedChanges: "hasUnpublishedChanges" in entity && entity.hasUnpublishedChanges === true } : {}),
+    ...(isEvent ? { codeGenerators: await enabledCodeGenerators(await loadCodegenSettings()), canConfigureCodegen: ctxCan(ctx, "emitter.manage"), unpublishedChanges: "hasUnpublishedChanges" in entity && entity.hasUnpublishedChanges === true } : {}),
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }
 
@@ -264,37 +263,11 @@ export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown
   } });
 }
 
-/** Tenant-enabled generators with this server's availability, for the delivery and workflow pickers. */
-async function enabledCodeGenerators(raw: unknown): Promise<CodegenGeneratorView[]> {
-  const settings = parseTenantCodegen(raw);
+/** Enabled generators (platform settings) with this server's availability, for the delivery and workflow pickers. */
+async function enabledCodeGenerators(settings: CodeGeneratorSettings): Promise<CodegenGeneratorView[]> {
   const ids = Object.keys(settings.enabled).filter((id) => settings.enabled[id]);
   if (!ids.length) return [];
   return generatorViews(settings, await getGeneratorRunner().availability(ids)).filter((g) => g.enabled);
-}
-
-export async function getCodeGeneratorSettings(tenantId: string, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings; generators: CodegenGeneratorView[] }> {
-  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentCodeGenerators: true } });
-  if (!tenant) return asError("Tenant not found");
-  const settings = parseTenantCodegen(tenant.deploymentCodeGenerators);
-  const availability = await getGeneratorRunner().availability(getCodegenCatalog().map((e) => e.id));
-  return { settings, generators: generatorViews(settings, availability) };
-}
-
-/** Install the ZenWave generators on this server (source checkouts; the Docker image ships them). Returns refreshed rows. */
-export async function installCodeGenerators(tenantId: string, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings; generators: CodegenGeneratorView[] }> {
-  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
-  await withAudit({ action: "UPDATE", entityType: "CodegenToolkit", entityId: "zenwave", tenantId, userId: ctx.userId, fn: () => installZenwave() });
-  return getCodeGeneratorSettings(tenantId, ctx);
-}
-
-export async function saveCodeGeneratorSettings(tenantId: string, raw: unknown, ctx: ServiceContext): Promise<{ settings: CodeGeneratorSettings }> {
-  if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
-  const settings = validateTenantCodegen(raw);
-  return withAudit({ action: "UPDATE", entityType: "Tenant", entityId: tenantId, tenantId, userId: ctx.userId, fn: async () => {
-    await prisma.tenant.update({ where: { id: tenantId }, data: { deploymentCodeGenerators: json(settings) } });
-    return { settings };
-  } });
 }
 
 function workflowApplies(workflow: { entityId: string | null; productId: string | null }, entity: { id: string; productId: string | null; subjectKind?: "entity" | "event" }) {
@@ -306,14 +279,15 @@ function workflowApplies(workflow: { entityId: string | null; productId: string 
 export async function getTenantWorkflowConfiguration(tenantId: string, ctx: ServiceContext) {
   if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
   const [tenant, connections, workflows] = await Promise.all([
-    prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentEnvironments: true, deploymentEnvironmentDetails: true, deploymentTargetMethods: true, deploymentCodeGenerators: true } }),
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentEnvironments: true, deploymentEnvironmentDetails: true, deploymentTargetMethods: true } }),
     prisma.deploymentConnection.findMany({ where: { tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
     prisma.deploymentWorkflow.findMany({ where: { tenantId, productId: null, entityId: null }, orderBy: { name: "asc" } }),
   ]);
   if (!tenant) return asError("Tenant not found");
   return { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
     workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: "tenant" as const })),
-    codeGenerators: await enabledCodeGenerators(tenant.deploymentCodeGenerators),
+    codeGenerators: await enabledCodeGenerators(await loadCodegenSettings()),
+    canConfigureCodegen: ctxCan(ctx, "emitter.manage"),
     canManage: ctxCan(ctx, "deploy.run", { tenantId }) };
 }
 
@@ -396,7 +370,8 @@ export async function getProductDeploymentConfiguration(productId: string, ctx: 
   ]);
   return { targetMethods: TargetMethodMappingsSchema.parse(product.domain.tenant.deploymentTargetMethods), environments: product.domain.tenant.deploymentEnvironments, environmentDetails: environmentDetails(product.domain.tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
     workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: w.entityId ? "schema" as const : "product" as const })),
-    codeGenerators: await enabledCodeGenerators(product.domain.tenant.deploymentCodeGenerators),
+    codeGenerators: await enabledCodeGenerators(await loadCodegenSettings()),
+    canConfigureCodegen: ctxCan(ctx, "emitter.manage"),
     canManage: ctxCan(ctx, "deploy.run", { tenantId, domainId: product.domainId, productId }) };
 }
 
@@ -471,13 +446,13 @@ function isUniqueViolation(e: unknown): boolean {
 }
 
 /**
- * An event's code generation for one preview: tenant-resolved options with packages derived from the hierarchy (the event's
+ * An event's code generation for one preview: options resolved against the platform settings with packages derived from the hierarchy (the event's
  * and the payload owner's), and for ZenWave a prepared document that puts every shared entity in its owner's package.
  */
-async function eventCodegen(event: { id: string; productId: string | null; tenant: { deploymentCodeGenerators: unknown } }, sequence: number, selection: CodegenSelection, bundle: ArtifactBundle) {
-  const tenant = parseTenantCodegen(event.tenant.deploymentCodeGenerators);
-  const resolved = resolveCodegenSelection(selection, tenant);
-  const inputs = await eventCodegenPlanInputs(event, sequence, tenant);
+async function eventCodegen(event: { id: string; productId: string | null }, sequence: number, selection: CodegenSelection, bundle: ArtifactBundle) {
+  const settings = await loadCodegenSettings();
+  const resolved = resolveCodegenSelection(selection, settings);
+  const inputs = await eventCodegenPlanInputs(event, sequence, settings);
   const published = bundle.files.find((f) => f.path === "asyncapi.yaml")?.content ?? "";
   const zenwave = resolved.some((r) => r.entry.engine === "zenwave") ? prepareCodegenDocument(published, { payloadNames: inputs.payloadNames, javaPackages: inputs.javaPackages }).yaml : undefined;
   return {
@@ -578,19 +553,19 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     // Another base branch than the environment's is the deployer's own: a dead-end PR (created from the environment's branch if missing).
     if (input.baseBranch && input.baseBranch !== target.branch) customBase = { branch: input.baseBranch, from: target.branch };
   } else if (input.baseBranch) return asError("A base branch applies only to Git deployments");
-  // Code generation applies to an event's Git PR only; the tenant must still enable every selected generator. A delivery that does
-  // not choose (Publish, a saved workflow without a choice) generates with the tenant-enabled, installed Java generators, as the deploy
+  // Code generation applies to an event's Git PR only; the platform settings must still enable every selected generator. A delivery that
+  // does not choose (Publish, a saved workflow without a choice) generates with the enabled, installed Java generators, as the deploy
   // panel preselects them; a promotion that does not choose carries the previous environment's selection; an explicit empty choice
   // generates nothing.
   let codegenNote: string | undefined;
   const copiesCodegen = !!promotedCodegen && input.variables?.codegen === undefined;
   if (copiesCodegen) settings.codegen = promotedCodegen!;
   if (entity.subjectKind === "event" && methodOf(connection) === "git" && !copiesCodegen && input.variables?.codegen === undefined && !settings.codegen.length) {
-    const generators = await enabledCodeGenerators(entity.tenant.deploymentCodeGenerators);
+    const generators = await enabledCodeGenerators(await loadCodegenSettings());
     settings.codegen = defaultCodegenSelection(generators, (await eventVersionPayloads(entity.id, ctx)).kinds[String(input.version)]);
     if (!settings.codegen.length) codegenNote = generators.length
-      ? "No enabled code generator is installed; this PR carries no generated code (Admin › Code generators)"
-      : "No code generator is enabled for this tenant; this PR carries no generated code (Admin › Code generators)";
+      ? "No enabled code generator is installed; this PR carries no generated code (Admin › Emitters › Code generation)"
+      : "No code generator is enabled; this PR carries no generated code (Admin › Emitters › Code generation)";
   }
   const codegen = entity.subjectKind === "event" && methodOf(connection) === "git" && settings.codegen.length
     ? await eventCodegen(entity, input.version, settings.codegen, bundle)
@@ -662,7 +637,7 @@ export async function queueDeployment(subject: DeploymentSubject, raw: unknown, 
   if (run.method === "git" && run.connectionId !== run.workflow.connectionId) return asError("The Git repository is defined by the saved workflow");
   if (run.method === "git" && (run.snapshot as unknown as PreparedPlan).fileChanges?.every((f) => f.status === "unchanged")) return asError("The preview contains no file changes");
   validateTargetMethod(run.format, methodOf(run), entity.tenant.deploymentTargetMethods);
-  assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), entity.tenant.deploymentCodeGenerators);
+  assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), await loadCodegenSettings());
   const gitOps=await gitOpsWorkflowPolicy(run.workflowId,run.environment);
   validateEnvironment(gitOps?.environments ?? entity.tenant.deploymentEnvironments, run.environment);
   await assertGitOpsWorkflowRevision(run.workflowId,run.environment,(run.snapshot as unknown as PreparedPlan).gitOpsRevision);
@@ -709,7 +684,7 @@ export async function processDeploymentRun(id: string): Promise<void> {
   try {
     const user = await prisma.user.findUnique({ where: { id: run.createdBy }, select: { id: true, disabledAt: true, roles: { select: ROLE_ROW_SELECT } } });
     const principal = user && !user.disabledAt ? { assignments: assignmentsFromRows(user.roles) } : null;
-    const scopeSelect = { id: true, tenantId: true, domainId: true, productId: true, tenant: { select: { deploymentEnvironments: true, deploymentTargetMethods: true, deploymentCodeGenerators: true } } } as const;
+    const scopeSelect = { id: true, tenantId: true, domainId: true, productId: true, tenant: { select: { deploymentEnvironments: true, deploymentTargetMethods: true } } } as const;
     const subjectRow = run.eventSpecId
       ? await prisma.eventSpec.findUnique({ where: { id: run.eventSpecId }, select: scopeSelect })
       : run.entityId ? await prisma.entity.findUnique({ where: { id: run.entityId }, select: scopeSelect }) : null;
@@ -717,7 +692,7 @@ export async function processDeploymentRun(id: string): Promise<void> {
     if (!principal || !entity || entity.tenantId !== run.tenantId || !can(principal.assignments, "deploy.run", entity)) asError("Deployment permission was revoked");
     if (!run.connection.active || !run.workflow.active || run.connection.tenantId !== run.tenantId || run.workflow.tenantId !== run.tenantId || (!workflowApplies(run.workflow, entity!) || !workflowTargets(run.workflow).includes(run.format)) || (run.method === "git" && run.connectionId !== run.workflow.connectionId)) asError("The workflow or connection is no longer available");
     validateTargetMethod(run.format, methodOf(run), entity!.tenant.deploymentTargetMethods);
-    assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), entity!.tenant.deploymentCodeGenerators);
+    assertCodegenStillEnabled(run.snapshot as unknown as PreparedPlan, methodOf(run), await loadCodegenSettings());
     const gitOps=await gitOpsWorkflowPolicy(run.workflowId,run.environment);
     validateEnvironment(gitOps?.environments ?? entity!.tenant.deploymentEnvironments, run.environment);
     await assertGitOpsWorkflowRevision(run.workflowId,run.environment,(run.snapshot as unknown as PreparedPlan).gitOpsRevision);

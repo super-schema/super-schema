@@ -26,6 +26,17 @@ describe("TenantDetailsSettings", () => {
     await waitFor(() => expect(h.refresh).toHaveBeenCalledOnce());
     expect(h.toast).toHaveBeenCalledWith("Tenant details saved");
   });
+  it("tells the rest of the page the tenant was renamed (the top-bar switcher and the tenant tabs show its name)", async () => {
+    const { TENANTS_CHANGED_EVENT } = await import("@/lib/tenant-events");
+    const heard = vi.fn();
+    window.addEventListener(TENANTS_CHANGED_EVENT, heard);
+    h.save.mockImplementation(async (input) => ({ success: true, data: input }));
+    render(<TenantDetailsSettings initial={initial} />);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme" } });
+    save();
+    await waitFor(() => expect(heard).toHaveBeenCalledOnce());
+    window.removeEventListener(TENANTS_CHANGED_EVENT, heard);
+  });
   it("asks before changing the slug and shows where Git files will go", async () => {
     h.save.mockResolvedValue({ success: true, data: { name: "Acme", description: "", slug: "acme", notice: "1 earlier Git deployment wrote files under \"default/\"." } });
     render(<TenantDetailsSettings initial={initial} />);

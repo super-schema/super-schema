@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { PackageLanguage } from "./packages";
 
 /**
- * Code generators deployers may add to an AsyncAPI Git PR. Code-owned and pinned: a tenant can only enable or disable
- * entries listed here, never add its own. Versions are pinned in `tools/codegen/package.json` (templates, Modelina) and
+ * Code generators deployers may add to an AsyncAPI Git PR. Code-owned and pinned: the platform settings can only enable or disable
+ * entries listed here, never add their own. Versions are pinned in `tools/codegen/package.json` (templates, Modelina) and
  * `scripts/install-codegen-toolkit.sh` (ZenWave); `version` mirrors them for display and the codegen manifest.
  */
 export type CodegenEngine = "asyncapi-template" | "zenwave" | "modelina";

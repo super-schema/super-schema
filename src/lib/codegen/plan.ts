@@ -3,7 +3,7 @@ import { DeliveryError } from "@/lib/deployments/errors";
 import type { ArtifactBundle, ArtifactFile, DeploymentMethod, PreparedPlan } from "@/lib/deployments/contracts";
 import { canonicalCodegenId, codegenEntry } from "./catalog";
 import type { CodegenEntry } from "./catalog";
-import { isCodegenEnabled, parseTenantCodegen } from "./settings";
+import { isCodegenEnabled, type CodeGeneratorSettings } from "./settings";
 import type { GeneratorRunner, GeneratorRunOutput } from "./runner";
 import { createSemaphore } from "./semaphore";
 import { generatedLanguageDir } from "@/lib/repository-layout/paths";
@@ -79,13 +79,12 @@ export async function generateCodeFiles(input: { bundle: ArtifactBundle; root: s
   return { files, validation };
 }
 
-/** Queue/execute guard: every generator a previewed event Git plan used must still be enabled for the tenant. */
-export function assertCodegenStillEnabled(plan: PreparedPlan, method: DeploymentMethod, tenantRaw: unknown): void {
+/** Queue/execute guard: every generator a previewed event Git plan used must still be enabled in the platform settings. */
+export function assertCodegenStillEnabled(plan: PreparedPlan, method: DeploymentMethod, settings: CodeGeneratorSettings): void {
   if (method !== "git" || plan.bundle.subjectKind !== "event" || !plan.settings.codegen?.length) return;
-  const settings = parseTenantCodegen(tenantRaw);
   for (const { generatorId: stored } of plan.settings.codegen) {
     // Plans previewed before generators were merged name the old ids.
     const generatorId = canonicalCodegenId(stored);
-    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${codegenEntry(generatorId)?.label ?? generatorId} was disabled in tenant settings; create a new preview`);
+    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${codegenEntry(generatorId)?.label ?? generatorId} was disabled in code generation settings; create a new preview`);
   }
 }

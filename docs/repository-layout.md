@@ -90,7 +90,7 @@ override is left; every other key — hand edits, other tools — is kept), and 
 An entity's `<schema>.yaml`, and one for each referenced entity's contract, is always written with `kind: Entity`: Event Schema
 Central reads a schema directory without one as a topic. A referenced entity's existing file is left as it is.
 
-Code generation is not a level setting: an event's Git PR selects the tenant-enabled, installed Java generators by default (the
+Code generation is not a level setting: an event's Git PR selects the enabled (platform settings), installed Java generators by default (the
 deployer can pick other languages or untick any for that PR; Publish, which does not ask, always uses the default; a promotion
 reuses the previous environment's selection), and the choice is recorded in the
 version's `.superschema/codegen.manifest.json`. When no generator is enabled or installed, the PR says so in its validation

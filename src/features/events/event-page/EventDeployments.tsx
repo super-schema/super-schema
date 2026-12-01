@@ -160,7 +160,7 @@ function WorkflowMenu({ workflows, workflow, data, onChange }: { workflows: Work
         </DropdownMenuGroup>
         {(data.productWorkflowsHref || data.canConfigure) && <><DropdownMenuSeparator />
           {data.productWorkflowsHref && <DropdownMenuItem render={<Link href={data.productWorkflowsHref} />}>Manage workflows</DropdownMenuItem>}
-          {data.canConfigure && <DropdownMenuItem render={<Link href="/admin/workflows/connections" />}>Deployment settings</DropdownMenuItem>}
+          {data.canConfigure && <DropdownMenuItem render={<Link href="/admin/tenant/workflows/connections" />}>Deployment settings</DropdownMenuItem>}
         </>}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -459,7 +459,7 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
       This PR goes into <span className="font-mono">{branchOverride}</span>, your own branch (created from <span className="font-mono">{destination?.branch}</span> if the repository lacks it), not {environment}&apos;s.
       It is a dead end: merging it does not put v{label} on {environment}{later.length ? <>, and it cannot be promoted to {later.join(" or ")}</> : null}.
     </p>}
-    {codegenActive && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} configureHref={data.canConfigure ? "/admin/workflows/codegen" : null} derivedPackages={derivedPackages} onChange={(codegen) => { invalidate(); setSettings((current) => ({ ...current, codegen })); }} />}
+    {codegenActive && <CodegenPicker generators={data.codeGenerators ?? []} value={settings.codegen} configureHref={data.canConfigureCodegen ? "/admin/emitters/codegen" : null} derivedPackages={derivedPackages} onChange={(codegen) => { invalidate(); setSettings((current) => ({ ...current, codegen })); }} />}
     {codegenActive && packages && offeredCodegen.length > 0 && <section aria-label="Packages" className="flex min-w-0 flex-col gap-2"><h3 className="text-sm font-medium">Packages</h3><CodegenPackagesPanel eventId={eventId} productId={productId} data={packages} languages={packageLanguages} onChanged={async () => { invalidate(); await loadPackages(); }} /></section>}
     {mode === "promote" && method === "git" && <p className="text-xs text-muted-foreground" data-testid="promotion-codegen">Generated code: as delivered to the environment before, regenerated for this version.</p>}
     {busy === "preview" && codegenActive && offeredCodegen.length > 0 && <ul role="status" aria-label="Code generation progress" className="flex flex-col gap-1 text-sm text-muted-foreground">{offeredCodegen.map((s) => <li key={s.generatorId} className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" aria-hidden="true" />Generating {data.codeGenerators?.find((g) => g.id === s.generatorId)?.label ?? s.generatorId}…</li>)}</ul>}

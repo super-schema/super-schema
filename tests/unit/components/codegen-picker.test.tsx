@@ -46,11 +46,11 @@ it("starts on Java, shows only the chosen language's generators, and lists every
   const python = screen.getByRole("menuitemradio", { name: /^Python:/ });
   expect(python).toHaveAttribute("aria-disabled", "true");
   expect(python).toHaveTextContent("not installed");
-  expect(python).toHaveAttribute("title", "The Python generator is enabled but not installed on this server. An administrator installs it in Admin › Workflows › Code generation.");
+  expect(python).toHaveAttribute("title", "The Python generator is enabled but not installed on this server. A platform administrator installs it in Admin › Emitters › Code generation.");
   const kotlin = screen.getByRole("menuitemradio", { name: /^Kotlin:/ });
   expect(kotlin).toHaveAttribute("aria-disabled", "true");
   expect(kotlin).toHaveTextContent("not enabled");
-  expect(kotlin.getAttribute("title")).toContain("No Kotlin generator is enabled for this tenant. A tenant administrator enables one in Admin › Workflows › Code generation");
+  expect(kotlin.getAttribute("title")).toContain("No Kotlin generator is enabled. A platform administrator enables one in Admin › Emitters › Code generation");
   fireEvent.click(screen.getByRole("menuitemradio", { name: "TypeScript" }));
   expect(await screen.findByRole("checkbox", { name: /TypeScript models/ })).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: /Code generator/ })).not.toBeInTheDocument();
@@ -70,7 +70,7 @@ it("shows effective values with where they come from", () => {
   expect(screen.getByTestId("provenance-code-role")).toHaveTextContent("Default");
   expect(screen.getByLabelText("Style")).toHaveValue("reactive");
   expect(screen.getByLabelText("Style")).toBeDisabled();
-  expect(screen.getByTestId("provenance-code-style")).toHaveTextContent("Enforced by tenant");
+  expect(screen.getByTestId("provenance-code-style")).toHaveTextContent("Enforced by platform");
   expect(screen.getByLabelText("API package")).toHaveValue("");
   expect(screen.getByLabelText("API package")).toHaveAttribute("placeholder", "com.acme.identity.accounts.accountchanged");
   expect(screen.getByTestId("provenance-code-apiPackage")).toHaveTextContent("Derived");
@@ -100,16 +100,16 @@ it("disables an unavailable generator and shows why", () => {
 it("flags a stale default and drops it on the next change", async () => {
   const onChange = vi.fn();
   render(<Harness onChange={onChange} initial={[{ generatorId: "asyncapi-html", options: {} }]} />);
-  expect(screen.getByText("asyncapi-html — disabled by tenant settings")).toBeInTheDocument();
+  expect(screen.getByText("asyncapi-html — disabled in code generation settings")).toBeInTheDocument();
   await pickLanguage(/^TypeScript$/);
   fireEvent.click(await screen.findByRole("checkbox", { name: /TypeScript models · Modelina/ }));
   expect(onChange).toHaveBeenLastCalledWith([{ generatorId: "modelina-typescript", options: {} }]);
 });
 
 it("explains when no generator is enabled and links to settings", () => {
-  render(<Harness generators={[]} configureHref="/admin/workflows/codegen" />);
-  expect(screen.getByText("No code generators are enabled for this tenant.")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Code generation settings" })).toHaveAttribute("href", "/admin/workflows/codegen");
+  render(<Harness generators={[]} configureHref="/admin/emitters/codegen" />);
+  expect(screen.getByText("No code generators are enabled.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Code generation settings" })).toHaveAttribute("href", "/admin/emitters/codegen");
 });
 
 it("opens on the language of an existing selection, and lets a deployer untick a selected generator that is not installed", () => {

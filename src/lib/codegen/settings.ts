@@ -6,8 +6,8 @@ import { validatePackagePattern, type PackageLanguage } from "./packages";
 type OptionValue = string | boolean;
 const optionValues = z.record(z.string(), z.union([z.string().max(250), z.boolean()]));
 /**
- * Tenant code generation settings: which generators are enabled, the tenant's default options per generator, the options it
- * enforces (locked: workflows and deliveries cannot change them) and the one package naming pattern every language uses
+ * Platform code generation settings (one for every tenant, Admin › Emitters › Code generation): which generators are enabled, the
+ * default options per generator, the options it enforces (locked: workflows and deliveries cannot change them) and the one package naming pattern every language uses
  * (unset = the default pattern).
  */
 export const CodeGeneratorSettingsSchema = z.object({
@@ -62,10 +62,10 @@ function canonicalSettings(root: Record<string, unknown>): Record<string, unknow
 }
 
 /**
- * Stored tenant settings, read leniently: ids no longer in the catalog, unknown options, invalid values and invalid patterns
+ * Stored platform settings, read leniently: ids no longer in the catalog, unknown options, invalid values and invalid patterns
  * are dropped (a removed generator is simply off; a bad default falls back to the catalog default).
  */
-export function parseTenantCodegen(raw: unknown): CodeGeneratorSettings {
+export function parseCodegenSettings(raw: unknown): CodeGeneratorSettings {
   const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
   const root = canonicalSettings(obj(raw));
   const data = {
@@ -84,8 +84,8 @@ export function parseTenantCodegen(raw: unknown): CodeGeneratorSettings {
   };
 }
 
-/** Strict validation for saving tenant settings: every id, option, value and pattern must be valid (errors name the problem). */
-export function validateTenantCodegen(raw: unknown): CodeGeneratorSettings {
+/** Strict validation for saving platform settings: every id, option, value and pattern must be valid (errors name the problem). */
+export function validateCodegenSettings(raw: unknown): CodeGeneratorSettings {
   const input = CodeGeneratorSettingsSchema.parse(raw ?? {});
   const entryOf = (id: string) => codegenEntry(id) ?? (() => { throw new DeliveryError(`Unknown code generator ${id}`); })();
   for (const [id, on] of Object.entries(input.enabled)) {
@@ -156,7 +156,7 @@ export function resolveCodegenSelection(selection: CodegenSelection, settings: C
   return selection.map(({ generatorId, options }) => {
     const { entry } = resolveOne(generatorId, options);
     if (!isCodegenOffered(entry)) throw new DeliveryError(`${entry.label} is not available: it has not passed the AsyncAPI 3 smoke test on this server`);
-    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${entry.label} is not enabled in tenant settings`);
+    if (!isCodegenEnabled(settings, generatorId)) throw new DeliveryError(`${entry.label} is not enabled in code generation settings (Admin › Emitters › Code generation)`);
     const defaults = tenantDefaultsFor(entry, settings);
     const chosen = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== ""));
     const enforced = Object.fromEntries((settings.locked[entry.id] ?? []).map((key) => [key, defaults[key]]));

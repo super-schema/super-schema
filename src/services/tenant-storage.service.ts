@@ -170,7 +170,6 @@ export async function getTenantStorageSettings(
       : link
         ? { login: link.login, connected: link.appRevision === app?.revision }
         : null,
-    canCreateTenant: ctxCan(ctx, "platform.admin"),
     canManageApp: ctxCan(ctx, "git.manage"),
     canReturnToDatabase,
     binding: root
@@ -391,6 +390,25 @@ export async function setTenantContentStorage(
     });
   });
   return { mode };
+}
+
+/** What the New tenant dialog offers: the database it would use, whether a Git-backed tenant can be created, and the Git defaults. */
+export type NewTenantOptions = {
+  database: string;
+  appConfigured: boolean;
+  defaults: { branch: string; basePath: string; stages: TenantGitProfile["stages"] };
+};
+
+/** The New tenant dialog's options, for a platform administrator (the only one who may create a tenant, `onboardTenant`). */
+export async function newTenantOptions(ctx: ServiceContext): Promise<NewTenantOptions> {
+  if (!ctxCan(ctx, "platform.admin"))
+    throw new GitOpsError("Platform administrator access is required to create a tenant", "FORBIDDEN");
+  const app = await prisma.gitProviderApp.findUnique({ where: { id: "github" }, select: { id: true } });
+  return {
+    database: getDbProvider() === "postgresql" ? "PostgreSQL" : "Embedded PostgreSQL",
+    appConfigured: !!app,
+    defaults: { branch: "gitops/development", basePath: "schemas", stages: DEFAULT_GITOPS_STAGES.map((s) => ({ ...s })) },
+  };
 }
 
 export async function onboardTenant(

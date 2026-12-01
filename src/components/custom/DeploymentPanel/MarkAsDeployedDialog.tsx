@@ -66,7 +66,7 @@ export function MarkAsDeployedDialog({
               {environments.map((env) => <option key={env} value={env}>{env}</option>)}
             </NativeSelect>
             <FieldDescription>
-              <Link href="/admin/workflows/environments" className="text-primary underline-offset-4 hover:underline">Manage environments in settings</Link>
+              <Link href="/admin/tenant/workflows/environments" className="text-primary underline-offset-4 hover:underline">Manage environments in settings</Link>
             </FieldDescription>
           </Field>
         </FieldGroup>

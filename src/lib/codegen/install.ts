@@ -5,7 +5,7 @@ import { DeliveryError } from "@/lib/deployments/errors";
 import { runBounded } from "@/lib/process/run-bounded";
 
 /**
- * Installing the ZenWave generators from the app (Admin › Workflows › Code generation › Install). The Docker image ships them
+ * Installing the ZenWave generators from the app (Admin › Emitters › Code generation › Install). The Docker image ships them
  * preinstalled (CODEGEN_TOOLKIT=/opt/codegen); a source checkout installs them on demand into ./data/codegen with the same
  * pinned script (scripts/install-codegen-toolkit.sh --skip-node: the Node generators are not offered until verified).
  * Needs Maven at install time and a JRE 17+ to run.

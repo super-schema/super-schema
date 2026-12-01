@@ -26,7 +26,6 @@ export function storageFixture(
       baseUrl: "https://github.com",
     },
     github: { login: "schema-author", connected: true },
-    canCreateTenant: true,
     canManageApp: true,
     canReturnToDatabase: mode === "database",
     binding: {

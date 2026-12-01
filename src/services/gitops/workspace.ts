@@ -30,7 +30,9 @@ export async function getGitOpsWorkspace(
       productId: p.id,
     }),
   );
-  const selected = productId ? await productFor(productId, ctx) : products[0];
+  // A product of another tenant (a tenant switch keeps the page's query) opens the tenant's own first product instead of failing.
+  const foreign = !!productId && (await prisma.product.count({ where: { id: productId, domain: { tenantId } } })) === 0;
+  const selected = productId && !foreign ? await productFor(productId, ctx) : products[0];
   const settings = selected
     ? await prisma.productGitSettings.findUnique({
         where: { productId: selected.id },

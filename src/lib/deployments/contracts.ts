@@ -207,8 +207,10 @@ export interface DeploymentConfiguration {
   connections: ConnectionView[];
 }
 export interface ProductDeploymentConfiguration extends DeploymentConfiguration {
-  /** Tenant-enabled code generators, for AsyncAPI Git workflow defaults. */
+  /** Enabled code generators (platform settings), for AsyncAPI Git workflow defaults. */
   codeGenerators?: CodegenGeneratorView[];
+  /** The viewer may edit the platform code generation settings (`emitter.manage`). */
+  canConfigureCodegen?: boolean;
   workflows: WorkflowView[];
   canManage: boolean;
 }
@@ -230,8 +232,10 @@ export interface DeploymentWorkspace {
   environmentDetails?: EnvironmentDetails;
   targetMethods: TargetMethodMappings;
   productWorkflowsHref: string | null;
-  /** Events only: tenant-enabled code generators the deployer may add to a Git PR. */
+  /** Events only: enabled code generators (platform settings) the deployer may add to a Git PR. */
   codeGenerators?: CodegenGeneratorView[];
+  /** Events only: the viewer may edit the platform code generation settings (`emitter.manage`). */
+  canConfigureCodegen?: boolean;
   /** Events only: the draft has changes no published version carries (deployment delivers published versions only). */
   unpublishedChanges?: boolean;
   /** Server-resolved Git destination per workflow and environment (GitOps stages or connection mapping). */

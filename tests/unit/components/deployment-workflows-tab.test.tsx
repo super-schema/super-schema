@@ -94,7 +94,7 @@ it("links new workflow to the product and keeps credentials and definition editi
   render(<DeploymentWorkflowsTab entityId="account" entityName="Account" />);
   await selectWorkflow();
   expect(screen.getByRole("link", { name: "New workflow" })).toHaveAttribute("href", "/schemas/identity/accounts?tab=workflows");
-  expect(screen.getByRole("link", { name: "Deployment settings" })).toHaveAttribute("href", "/admin/workflows/connections");
+  expect(screen.getByRole("link", { name: "Deployment settings" })).toHaveAttribute("href", "/admin/tenant/workflows/connections");
   expect(screen.queryByRole("heading", { name: "Deployments" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Workflow name")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Token")).not.toBeInTheDocument();

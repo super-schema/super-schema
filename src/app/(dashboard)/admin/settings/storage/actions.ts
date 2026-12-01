@@ -30,7 +30,7 @@ async function call<T>(
     const data = await run(id, ctx);
     revalidatePath("/admin/settings/storage");
     revalidatePath("/admin/tenant/storage");
-    revalidatePath("/admin/workflows/gitops");
+    revalidatePath("/admin/tenant/workflows/gitops");
     revalidatePath("/", "layout");
     return { data };
   } catch (e) {

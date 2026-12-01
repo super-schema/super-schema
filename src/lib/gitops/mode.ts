@@ -70,7 +70,6 @@ export function assertContentWrite(
         "storageRevision",
         "deploymentEnvironmentDetails",
         "deploymentTargetMethods",
-        "deploymentCodeGenerators",
         // The tenant default schema policy is a governance setting the application database keeps in both storage modes (its DB guard
         // allows it too: migration 20261121100000_compatibility_policy).
         "schemaPolicy",

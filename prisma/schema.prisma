@@ -134,8 +134,6 @@ model Tenant {
   /// Environment name → { description?, branch? }. Order lives in deploymentEnvironments.
   deploymentEnvironmentDetails Json @default("{}")
   deploymentTargetMethods Json @default("{}")
-  /// { enabled: { [generatorId]: boolean } } — code generators deployers may add to AsyncAPI Git PRs. Absent = disabled.
-  deploymentCodeGenerators Json @default("{}")
   /// Opt-in event builder editors: servers and channels are disabled unless explicitly enabled.
   eventAuthoring Json @default("{}")
   /// Tenant default schema policy: { compatibility?: CompatibilityMode; requireMajorApproval?: boolean } (src/types/schemas/schema-policy.ts).
@@ -1070,6 +1068,17 @@ model AiConfig {
   updatedAt DateTime @updatedAt
 
   @@map("ai_config")
+}
+
+/// Platform-wide code generation (one row, id "global"): which generators deployers may add to AsyncAPI Git PRs, their default and
+/// enforced options and the package naming pattern (src/lib/codegen/settings.ts). Edited in Admin › Emitters › Code generation.
+model CodegenConfig {
+  id        String   @id
+  settings  Json     @default("{}")
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("codegen_config")
 }
 
 // ============================================================

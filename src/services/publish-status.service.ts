@@ -24,9 +24,9 @@ const prOf = (receipt: unknown) => {
 
 async function setupHrefFor(subject: PublishSubject): Promise<string> {
   const productId = subject.kind === "event" ? subject.productId : (await prisma.entity.findUnique({ where: { id: subject.id }, select: { productId: true } }))?.productId;
-  if (!productId) return "/admin/workflows/default";
+  if (!productId) return "/admin/tenant/workflows/default";
   const product = await prisma.product.findUnique({ where: { id: productId }, select: { slug: true, domain: { select: { slug: true } } } });
-  return product ? assetHref({ kind: "product", domainSlug: product.domain.slug, productSlug: product.slug }, { query: { tab: "workflows" } }) : "/admin/workflows/default";
+  return product ? assetHref({ kind: "product", domainSlug: product.domain.slug, productSlug: product.slug }, { query: { tab: "workflows" } }) : "/admin/tenant/workflows/default";
 }
 
 export async function getPublishStatus(subject: PublishSubject): Promise<PublishStatus> {

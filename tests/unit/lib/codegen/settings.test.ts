@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyDerivedPackages, CodegenSelectionSchema, isCodegenEnabled, optionProvenance, parseTenantCodegen, resolveCodegenSelection } from "@/lib/codegen/settings";
+import { applyDerivedPackages, CodegenSelectionSchema, isCodegenEnabled, optionProvenance, parseCodegenSettings, resolveCodegenSelection } from "@/lib/codegen/settings";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { WorkflowSettingsSchema, WorkflowVariablesSchema } from "@/lib/deployments/contracts";
 
@@ -7,15 +7,15 @@ describe("tenant code generator settings", () => {
   beforeEach(() => { vi.stubEnv("CODEGEN_ALLOW_UNVERIFIED", "true"); });
   afterEach(() => { vi.unstubAllEnvs(); });
   it("drops unknown ids and treats absent ids as disabled", () => {
-    const settings = parseTenantCodegen({ enabled: { "asyncapi-nodejs": true, gone: true } });
+    const settings = parseCodegenSettings({ enabled: { "asyncapi-nodejs": true, gone: true } });
     expect(settings.enabled).toEqual({ "asyncapi-nodejs": true });
     expect(isCodegenEnabled(settings, "asyncapi-nodejs")).toBe(true);
     expect(isCodegenEnabled(settings, "asyncapi-html")).toBe(false);
-    expect(parseTenantCodegen(null)).toEqual({ enabled: {}, defaults: {}, locked: {}, });
+    expect(parseCodegenSettings(null)).toEqual({ enabled: {}, defaults: {}, locked: {}, });
   });
 
   it("resolves enabled selections with defaults applied", () => {
-    const settings = parseTenantCodegen({ enabled: { "code": true } });
+    const settings = parseCodegenSettings({ enabled: { "code": true } });
     const [resolved] = resolveCodegenSelection([{ generatorId: "code", options: { role: "client" } }], settings);
     expect(resolved.entry.id).toBe("code");
     expect(resolved.options.role).toBe("client");
@@ -23,8 +23,8 @@ describe("tenant code generator settings", () => {
   });
 
   it("refuses disabled, unknown and invalid selections", () => {
-    const settings = parseTenantCodegen({ enabled: { "code": true } });
-    expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-nodejs", options: {} }], settings)).toThrow(/not enabled in tenant settings/);
+    const settings = parseCodegenSettings({ enabled: { "code": true } });
+    expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-nodejs", options: {} }], settings)).toThrow(/not enabled in code generation settings/);
     expect(() => resolveCodegenSelection([{ generatorId: "gone", options: {} }], settings)).toThrow(/Unknown code generator gone/);
     expect(() => resolveCodegenSelection([{ generatorId: "code", options: { apiPackage: "-x" } }], settings)).toThrow(/Code generator/);
   });
@@ -42,7 +42,7 @@ describe("tenant code generator settings", () => {
 describe("unverified generators", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
   it("count as disabled and are refused in a preview unless the operator opts in", () => {
-    const settings = parseTenantCodegen({ enabled: { "asyncapi-nodejs": true } });
+    const settings = parseCodegenSettings({ enabled: { "asyncapi-nodejs": true } });
     expect(isCodegenEnabled(settings, "asyncapi-nodejs")).toBe(false);
     expect(() => resolveCodegenSelection([{ generatorId: "asyncapi-nodejs", options: {} }], settings)).toThrow("Node.js is not available: it has not passed the AsyncAPI 3 smoke test on this server");
   });
@@ -50,7 +50,7 @@ describe("unverified generators", () => {
 
 describe("merged code generator", () => {
   it("reads settings stored under the two former ZenWave ids as the one code generator", () => {
-    const tenant = parseTenantCodegen({
+    const tenant = parseCodegenSettings({
       enabled: { "zenwave-spring-cloud-streams": false, "zenwave-jsonschema-pojo": true },
       defaults: { "zenwave-spring-cloud-streams": { role: "client" }, "zenwave-jsonschema-pojo": { "jsonschema2pojo.includeToString": false } },
       locked: { "zenwave-spring-cloud-streams": ["role"], "zenwave-jsonschema-pojo": ["jsonschema2pojo.includeToString"] },
@@ -72,7 +72,7 @@ describe("merged code generator", () => {
 
 describe("layered generator options", () => {
   const pojo = "code";
-  const tenant = parseTenantCodegen({
+  const tenant = parseCodegenSettings({
     enabled: { [pojo]: true },
     defaults: { [pojo]: { "jsonschema2pojo.useLongIntegers": true, "jsonschema2pojo.includeToString": false }, gone: { a: 1 } },
     locked: { [pojo]: ["jsonschema2pojo.includeToString"], gone: ["a"] },
@@ -83,8 +83,8 @@ describe("layered generator options", () => {
     expect(tenant.defaults).toEqual({ [pojo]: { "jsonschema2pojo.useLongIntegers": true, "jsonschema2pojo.includeToString": false } });
     expect(tenant.locked).toEqual({ [pojo]: ["jsonschema2pojo.includeToString"] });
     expect(tenant.packagePattern).toBe("org.{product}.{schema}");
-    expect(parseTenantCodegen({ packagePattern: "org.{team}" }).packagePattern).toBeUndefined();
-    expect(parseTenantCodegen({ packagePatterns: { go: "{schema}", java: "org.legacy.{schema}" } }).packagePattern).toBe("org.legacy.{schema}");
+    expect(parseCodegenSettings({ packagePattern: "org.{team}" }).packagePattern).toBeUndefined();
+    expect(parseCodegenSettings({ packagePatterns: { go: "{schema}", java: "org.legacy.{schema}" } }).packagePattern).toBe("org.legacy.{schema}");
   });
 
   it("merges catalog defaults, tenant defaults and the selection, with enforced options winning", () => {

@@ -650,7 +650,7 @@ export async function beginGitHubLink(
       returnTo:
         destination === "settings"
           ? "/admin/tenant/storage"
-          : "/admin/workflows/gitops",
+          : "/admin/tenant/workflows/gitops",
       verifier: sealSecret(verifier, "GitOpsOAuthState.verifier"),
       expiresAt: new Date(Date.now() + 10 * 60000),
     },
@@ -722,5 +722,5 @@ export async function finishGitHubLink(
   });
   return ["/admin/settings/storage", "/admin/tenant/storage"].includes(saved.returnTo ?? "")
     ? "/admin/tenant/storage"
-    : "/admin/workflows/gitops?connected=github";
+    : "/admin/tenant/workflows/gitops?connected=github";
 }

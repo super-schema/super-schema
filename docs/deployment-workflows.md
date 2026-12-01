@@ -9,7 +9,7 @@ consumers can use it: when it is on the **first environment** of the default wor
 pin rule follow in Plan 2.
 
 - **Default workflow.** The product's default workflow (**Product → Workflows**, "Default workflow"), else the tenant's (**Admin →
-  Workflows → Default workflow**, `/admin/workflows/default`). Its environment is the first environment. Without one the event's
+  Tenant → Workflows → Default workflow**, `/admin/tenant/workflows/default`). Its environment is the first environment. Without one the event's
   Publish button reads **Set up deployment** and links there. The tenant default is the usual setup; a product default is an
   optional override. A product default that cannot deliver events (no AsyncAPI target) is skipped for events, and the Publish menu
   says the tenant default is used instead; nothing is refused.
@@ -19,7 +19,7 @@ pin rule follow in Plan 2.
 - **Publish.** The event header's **Publish {version}** versions the saved draft (a snapshot, as before) and queues delivery to the
   default workflow in one action. The dialog says where it goes and offers the PR title under "Delivery settings". A refused delivery
   keeps the version; the next Publish delivers it again without a new one. A second Publish while a delivery is queued, running or
-  waiting for its PR is refused (`PUBLISH_PENDING`). A Git delivery from Publish generates code with the tenant-enabled, installed Java
+  waiting for its PR is refused (`PUBLISH_PENDING`). A Git delivery from Publish generates code with the enabled (platform settings), installed Java
   generators (the default the deploy panel preselects); when none is, the PR's validation notes say so. Tenant, domain, product and
   `<event>.yaml` files are written only when they carry configuration ([repository layout](repository-layout.md#level-configuration-files)).
 - **When it counts.** A registry or API delivery counts when its run succeeds. A Git delivery counts when its PR **merges**: the worker

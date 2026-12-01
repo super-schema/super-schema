@@ -115,6 +115,17 @@ describe("event deployments: the first environment delivers", () => {
     await waitFor(() => expect(h.execute).toHaveBeenCalledWith("event", "product", { runId: "run", planHash: "hash" }));
   });
 
+  it("links code generation settings, in Emitters, only for a platform administrator", async () => {
+    h.load.mockResolvedValue({ success: true, data: { ...workspace(), codeGenerators: [], canConfigureCodegen: true } });
+    page({ initialVersion: "1.3.0" });
+    const form = within(await screen.findByTestId("deployment-deliver"));
+    expect(form.getByRole("link", { name: "Code generation settings" })).toHaveAttribute("href", "/admin/emitters/codegen");
+    cleanup();
+    h.load.mockResolvedValue({ success: true, data: { ...workspace(), codeGenerators: [], canConfigure: true, canConfigureCodegen: false } });
+    page({ initialVersion: "1.3.0" });
+    const tenantAdmin = within(await screen.findByTestId("deployment-deliver"));
+    expect(tenantAdmin.queryByRole("link", { name: "Code generation settings" })).not.toBeInTheDocument();
+  });
   it("lets the deployer edit the destination version for one PR and reset it", async () => {
     page({ initialVersion: "1.3.0" });
     const form = within(await screen.findByTestId("deployment-deliver"));
@@ -131,7 +142,7 @@ describe("event deployments: the first environment delivers", () => {
     h.load.mockResolvedValue({ success: true, data });
     page({ initialVersion: "1.3.0" });
     const form = within(await screen.findByTestId("deployment-deliver"));
-    expect(form.getByText("asyncapi-html — disabled by tenant settings")).toBeInTheDocument();
+    expect(form.getByText("asyncapi-html — disabled in code generation settings")).toBeInTheDocument();
     fireEvent.click(form.getByTestId("codegen-language"));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "TypeScript" }));
     fireEvent.click(await form.findByRole("checkbox", { name: /TypeScript models/ }));

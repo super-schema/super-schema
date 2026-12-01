@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
-import { getCodeGeneratorSettingsAction, installCodeGeneratorsAction, saveCodeGeneratorSettingsAction } from "@/app/(dashboard)/deployments/settings-actions";
+import { getCodeGeneratorSettingsAction, installCodeGeneratorsAction, saveCodeGeneratorSettingsAction } from "@/app/(dashboard)/admin/emitters/codegen/actions";
 import type { CodegenCategory } from "@/lib/codegen/catalog";
 import { DEFAULT_PACKAGE_PATTERN, PACKAGE_LANGUAGE_LABELS, renderPackagePattern, validatePackagePattern, type PackageLanguage } from "@/lib/codegen/packages";
 import type { CodeGeneratorSettings as Settings } from "@/lib/codegen/settings";
@@ -35,8 +35,8 @@ function normalized(s: Settings): Settings {
 }
 
 /**
- * Tenant-wide code generation: which generators deployers may add to AsyncAPI Git PRs, the tenant's default options (which it
- * can enforce, so workflows and deliveries cannot change them) and the one package naming pattern every language uses.
+ * Platform-wide code generation (one setting for every tenant): which generators deployers may add to AsyncAPI Git PRs, their default
+ * options (which it can enforce, so workflows and deliveries cannot change them) and the one package naming pattern every language uses.
  */
 export function CodeGeneratorSettings() {
   const [generators, setGenerators] = useState<CodegenGeneratorView[] | null>(null);
@@ -94,7 +94,7 @@ export function CodeGeneratorSettings() {
 
   return <section className="flex min-w-0 max-w-4xl flex-col gap-5 rounded-lg border border-border p-4" aria-labelledby="codegen-heading" data-testid="code-generator-settings">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1"><h2 id="codegen-heading" className="text-base font-semibold">Code generation</h2><p className="text-sm text-muted-foreground">Choose the generators deployers may add to AsyncAPI Git PRs, their default options and how generated packages are named. Generated code is reviewed with the contract and delivered in the same PR, under the version&apos;s <span className="font-mono">generated/</span> folder. Generators are off until enabled here.</p></div>
+      <div className="min-w-0 flex-1"><h2 id="codegen-heading" className="text-base font-semibold">Code generation</h2><p className="text-sm text-muted-foreground">Applies to every tenant. Choose the generators deployers may add to AsyncAPI Git PRs, their default options and how generated packages are named. Generated code is reviewed with the contract and delivered in the same PR, under the version&apos;s <span className="font-mono">generated/</span> folder. Generators are off until enabled here.</p></div>
       <Button disabled={busy || !generators || !dirty || invalid} onClick={save}>Save code generation</Button>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
