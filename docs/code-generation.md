@@ -77,7 +77,7 @@ Limits today:
 
 Removed 2026-12-01: the official AsyncAPI templates for Node.js (Hermes, WebSockets), Java Spring Boot, Java Spring Cloud Stream,
 Python Paho MQTT, Go Watermill and TypeScript NATS read AsyncAPI 2.x only and refuse every published contract (3.1.0), and the HTML
-template needs a newer generator than the pinned `@asyncapi/cli` bundles (its headless Chrome dependency also made the Node install
+template needs a newer generator than the pinned `@asyncapi/generator` 1.x (its headless Chrome dependency also made the Node install
 heavy). Python, TypeScript, Go and the other languages get payload models (Modelina); Java also gets messaging code. A messaging client
 for another language needs an AsyncAPI 3 generator, added and smoke-tested as in [Adding a generator](#adding-a-generator).
 
@@ -120,7 +120,7 @@ export CODEGEN_TOOLKIT=/opt/codegen                  # the app reads this; witho
 CODEGEN_TOOLKIT=/opt/codegen npx vitest run tests/integration/codegen   # smoke-test what is installed
 ```
 
-- Node generators: `tools/codegen/package.json` (AsyncAPI CLI, official templates, Modelina) plus `tools/codegen/modelina.mjs`.
+- Node generators: `tools/codegen/package.json` (AsyncAPI generator, official templates, Modelina) plus `tools/codegen/modelina.mjs`.
 - ZenWave: `tools/codegen/zenwave/pom.xml`, resolved into `<toolkit>/zenwave/lib`. Runtime needs a JRE 17+ on `PATH`.
   The install calls `maven-dependency-plugin` fully qualified, because a bare `dependency:` prefix can resolve to an unrelated
   legacy plugin through `settings.xml` plugin groups.

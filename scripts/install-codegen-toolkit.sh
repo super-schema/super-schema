@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install Super Schema's pinned code generators into <dest> (set CODEGEN_TOOLKIT=<dest> for the app).
-#   - Node generators (AsyncAPI CLI + official templates + Modelina) from tools/codegen/package.json + its committed lockfile, scripts disabled.
+#   - Node generators (AsyncAPI generator + official templates + Modelina) from tools/codegen/package.json + its committed lockfile, scripts disabled.
 #   - ZenWave SDK CLI + AsyncAPI plugins from tools/codegen/zenwave/pom.xml into <dest>/zenwave/lib (needs Maven at install
 #     time only, strict checksums; the runtime needs just a JRE 17+).
 # Generation never touches the network: everything is resolved here.

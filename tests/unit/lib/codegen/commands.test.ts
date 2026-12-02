@@ -6,11 +6,11 @@ import { commandFor, commandsFor, hasAsyncApiOperations, hasJsonSchemaPayloads }
 const p = { toolkit: "/opt/codegen", input: "/tmp/w/asyncapi.yaml", out: "/tmp/w/out" };
 
 describe("commandFor", () => {
-  it("runs official templates through the pinned AsyncAPI CLI with -p parameters", () => {
+  it("runs official templates through the pinned AsyncAPI generator with -p parameters", () => {
     const cmd = commandFor(codegenEntry("asyncapi-markdown")!, { outFilename: "events.md" }, p);
-    expect(cmd.executable).toBe("/opt/codegen/node_modules/.bin/asyncapi");
-    expect(cmd.args.slice(0, 8)).toEqual(["generate", "fromTemplate", p.input, "/opt/codegen/node_modules/@asyncapi/markdown-template", "-o", p.out, "--force-write", "--no-interactive"]);
-    expect(cmd.args.slice(8)).toEqual(["-p", "outFilename=events.md"]);
+    expect(cmd.executable).toBe("/opt/codegen/node_modules/.bin/ag");
+    expect(cmd.args.slice(0, 5)).toEqual([p.input, "/opt/codegen/node_modules/@asyncapi/markdown-template", "-o", p.out, "--force-write"]);
+    expect(cmd.args.slice(5)).toEqual(["-p", "outFilename=events.md"]);
   });
 
   it("omits empty text options and passes booleans as true/false", () => {

@@ -48,7 +48,7 @@ export class LocalGeneratorRunner implements GeneratorRunner {
     const toolkit = this.toolkit;
     if (!toolkit || !path.isAbsolute(toolkit)) return false;
     switch (entry.engine) {
-      case "asyncapi-template": return (await exists(path.join(toolkit, "node_modules/.bin/asyncapi"), constants.X_OK)) && exists(path.join(toolkit, "node_modules", entry.artifact, "package.json"));
+      case "asyncapi-template": return (await exists(path.join(toolkit, "node_modules/.bin/ag"), constants.X_OK)) && exists(path.join(toolkit, "node_modules", entry.artifact, "package.json"));
       case "zenwave": return (await zenwaveInstalled(path.join(toolkit, ZENWAVE_LIB))) && javaAvailable();
       case "modelina": return (await exists(path.join(toolkit, MODELINA_SCRIPT))) && exists(path.join(toolkit, "node_modules/@asyncapi/modelina/package.json"));
     }
@@ -85,7 +85,7 @@ export class LocalGeneratorRunner implements GeneratorRunner {
       const input = path.join(directory, "asyncapi.yaml"), out = path.join(directory, "out");
       await writeFile(input, asyncapiYaml);
       // Only what a generator needs: no app secrets, no npm network, a reproducible clock for templates that stamp dates.
-      const env: Record<string, string | undefined> = { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: directory, npm_config_offline: "true", ASYNCAPI_METRICS: "false", SOURCE_DATE_EPOCH: String(sourceDateEpoch) };
+      const env: Record<string, string | undefined> = { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: directory, npm_config_offline: "true", SOURCE_DATE_EPOCH: String(sourceDateEpoch) };
       // Every step shares the one timeout and writes into the same output folder; the first failure stops the run.
       const stop = Math.min(deadline, Date.now() + timeout);
       const hasOperations = hasAsyncApiOperations(asyncapiYaml);

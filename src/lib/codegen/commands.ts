@@ -104,8 +104,8 @@ export function commandFor(entry: CodegenEntry, options: Record<string, string |
   switch (entry.engine) {
     case "asyncapi-template":
       return {
-        executable: path.join(p.toolkit, "node_modules/.bin/asyncapi"),
-        args: ["generate", "fromTemplate", p.input, path.join(p.toolkit, "node_modules", entry.artifact), "-o", p.out, "--force-write", "--no-interactive", ...setOptions(options).flatMap(([k, v]) => ["-p", `${k}=${v}`])],
+        executable: path.join(p.toolkit, "node_modules/.bin/ag"),
+        args: [p.input, path.join(p.toolkit, "node_modules", entry.artifact), "-o", p.out, "--force-write", ...setOptions(options).flatMap(([k, v]) => ["-p", `${k}=${v}`])],
       };
     case "zenwave":
       return zenwave(entry.artifact, options, p);

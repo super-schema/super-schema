@@ -11,7 +11,7 @@ import { ZENWAVE_LIB } from "@/lib/codegen/commands";
 const FAKE_CLI = `#!/usr/bin/env node
 const fs = require("fs"), path = require("path");
 const args = process.argv.slice(2);
-const input = fs.readFileSync(args[2], "utf8");
+const input = fs.readFileSync(args[0], "utf8");
 const out = args[args.indexOf("-o") + 1];
 const mode = (input.match(/# mode: (\\S+)/) || [])[1] || "ok";
 const pidfile = (input.match(/# pidfile: (\\S+)/) || [])[1];
@@ -20,7 +20,7 @@ if (mode === "none") process.exit(0);
 if (mode === "outlink") { fs.symlinkSync(path.dirname(path.dirname(path.dirname(__filename))), out); process.exit(0); }
 fs.mkdirSync(out, { recursive: true });
 if (mode === "hardlink") { fs.linkSync(__filename, path.join(out, "copy.js")); }
-if (mode === "ok") { fs.mkdirSync(path.join(out, "src"), { recursive: true }); fs.writeFileSync(path.join(out, "src/b.js"), "b"); fs.writeFileSync(path.join(out, "a.txt"), args.slice(8).join(" ")); }
+if (mode === "ok") { fs.mkdirSync(path.join(out, "src"), { recursive: true }); fs.writeFileSync(path.join(out, "src/b.js"), "b"); fs.writeFileSync(path.join(out, "a.txt"), args.slice(5).join(" ")); }
 if (mode === "binary") { fs.writeFileSync(path.join(out, "ok.txt"), "x"); fs.writeFileSync(path.join(out, "w.jar"), Buffer.from([1, 0, 2])); }
 if (mode === "symlink") { fs.writeFileSync(path.join(out, "ok.txt"), "x"); fs.symlinkSync("/etc/hosts", path.join(out, "evil")); }
 if (mode === "env") fs.writeFileSync(path.join(out, "env.json"), JSON.stringify(Object.keys(process.env).sort()));
@@ -42,8 +42,8 @@ beforeAll(async () => {
   await mkdir(path.join(toolkit, "node_modules/.bin"), { recursive: true });
   await mkdir(path.join(toolkit, "node_modules/@asyncapi/markdown-template"), { recursive: true });
   await writeFile(path.join(toolkit, "node_modules/@asyncapi/markdown-template/package.json"), "{}");
-  await writeFile(path.join(toolkit, "node_modules/.bin/asyncapi"), FAKE_CLI);
-  await chmod(path.join(toolkit, "node_modules/.bin/asyncapi"), 0o755);
+  await writeFile(path.join(toolkit, "node_modules/.bin/ag"), FAKE_CLI);
+  await chmod(path.join(toolkit, "node_modules/.bin/ag"), 0o755);
 });
 afterAll(async () => { await rm(toolkit, { recursive: true, force: true }); });
 
@@ -85,9 +85,9 @@ describe("LocalGeneratorRunner", () => {
 
   it("passes only the allowed env", async () => {
     const result = await run("env");
-    // The AsyncAPI CLI collects usage metrics unless told not to; generation never touches the network.
+    // Generation never touches the network: npm stays offline.
     // macOS CoreFoundation injects __CF_* into every process; it never comes from the app environment.
-    expect((JSON.parse(result.files[0].content) as string[]).filter((k) => !k.startsWith("__CF"))).toEqual(["ASYNCAPI_METRICS", "HOME", "LANG", "PATH", "SOURCE_DATE_EPOCH", "npm_config_offline"]);
+    expect((JSON.parse(result.files[0].content) as string[]).filter((k) => !k.startsWith("__CF"))).toEqual(["HOME", "LANG", "PATH", "SOURCE_DATE_EPOCH", "npm_config_offline"]);
   });
 
   it("fails with sanitized stderr tail", async () => {
