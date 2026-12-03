@@ -85,3 +85,6 @@ __pycache__/
 # Brainstorm companion mockups
 .superpowers/
 /output/
+
+# scripts/make-patches.sh output
+/patches/
