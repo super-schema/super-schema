@@ -1,6 +1,9 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// One test walks the whole build context and reads every TypeScript file in it; under a full parallel run that takes longer than the 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
 
 // The image (.docker/Dockerfile) and what it is built from (.dockerignore). `docker build` cannot run in the unit suite, so these pin the
 // parts that have broken it: a COPY of a directory the repository does not have, a type-check that reaches a file the context left out,
@@ -121,6 +124,15 @@ describe(".dockerignore: the build context", () => {
     expect(excludedByDockerignore("playwright.config.ts")).toBe(true);
     expect(excludedByDockerignore("vitest.config.ts")).toBe(true);
     expect(excludedByDockerignore("next-env.d.ts")).toBe(true);
+  });
+
+  it("keeps local tool caches and scratch output out of the context: thousands of files the image never uses", () => {
+    expect(excludedByDockerignore("graft/src/lib/db.ts.md")).toBe(true);
+    expect(excludedByDockerignore(".trail/cache/INDEX.md")).toBe(true);
+    expect(excludedByDockerignore(".trail/learnings/x.json")).toBe(true);
+    expect(excludedByDockerignore(".superpowers/state.json")).toBe(true);
+    expect(excludedByDockerignore("test-results/run.json")).toBe(true);
+    expect(excludedByDockerignore("output/page.html")).toBe(true);
   });
 
   it("leaves no file in the context importing a file the context does not contain (next build type-checks every tsconfig file)", () => {

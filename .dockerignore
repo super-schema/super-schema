@@ -30,3 +30,10 @@ _bmad-output
 .gemini
 .idea
 .DS_Store
+
+# Local tool caches and scratch output: gitignored, never used by the image, and thousands of files in the context.
+graft
+.trail
+.superpowers
+test-results
+output
