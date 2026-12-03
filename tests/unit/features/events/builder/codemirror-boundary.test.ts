@@ -90,9 +90,9 @@ describe("CodeMirror is confined to its wrapper", () => {
     expect(staticImports).toEqual([]);
   });
 
-  it("the setup module loads the schema library and the completion UI with import() only, so they are never in the editor's own chunk", () => {
+  it("the setup module loads the schema library, the completion UI and the grammar table with import() only, so they are never in the editor's own chunk", () => {
     const setup = readFileSync(path.join(ROOT, ALLOWED[1]), "utf8");
-    for (const name of ["codemirror-json-schema", "@codemirror/autocomplete"]) {
+    for (const name of ["codemirror-json-schema", "@codemirror/autocomplete", "@codemirror/language-data"]) {
       expect(staticImport(setup, name), `${name} is imported statically`).toBe(false);
       // a run-time import(), not the `typeof import("x")` of a type
       expect(setup, `${name} is not loaded with import()`).toMatch(new RegExp(`(?<!typeof\\s+)\\bimport\\(\\s*["']${name}["']\\s*\\)`));
@@ -153,7 +153,7 @@ describe("CodeMirror is confined to its wrapper", () => {
     const declared = { ...manifest.devDependencies, ...manifest.dependencies };
     for (const name of [
       "@codemirror/state", "@codemirror/view", "@codemirror/commands", "@codemirror/language", "@codemirror/lang-json", "@codemirror/lang-yaml",
-      "@codemirror/lint", "@codemirror/autocomplete", "@lezer/common", "@lezer/highlight", "codemirror-json-schema",
+      "@codemirror/lint", "@codemirror/autocomplete", "@codemirror/language-data", "@lezer/common", "@lezer/highlight", "codemirror-json-schema",
     ]) {
       expect(declared[name], name).toBeTruthy();
     }

@@ -3,7 +3,7 @@
 import { useDeferredValue, useMemo } from "react";
 import { JsonEditor } from "@/features/events/builder/template/controls/JsonEditor";
 import { diffLines, type LineDiff } from "@/lib/schema-workbench/line-diff";
-import { editorKindFor } from "@/lib/schema-workbench/editor-kind";
+import { editorKindFor, editorKindForPath } from "@/lib/schema-workbench/editor-kind";
 import { HighlightedTextarea } from "./HighlightedTextarea";
 
 interface DetailPanelProps {
@@ -16,6 +16,8 @@ interface DetailPanelProps {
   placeholder?: string;
   /** Detected (imported) or chosen (form) format; picks the editor language. Null/undefined: sniffed from the text. */
   format?: string | null;
+  /** The file's path, when the text is a file: picks the editor and its highlighting by the name, and `format` is ignored. */
+  path?: string;
 }
 
 /** Past either limit the changed-line diff is skipped (the panel stays editable): it would stall typing on a huge schema. */
@@ -34,10 +36,10 @@ export function boundedDiff(baseline: string, value: string): LineDiff | "skippe
 
 /**
  * Editable schema text, colour-coded: JSON and YAML in CodeMirror (line numbers, token colours, lint), Protobuf / TypeSpec / SQL in a
- * textarea over a coloured layer. With a `baseline` the changed lines get a red background so imported schemas show what the user
+ * textarea over a coloured layer; a file given by `path` in CodeMirror with the grammar of its name (TypeSpec still on the layer). With a `baseline` the changed lines get a red background so imported schemas show what the user
  * touched. The diff is computed from a deferred copy of the text, so typing is never blocked by it.
  */
-export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, format, label = "Detail Panel" }: DetailPanelProps) {
+export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, format, path, label = "Detail Panel" }: DetailPanelProps) {
   const deferred = useDeferredValue(value);
   const result = useMemo(
     () => (baseline !== undefined ? boundedDiff(baseline, deferred) : null),
@@ -52,7 +54,7 @@ export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, 
   const removedAt = diff?.removedAt;
   const changed = changedLines?.length ?? 0;
   const removed = removedAt?.length ?? 0;
-  const kind = editorKindFor(format, value);
+  const kind = path !== undefined ? editorKindForPath(path) : editorKindFor(format, value);
 
   return (
     <div className="flex flex-col gap-space-1" data-testid="detail-panel">
@@ -84,6 +86,7 @@ export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, 
             value={value}
             onChange={onChange}
             language={kind.language}
+            filename={kind.language === "text" ? kind.filename : undefined}
             readOnly={readOnly}
             placeholder={placeholder}
             changedLines={changedLines}

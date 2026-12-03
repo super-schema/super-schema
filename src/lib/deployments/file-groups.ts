@@ -67,16 +67,6 @@ export function groupPlanFiles(files: readonly ArtifactFile[]): PlanFileGroup[] 
   ];
 }
 
-const SOURCE = /\.(java|kt|kts|scala|ts|tsx|js|mjs|cjs|py|go|cs|rs|php|rb|swift|dart|md|html|htm|gradle|xml|properties|toml|mod|csproj|sln)$/i;
-/** Editor format for a PR file: schema formats keep their highlighter, generated sources use the generic code highlighter. */
-export function sourceFormatFor(path: string): string | undefined {
-  if (/\.sql$/i.test(path)) return "bigquery-ddl";
-  if (/\.proto$/i.test(path)) return "protobuf";
-  if (/\.tsp$/i.test(path)) return "typespec";
-  if (SOURCE.test(path)) return "source-code";
-  return undefined;
-}
-
 /** Output folder of each generator in the plan (`…/generated/<id>`, no trailing slash) mapped to its display label. */
 export function generatorFolders(files: readonly ArtifactFile[]): Map<string, string> {
   const found = readManifest(files);

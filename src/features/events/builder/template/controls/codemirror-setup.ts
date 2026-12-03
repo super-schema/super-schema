@@ -3,12 +3,14 @@
 // drives. Together with `JsonEditor.tsx` this is the ONLY file that imports `@codemirror/*`, `@lezer/*` or `codemirror-json-schema`
 // (a test enforces it). It is loaded on demand with `import()` from `JsonEditor.tsx`, so none of it is in the first bundle of a page.
 // The schema support (`codemirror-json-schema` and `@codemirror/autocomplete`) is a second step: it is loaded with its own `import()`,
-// the first time an editor is given a schema, and never otherwise.
+// the first time an editor is given a schema, and never otherwise. Grammars for other files (Java, Python, XML, TOML, Dockerfile...)
+// are a step of their own as well: `@codemirror/language-data` is loaded with `import()` the first time an editor shows such a file,
+// and it loads only the one grammar that file needs.
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { json, jsonLanguage } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
-import { bracketMatching, ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { bracketMatching, ensureSyntaxTree, HighlightStyle, syntaxHighlighting, syntaxTree, LanguageDescription, type LanguageSupport } from "@codemirror/language";
 import { forceLinting, linter, lintGutter, setDiagnosticsEffect, type Diagnostic } from "@codemirror/lint";
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from "@codemirror/state";
 import {
@@ -16,14 +18,17 @@ import {
   ViewPlugin,
 } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
-import { tags } from "@lezer/highlight";
+import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import { jsonProblem, minimalChange, normalizeLineBreaks, schemaKey } from "./editor-text";
 
-export type EditorLanguage = "json" | "yaml";
+/** JSON and YAML have their own support (lint, schema); "text" takes its grammar from `filename`, or has none. */
+export type EditorLanguage = "json" | "yaml" | "text";
 
 /** Everything about the editor that can change while it is mounted; `JsonEditor` derives it from its props. */
 export interface EditorOptions {
   language: EditorLanguage;
+  /** With language "text": the file's name or path, which picks the grammar (`A.java`, `pom.xml`, `Dockerfile`). */
+  filename?: string;
   readOnly: boolean;
   disabled: boolean;
   /** Fill the height the parent gives it (the parent sets one); otherwise grow with the text, between a minimum and a maximum. */
@@ -46,15 +51,21 @@ const External = Annotation.define<boolean>();
 // ---------------------------------------------------------------------------------------------------------------------------
 
 export const appHighlightStyle = HighlightStyle.define([
-  { tag: [tags.propertyName, tags.labelName], color: "var(--code-key)" },
+  { tag: [tags.propertyName, tags.labelName, tags.tagName], color: "var(--code-key)" },
   // Lezer's YAML grammar tags unquoted scalar values as content.
-  { tag: [tags.string, tags.special(tags.string), tags.attributeValue, tags.content], color: "var(--code-string)" },
-  { tag: [tags.number, tags.bool, tags.null], color: "var(--code-constant)" },
+  { tag: [tags.string, tags.special(tags.string), tags.attributeValue, tags.content, tags.regexp, tags.url], color: "var(--code-string)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.self, tags.escape, tags.attributeName, tags.constant(tags.variableName)], color: "var(--code-constant)" },
+  // Covers its sub-tags too: control, definition, module, operator keywords and modifiers.
   { tag: tags.keyword, color: "var(--code-keyword)" },
-  { tag: tags.meta, color: "var(--code-decorator)" },
-  { tag: tags.typeName, color: "var(--code-type)" },
+  { tag: [tags.meta, tags.annotation, tags.macroName, tags.function(tags.variableName), tags.function(tags.propertyName)], color: "var(--code-decorator)" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--code-type)" },
   { tag: [tags.separator, tags.punctuation, tags.brace, tags.squareBracket], color: "var(--code-foreground)" },
-  { tag: [tags.lineComment, tags.blockComment], color: "var(--code-comment)", fontStyle: "italic" },
+  // `comment` covers line, block and doc comments.
+  { tag: tags.comment, color: "var(--code-comment)", fontStyle: "italic" },
+  { tag: tags.heading, color: "var(--code-constant)", fontWeight: "bold" },
+  { tag: tags.strong, fontWeight: "bold" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.link, color: "var(--code-string)", textDecoration: "underline" },
   { tag: tags.invalid, color: "var(--code-invalid)" },
 ]);
 
@@ -398,6 +409,113 @@ function schemaExtensions({ library, autocompletion }: SchemaSupport, schema: Sc
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// Grammars by file name: `@codemirror/language-data`, loaded the first time an editor shows a "text" file with a name
+// ---------------------------------------------------------------------------------------------------------------------------
+
+type LanguageData = typeof import("@codemirror/language-data");
+let dataLoading: Promise<LanguageData> | null = null;
+
+/** The language table, loaded once; a failed load is forgotten so a later call can try again. */
+function loadLanguageData(): Promise<LanguageData> {
+  dataLoading ??= import("@codemirror/language-data").catch((error: unknown) => {
+    dataLoading = null;
+    throw error;
+  });
+  return dataLoading;
+}
+
+/** Names the table does not know, mapped to a name it does: MSBuild projects are XML, `.env` and `.cfg` files are key=value. */
+const FILENAME_ALIASES: ReadonlyArray<[RegExp, string]> = [
+  [/\.(?:csproj|fsproj|vbproj|props|targets|nuspec|resx)$/i, "file.xml"],
+  [/(?:^|\.)env(?:\.[\w-]+)?$/i, "file.properties"],
+  [/\.cfg$/i, "file.properties"],
+];
+
+/** The table's entry for `filename` (a path is fine: only its last segment counts), or null when no grammar fits. */
+export function findFileLanguage(table: readonly LanguageDescription[], filename: string): LanguageDescription | null {
+  const name = filename.split(/[\\/]/).pop() ?? "";
+  if (name === "") return null;
+  const alias = FILENAME_ALIASES.find(([pattern]) => pattern.test(name))?.[1];
+  // Only reads the table; the grammar itself is loaded by `description.load()`.
+  return LanguageDescription.matchFilename(table, alias ?? name);
+}
+
+/** The grammar for `filename`: loaded on first use (the table, then only that grammar), null when there is none or it fails to load. */
+export async function loadFileLanguage(filename: string): Promise<LanguageSupport | null> {
+  try {
+    const { languages } = await loadLanguageData();
+    const description = findFileLanguage(languages, filename);
+    return description === null ? null : await description.load();
+  } catch {
+    return null; // shown as plain text: better than a broken editor
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Static highlighting: a whole file's tokens, line by line, for views that are not an editor (the Changes tab of a PR preview)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** A run of text on one line; `className` holds the app's `syntax-*` classes (globals.css), absent for plain text. */
+export interface CodeToken {
+  text: string;
+  className?: string;
+}
+
+/** The same colours as `appHighlightStyle`, as the global `syntax-*` classes the regex highlighters use too. */
+const classHighlighter = tagHighlighter([
+  { tag: [tags.propertyName, tags.labelName, tags.tagName], class: "syntax-key" },
+  { tag: [tags.string, tags.special(tags.string), tags.attributeValue, tags.content, tags.regexp, tags.url, tags.link], class: "syntax-string" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.self, tags.escape, tags.attributeName, tags.constant(tags.variableName), tags.heading], class: "syntax-constant" },
+  { tag: tags.keyword, class: "syntax-keyword font-medium" },
+  { tag: [tags.meta, tags.annotation, tags.macroName, tags.function(tags.variableName), tags.function(tags.propertyName)], class: "syntax-decorator" },
+  { tag: [tags.typeName, tags.className, tags.namespace], class: "syntax-type" },
+  { tag: tags.comment, class: "syntax-comment italic" },
+]);
+
+/** Above this the file is not parsed for colour (the diff itself stops at 1.5 MB of text). */
+export const MAX_HIGHLIGHT_CHARS = 1_000_000;
+
+/** `text` cut into lines (on "\n", as the diff cuts it) of tokens, given the highlighted ranges in document order. */
+export function splitIntoLines(text: string, ranges: ReadonlyArray<{ from: number; to: number; className: string }>): CodeToken[][] {
+  const lines: CodeToken[][] = [[]];
+  const add = (from: number, to: number, className?: string) => {
+    let start = from;
+    while (start < to) {
+      const newline = text.indexOf("\n", start);
+      const end = newline === -1 || newline >= to ? to : newline;
+      if (end > start) lines[lines.length - 1].push(className ? { text: text.slice(start, end), className } : { text: text.slice(start, end) });
+      if (end < to) lines.push([]); // stopped at a newline inside the range
+      start = end < to ? end + 1 : end;
+    }
+  };
+  let position = 0;
+  for (const range of ranges) {
+    if (range.from > position) add(position, range.from);
+    add(Math.max(range.from, position), range.to, range.className);
+    position = Math.max(position, range.to);
+  }
+  add(position, text.length);
+  return lines;
+}
+
+/**
+ * The tokens of every line of `text`, coloured with the grammar `filename` picks (the whole file is parsed, so a block comment or a
+ * docstring spanning lines is coloured on all of them). Null when no grammar fits, the grammar fails to load, or the text is too large.
+ */
+export async function highlightFileLines(filename: string, text: string): Promise<CodeToken[][] | null> {
+  if (text.length > MAX_HIGHLIGHT_CHARS) return null;
+  const support = await loadFileLanguage(filename);
+  if (support === null) return null;
+  try {
+    const ranges: Array<{ from: number; to: number; className: string }> = [];
+    highlightTree(support.language.parser.parse(text), classHighlighter, (from, to, className) => ranges.push({ from, to, className }));
+    return splitIntoLines(text, ranges);
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 // Extensions
 // ---------------------------------------------------------------------------------------------------------------------------
 
@@ -431,7 +549,7 @@ export function buildExtensions(o: EditorOptions): Extension[] {
     drawSelection(),
     bracketMatching(),
     syntaxHighlighting(appHighlightStyle),
-    o.language === "json" ? json() : yaml(),
+    o.language === "json" ? json() : o.language === "yaml" ? yaml() : [],
     appTheme,
     o.fill ? fillTheme : growTheme,
     EditorState.readOnly.of(!editable),
@@ -490,13 +608,17 @@ export interface CreateEditorArgs {
 }
 
 const sameOptions = (a: EditorOptions, b: EditorOptions) =>
-  (Object.keys(a) as Array<keyof EditorOptions>).every((key) => a[key] === b[key]);
+  // Keys of both: an optional one (`filename`) may be on one side only.
+  (Array.from(new Set([...Object.keys(a), ...Object.keys(b)])) as Array<keyof EditorOptions>).every((key) => a[key] === b[key]);
 
 export function createEditor({ parent, doc, options, onChange, onFocusChange }: CreateEditorArgs): EditorHandle {
   const configuration = new Compartment();
   // Everything a schema adds lives in its own compartment, so it can be installed, swapped for another and removed on its own.
   const schemaSupport = new Compartment();
+  // The grammar of a "text" file, loaded by its name; swapped on its own so the rest of the editor is not rebuilt for it.
+  const fileLanguage = new Compartment();
   let current = options;
+  let grammarFor: string | null = null; // the file name whose grammar is installed or being loaded
   let destroyed = false;
   let heldSchema: string | null = null; // the `schemaKey` of the schema the editor holds now, null for none
   let schemaCalls = 0; // setSchema is asynchronous: only the newest call may apply its schema
@@ -507,6 +629,7 @@ export function createEditor({ parent, doc, options, onChange, onFocusChange }: 
       extensions: [
         configuration.of(buildExtensions(options)),
         schemaSupport.of([]),
+        fileLanguage.of([]),
         lineMarksField,
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.some((t) => t.annotation(External) === true)) onChange(update.state.doc.toString());
@@ -515,6 +638,22 @@ export function createEditor({ parent, doc, options, onChange, onFocusChange }: 
       ],
     }),
   });
+
+  /** Install the grammar `o` asks for: none unless it is a "text" file with a name; a load that a newer one overtook is dropped. */
+  function applyGrammar(o: EditorOptions) {
+    const name = o.language === "text" && o.filename ? o.filename : null;
+    if (name === grammarFor) return;
+    grammarFor = name;
+    if (name === null) {
+      view.dispatch({ effects: fileLanguage.reconfigure([]) });
+      return;
+    }
+    void loadFileLanguage(name).then((grammar) => {
+      if (destroyed || grammarFor !== name) return;
+      view.dispatch({ effects: fileLanguage.reconfigure(grammar ?? []) });
+    });
+  }
+  applyGrammar(options);
 
   function removeSchema() {
     if (heldSchema === null || destroyed) return;
@@ -534,6 +673,7 @@ export function createEditor({ parent, doc, options, onChange, onFocusChange }: 
       if (sameOptions(current, next)) return;
       current = next;
       view.dispatch({ effects: configuration.reconfigure(buildExtensions(next)) });
+      applyGrammar(next);
     },
     async setSchema(schema) {
       const call = ++schemaCalls;

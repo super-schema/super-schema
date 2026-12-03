@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupPlanFiles, sourceFormatFor } from "@/lib/deployments/file-groups";
+import { groupPlanFiles } from "@/lib/deployments/file-groups";
 
 const root = "identity/accounts/account-changed/1.2.0";
 const manifest = { generators: [
@@ -58,14 +58,5 @@ describe("groupPlanFiles", () => {
   });
   it("ignores an unreadable manifest", () => {
     expect(groupPlanFiles([{ path: "a/.superschema/codegen.manifest.json", content: "{" }])).toHaveLength(2);
-  });
-});
-
-describe("sourceFormatFor", () => {
-  it("maps generated source files to the code highlighter and keeps schema formats", () => {
-    for (const p of ["A.java", "a.ts", "a.py", "a.go", "a.cs", "a.kt", "a.js", "a.rs", "a.php", "README.md", "index.html"]) expect(sourceFormatFor(p), p).toBe("source-code");
-    expect(sourceFormatFor("a.sql")).toBe("bigquery-ddl");
-    expect(sourceFormatFor("a.proto")).toBe("protobuf");
-    expect(sourceFormatFor("a.yaml")).toBeUndefined();
   });
 });

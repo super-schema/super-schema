@@ -1,15 +1,30 @@
 /**
- * Which editor shows a schema text in the Schema Workbench: CodeMirror (JSON / YAML, which `JsonEditor` supports) or, for the
- * formats it has no language for (Protobuf, TypeSpec, SQL DDL), a textarea with a coloured layer behind it.
+ * Which editor shows a text: CodeMirror (JSON / YAML, which `JsonEditor` supports, or a named file whose grammar it loads by the
+ * name) or, for the formats it has no language for (TypeSpec; Protobuf and SQL DDL in the Schema Workbench), a textarea with a
+ * coloured layer behind it.
  */
 
 export type EditorKind =
   | { kind: "codemirror"; language: "json" | "yaml" }
+  | { kind: "codemirror"; language: "text"; filename: string }
   | { kind: "overlay"; highlight: "sql" | "code" };
 
 export function sameKind(a: EditorKind, b: EditorKind): boolean {
-  if (a.kind !== b.kind) return false;
-  return a.kind === "codemirror" ? a.language === (b as typeof a).language : a.highlight === (b as typeof a).highlight;
+  if (a.kind === "overlay" || b.kind === "overlay") return a.kind === "overlay" && b.kind === "overlay" && a.highlight === b.highlight;
+  if (a.language !== b.language) return false;
+  return a.language !== "text" || a.filename === (b as typeof a).filename;
+}
+
+/**
+ * The editor for a file, by its path: JSON (Avro `.avsc` too) and YAML get their own support, TypeSpec (no CodeMirror grammar) the
+ * coloured layer, and every other file CodeMirror with the grammar its name picks (Java, Python, XML, TOML, Dockerfile...; plain
+ * text when none fits). The text is never sniffed: a file's name says what it is.
+ */
+export function editorKindForPath(path: string): EditorKind {
+  if (/\.(?:json|jsonc|avsc)$/i.test(path)) return { kind: "codemirror", language: "json" };
+  if (/\.ya?ml$/i.test(path)) return { kind: "codemirror", language: "yaml" };
+  if (/\.tsp$/i.test(path)) return { kind: "overlay", highlight: "code" };
+  return { kind: "codemirror", language: "text", filename: path };
 }
 
 const SNIFF_CHARS = 2000;
@@ -29,7 +44,7 @@ const SQL_START = /^(create|alter|drop)\s/i;
 
 /** The editor for `text`; `format` is the detected or chosen format when known (null while it is not, as when pasting). */
 export function editorKindFor(format: string | null | undefined, text: string): EditorKind {
-  if (format === "protobuf" || format === "typespec" || format === "source-code") return { kind: "overlay", highlight: "code" };
+  if (format === "protobuf" || format === "typespec") return { kind: "overlay", highlight: "code" };
   if (format === "bigquery-ddl") return { kind: "overlay", highlight: "sql" };
 
   const head = text.slice(0, SNIFF_CHARS);

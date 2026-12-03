@@ -1,17 +1,17 @@
 "use client";
 
 // src/features/events/builder/template/controls/JsonEditor.tsx
-// A JSON / YAML text editor: CodeMirror 6 with line numbers, bracket matching, undo history, highlighting in the app's colours and
+// A JSON / YAML (or any other file, highlighted by its name) text editor: CodeMirror 6 with line numbers, bracket matching, undo history, highlighting in the app's colours and
 // JSON lint markers; or, until CodeMirror has loaded (and wherever it cannot run, such as jsdom), a plain textarea with the very same
 // props. CodeMirror is loaded with `import()` from an effect, so it is neither in the first bundle nor needed for server rendering.
 // The CodeMirror code itself is in `codemirror-setup.ts`; no other module imports `@codemirror/*` (a test checks that).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import type { EditorHandle, EditorLanguage, EditorOptions } from "./codemirror-setup";
+import type { CodeToken, EditorHandle, EditorLanguage, EditorOptions } from "./codemirror-setup";
 import { jsonProblem, schemaKey } from "./editor-text";
 
-export type { EditorLanguage } from "./codemirror-setup";
+export type { CodeToken, EditorLanguage } from "./codemirror-setup";
 
 export interface JsonEditorProps {
   /** Id of the element that takes the keyboard (the textarea, or CodeMirror's editable area) and its `data-testid`. */
@@ -21,6 +21,8 @@ export interface JsonEditorProps {
   /** The text after every edit by the user. Not called for a change of `value`. Not needed when `readOnly`. */
   onChange?: (text: string) => void;
   language: EditorLanguage;
+  /** With language "text": the file's name or path, which picks the grammar (`A.java`, `pom.xml`, `Dockerfile`); none fits, plain text. */
+  filename?: string;
   /** Selectable and focusable, but not editable. */
   readOnly?: boolean;
   /** The accessible name. */
@@ -69,6 +71,18 @@ function loadSetup(): Promise<Setup> {
 }
 
 /**
+ * The tokens of every line of a file, coloured by the grammar its name picks, for a view that is not an editor (a diff). It loads the
+ * same lazy CodeMirror code as the editor, so no page pays for it up front. Null when no grammar fits or anything fails to load.
+ */
+export async function highlightFile(filename: string, text: string): Promise<CodeToken[][] | null> {
+  try {
+    return await (await loadSetup()).highlightFileLines(filename, text);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * CodeMirror measures text with `Range.getClientRects`, which every browser has and jsdom does not: where it is missing the
  * editor stays on the textarea. (Tests that mount the real editor install a stand-in first.)
  */
@@ -77,7 +91,7 @@ export function codeMirrorSupported(): boolean {
 }
 
 export function JsonEditor({
-  id, value, onChange, language, readOnly = false, ariaLabel, schema, height, onErrorChange,
+  id, value, onChange, language, filename, readOnly = false, ariaLabel, schema, height, onErrorChange,
   disabled = false, required = false, invalid = false, describedBy, placeholder, changedLines, removedAt, autoFocus = false,
 }: JsonEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -92,8 +106,8 @@ export function JsonEditor({
   const fill = height !== undefined;
   const editorDescribedBy = [describedBy, editable ? hintId : undefined].filter(Boolean).join(" ") || undefined;
   const options = useMemo<EditorOptions>(
-    () => ({ language, readOnly, disabled, fill, id, ariaLabel, invalid, required, describedBy: editorDescribedBy, placeholder }),
-    [language, readOnly, disabled, fill, id, ariaLabel, invalid, required, editorDescribedBy, placeholder]
+    () => ({ language, filename, readOnly, disabled, fill, id, ariaLabel, invalid, required, describedBy: editorDescribedBy, placeholder }),
+    [language, filename, readOnly, disabled, fill, id, ariaLabel, invalid, required, editorDescribedBy, placeholder]
   );
 
   // The schema that applies: JSON only, and only while the text can be edited (a read-only editor has no lint markers either). It is

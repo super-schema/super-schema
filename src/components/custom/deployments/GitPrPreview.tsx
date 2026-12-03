@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { fileDiff } from "@/lib/deployments/file-diff";
-import { generatorFolders, groupPlanFiles, isGeneratorGroup, sourceFormatFor } from "@/lib/deployments/file-groups";
+import { FileDiffTable, MAX_DIFF_ROWS } from "@/components/custom/deployments/FileDiffTable";
+import { generatorFolders, groupPlanFiles, isGeneratorGroup } from "@/lib/deployments/file-groups";
 import { buildFileTree, filterFileTree, type FileTreeFolder, type FileTreeNode } from "@/lib/deployments/file-tree";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -90,11 +91,11 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
       {selected && <div className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex min-w-0 items-start justify-between gap-2"><p className="min-w-0 font-mono text-xs" data-testid="git-selected-path" title={selected.path}><PathText path={selected.path} emphasizeName /></p><Button variant="ghost" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(selected.content); toast.success("File content copied"); } catch { toast.error("Could not copy file content"); } }}><Copy data-icon="inline-start" />Copy</Button></div>
         <Tabs defaultValue="content" className="min-w-0"><TabsList aria-label="File preview"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="changes" disabled={!change}>Changes</TabsTrigger></TabsList>
-          <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly format={sourceFormatFor(selected.path)} /></TabsContent>
+          <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly path={selected.path} /></TabsContent>
           <TabsContent value="changes" className="min-w-0">
             {change && diff ? <>
-              <div className="max-h-[32rem] min-w-0 overflow-auto rounded-md border border-border" data-testid="git-file-diff"><table className="w-full border-collapse font-mono text-xs"><tbody>{diff.slice(0, 2000).map((line, index) => <tr key={index} className={cn(line.kind === "added" && "bg-success/10", line.kind === "removed" && "bg-destructive/10")}><td className="w-10 px-2 text-right text-muted-foreground select-none">{line.oldLine}</td><td className="w-10 px-2 text-right text-muted-foreground select-none">{line.newLine}</td><td className="w-4 text-center select-none">{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</td><td><pre className="whitespace-pre px-2">{line.text || " "}</pre></td></tr>)}</tbody></table></div>
-              {diff.length > 2000 && <p className="mt-2 text-xs text-muted-foreground">Showing the first 2,000 diff lines. Content contains the complete proposed file.</p>}
+              <FileDiffTable path={selected.path} before={change.before ?? ""} after={selected.content} diff={diff} />
+              {diff.length > MAX_DIFF_ROWS && <p className="mt-2 text-xs text-muted-foreground">Showing the first 2,000 diff lines. Content contains the complete proposed file.</p>}
               {change.status === "modified" && !diff.some((line) => line.kind !== "context") && <p className="mt-2 text-xs text-muted-foreground">The final newline changed. Content and Copy preserve the exact proposed file.</p>}
             </> : <p className="text-sm text-muted-foreground">This file is too large for an inline diff. Content contains the complete proposed file.</p>}
           </TabsContent>

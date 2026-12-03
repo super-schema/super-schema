@@ -3,11 +3,12 @@
 import "./codemirror-jsdom";
 import { defaultKeymap } from "@codemirror/commands";
 import { language } from "@codemirror/language";
+import { languages } from "@codemirror/language-data";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap as keymapFacet } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  appHighlightStyle, buildExtensions, createEditor, lintJson, type EditorHandle, type EditorOptions,
+  appHighlightStyle, buildExtensions, createEditor, findFileLanguage, highlightFileLines, lintJson, loadFileLanguage, MAX_HIGHLIGHT_CHARS, splitIntoLines, type EditorHandle, type EditorOptions,
 } from "@/features/events/builder/template/controls/codemirror-setup";
 
 const OPTIONS: EditorOptions = {
@@ -261,5 +262,94 @@ describe("the lint state marker (data-lint-state on the editor root)", () => {
   it("is not there on an editor that does not lint (YAML, read-only)", () => {
     expect(stateOfEditor(make({ language: "yaml" }).handle)).toBeUndefined();
     expect(stateOfEditor(make({ readOnly: true }).handle)).toBeUndefined();
+  });
+});
+
+describe("grammars by file name", () => {
+  const nameOf = (file: string) => findFileLanguage(languages, file)?.name ?? null;
+
+  it("finds the grammar of generated sources and config files by their name or extension", () => {
+    expect(nameOf("src/main/java/com/acme/Order.java")).toBe("Java");
+    expect(nameOf("order.py")).toBe("Python");
+    expect(nameOf("order.ts")).toBe("TypeScript");
+    expect(nameOf("order.go")).toBe("Go");
+    expect(nameOf("Order.cs")).toBe("C#");
+    expect(nameOf("Order.kt")).toBe("Kotlin");
+    expect(nameOf("pom.xml")).toBe("XML");
+    expect(nameOf("build.gradle")).toBe("Groovy");
+    expect(nameOf("pyproject.toml")).toBe("TOML");
+    expect(nameOf("application.properties")).toBe("Properties files");
+    expect(nameOf("docker/Dockerfile")).toBe("Dockerfile");
+    expect(nameOf("README.md")).toBe("Markdown");
+    expect(nameOf("order.proto")).toBe("ProtoBuf");
+  });
+
+  it("maps names the table does not know to one it does", () => {
+    expect(nameOf("Acme.Events.csproj")).toBe("XML");
+    expect(nameOf(".env")).toBe("Properties files");
+    expect(nameOf("prod.env")).toBe("Properties files");
+    expect(nameOf("setup.cfg")).toBe("Properties files");
+  });
+
+  it("has no grammar for a file nothing fits, nor for an empty name", () => {
+    expect(nameOf("main.tsp")).toBeNull();
+    expect(nameOf("LICENSE")).toBeNull();
+    expect(nameOf("dir/")).toBeNull();
+  });
+
+  it("loads the grammar, and resolves to null when there is none", async () => {
+    expect(await loadFileLanguage("A.java")).not.toBeNull();
+    expect(await loadFileLanguage("LICENSE")).toBeNull();
+  });
+
+  it("a text editor has no language until its file's grammar arrives, and swaps it when the file changes", async () => {
+    const { handle } = make({ language: "text", filename: "A.java", readOnly: true }, "public class A {}");
+    await vi.waitFor(() => expect(handle.view.state.facet(language)?.name).toBe("java"));
+    handle.reconfigure({ ...OPTIONS, language: "text", filename: "a.py", readOnly: true });
+    await vi.waitFor(() => expect(handle.view.state.facet(language)?.name).toBe("python"));
+    handle.reconfigure({ ...OPTIONS, language: "text", filename: "LICENSE", readOnly: true });
+    await vi.waitFor(() => expect(handle.view.state.facet(language)).toBeNull());
+  });
+
+  it("a text editor without a file name is plain text", () => {
+    expect(stateOf({ language: "text" }).facet(language)).toBeNull();
+  });
+});
+
+describe("static highlighting by file name", () => {
+  const spell = (lines: Array<Array<{ text: string }>>) => lines.map((line) => line.map((t) => t.text).join(""));
+
+  it("splitIntoLines cuts ranges at newlines and keeps every character", () => {
+    const text = "ab\n/* x\ny */\nc";
+    const lines = splitIntoLines(text, [{ from: 3, to: 12, className: "syntax-comment" }]);
+    expect(spell(lines)).toEqual(text.split("\n"));
+    expect(lines[1]).toEqual([{ text: "/* x", className: "syntax-comment" }]);
+    expect(lines[2]).toEqual([{ text: "y */", className: "syntax-comment" }]);
+    expect(lines[0]).toEqual([{ text: "ab" }]);
+  });
+
+  it("colours a Java file line by line, a block comment on every line it spans, and spells the file exactly", async () => {
+    const text = "/**\n * Order.\n */\npublic class Order {\n  private String id = \"x\";\n}\n";
+    const lines = await highlightFileLines("Order.java", text);
+    expect(lines).not.toBeNull();
+    expect(spell(lines!)).toEqual(text.split("\n"));
+    expect(lines![1]).toEqual([{ text: " * Order.", className: "syntax-comment italic" }]);
+    expect(lines![3]).toContainEqual({ text: "public", className: "syntax-keyword font-medium" });
+    expect(lines![4]).toContainEqual({ text: "String", className: "syntax-type" });
+    expect(lines![4]).toContainEqual({ text: '"x"', className: "syntax-string" });
+  });
+
+  it("colours Python and TOML too", async () => {
+    const python = await highlightFileLines("order.py", 'def total(self):\n    """Sum."""\n    return None  # nothing\n');
+    expect(python![0]).toContainEqual({ text: "def", className: "syntax-keyword font-medium" });
+    expect(python![1]).toContainEqual({ text: '"""Sum."""', className: "syntax-string" });
+    expect(python![2]).toContainEqual({ text: "# nothing", className: "syntax-comment italic" });
+    const toml = await highlightFileLines("pyproject.toml", "# deps\nname = \"acme\"\n");
+    expect(toml![0]).toEqual([{ text: "# deps", className: "syntax-comment italic" }]);
+  });
+
+  it("is null for a file nothing fits and for text too large to parse", async () => {
+    expect(await highlightFileLines("LICENSE", "MIT")).toBeNull();
+    expect(await highlightFileLines("A.java", "x".repeat(MAX_HIGHLIGHT_CHARS + 1))).toBeNull();
   });
 });
