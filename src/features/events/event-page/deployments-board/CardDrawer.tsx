@@ -23,8 +23,8 @@ const stoppable = (run: RunView) => run.prState === "open" || run.status === "QU
  * Every run behind one card, newest first, so a redelivery or a closed PR is not hidden behind the card's latest chip. `onChanged`
  * reloads the board after Refresh or Stop waiting changed a run.
  */
-export function CardDrawer({ eventId, productId, card, runs, onClose, onChanged }: {
-  eventId: string; productId: string; card: BoardCard; runs: RunView[]; onClose: () => void; onChanged: () => void;
+export function CardDrawer({ eventId, productId, card, runs, canRun, onClose, onChanged }: {
+  eventId: string; productId: string; card: BoardCard; runs: RunView[]; canRun: boolean; onClose: () => void; onChanged: () => void;
 }) {
   return <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
     <SheetContent className="overflow-y-auto sm:max-w-lg" data-testid="card-drawer">
@@ -33,13 +33,13 @@ export function CardDrawer({ eventId, productId, card, runs, onClose, onChanged 
         <SheetDescription>{runs.length === 1 ? "1 run" : `${runs.length} runs`} on {card.environment}, newest first.</SheetDescription>
       </SheetHeader>
       <ul className="flex min-w-0 flex-col gap-3 px-4 pb-4">
-        {runs.map((run) => <li key={run.id}><RunDetails eventId={eventId} productId={productId} run={run} live={card.live && run.id === card.run.id} onChanged={onChanged} /></li>)}
+        {runs.map((run) => <li key={run.id}><RunDetails eventId={eventId} productId={productId} run={run} canRun={canRun} live={card.live && run.id === card.run.id} onChanged={onChanged} /></li>)}
       </ul>
     </SheetContent>
   </Sheet>;
 }
 
-function RunDetails({ eventId, productId, run, live, onChanged }: { eventId: string; productId: string; run: RunView; live: boolean; onChanged: () => void }) {
+function RunDetails({ eventId, productId, run, live, canRun, onChanged }: { eventId: string; productId: string; run: RunView; live: boolean; canRun: boolean; onChanged: () => void }) {
   const [promotion, setPromotion] = useState<Promotion | null>(null);
   const [busy, setBusy] = useState<"refresh" | "stop" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +65,8 @@ function RunDetails({ eventId, productId, run, live, onChanged }: { eventId: str
 
   const { receipt } = run;
   const checks = receipt?.checks;
+  // Stopping a delivery needs deploy.run; Refresh only reads, so a viewer keeps it.
+  const canStop = canRun && stoppable(run);
   const url = receipt?.url?.startsWith("https://") ? receipt.url : undefined;
   return <article className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid={`drawer-run-${run.id}`}>
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -80,9 +82,9 @@ function RunDetails({ eventId, productId, run, live, onChanged }: { eventId: str
       <ul className="flex flex-col gap-0.5">{promotion.selectedCommits.map((sha) => <li key={sha} className="font-mono text-xs" title={sha}>{sha.slice(0, 7)}</li>)}</ul>
     </div>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    {(waitingOnPr(run) || stoppable(run)) && <div className="flex flex-wrap gap-2">
+    {(waitingOnPr(run) || canStop) && <div className="flex flex-wrap gap-2">
       {waitingOnPr(run) && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act("refresh")}>{busy === "refresh" && <Loader2 className="animate-spin" data-icon="inline-start" />}Refresh</Button>}
-      {stoppable(run) && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act("stop")}>{busy === "stop" && <Loader2 className="animate-spin" data-icon="inline-start" />}Stop waiting</Button>}
+      {canStop && <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act("stop")}>{busy === "stop" && <Loader2 className="animate-spin" data-icon="inline-start" />}Stop waiting</Button>}
     </div>}
   </article>;
 }

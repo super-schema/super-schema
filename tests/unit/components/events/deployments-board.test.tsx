@@ -174,6 +174,24 @@ it("clicking a card opens its drawer with every run", async () => {
   await waitFor(() => expect(within(drawer).getByText("abcdef1")).toBeTruthy());
 });
 
+it("the drawer offers Stop waiting only to a viewer who can run deployments", async () => {
+  const waiting = run({ id: "w", artifactVersion: 2, artifactVersionLabel: "1.1.0_snapshot", environment: "dev", prState: "open", receipt: { state: "open", prNumber: 9, url: "https://example.com/pr/9" } });
+  load([waiting]);
+  const first = renderBoard();
+  fireEvent.click(await screen.findByTestId("board-card-2-dev"));
+  const drawer = await screen.findByTestId("card-drawer");
+  expect(within(drawer).getByRole("button", { name: "Stop waiting" })).toBeTruthy();
+  expect(within(drawer).getByRole("button", { name: "Refresh" })).toBeTruthy();
+  first.unmount();
+  cleanup();
+  getWorkspace.mockResolvedValue({ success: true, data: { ...(workspace([waiting]) as object), canRun: false } });
+  renderBoard();
+  fireEvent.click(await screen.findByTestId("board-card-2-dev"));
+  const readOnly = await screen.findByTestId("card-drawer");
+  expect(within(readOnly).queryByRole("button", { name: "Stop waiting" })).toBeNull();
+  expect(within(readOnly).getByRole("button", { name: "Refresh" })).toBeTruthy();
+});
+
 it("compare lists the versions one environment lacks, matched by version not label", async () => {
   const onStaging = run({ id: "s", artifactVersion: 1, artifactVersionLabel: "1.0.0", environment: "staging" });
   // Same version (sequence 1), labelled as the snapshot on dev and as the release on staging: listed on neither side.

@@ -25,7 +25,8 @@ type Preview = { run: RunView; plan: PreparedPlan };
 /**
  * Promotes one version to the environment after its own. Git: pick which of the version's source commits go up, then review the squashed
  * PR (hot patches on the target must be acknowledged). Registry and API: release the snapshot on its first promotion, then review and
- * deliver the same payload preview the Publish step shows. Nothing is written until the final button; a failed action keeps the dialog open.
+ * deliver the same payload preview the Publish step shows. Git writes nothing until the final button, and a registry or API release is written
+ * when it is confirmed, before its delivery; a failed action keeps the dialog open.
  */
 export function PromotionDialog({ eventId, productId, card, target, workflow, targetLiveLabel, onClose, onPromoted }: {
   eventId: string; productId: string; card: BoardCard; target: string; workflow: WorkflowView;
@@ -123,6 +124,8 @@ export function PromotionDialog({ eventId, productId, card, target, workflow, ta
   const callout = git && sources?.releasedFrom ? `Releases ${sources.releasedFrom} as ${sources.releaseLabel}.` : null;
   const showPicker = git && step === "pick" && !preview && commits.length > 1;
   const showRelease = needsRelease && !released && !preview;
+  // Git writes nothing until the PR is confirmed; the first registry or API promotion releases the snapshot before its delivery is confirmed.
+  const writeNote = needsRelease ? "Releasing writes the release now; delivery waits for your confirmation." : "Nothing is written until you confirm.";
   const readyLabel = git ? `Open PR to ${target}` : `Deliver to ${target}`;
   const title = showPicker ? "What goes up" : showRelease ? `Release ${card.label}` : git ? "Review PR" : `Deliver to ${target}`;
 
@@ -130,7 +133,7 @@ export function PromotionDialog({ eventId, productId, card, target, workflow, ta
     <DialogContent className="sm:max-w-5xl max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" data-testid="promotion-dialog">
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2">{title}</DialogTitle>
-        <DialogDescription>Promote {card.label} from {sourceName} to {target}. Nothing is written until you confirm.</DialogDescription>
+        <DialogDescription>Promote {card.label} from {sourceName} to {target}. {writeNote}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

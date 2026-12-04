@@ -126,7 +126,7 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
         </Fragment>)}
       </div>
     </DndContext>}
-    {drawerCard && <CardDrawer eventId={eventId} productId={productId} card={drawerCard} runs={drawerRuns} onClose={() => setOpenCard(null)} onChanged={() => { void load().catch((e: Error) => setError(e.message)); }} />}
+    {drawerCard && <CardDrawer eventId={eventId} productId={productId} card={drawerCard} runs={drawerRuns} canRun={data.canRun} onClose={() => setOpenCard(null)} onChanged={() => { void load().catch((e: Error) => setError(e.message)); }} />}
     {comparing && board && <CompareEnvironments eventId={eventId} productId={productId} board={board} onClose={() => setComparing(false)} />}
     {promoting && workflow && <PromotionDialog eventId={eventId} productId={productId} card={promoting.card} target={promoting.target} workflow={workflow}
       targetLiveLabel={targetLive(promoting.target)} onClose={() => setPromoting(null)} onPromoted={() => { void load().catch((e: Error) => setError(e.message)); }} />}

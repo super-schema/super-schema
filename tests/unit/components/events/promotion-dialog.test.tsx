@@ -108,6 +108,17 @@ it("confirms once when Open PR is double-clicked", async () => {
   expect(actions.confirmEventPromotionAction).toHaveBeenCalledTimes(1);
 });
 
+it("says nothing is written until confirming only for Git; a first registry promotion releases now", async () => {
+  const git = render(<PromotionDialog {...props()} />);
+  await screen.findByLabelText(/first change/);
+  expect(screen.getByTestId("promotion-dialog").textContent).toContain("Nothing is written until you confirm.");
+  git.unmount();
+  render(<PromotionDialog {...props({ card: { ...card(), run: { method: "registry" } } })} />);
+  const text = (await screen.findByTestId("promotion-dialog")).textContent;
+  expect(text).toContain("Releasing writes the release now; delivery waits for your confirmation.");
+  expect(text).not.toContain("Nothing is written until you confirm.");
+});
+
 it("registry: releases, previews, then delivers", async () => {
   const reg = { ...run, method: "registry" };
   promoteEventAction.mockResolvedValue({ success: true, data: { label: "1.2.0" } });
