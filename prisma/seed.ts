@@ -134,7 +134,7 @@ async function main() {
 
   for (const cls of defaultClassifications) {
     const existing = await prisma.classificationLevel.findFirst({
-      where: { name: cls.name },
+      where: { name: cls.name, tenantId: null },
     });
     if (!existing) {
       await prisma.classificationLevel.create({

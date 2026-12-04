@@ -73,11 +73,16 @@ function mayEdit(doc: CanonicalDocument, ctx: ServiceContext): void {
     productId: doc.scope.productId,
   });
 }
+/** The product of a change set that must have one (Task 8 generalizes tenant-scope change sets). */
+function productIdOf(cs: ChangeSet): string {
+  if (!cs.productId) throw new GitOpsError("This change set is not a product change set");
+  return cs.productId;
+}
 async function ownedSet(id: string, ctx: ServiceContext): Promise<ChangeSet> {
   const cs = await prisma.changeSet.findUnique({ where: { id } });
   if (!cs || cs.authorId !== ctx.userId)
     throw new GitOpsError("Change set not found", "NOT_FOUND");
-  await productFor(cs.productId, ctx, "entity.write");
+  await productFor(productIdOf(cs), ctx, "entity.write");
   return cs;
 }
 async function openSet(productId: string, ctx: ServiceContext, kind = "EDIT") {
@@ -394,7 +399,7 @@ export class GitContentStore implements ContentStore {
     ctx: ServiceContext,
   ): Promise<ChangeSet> {
     const cs = await ownedSet(id, ctx),
-      { binding } = await bindingFor(cs.productId);
+      { binding } = await bindingFor(productIdOf(cs));
     if (!title.trim() || title.length > 250 || description.length > 20000)
       throw new GitOpsError(
         "Supply a PR title of at most 250 characters and a bounded description",
@@ -552,7 +557,7 @@ export class GitContentStore implements ContentStore {
     ctx: ServiceContext,
   ): Promise<{ conflicts: number }> {
     const cs = await ownedSet(id, ctx),
-      { binding } = await bindingFor(cs.productId),
+      { binding } = await bindingFor(productIdOf(cs)),
       remote = await this.provider(binding),
       sha = await remote.base(binding.branch);
     const files = await remote.readFiles(
@@ -706,7 +711,7 @@ export class GitContentStore implements ContentStore {
     if (cs.state === "MERGED")
       throw new GitOpsError("A merged change set cannot be discarded");
     if (cs.prNumber) {
-      const { binding } = await bindingFor(cs.productId);
+      const { binding } = await bindingFor(productIdOf(cs));
       await (await this.provider(binding, ctx.userId)).close(cs.prNumber);
     }
     await prisma.$transaction(async (tx) => {

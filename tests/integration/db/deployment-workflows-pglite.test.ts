@@ -665,7 +665,7 @@ describe("Git previews carry the repository layout context", () => {
       : (await saveDeploymentWorkflow("root", { name: "Git", connectionId: git.id, format: "avro", environment: "staging", settings: {} }, ctx())).id;
   }
   beforeEach(async () => {
-    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, update: {}, create: { name: "TIER_1" } });
+    const tier = (await h.db.productTier.findFirst({ where: { name: "TIER_1", tenantId: null } })) ?? (await h.db.productTier.create({ data: { name: "TIER_1" } }));
     await h.db.product.update({ where: { id: "product" }, data: { ownerTeam: "accounts-team", tierId: tier.id } });
     await h.db.product.create({ data: { id: "profile", domainId: "domain", name: "Profile", slug: "profile" } });
     await h.db.entity.create({ data: { id: "addr", name: "Address", slug: "address", tenantId: "tenant", domainId: "domain", productId: "profile", ownerId: "actor" } });

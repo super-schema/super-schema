@@ -60,7 +60,7 @@ describe("rederiveForLevel on PGlite", () => {
     await db().classificationLevel.create({
       data: { name: "FINANCIAL", displayColor: "#000", bgColor: "#fff", textColor: "#000", classNumber: 3 },
     });
-    await db().classificationLevel.update({ where: { name: "FINANCIAL" }, data: { classNumber: 2 } });
+    await db().classificationLevel.updateMany({ where: { name: "FINANCIAL", tenantId: null }, data: { classNumber: 2 } });
 
     await rederiveForLevel("FINANCIAL");
 

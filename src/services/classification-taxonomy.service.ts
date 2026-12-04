@@ -136,7 +136,7 @@ export async function createClassification(
   // Enforce unique name (case-insensitive — names stored uppercase)
   const uppercaseName = parsed.data.name.toUpperCase();
   const duplicate = await prisma.classificationLevel.findFirst({
-    where: { name: uppercaseName },
+    where: { name: uppercaseName, tenantId: null },
   });
   if (duplicate) {
     return err({

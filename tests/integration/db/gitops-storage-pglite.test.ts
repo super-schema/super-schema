@@ -707,7 +707,7 @@ describe("GitOps on actual migrated PGlite tables", () => {
 
   it("projects hierarchy rows from level files and resolves a product's tier by name", async () => {
     await bootstrap();
-    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, create: { name: "TIER_1" }, update: {} });
+    const tier = (await h.db.productTier.findFirst({ where: { name: "TIER_1", tenantId: null } })) ?? (await h.db.productTier.create({ data: { name: "TIER_1" } }));
     const head = () => repo.commits.get(repo.heads.get("main")!)!;
     const paths = {
       tenant: "storage/contracts/tenant/tenant.tenant.yaml",
@@ -729,7 +729,7 @@ describe("GitOps on actual migrated PGlite tables", () => {
   });
 
   it("fails the sync visibly for an unknown tier name and keeps the product's tier", async () => {
-    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, create: { name: "TIER_1" }, update: {} });
+    const tier = (await h.db.productTier.findFirst({ where: { name: "TIER_1", tenantId: null } })) ?? (await h.db.productTier.create({ data: { name: "TIER_1" } }));
     await h.db.product.update({ where: { id: "product" }, data: { tierId: tier.id } });
     await bootstrap();
     const path = "storage/contracts/tenant/identity/accounts/accounts.product.yaml";
@@ -1538,7 +1538,7 @@ it("applies a development configuration without an App and returns safe operator
   expect(JSON.stringify(snapshot)).not.toContain("development-test-secret");
   const binding = await h.db.tenantGitBinding.findFirstOrThrow({ where: { tenantId: "tenant", productId: null } });
   const connection = await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: binding.connectionId! } });
-  expect(JSON.parse(openSecret(connection.credentials, "DeploymentConnection.credentials"))).toEqual({ authType: "gitops-development" });
+  expect(JSON.parse(openSecret(connection.credentials!, "DeploymentConnection.credentials"))).toEqual({ authType: "gitops-development" });
   const actor = vi.spyOn(GitHubProvider.prototype, "actor").mockResolvedValue({ id: 123, login: "test_author", type: "User" });
   const verify = vi.spyOn(GitHubClient.prototype, "verify").mockResolvedValue({ repository: "owner/repo", writable: true });
   const protocol = [

@@ -9,11 +9,11 @@ const MIGRATIONS = "prisma/migrations";
 const MIGRATION = "20261101120000_webhook_endpoint_tenant";
 const NOW = "CURRENT_TIMESTAMP";
 
-/** A copy of the migrations without `name`: the database as it stood before that migration (the copy is removed by the caller). */
-function migrationsWithout(name: string): string {
+/** A copy of the migrations before `name` (later ones depend on it): the database as it stood before that migration (the copy is removed by the caller). */
+function migrationsWithout(name: string, through = false): string {
   const dir = mkdtempSync(join(tmpdir(), "webhook-tenant-migrations-"));
   for (const entry of readdirSync(MIGRATIONS, { withFileTypes: true })) {
-    if (entry.isDirectory() && /^\d/.test(entry.name) && entry.name !== name) {
+    if (entry.isDirectory() && /^\d/.test(entry.name) && (through ? entry.name <= name : entry.name < name)) {
       cpSync(join(MIGRATIONS, entry.name), join(dir, entry.name), { recursive: true });
     }
   }
@@ -51,6 +51,7 @@ describe("webhook endpoint tenant (migration 20261101120000) on PGlite", () => {
 
   it("backfills an endpoint whose creator belongs to exactly one tenant, and deactivates every endpoint it cannot attribute", async () => {
     const before = migrationsWithout(MIGRATION);
+    const through = migrationsWithout(MIGRATION, true);
     const db = new PGlite();
     try {
       await applyPgliteMigrations(db, before);
@@ -68,7 +69,7 @@ describe("webhook endpoint tenant (migration 20261101120000) on PGlite", () => {
       await db.exec(endpoint("w-none", "u-none"));
       await db.exec(endpoint("w-key", null));
 
-      expect(await applyPgliteMigrations(db)).toEqual([MIGRATION]);
+      expect(await applyPgliteMigrations(db, through)).toEqual([MIGRATION]);
 
       const rows = await db.query<{ id: string; tenantId: string | null; active: boolean }>(
         `SELECT "id", "tenantId", "active" FROM "webhook_endpoints" ORDER BY "id"`,
@@ -87,6 +88,7 @@ describe("webhook endpoint tenant (migration 20261101120000) on PGlite", () => {
     } finally {
       await db.close();
       rmSync(before, { recursive: true, force: true });
+      rmSync(through, { recursive: true, force: true });
     }
   }, 120_000);
 

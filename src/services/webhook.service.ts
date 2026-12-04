@@ -70,13 +70,19 @@ type EndpointRow = {
   id: string;
   url: string;
   events: string[];
-  secret: string;
+  secret: string | null;
   active: boolean;
   createdBy: string | null;
   tenantId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
+
+/** The stored signing secret. An endpoint with none (its secret is a reference, resolved in a later step) cannot sign: that is an error, never an empty signature. */
+function requireSecret(row: Pick<EndpointRow, "id" | "secret">): string {
+  if (row.secret === null) throw new Error(`Webhook endpoint ${row.id} has no stored signing secret`);
+  return row.secret;
+}
 
 /** The endpoint as every other answer shows it: no signing secret (KD-027). Reads no secret, so it needs no key. */
 function toEndpointSummary(row: EndpointRow): WebhookEndpointSummary {
@@ -86,7 +92,7 @@ function toEndpointSummary(row: EndpointRow): WebhookEndpointSummary {
 
 /** The whole endpoint with its signing secret opened: for the test helper of the store. Throws when the stored secret cannot be opened. */
 function toWebhookEndpoint(row: EndpointRow): WebhookEndpoint {
-  return { ...toEndpointSummary(row), secret: openSecret(row.secret, SIGNING_SECRET) };
+  return { ...toEndpointSummary(row), secret: openSecret(requireSecret(row), SIGNING_SECRET) };
 }
 
 function toWebhookDelivery(row: {
@@ -230,7 +236,7 @@ export async function updateEndpoint(
   if (parsed.data.active !== undefined) data.active = parsed.data.active;
   // A signing secret stored before sealing is sealed by this write (the value does not change). With no key, or a malformed one, it stays as
   // it is and the update still goes through (sealLegacySecret says so in the log when the key is malformed).
-  if (!isSealedSecret(existing.secret)) {
+  if (existing.secret !== null && !isSealedSecret(existing.secret)) {
     const sealed = sealLegacySecret(existing.secret, SIGNING_SECRET);
     if (sealed !== undefined) data.secret = sealed;
   }
@@ -343,7 +349,7 @@ async function sendWebhookRequest(
   try {
     // The secret is opened where it signs. One that cannot be opened fails this delivery like any other error (recorded, retried), and
     // nothing is sent unsigned: the receiver could not check it. Its error names the field, never the value.
-    const signature = computeHmacSignature(openSecret(endpoint.secret, SIGNING_SECRET), payloadString);
+    const signature = computeHmacSignature(openSecret(requireSecret(endpoint), SIGNING_SECRET), payloadString);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10_000);

@@ -130,6 +130,9 @@ model Tenant {
   traits         Trait[]
   eventSpecs     EventSpec[]
   webhookEndpoints WebhookEndpoint[]
+  productTiers     ProductTier[]
+  classificationLevels ClassificationLevel[]
+  secrets          TenantSecret[]
   deploymentEnvironments String[] @default(["development", "staging", "production"])
   /// Environment name → { description?, branch? }. Order lives in deploymentEnvironments.
   deploymentEnvironmentDetails Json @default("{}")
@@ -180,7 +183,9 @@ model Domain {
 
 model ProductTier {
   id           String    @id @default(cuid())
-  name         String    @unique // "TIER_1", "TIER_2", "TIER_3"
+  /// Null for a built-in tier; a tenant's own tier (defined in its Git configuration) carries the tenant.
+  tenantId     String?
+  name         String // "TIER_1", "TIER_2", "TIER_3"
   displayColor String    @default("#6b7280")
   bgColor      String    @default("#f3f4f6")
   textColor    String    @default("#111827")
@@ -190,7 +195,10 @@ model ProductTier {
   products     Product[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+  tenant       Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  @@unique([tenantId, name])
+  @@unique([name], map: "product_tiers_builtin_name_key", where: raw("\"tenantId\" IS NULL"))
   @@map("product_tiers")
 }
 
@@ -850,7 +858,9 @@ model AuthEvent {
 
 model ClassificationLevel {
   id           String   @id @default(cuid())
-  name         String   @unique
+  /// Null for a built-in level; a tenant's own level (defined in its Git configuration) carries the tenant.
+  tenantId     String?
+  name         String
   displayColor String
   bgColor      String
   textColor    String
@@ -861,7 +871,10 @@ model ClassificationLevel {
   classNumber  Int      @default(3)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  tenant       Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  @@unique([tenantId, name])
+  @@unique([name], map: "classification_levels_builtin_name_key", where: raw("\"tenantId\" IS NULL"))
   @@map("classification_levels")
 }
 
@@ -905,7 +918,11 @@ model WebhookEndpoint {
   id         String            @id @default(cuid())
   url        String
   events     String[]
-  secret     String
+  /// Sealed secret; null when the endpoint takes its secret from the tenant secret named by `secretRef`.
+  secret     String?
+  secretRef  String?
+  /// Set for an endpoint defined in the tenant's Git configuration.
+  name       String?
   active     Boolean           @default(true)
   // The user who created it. Null for an endpoint the REST API key made: the key is a service principal and no row of `users` (KD-024).
   createdBy String?
@@ -919,6 +936,7 @@ model WebhookEndpoint {
   creator User? @relation("WebhookCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
   tenant  Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  @@unique([tenantId, name])
   @@index([tenantId])
   @@map("webhook_endpoints")
 }
@@ -1171,7 +1189,9 @@ model DeploymentConnection {
   name        String
   method      String
   config      Json
-  credentials String
+  /// Sealed credentials; null when the connection takes them from the tenant secret named by `credentialRef`.
+  credentials String?
+  credentialRef String?
   revision    Int      @default(1)
   active      Boolean  @default(true)
   createdBy   String
@@ -1548,7 +1568,9 @@ model GitOpsOAuthState {
 model ChangeSet {
   id String @id @default(cuid())
   tenantId String
-  productId String
+  /// "TENANT" for a change to the tenant's configuration (no product), "PRODUCT" otherwise.
+  scope String @default("PRODUCT")
+  productId String?
   authorId String
   kind String @default("EDIT")
   state String @default("DRAFT")
@@ -1608,6 +1630,34 @@ model GitCanonicalDocument {
   @@unique([bindingId, kind, objectId, version])
   @@index([tenantId, productId])
   @@map("git_canonical_documents")
+}
+model GitConfigDocument {
+  id String @id @default(cuid())
+  bindingId String
+  tenantId String
+  productId String?
+  kind String
+  path String
+  blobSha String
+  content String
+  commitSha String
+  body Json
+  @@unique([bindingId, path])
+  @@index([tenantId, productId])
+  @@map("git_config_documents")
+}
+model TenantSecret {
+  id String @id @default(cuid())
+  tenantId String
+  name String
+  /// Sealed with sealSecret(..., "TenantSecret.value").
+  value String
+  updatedBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  @@unique([tenantId, name])
+  @@map("tenant_secrets")
 }
 model IndexError {
   id String @id @default(cuid())
