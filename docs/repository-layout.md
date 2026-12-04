@@ -135,7 +135,9 @@ Canonical documents are logical artefacts, so they always live in a `.superschem
 | Trait, Enum, Scalar, Union, Service, Interface, Model, Decorator, and entities/events without a product | `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml` |
 
 Only `.superschema/**/<slug>.superschema.yaml` files are read as canonical documents, so level files and generated
-contracts in the same tree never are. Artifact targets default to `{tenant}/{domain}/{product}/{object}/{version}`
+contracts in the same tree never are. There is no manifest or index of the repository's content: each document carries its
+own kind, id and scope, and its path is checked against them. Worked example and the synchronization rules:
+[How synchronization reads the repository](gitops-storage.md#how-synchronization-reads-the-repository). Artifact targets default to `{tenant}/{domain}/{product}/{object}/{version}`
 with the layout's file names; their provenance is `.superschema/<target>.provenance.json`.
 
 ## Event Schema Central repositories

@@ -128,9 +128,226 @@ An empty root owns the repository root. `contracts/catalog` owns only that folde
 
 The full layout, including level configuration files and deployment PRs, is described in [repository-layout.md](repository-layout.md).
 
-Shared definitions (traits, enums, scalars, …) live under their owning level's `.superschema/<kinds>/` directory. Manifests carry stable identities; product manifests also carry owners and workflow settings. IDs survive renames. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
+Shared definitions (traits, enums, scalars, …) live under their owning level's `.superschema/<kinds>/` directory. The Tenant, Domain and Product canonical documents are the *hierarchy manifests* (the term index errors use); they carry stable identities, and the product manifest also carries owners and workflow settings. IDs survive renames. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
 
 The canonical schema supports entities, events, traits, enums, scalars, unions, services, interfaces, models and decorators. Frozen version rows and reference pins travel with the source; generated schema caches do not. Hand-edited YAML is validated before the read projection changes. Invalid files appear as index errors while the last successful projection remains readable.
+
+## How synchronization reads the repository
+
+There is no product manifest JSON, index file or catalog listing what the repository contains, and synchronization does
+not infer tenants, domains, products or schemas from directory names. **Every canonical document describes itself**: its
+`kind`, its stable `id`, its `scope` (tenant, domain and product, each as an id and a slug), its version and its references.
+The directory layout is derived from those fields and only *checked* against the file's real location; it is never the
+source of truth.
+
+### Worked example
+
+Binding `basePath: schemas`, tenant `acme`, domain `payments`, product `cards`, an entity `card` with a release and a
+snapshot, an event `CardIssued`, and an enum `CardStatus` shared by the whole `payments` domain. Files synchronization reads
+are marked **◆**; everything else is ignored by it.
+
+```text
+schemas/                                                    # binding basePath; nothing outside it is read
+  acme/
+    acme.tenant.yaml                                        #   level configuration (Event Schema Central reads it)
+    .superschema/
+      acme.superschema.yaml                                 # ◆ Tenant   id t_acme
+    payments/
+      payments.domain.yaml                                  #   level configuration
+      .superschema/
+        payments.superschema.yaml                           # ◆ Domain   id d_payments
+        enums/CardStatus/1.0.0/CardStatus.superschema.yaml  # ◆ Enum     domain-shared, released
+      cards/
+        cards.product.yaml                                  #   level configuration
+        .superschema/
+          cards.superschema.yaml                            # ◆ Product  id p_cards (owners, workflow settings)
+        card/
+          card.yaml                                         #   schema configuration (kind: Entity)
+          1.0.0/
+            card.schema.avsc                                #   delivered payload
+            .superschema/
+              card.superschema.yaml                         # ◆ Entity   en_card 1.0.0 (RELEASED)
+              card.tsp                                      #   logical TypeSpec
+              avro.manifest.json                            #   delivery bookkeeping, not a content index
+          1.1.0_snapshot/
+            .superschema/
+              card.superschema.yaml                         # ◆ Entity   en_card 1.1.0_snapshot (SNAPSHOT)
+        CardIssued/
+          1.0.0/
+            CardIssued.schema.avsc                          #   event inputs
+            generated/asyncapi/CardIssued.event.yaml        #   generated AsyncAPI
+            .superschema/
+              CardIssued.superschema.yaml                   # ◆ Event    CardIssued 1.0.0
+  environments/cards/production.json                        #   environment manifest written by promotion PRs
+```
+
+The hierarchy manifests (shown as serialized; keys are always sorted):
+
+```yaml
+# schemas/acme/.superschema/acme.superschema.yaml
+apiVersion: superschema.io/v1
+id: t_acme
+kind: Tenant
+owners: []
+references: []
+scope:
+  tenantId: t_acme
+  tenantSlug: acme
+spec:
+  children: {}
+  record:
+    id: t_acme
+    name: Acme
+    slug: acme
+```
+
+```yaml
+# schemas/acme/payments/.superschema/payments.superschema.yaml
+apiVersion: superschema.io/v1
+id: d_payments
+kind: Domain
+owners: []
+references: []
+scope:
+  domainId: d_payments
+  domainSlug: payments
+  tenantId: t_acme
+  tenantSlug: acme
+spec:
+  children: {}
+  record:
+    id: d_payments
+    name: Payments
+    slug: payments
+    tenantId: t_acme
+```
+
+```yaml
+# schemas/acme/payments/cards/.superschema/cards.superschema.yaml
+apiVersion: superschema.io/v1
+id: p_cards
+kind: Product
+owners:
+  - "@acme/cards-team"
+references: []
+scope:
+  domainId: d_payments
+  domainSlug: payments
+  productId: p_cards
+  productSlug: cards
+  tenantId: t_acme
+  tenantSlug: acme
+spec:
+  children: {}
+  record:
+    domainId: d_payments
+    id: p_cards
+    name: Cards
+    slug: cards
+```
+
+An entity snapshot that uses the domain-shared enum:
+
+```yaml
+# schemas/acme/payments/cards/card/1.1.0_snapshot/.superschema/card.superschema.yaml
+apiVersion: superschema.io/v1
+id: en_card
+kind: Entity
+owners: []
+references:
+  - id: e_card_status
+    kind: Enum
+    role: FIELD
+    version: 1.0.0
+scope:
+  domainId: d_payments
+  domainSlug: payments
+  productId: p_cards
+  productSlug: cards
+  tenantId: t_acme
+  tenantSlug: acme
+spec:
+  children:
+    fields:
+      - entityId: en_card
+        id: f_card_id
+        name: id
+        nullable: false
+        type: uuid
+      - entityId: en_card
+        id: f_card_status
+        name: status
+        nullable: false
+        type: CardStatus
+  record:
+    id: en_card
+    name: Card
+    productId: p_cards
+    slug: card
+  versionRecord:
+    id: env_card_110
+stage: SNAPSHOT
+version: 1.1.0_snapshot
+```
+
+### Where each document must live
+
+The expected path comes from the document's `kind`, `scope` slugs, file-name slug (`spec.record.slug`, else
+`spec.record.name` as written) and `version`:
+
+| Kind | Path under `basePath` |
+|---|---|
+| Tenant | `<tenantSlug>/.superschema/<tenantSlug>.superschema.yaml` |
+| Domain | `<tenantSlug>/<domainSlug>/.superschema/<domainSlug>.superschema.yaml` |
+| Product | `<tenantSlug>/<domainSlug>/<productSlug>/.superschema/<productSlug>.superschema.yaml` |
+| Entity, Event with a product | `<product dir>/<slug>/<version>/.superschema/<slug>.superschema.yaml` |
+| Trait, Enum, Scalar, Union, Service, Interface, Model, Decorator; entities and events without a product | `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml` |
+
+`<owner dir>` is the deepest level the scope names: the product directory when it has a product, the domain directory when
+it has only a domain, otherwise the tenant directory. `<kinds>` is `traits`, `enums`, `scalars`, `unions`, `services`,
+`interfaces`, `models`, `decorators`, `entities` or `events`.
+
+### Synchronization, step by step
+
+Code: `src/services/gitops/sync.ts` and `validateRepository` in `src/lib/gitops/canonical.ts`.
+
+1. **Select files.** Read the full Git tree at the commit and keep only paths under `basePath` that match
+   `.superschema/**/<slug>.superschema.yaml`. Level files, payloads, `generated/`, `.tsp` files, `*.manifest.json`,
+   `*.reference.json`, `*.provenance.json` and environment manifests are never read. When nothing matches, the binding is
+   marked **bootstrap required**: initialize or export it, then merge the bootstrap PR.
+2. **Validate each document** against the `superschema.io/v1` schema (allowed record properties per kind, paired scope ids
+   and slugs, record `tenantId`/`domainId`/`productId` equal to the scope).
+3. **Check its location.** Compute the expected path from the document and compare it with the real one. Any difference is
+   an error. The only exception is a released Entity or Event laid out the same way under its previous slug (a renamed
+   released object keeps its bytes).
+4. **Check uniqueness.** One document per `kind:id:version`, and at most one snapshot per object.
+5. **Resolve the hierarchy by id.** A Tenant document with the scope's `tenantId` must exist; a `domainId` needs the Domain
+   document with that `id`, a `productId` the Product document with that `id`. Parents are found by id, never by directory.
+   A parent in another tenant, or a product in another domain, is refused. Documents of the tenant's other bindings count
+   when resolving parents and references.
+6. **Resolve references and pins.** Every reference and every event pin must point at an existing, non-deleted version; a
+   released document may only point at released versions.
+7. **Check versions.** A snapshot must exceed every release of its object and meet the semantic bump its changes require.
+   A released document indexed before must still be present with identical bytes.
+8. **Check the binding.** Every document's tenant id and slug must be the binding's tenant; a product binding owns only its
+   product. The tree must contain a Tenant document.
+9. **All or nothing.** Any error is recorded as an index error (shown in the GitOps workspace with its path) and the whole
+   synchronization stops; the previous projection stays readable. Otherwise the read projection is rebuilt for the objects
+   whose files changed.
+
+### What this means in practice
+
+| You do in Git | Result |
+|---|---|
+| Create `acme/payments/loans/` by hand, or add a `loans.product.yaml` | Nothing appears. A product exists only once `loans/.superschema/loans.superschema.yaml` with `kind: Product` exists. |
+| Move `card/1.1.0_snapshot/.superschema/card.superschema.yaml` under `loans/` without editing it | `Canonical file path does not match its scope, kind, slug and version`. The scope inside still says `cards`. |
+| Delete `cards/.superschema/cards.superschema.yaml` but keep its entities | `Canonical hierarchy manifest is missing` on every document scoped to `p_cards`. |
+| Edit or delete a released `1.0.0/.superschema/card.superschema.yaml` | `Released content is immutable; only byte-identical moves are allowed`. |
+| Commit `cards/card/1.0.0/card.schema.avsc` by hand | Ignored by synchronization. Payloads are outputs of delivery; author the canonical document instead. |
+| Add a product manifest JSON or other index file | Ignored. The set of canonical documents under `basePath` is the repository's content. |
+
+Author through the GitOps workspace where possible: it writes documents with consistent ids, scope and paths. Hand-edited
+documents follow the same rules; run `npm run gitops:validate` (below) before opening the PR.
 
 ## Review, release and environments
 
