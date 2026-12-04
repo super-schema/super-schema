@@ -51,6 +51,33 @@ describe("config files", () => {
     fails(TENANT_CONNECTIONS, text("Connections", body), "connections.c.config.a.b.0.token");
     expect(() => parseConfigFile("schemas", TENANT_CONNECTIONS, text("Connections", connections))).not.toThrow();
   });
+  it.each(["private_key", "api_key", "api-key", "client_secret", "Pass Phrase", "credentials", "passphrase"])("rejects separator variant %s", (key) => {
+    const body = { connections: { c: { method: "kafka", config: { [key]: "x" }, credentialRef: "c" } } };
+    fails(TENANT_CONNECTIONS, text("Connections", body), `connections.c.config.${key})`);
+  });
+  it("rejects a secret-named key holding an array or object of strings", () => {
+    const arr = { connections: { c: { method: "kafka", config: { tokens: ["abc"] }, credentialRef: "c" } } };
+    fails(TENANT_CONNECTIONS, text("Connections", arr), "connections.c.config.tokens)");
+    const obj = { connections: { c: { method: "kafka", config: { secrets: { a: { b: "x" } } }, credentialRef: "c" } } };
+    fails(TENANT_CONNECTIONS, text("Connections", obj), "connections.c.config.secrets)");
+  });
+  it("rejects a PEM private key under a neutral key, without echoing it", () => {
+    const body = { connections: { c: { method: "kafka", config: { cert: "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----" }, credentialRef: "c" } } };
+    fails(TENANT_CONNECTIONS, text("Connections", body), "connections.c.config.cert)");
+    expect(() => parseConfigFile("schemas", TENANT_CONNECTIONS, text("Connections", body))).not.toThrow(/abc/);
+    const ssh = { connections: { c: { method: "kafka", config: { k: "-----BEGIN OPENSSH PRIVATE KEY-----" }, credentialRef: "c" } } };
+    fails(TENANT_CONNECTIONS, text("Connections", ssh), "connections.c.config.k)");
+  });
+  it("allows boolean, number and null flags under secret-named keys", () => {
+    const body = { connections: { c: { method: "kafka", config: { "x-secret": true, tokenTtl: 30, token_cache: null }, credentialRef: "c" } } };
+    expect(() => parseConfigFile("schemas", TENANT_CONNECTIONS, text("Connections", body))).not.toThrow();
+  });
+  it("does not echo source text of a YAML syntax error", () => {
+    let message = "";
+    try { parseConfigFile("schemas", TENANT_CONNECTIONS, "apiVersion: superschema.io/v1\nkind: Connections\npassword: hunter2: x\n"); } catch (e) { message = (e as Error).message; }
+    expect(message).toMatch(/Invalid YAML at line 3, column \d+/);
+    expect(message).not.toContain("hunter2");
+  });
   it("rejects unknown top-level keys", () => {
     fails(TENANT_CONNECTIONS, "apiVersion: superschema.io/v1\nkind: Connections\nconnections: {}\nextra: 1\n", "extra");
   });

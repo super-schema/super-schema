@@ -19,6 +19,12 @@ describe("level documents", () => {
       spec: { record: { id: "t_acme", name: "Acme", slug: "acme" }, children: {} },
     });
   });
+  it("reports a YAML syntax error by position only", () => {
+    const { errors } = parseLevelFiles("schemas", [{ path: tenant.path, content: "id: t_acme\npassword: hunter2: x\n" }]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].message).toMatch(/^Invalid YAML at line 2, column \d+$/);
+    expect(errors[0].message).not.toContain("hunter2");
+  });
   it("scopes a product from its parent files", () => {
     const { documents, errors } = parseLevelFiles("schemas", [product, domain, tenant]);
     expect(errors).toEqual([]);

@@ -151,25 +151,31 @@ function locate(base: string, path: string): { level: "tenant" | "domain" | "pro
 /** Any `*.yaml` directly under a level's `.config/`, so unknown names reach the parser and fail loudly. */
 export const isConfigPath = (base: string, path: string): boolean => locate(base, path) !== undefined;
 
-const SECRET_KEY = /password|passwd|token|secret|privatekey|apikey/i;
-const isRef = (key: string) => /ref$/i.test(key);
+/** Key names that hold secrets, after dropping case and `-`, `_`, space separators. `...Ref` keys (credentialRef, secretRef) are references. */
+const SECRET_KEY = /password|passwd|passphrase|token|secret|privatekey|apikey|credential/;
+const normalizeKey = (key: string) => key.toLowerCase().replace(/[-_ ]/g, "");
+const isRef = (key: string) => normalizeKey(key).endsWith("ref");
+const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+const holdsString = (v: unknown): boolean =>
+  typeof v === "string" || (!!v && typeof v === "object" && Object.values(v).some(holdsString));
 
-/** The dotted path of the first secret-looking key holding a scalar value, or undefined. References (`credentialRef`) are fine. */
+/** The dotted path of the first secret value (never the value itself), or undefined. Booleans, numbers and null under a secret-named key are flags, not secrets. */
 function findSecret(value: unknown, trail: string[] = []): string | undefined {
-  if (Array.isArray(value)) {
-    for (const [i, v] of value.entries()) {
-      const found = findSecret(v, [...trail, String(i)]);
-      if (found) return found;
-    }
-  } else if (value && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) {
-      const here = [...trail, k];
-      if (SECRET_KEY.test(k) && !isRef(k) && v !== null && typeof v !== "object") return here.join(".");
-      const found = findSecret(v, here);
-      if (found) return found;
-    }
+  if (typeof value === "string") return PEM.test(value) ? trail.join(".") : undefined;
+  if (!value || typeof value !== "object") return undefined;
+  for (const [k, v] of Object.entries(value)) {
+    const here = [...trail, k];
+    if (SECRET_KEY.test(normalizeKey(k)) && !isRef(k) && holdsString(v)) return here.join(".");
+    const found = findSecret(v, here);
+    if (found) return found;
   }
   return undefined;
+}
+
+/** A YAML syntax error as position only: the library's message carries a code frame of the source line, which may hold a secret. */
+export function yamlSyntaxMessage(e: unknown): string {
+  const pos = (e as { linePos?: { line: number; col: number }[] }).linePos?.[0];
+  return pos ? `Invalid YAML at line ${pos.line}, column ${pos.col}` : "Invalid YAML";
 }
 
 export function parseConfigFile(base: string, path: string, text: string): ConfigFile {
@@ -183,7 +189,7 @@ export function parseConfigFile(base: string, path: string, text: string): Confi
   try {
     raw = parse(text);
   } catch (e) {
-    throw new GitOpsError(`${where.file} is not valid YAML: ${(e as Error).message}`);
+    throw new GitOpsError(`${where.file} is invalid: ${yamlSyntaxMessage(e)}`);
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new GitOpsError(`${where.file} must be a mapping`);
   const { apiVersion, kind: declared, ...rest } = raw as Record<string, unknown>;

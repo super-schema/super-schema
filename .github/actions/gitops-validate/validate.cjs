@@ -32579,15 +32579,160 @@ function sharedTypePath(root2, owner, kind, slug2, version2) {
 }
 
 // src/lib/gitops/level-documents.ts
-var import_yaml2 = __toESM(require_dist());
+var import_yaml3 = __toESM(require_dist());
+
+// src/lib/gitops/config-files.ts
+var import_yaml = __toESM(require_dist());
+var CONFIG_KINDS = ["Environments", "Connections", "Workflows", "Governance", "Attributes", "Dictionary", "Webhooks", "ProductWorkflow"];
+var CONFIG_FILE_NAMES = {
+  Environments: "environments.yaml",
+  Connections: "connections.yaml",
+  Workflows: "workflows.yaml",
+  Governance: "governance.yaml",
+  Attributes: "attributes.yaml",
+  Dictionary: "dictionary.yaml",
+  Webhooks: "webhooks.yaml",
+  ProductWorkflow: "workflow.yaml"
+};
+var LEVEL_CONFIG_KINDS = {
+  tenant: ["Environments", "Connections", "Workflows", "Governance", "Attributes", "Dictionary", "Webhooks"],
+  product: ["ProductWorkflow"]
+};
+var CONFIG_DIR = ".config";
+var API_VERSION = "superschema.io/v1";
+var name = external_exports.string().min(1).max(200);
+var json2 = external_exports.json();
+var jsonRecord2 = external_exports.record(external_exports.string(), external_exports.json());
+var named = (value) => external_exports.record(name, value);
+var WorkflowSchema = external_exports.object({ connection: name, environment: name, targets: external_exports.array(external_exports.string().min(1)), settings: jsonRecord2 }).strict();
+var display = {
+  displayColor: external_exports.string(),
+  bgColor: external_exports.string(),
+  textColor: external_exports.string(),
+  description: external_exports.string().optional(),
+  sortOrder: external_exports.number().int().optional()
+};
+var workflows = { workflows: named(WorkflowSchema), default: name.optional() };
+var BODIES = {
+  Environments: external_exports.object({ environments: external_exports.array(external_exports.object({ name, details: jsonRecord2.optional() }).strict()) }).strict(),
+  Connections: external_exports.object({ connections: named(external_exports.object({ method: external_exports.string().min(1), config: jsonRecord2, credentialRef: name }).strict()) }).strict(),
+  Workflows: external_exports.object({ ...workflows, targetMethods: jsonRecord2.optional(), gitDefaults: jsonRecord2.optional() }).strict(),
+  Governance: external_exports.object({
+    tiers: named(external_exports.object(display).strict()).optional(),
+    classifications: named(external_exports.object({ ...display, classNumber: external_exports.number().int().min(1).max(5) }).strict()).optional(),
+    schemaPolicy: jsonRecord2.optional(),
+    eventAuthoring: jsonRecord2.optional()
+  }).strict(),
+  Attributes: external_exports.object({
+    attributes: external_exports.record(
+      external_exports.string().regex(/^x-/),
+      external_exports.object({
+        label: external_exports.string(),
+        description: external_exports.string().optional(),
+        valueSchema: json2,
+        targets: external_exports.array(external_exports.string()),
+        scope: external_exports.string().optional(),
+        placement: external_exports.string().optional(),
+        derive: json2.optional(),
+        requiredWhen: external_exports.string().optional(),
+        pack: external_exports.string().optional(),
+        protobufOptionNumber: external_exports.number().int().optional()
+      }).strict()
+    ),
+    reserved: external_exports.array(external_exports.number().int())
+  }).strict(),
+  Dictionary: external_exports.object({
+    entries: named(
+      external_exports.object({
+        aliases: external_exports.array(external_exports.string()).optional(),
+        type: external_exports.string().min(1),
+        description: external_exports.string().optional(),
+        classification: external_exports.string().optional(),
+        attributes: jsonRecord2.optional(),
+        concept: external_exports.string().optional(),
+        precision: external_exports.number().int().optional(),
+        scale: external_exports.number().int().optional(),
+        maxLength: external_exports.number().int().optional()
+      }).strict()
+    )
+  }).strict(),
+  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: external_exports.string().url(), events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name }).strict()) }).strict(),
+  ProductWorkflow: external_exports.object({
+    stages: external_exports.array(StageSchema),
+    targets: external_exports.array(TargetSchema),
+    workflow: name.optional(),
+    workflows: named(WorkflowSchema).optional(),
+    repository: external_exports.object({ url: external_exports.string().url(), installationId: external_exports.string().regex(/^\d+$/), branch, basePath }).strict().optional()
+  }).strict()
+};
+function locate(base, path) {
+  const prefix = base ? `${base}/` : "";
+  if (prefix && !path.startsWith(prefix)) return void 0;
+  const parts = path.slice(prefix.length).split("/");
+  if (parts.length < 3 || parts.length > 5 || parts.some((p) => !p)) return void 0;
+  const file2 = parts[parts.length - 1];
+  if (parts[parts.length - 2] !== CONFIG_DIR || !file2.endsWith(".yaml")) return void 0;
+  const dirs = parts.slice(0, -2);
+  return { level: ["tenant", "domain", "product"][dirs.length - 1], owner: { tenant: dirs[0], domain: dirs[1], product: dirs[2] }, file: file2 };
+}
+var isConfigPath = (base, path) => locate(base, path) !== void 0;
+var SECRET_KEY = /password|passwd|passphrase|token|secret|privatekey|apikey|credential/;
+var normalizeKey = (key) => key.toLowerCase().replace(/[-_ ]/g, "");
+var isRef2 = (key) => normalizeKey(key).endsWith("ref");
+var PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+var holdsString = (v) => typeof v === "string" || !!v && typeof v === "object" && Object.values(v).some(holdsString);
+function findSecret(value, trail = []) {
+  if (typeof value === "string") return PEM.test(value) ? trail.join(".") : void 0;
+  if (!value || typeof value !== "object") return void 0;
+  for (const [k, v] of Object.entries(value)) {
+    const here = [...trail, k];
+    if (SECRET_KEY.test(normalizeKey(k)) && !isRef2(k) && holdsString(v)) return here.join(".");
+    const found = findSecret(v, here);
+    if (found) return found;
+  }
+  return void 0;
+}
+function yamlSyntaxMessage(e) {
+  const pos = e.linePos?.[0];
+  return pos ? `Invalid YAML at line ${pos.line}, column ${pos.col}` : "Invalid YAML";
+}
+function parseConfigFile(base, path, text2) {
+  const where = locate(base, path);
+  if (!where) throw new GitOpsError(`${path} is not a configuration file path`);
+  if (where.level === "domain") throw new GitOpsError("Domains have no .config files");
+  const kind = CONFIG_KINDS.find((k) => CONFIG_FILE_NAMES[k] === where.file);
+  if (!kind) throw new GitOpsError(`Unknown configuration file ${where.file}`);
+  if (!LEVEL_CONFIG_KINDS[where.level].includes(kind)) throw new GitOpsError(`${where.file} is not allowed at ${where.level} level`);
+  let raw;
+  try {
+    raw = (0, import_yaml.parse)(text2);
+  } catch (e) {
+    throw new GitOpsError(`${where.file} is invalid: ${yamlSyntaxMessage(e)}`);
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new GitOpsError(`${where.file} must be a mapping`);
+  const { apiVersion, kind: declared, ...rest } = raw;
+  if (apiVersion !== API_VERSION) throw new GitOpsError(`${where.file} must have apiVersion ${API_VERSION}`);
+  if (declared !== kind) throw new GitOpsError(`File ${where.file} must have kind ${kind}`);
+  const secret = findSecret(rest);
+  if (secret) throw new GitOpsError(`Config files must not contain secret values (${secret}); use ${kind === "Webhooks" ? "secretRef" : "credentialRef"}`);
+  const parsed = BODIES[kind].safeParse(rest);
+  if (!parsed.success) {
+    const issue2 = parsed.error.issues.map((i) => `${[...i.path, ..."keys" in i && Array.isArray(i.keys) ? i.keys : []].join(".") || "(root)"}: ${i.message}`);
+    throw new GitOpsError(`${where.file} is invalid: ${issue2.join("; ")}`);
+  }
+  const owner = { tenant: where.owner.tenant };
+  if (where.owner.domain) owner.domain = where.owner.domain;
+  if (where.owner.product) owner.product = where.owner.product;
+  return { kind, owner, path, body: parsed.data };
+}
 
 // src/lib/repository-layout/level-files.ts
-var import_yaml = __toESM(require_dist());
+var import_yaml2 = __toESM(require_dist());
 
 // src/lib/gitops/level-documents.ts
 var KIND = { tenant: "Tenant", domain: "Domain", product: "Product" };
 var LEVELS = ["tenant", "domain", "product"];
-function locate(base, path) {
+function locate2(base, path) {
   const prefix = base ? `${base}/` : "";
   if (prefix && !path.startsWith(prefix)) return void 0;
   const parts = path.slice(prefix.length).split("/");
@@ -32599,7 +32744,7 @@ function locate(base, path) {
   return { level, owner: { tenant: dirs[0], domain: dirs[1], product: dirs[2] } };
 }
 function isLevelFilePath(base, path) {
-  return locate(base, path) !== void 0;
+  return locate2(base, path) !== void 0;
 }
 function levelFilePath2(base, owner) {
   const level = owner.product ? "product" : owner.domain ? "domain" : "tenant";
@@ -32627,7 +32772,7 @@ function parseLevelFiles(base, files) {
   const errors = [];
   const byDir = /* @__PURE__ */ new Map();
   const located = files.flatMap((f) => {
-    const l = locate(base, f.path);
+    const l = locate2(base, f.path);
     return l ? [{ ...f, ...l }] : [];
   });
   const dirOf = (path) => path.split("/").slice(0, -1).join("/");
@@ -32636,9 +32781,9 @@ function parseLevelFiles(base, files) {
       const fail = (message) => void errors.push({ path: f.path, message });
       let raw;
       try {
-        raw = (0, import_yaml2.parse)(f.content);
+        raw = (0, import_yaml3.parse)(f.content);
       } catch (e) {
-        fail(`Level file is not valid YAML: ${e.message}`);
+        fail(yamlSyntaxMessage(e));
         continue;
       }
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -32691,7 +32836,7 @@ function parseLevelFiles(base, files) {
 
 // src/lib/gitops/canonical.ts
 var import_node_crypto = require("node:crypto");
-var import_yaml3 = __toESM(require_dist());
+var import_yaml4 = __toESM(require_dist());
 var ROW_FIELDS = {
   Tenant: ["id", "name", "slug", "description"],
   Domain: ["id", "tenantId", "name", "slug", "description", "policyTemplate"],
@@ -33030,7 +33175,7 @@ function validateDocument(input2) {
 function parseCanonical(text2) {
   if (Buffer.byteLength(text2) > 5 * 1024 * 1024)
     throw new GitOpsError("Canonical document exceeds 5 MiB");
-  const parsed = (0, import_yaml3.parseDocument)(text2, { uniqueKeys: true, strict: true });
+  const parsed = (0, import_yaml4.parseDocument)(text2, { uniqueKeys: true, strict: true });
   if (parsed.errors.length)
     throw new GitOpsError(
       parsed.errors.map((e) => e.message).join("; ").slice(0, 2e3)
@@ -33165,149 +33310,6 @@ function validateRepository(files, base, previous2 = [], external = []) {
     }
   }
   return { documents, errors };
-}
-
-// src/lib/gitops/config-files.ts
-var import_yaml4 = __toESM(require_dist());
-var CONFIG_KINDS = ["Environments", "Connections", "Workflows", "Governance", "Attributes", "Dictionary", "Webhooks", "ProductWorkflow"];
-var CONFIG_FILE_NAMES = {
-  Environments: "environments.yaml",
-  Connections: "connections.yaml",
-  Workflows: "workflows.yaml",
-  Governance: "governance.yaml",
-  Attributes: "attributes.yaml",
-  Dictionary: "dictionary.yaml",
-  Webhooks: "webhooks.yaml",
-  ProductWorkflow: "workflow.yaml"
-};
-var LEVEL_CONFIG_KINDS = {
-  tenant: ["Environments", "Connections", "Workflows", "Governance", "Attributes", "Dictionary", "Webhooks"],
-  product: ["ProductWorkflow"]
-};
-var CONFIG_DIR = ".config";
-var API_VERSION = "superschema.io/v1";
-var name = external_exports.string().min(1).max(200);
-var json2 = external_exports.json();
-var jsonRecord2 = external_exports.record(external_exports.string(), external_exports.json());
-var named = (value) => external_exports.record(name, value);
-var WorkflowSchema = external_exports.object({ connection: name, environment: name, targets: external_exports.array(external_exports.string().min(1)), settings: jsonRecord2 }).strict();
-var display = {
-  displayColor: external_exports.string(),
-  bgColor: external_exports.string(),
-  textColor: external_exports.string(),
-  description: external_exports.string().optional(),
-  sortOrder: external_exports.number().int().optional()
-};
-var workflows = { workflows: named(WorkflowSchema), default: name.optional() };
-var BODIES = {
-  Environments: external_exports.object({ environments: external_exports.array(external_exports.object({ name, details: jsonRecord2.optional() }).strict()) }).strict(),
-  Connections: external_exports.object({ connections: named(external_exports.object({ method: external_exports.string().min(1), config: jsonRecord2, credentialRef: name }).strict()) }).strict(),
-  Workflows: external_exports.object({ ...workflows, targetMethods: jsonRecord2.optional(), gitDefaults: jsonRecord2.optional() }).strict(),
-  Governance: external_exports.object({
-    tiers: named(external_exports.object(display).strict()).optional(),
-    classifications: named(external_exports.object({ ...display, classNumber: external_exports.number().int().min(1).max(5) }).strict()).optional(),
-    schemaPolicy: jsonRecord2.optional(),
-    eventAuthoring: jsonRecord2.optional()
-  }).strict(),
-  Attributes: external_exports.object({
-    attributes: external_exports.record(
-      external_exports.string().regex(/^x-/),
-      external_exports.object({
-        label: external_exports.string(),
-        description: external_exports.string().optional(),
-        valueSchema: json2,
-        targets: external_exports.array(external_exports.string()),
-        scope: external_exports.string().optional(),
-        placement: external_exports.string().optional(),
-        derive: json2.optional(),
-        requiredWhen: external_exports.string().optional(),
-        pack: external_exports.string().optional(),
-        protobufOptionNumber: external_exports.number().int().optional()
-      }).strict()
-    ),
-    reserved: external_exports.array(external_exports.number().int())
-  }).strict(),
-  Dictionary: external_exports.object({
-    entries: named(
-      external_exports.object({
-        aliases: external_exports.array(external_exports.string()).optional(),
-        type: external_exports.string().min(1),
-        description: external_exports.string().optional(),
-        classification: external_exports.string().optional(),
-        attributes: jsonRecord2.optional(),
-        concept: external_exports.string().optional(),
-        precision: external_exports.number().int().optional(),
-        scale: external_exports.number().int().optional(),
-        maxLength: external_exports.number().int().optional()
-      }).strict()
-    )
-  }).strict(),
-  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: external_exports.string().url(), events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name }).strict()) }).strict(),
-  ProductWorkflow: external_exports.object({
-    stages: external_exports.array(StageSchema),
-    targets: external_exports.array(TargetSchema),
-    workflow: name.optional(),
-    workflows: named(WorkflowSchema).optional(),
-    repository: external_exports.object({ url: external_exports.string().url(), installationId: external_exports.string().regex(/^\d+$/), branch, basePath }).strict().optional()
-  }).strict()
-};
-function locate2(base, path) {
-  const prefix = base ? `${base}/` : "";
-  if (prefix && !path.startsWith(prefix)) return void 0;
-  const parts = path.slice(prefix.length).split("/");
-  if (parts.length < 3 || parts.length > 5 || parts.some((p) => !p)) return void 0;
-  const file2 = parts[parts.length - 1];
-  if (parts[parts.length - 2] !== CONFIG_DIR || !file2.endsWith(".yaml")) return void 0;
-  const dirs = parts.slice(0, -2);
-  return { level: ["tenant", "domain", "product"][dirs.length - 1], owner: { tenant: dirs[0], domain: dirs[1], product: dirs[2] }, file: file2 };
-}
-var isConfigPath = (base, path) => locate2(base, path) !== void 0;
-var SECRET_KEY = /password|passwd|token|secret|privatekey|apikey/i;
-var isRef2 = (key) => /ref$/i.test(key);
-function findSecret(value, trail = []) {
-  if (Array.isArray(value)) {
-    for (const [i, v] of value.entries()) {
-      const found = findSecret(v, [...trail, String(i)]);
-      if (found) return found;
-    }
-  } else if (value && typeof value === "object") {
-    for (const [k, v] of Object.entries(value)) {
-      const here = [...trail, k];
-      if (SECRET_KEY.test(k) && !isRef2(k) && v !== null && typeof v !== "object") return here.join(".");
-      const found = findSecret(v, here);
-      if (found) return found;
-    }
-  }
-  return void 0;
-}
-function parseConfigFile(base, path, text2) {
-  const where = locate2(base, path);
-  if (!where) throw new GitOpsError(`${path} is not a configuration file path`);
-  if (where.level === "domain") throw new GitOpsError("Domains have no .config files");
-  const kind = CONFIG_KINDS.find((k) => CONFIG_FILE_NAMES[k] === where.file);
-  if (!kind) throw new GitOpsError(`Unknown configuration file ${where.file}`);
-  if (!LEVEL_CONFIG_KINDS[where.level].includes(kind)) throw new GitOpsError(`${where.file} is not allowed at ${where.level} level`);
-  let raw;
-  try {
-    raw = (0, import_yaml4.parse)(text2);
-  } catch (e) {
-    throw new GitOpsError(`${where.file} is not valid YAML: ${e.message}`);
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new GitOpsError(`${where.file} must be a mapping`);
-  const { apiVersion, kind: declared, ...rest } = raw;
-  if (apiVersion !== API_VERSION) throw new GitOpsError(`${where.file} must have apiVersion ${API_VERSION}`);
-  if (declared !== kind) throw new GitOpsError(`File ${where.file} must have kind ${kind}`);
-  const secret = findSecret(rest);
-  if (secret) throw new GitOpsError(`Config files must not contain secret values (${secret}); use ${kind === "Webhooks" ? "secretRef" : "credentialRef"}`);
-  const parsed = BODIES[kind].safeParse(rest);
-  if (!parsed.success) {
-    const issue2 = parsed.error.issues.map((i) => `${[...i.path, ..."keys" in i && Array.isArray(i.keys) ? i.keys : []].join(".") || "(root)"}: ${i.message}`);
-    throw new GitOpsError(`${where.file} is invalid: ${issue2.join("; ")}`);
-  }
-  const owner = { tenant: where.owner.tenant };
-  if (where.owner.domain) owner.domain = where.owner.domain;
-  if (where.owner.product) owner.product = where.owner.product;
-  return { kind, owner, path, body: parsed.data };
 }
 
 // src/lib/gitops/source-files.ts

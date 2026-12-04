@@ -3,6 +3,7 @@
  * and Product ids and settings, so the repository alone defines the hierarchy. Pure: no I/O.
  */
 import { parse } from "yaml";
+import { yamlSyntaxMessage } from "./config-files";
 import { CanonicalSchema, type CanonicalDocument, type Scope } from "./contracts";
 import { mergeLevelFile, renderLevelFile, type LevelFileKind } from "@/lib/repository-layout/level-files";
 import { levelFilePath as positionalPath } from "@/lib/repository-layout/paths";
@@ -67,7 +68,7 @@ export function parseLevelFiles(base: string, files: { path: string; content: st
     for (const f of located.filter((l) => l.level === level)) {
       const fail = (message: string) => void errors.push({ path: f.path, message });
       let raw: unknown;
-      try { raw = parse(f.content); } catch (e) { fail(`Level file is not valid YAML: ${(e as Error).message}`); continue; }
+      try { raw = parse(f.content); } catch (e) { fail(yamlSyntaxMessage(e)); continue; }
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) { fail("Level file must be a mapping"); continue; }
       const data = raw as Raw;
       const id = text(data.id);
