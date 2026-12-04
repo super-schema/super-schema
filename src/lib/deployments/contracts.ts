@@ -209,6 +209,8 @@ export interface RunView {
   receipt: DeliveryReceipt | null; planHash: string; expiresAt: string;
   /** The run's PR bookkeeping column: "open", "superseded", "abandoned" (publisher stopped waiting), etc. */
   prState?: string | null;
+  /** Who started the delivery (their display name); the workspace resolves it, other run views leave it out. */
+  actorName?: string | null;
 }
 export interface DeploymentConfiguration {
   targetMethods: TargetMethodMappings;
