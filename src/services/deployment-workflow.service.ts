@@ -131,7 +131,7 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     prisma.deploymentRun.findMany({ where: { tenantId: entity.tenantId, ...subjectWhere(entity) }, select: RUN_VIEW_SELECT, orderBy: { createdAt: "desc" }, take: 50 }),
     isEvent ? [] : prisma.deploymentRecord.findMany({ where: { target: { startsWith: `${entityId}:` } } }),
     isEvent ? deployableEventVersions(entityId, ctx) : [],
-    isEvent ? prisma.environmentDeployment.findMany({ where: { eventSpecId: entityId }, select: { environment: true, recordedAt: true, eventSpecVersion: { select: { sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true, releasedAt: true } }, run: { select: { artifactVersionLabel: true, receipt: true, createdAt: true } } } }) : [],
+    isEvent ? prisma.environmentDeployment.findMany({ where: { eventSpecId: entityId }, orderBy: { eventSpecVersion: { sequence: "desc" } }, select: { environment: true, recordedAt: true, eventSpecVersion: { select: { sequence: true, major: true, minor: true, patch: true, stage: true, updatedAt: true, releasedAt: true } }, run: { select: { artifactVersionLabel: true, receipt: true, createdAt: true } } } }) : [],
     isEvent ? eventVersionPayloads(entityId, ctx) : undefined,
   ]);
   const versions: SchemaVersionsMap = isEvent ? {} : await loadSchemaVersions(prisma, entityId);

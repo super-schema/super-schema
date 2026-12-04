@@ -51,10 +51,8 @@ async function check(run: OpenRun): Promise<void> {
       const changed = await tx.deploymentRun.updateMany({ where: { id: run.id, prState: { in: WATCHED } }, data: { prState: "merged", ...checked } });
       // A PR into the deployer's own base branch is a dead end: merging it does not put the version on the environment.
       const record = (run.snapshot as unknown as PreparedPlan | null)?.customBaseBranch ? null : runRecord(run);
-      // A PR merged after a newer delivery reached the environment (an abandoned PR merged late) does not replace that delivery.
-      const subject = run.eventSpecId ? { eventSpecId: run.eventSpecId } : { entityId: run.entityId };
-      const newer = record && await tx.environmentDeployment.findFirst({ where: { ...subject, environment: run.environment, recordedAt: { gt: run.createdAt } }, select: { id: true } });
-      if (changed.count === 1 && record && !newer) await recordEnvironmentDeployment(tx, record);
+      // Environments accumulate versions, so a PR merged late (an abandoned one) adds its own version's row beside the newer ones.
+      if (changed.count === 1 && record) await recordEnvironmentDeployment(tx, record);
     });
   } else if (state === "closed") {
     await prisma.deploymentRun.updateMany({ where: { id: run.id, prState: { in: WATCHED } }, data: { prState: "closed", ...checked } });

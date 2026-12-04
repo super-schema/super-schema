@@ -47,6 +47,8 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
     : await prisma.entityVersion.findFirst({ where: { entityId: subject.id }, orderBy: { sequence: "desc" }, ...VERSION });
   const rows = await prisma.environmentDeployment.findMany({
     where: bySubject,
+    // Newest version first: `rowOf` takes the first row, the version at the head of the environment.
+    orderBy: subject.kind === "event" ? { eventSpecVersion: { sequence: "desc" } } : { entityVersion: { sequence: "desc" } },
     select: { environment: true, source: true, recordedAt: true, eventSpecVersion: VERSION, entityVersion: VERSION, run: { select: { method: true, receipt: true, createdAt: true } } },
   });
   const rowOf = (env: string) => rows.find((r) => r.environment === env);

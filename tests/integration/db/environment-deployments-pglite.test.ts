@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPGlite } from "@/lib/pglite-adapter";
 import { applyPgliteMigrations } from "@/lib/pglite-migrate";
+import { recordEnvironmentDeployment } from "@/services/deployments/environment-deployments";
 
 // The one "version on environment" table (spec 2026-11-26-publish-is-deploy-design.md §Data) and the tenant default workflow.
 let pg: PGlite;
@@ -33,15 +34,24 @@ beforeEach(async () => {
 const record = (data: Record<string, unknown>) => db.environmentDeployment.create({ data: { tenantId: "tenant", environment: "development", source: "RUN", recordedBy: "actor", ...data } as never });
 
 describe("environment deployments", () => {
-  it("keeps one row per subject and environment, refuses a row with both or neither subject", async () => {
+  it("keeps one row per subject, environment and version, refuses a row with both or neither subject", async () => {
     await record({ eventSpecId: "event", eventSpecVersionId: versionId });
-    await expect(record({ eventSpecId: "event", eventSpecVersionId: otherVersionId })).rejects.toThrow();
+    await record({ eventSpecId: "event", eventSpecVersionId: otherVersionId }); // same environment, other version: allowed
+    await expect(record({ eventSpecId: "event", eventSpecVersionId: versionId })).rejects.toThrow(); // duplicate
     await record({ eventSpecId: "event", eventSpecVersionId: otherVersionId, environment: "staging" });
     await expect(record({})).rejects.toThrow();
     await expect(record({ eventSpecId: "event", eventSpecVersionId: versionId, entityId: "entity", environment: "qa" })).rejects.toThrow();
     // An event row must carry an event version, not an entity version.
     await expect(record({ eventSpecId: "event", environment: "qa" })).rejects.toThrow();
-    expect(await db.environmentDeployment.count()).toBe(2);
+    expect(await db.environmentDeployment.count()).toBe(3);
+  });
+
+  it("recording a version again replaces only its own row", async () => {
+    const again = (id: string) => recordEnvironmentDeployment(db, { tenantId: "tenant", subject: { eventSpecId: "event" }, environment: "development", versionId: id, source: "RUN", userId: "actor" });
+    await again(versionId);
+    await again(otherVersionId);
+    await again(versionId);
+    expect(await db.environmentDeployment.count({ where: { eventSpecId: "event", environment: "development" } })).toBe(2);
   });
 
   it("allows one tenant default workflow without product or entity, and refuses a second", async () => {

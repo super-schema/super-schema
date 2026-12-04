@@ -1176,8 +1176,8 @@ model EnvironmentDeployment {
   eventSpecVersion   EventSpecVersion? @relation(fields: [eventSpecVersionId], references: [id], onDelete: Cascade)
   run                DeploymentRun?    @relation(fields: [runId], references: [id], onDelete: SetNull)
 
-  @@unique([entityId, environment], map: "environment_deployments_entity_environment_key", where: raw("\"entityId\" IS NOT NULL"))
-  @@unique([eventSpecId, environment], map: "environment_deployments_event_environment_key", where: raw("\"eventSpecId\" IS NOT NULL"))
+  @@unique([entityId, environment, entityVersionId], map: "environment_deployments_entity_environment_version_key", where: raw("\"entityId\" IS NOT NULL"))
+  @@unique([eventSpecId, environment, eventSpecVersionId], map: "environment_deployments_event_environment_version_key", where: raw("\"eventSpecId\" IS NOT NULL"))
   @@index([tenantId])
   @@map("environment_deployments")
 }

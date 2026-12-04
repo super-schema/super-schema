@@ -1,5 +1,5 @@
 // src/services/deployments/environment-deployments.ts
-// Writes the one "version on environment" row (spec docs/superpowers/specs/2026-11-26-publish-is-deploy-design.md §Data).
+// Writes the "version on environment" rows (spec docs/superpowers/specs/2026-11-26-publish-is-deploy-design.md §Data).
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -14,11 +14,11 @@ export type EnvironmentDeploymentInput = {
   userId: string;
 };
 
-/** Replaces the subject's row for `environment` (one per subject and environment; a partial unique index, so no Prisma upsert key). */
+/** Replaces this version's row on `environment`: an environment keeps every version that reached it (a partial unique index, so no Prisma upsert key). */
 export async function recordEnvironmentDeployment(tx: Db, input: EnvironmentDeploymentInput): Promise<void> {
   const subject = "entityId" in input.subject ? { entityId: input.subject.entityId } : { eventSpecId: input.subject.eventSpecId };
   const version = "entityId" in input.subject ? { entityVersionId: input.versionId } : { eventSpecVersionId: input.versionId };
-  await tx.environmentDeployment.deleteMany({ where: { ...subject, environment: input.environment } });
+  await tx.environmentDeployment.deleteMany({ where: { ...subject, ...version, environment: input.environment } });
   await tx.environmentDeployment.create({
     data: { tenantId: input.tenantId, ...subject, ...version, environment: input.environment, source: input.source, runId: input.runId ?? null, recordedBy: input.userId },
   });
