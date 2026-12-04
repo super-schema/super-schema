@@ -48,6 +48,8 @@ function mockRegistry(): Server {
       const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
       const body = raw ? JSON.parse(raw) as { schema?: string } : {};
       if (parts[0] === "subjects" && parts.length === 1) return send(200, [...subjects.keys()]);
+      // Delivery checks compatibility once a subject exists (the second delivery of the same event).
+      if (parts[0] === "compatibility") return send(200, { is_compatible: true });
       if (parts[0] === "config") return req.method === "PUT" ? send(200, body) : send(404, { error_code: 40401 });
       if (parts[0] === "subjects" && parts.length >= 2) {
         const list = subjects.get(parts[1]) ?? [];
