@@ -34,6 +34,9 @@ describe("level files", () => {
     expect(levelFiles("schemas", id, bare).map((f) => f.required)).toEqual([false, false, false, false]);
     expect(hasLevelConfiguration("Product", { name: "Accounts", tier: "TIER_1" })).toBe(true);
     expect(hasLevelConfiguration("Tenant", { name: "Acme", description: "x" })).toBe(false);
+    // Hierarchy identity: a level file that carries an id is created.
+    expect(hasLevelConfiguration("Tenant", { id: "t_acme", name: "Acme" })).toBe(true);
+    expect(hasLevelConfiguration("Domain", { id: "d_pay", name: "Payments" })).toBe(true);
   });
   it("keeps keys it does not manage and replaces the ones it does", () => {
     const existing = "version: 1.0.0\nkind: Product\nname: Old\nownership:\n  team: onescm\ncriticalityTier: 1\nowners:\n  team: old\ntier: TIER_3\n";

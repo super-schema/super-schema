@@ -30,21 +30,21 @@ export type LevelConfigs = { tenant: TenantLevel; domain: DomainLevel; product: 
 
 /** Top-level keys Super Schema owns in each file, in the order it writes them. */
 export const MANAGED_KEYS: Record<LevelFileKind, readonly string[]> = {
-  Tenant: ["name", "description"],
-  Domain: ["name", "description", "policyTemplate"],
-  Product: ["name", "description", "owners", "tier"],
+  Tenant: ["id", "name", "description", "codeowners"],
+  Domain: ["id", "name", "description", "codeowners", "policyTemplate"],
+  Product: ["id", "name", "description", "codeowners", "owners", "tier", "teamEmails", "compatibilityMode"],
   Entity: ["codegen"],
   Event: ["codegen"],
 };
 
 /**
- * Managed keys that are configuration. Name and description are display values Super Schema keeps; on their own they do not create
- * a file (the defaults cover them), so a tenant file is never created, only kept in sync when the repository has one.
+ * Managed keys that are configuration. The `id` is hierarchy identity, so a Tenant, Domain or Product file is created whenever it
+ * carries one. Name and description are display values; on their own they do not create a file (the defaults cover them).
  */
 export const CONFIG_KEYS: Record<LevelFileKind, readonly string[]> = {
-  Tenant: [],
-  Domain: ["policyTemplate"],
-  Product: ["owners", "tier"],
+  Tenant: ["id", "codeowners"],
+  Domain: ["id", "codeowners", "policyTemplate"],
+  Product: ["id", "codeowners", "owners", "tier"],
   Entity: ["codegen"],
   Event: ["codegen"],
 };
