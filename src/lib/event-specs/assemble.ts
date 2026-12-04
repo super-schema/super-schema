@@ -16,7 +16,7 @@ import { contentTypeFor, formatSuffix, normalizeProfile, schemaFormatFor } from 
 import { qualifyNames, type NameCandidate } from "./qualify";
 import { checkPayloadSources } from "./payload-pointer";
 import { chosenArtifact, headersSchema, kafkaKeyProfile, placeKafkaKey, rebaseLocalRefs, selectArtifact } from "./message-schemas";
-import { applySourceToProperty, cloudEventsPrefix, effectiveHeaders, type HeaderContributor } from "./effective-headers";
+import { applySourceToProperty, cloudEventsDialect, cloudEventsHeaderName, effectiveHeaders, type HeaderContributor } from "./effective-headers";
 import type { HeaderSources } from "@/lib/events/header-sources";
 import { RESERVED_KEYS, setOwn } from "./own-property";
 import { isAttributeKey } from "@/lib/events/document/extensions";
@@ -42,10 +42,6 @@ type MessageVariant = {
   suffix: string;
   /** Used on at least one Kafka channel → carries `bindings.kafka.key`. */
   kafka: boolean;
-  /** Protocol of the first channel that took this variant; picks the CloudEvents header prefix. Absent for a message no channel carries. */
-  protocol?: string;
-  /** Set when the message has CloudEvents sources: the variant is per header prefix, so names stay distinct. */
-  ceLabel?: string;
 };
 
 /** Build an object with keys in the given order, dropping `undefined` values. */
@@ -192,13 +188,8 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
   };
   const hasCloudEventsSource = (message: ResolvedMessage): boolean =>
     Object.values(messageSources(message)).some((src) => src.kind === "cloudevents");
-  /** A message is one variant per format and, when it has CloudEvents sources, per CloudEvents header prefix (Kafka `ce_` vs HTTP `ce-`). */
-  const variantKey = (message: ResolvedMessage, profile: FormatProfile, protocol: string | undefined): string => {
-    const base = `${message.id}|${formatSuffix(profile)}`;
-    return hasCloudEventsSource(message) ? `${base}|${cloudEventsPrefix(protocol ?? "")}` : base;
-  };
-  const ceLabelOf = (message: ResolvedMessage, protocol: string | undefined): string | undefined =>
-    hasCloudEventsSource(message) ? cloudEventsPrefix(protocol ?? "").replace(/[_-]$/, "") || "bare" : undefined;
+  /** A message is one variant per format. CloudEvents header names follow the document's one protocol dialect, not the variant. */
+  const variantKey = (message: ResolvedMessage, profile: FormatProfile): string => `${message.id}|${formatSuffix(profile)}`;
 
   const takeMessage = (channel: ResolvedChannel, messageId: string, pointer: string): void => {
     const message = messagesById.get(messageId);
@@ -210,8 +201,8 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     }
     const profile = normalizeProfile(profileOn(channel, message));
     const suffix = formatSuffix(profile);
-    const key = variantKey(message, profile, channel.protocol);
-    const variant = variants.get(key) ?? { key, message, profile, suffix, kafka: false, protocol: channel.protocol, ceLabel: ceLabelOf(message, channel.protocol) };
+    const key = variantKey(message, profile);
+    const variant = variants.get(key) ?? { key, message, profile, suffix, kafka: false };
     if (channel.protocol === "kafka") variant.kafka = true;
     variants.set(key, variant);
     usedChannels.set(channel.id, channel);
@@ -299,10 +290,29 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
       if (carried.has(message.id)) continue;
       const profile = normalizeProfile(message.profile ?? UNCARRIED_PROFILE);
       const suffix = formatSuffix(profile);
-      const key = variantKey(message, profile, undefined);
-      variants.set(key, { key, message, profile, suffix, kafka: false, ceLabel: ceLabelOf(message, undefined) });
+      const key = variantKey(message, profile);
+      variants.set(key, { key, message, profile, suffix, kafka: false });
     }
     for (const trait of traitsById.values()) if (trait.kind === "OPERATION") usedOperationTraits.set(trait.id, trait);
+  }
+
+  // CloudEvents headers are named once per document, after the protocol of the channels that carry them (an event has one channel; its
+  // protocols are published as channels of their own). Protocols that name them differently (Kafka `ce_id`, HTTP `ce-id`) cannot share
+  // one document: that is an error, and the first protocol's names are emitted.
+  const ceProtocols: string[] = [];
+  for (const channel of usedChannels.values()) {
+    const carriesCloudEvents = [...(channelVariants.get(channel.id) ?? [])].some((key) => hasCloudEventsSource((variants.get(key) as MessageVariant).message));
+    if (carriesCloudEvents && !ceProtocols.some((p) => cloudEventsDialect(p) === cloudEventsDialect(channel.protocol))) ceProtocols.push(channel.protocol);
+  }
+  const ceProtocol = ceProtocols[0] ?? "";
+  if (ceProtocols.length > 1) {
+    const naming = (p: string) => `${p || "no protocol"}: ${cloudEventsHeaderName("id", p)}, ${cloudEventsHeaderName("datacontenttype", p)}`;
+    diagnostics.push(diagnostic(
+      "error",
+      "CLOUDEVENTS_PROTOCOL_CONFLICT",
+      `CloudEvents headers are named per protocol, and this event goes out on protocols that name them differently (${ceProtocols.map(naming).join("; ")}). Publish it on protocols that name them the same way, such as Kafka and Pulsar, or as separate events`,
+      "/channels",
+    ));
   }
 
   const usedMessageTraits = new Map<string, ResolvedTrait>();
@@ -341,7 +351,7 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     [...variants.values()].map(
       (v): NameCandidate => ({
         key: v.key,
-        name: (variantCount.get(v.message.id) ?? 0) > 1 ? `${v.message.name}_${v.suffix}${v.ceLabel ? `_${v.ceLabel}` : ""}` : v.message.name,
+        name: (variantCount.get(v.message.id) ?? 0) > 1 ? `${v.message.name}_${v.suffix}` : v.message.name,
         owner: v.message.productSlug,
       }),
     ),
@@ -363,7 +373,7 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
   const messageKey = (variantKey: string) => messageNames.names.get(variantKey) as string;
   const variantOn = (channel: ResolvedChannel, messageId: string) => {
     const message = messagesById.get(messageId) as ResolvedMessage;
-    return variantKey(message, profileOn(channel, message), channel.protocol);
+    return variantKey(message, profileOn(channel, message));
   };
   const byName = <T>(entries: Array<[string, T]>) => entries.sort((a, b) => compareStrings(a[0], b[0]));
 
@@ -416,7 +426,7 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     const effective = effectiveHeaders({
       contributors,
       overrides: msg.headerSources,
-      protocol: variant.protocol ?? "",
+      protocol: ceProtocol,
       cloudEventsDefaults: msg.cloudEventsDefaults,
       pointer: headersPointer,
     });
@@ -528,24 +538,33 @@ export function assembleAsyncApi3(spec: ResolvedEventSpec): AssemblyResult {
     rejectReservedKey("Message trait name", name, jsonPointer("components", "messageTraits", name));
     // A trait spec is copied as authored: its `internal` attribute keys (at any depth) are dropped, like a message's.
     const traitSpec = deepStripInternal(trait.spec, internalKeys);
-    // Trait-level defaults only: payload and supplier expressions. CloudEvents names and values are per message and protocol.
-    const stampTraitSources = (schema: JsonObject): void => {
-      if (!isJsonObject(schema.properties)) return;
-      const props = schema.properties;
-      for (const [header, source] of Object.entries(trait.headerSources ?? {})) {
-        const def = Object.prototype.hasOwnProperty.call(props, header) ? props[header] : undefined;
-        if ((source.kind === "payload" || source.kind === "supplier") && isJsonObject(def)) setOwn(props, header, applySourceToProperty(def, source));
+    // CloudEvents headers carry the document's names, the same as on the messages, so applying the trait adds no header. Only the values
+    // that are the same for every message are stamped: payload and supplier expressions, and the CloudEvents id and time suppliers.
+    // CloudEvents type, source and the other derived values are per message.
+    const traitHeaders = (schema: JsonObject): JsonObject => {
+      if (!isJsonObject(schema.properties)) return schema;
+      const { rows } = effectiveHeaders({ contributors: [{ name: trait.name, schema, sources: trait.headerSources }], protocol: ceProtocol, pointer: "" });
+      const byHeader = new Map(rows.map((r) => [r.header, r]));
+      const props: JsonObject = {};
+      for (const [header, def] of Object.entries(schema.properties)) {
+        const row = byHeader.get(header);
+        const source = row?.source;
+        const shared = source !== undefined && (source.kind === "payload" || source.kind === "supplier" || (source.kind === "cloudevents" && (source.attribute === "id" || source.attribute === "time")));
+        setOwn(props, row?.emitted ?? header, shared && isJsonObject(def) ? applySourceToProperty(def, source) : def);
       }
+      const out: JsonObject = { ...schema, properties: props };
+      if (Array.isArray(schema.required)) out.required = schema.required.map((r) => (typeof r === "string" ? byHeader.get(r)?.emitted ?? r : r));
+      return out;
     };
     if (!trait.headers) {
       const copy = structuredClone(traitSpec);
-      if (isJsonObject(copy.headers)) stampTraitSources(copy.headers);
+      if (isJsonObject(copy.headers)) copy.headers = traitHeaders(copy.headers);
       setOwn(componentMessageTraits, name, copy);
       continue;
     }
     const h = headersSchema(trait.headers, jsonPointer("components", "messageTraits", name, "headers"));
     diagnostics.push(...h.diagnostics);
-    if (h.schema) stampTraitSources(h.schema);
+    if (h.schema) h.schema = traitHeaders(h.schema);
     const rest = Object.entries(traitSpec).filter(([k]) => k !== "headers");
     setOwn(
       componentMessageTraits,

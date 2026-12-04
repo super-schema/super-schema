@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { cloudEventsTraitHeadersOnKafka } from "../../../lib/events/document/fixtures/cloudevents-on-kafka";
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,7 +49,7 @@ describe("useEventCode: library trait definitions", () => {
     expect(result.current.yaml).toContain("specversion:");
     expect(result.current.yaml).toContain("uri-reference");
     expect(result.current.yaml).not.toContain(PLACEHOLDER_LIBRARY_TRAIT_KEY);
-    expect((result.current.instant.document?.components as { messageTraits: Record<string, { headers: unknown }> }).messageTraits.CloudEvents.headers).toEqual(CLOUDEVENTS.spec.headers);
+    expect((result.current.instant.document?.components as { messageTraits: Record<string, { headers: unknown }> }).messageTraits.CloudEvents.headers).toEqual(cloudEventsTraitHeadersOnKafka());
   });
 
   it("keeps the stub when no definitions are given (the previous behaviour)", () => {

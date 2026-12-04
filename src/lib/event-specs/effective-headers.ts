@@ -4,7 +4,7 @@
 import type { Diagnostic, JsonObject, JsonValue } from "./types";
 import { diagnostic } from "./diagnostics";
 import { jsonPointer } from "./json-pointer";
-import { POINTER, SUPPLIER_NAME, type CloudEventsAttribute, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
+import { CLOUDEVENTS_ATTRIBUTES, POINTER, SUPPLIER_NAME, type CloudEventsAttribute, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
 
 type CloudEventsDefaults = Partial<Record<CloudEventsAttribute, string>>;
 
@@ -25,6 +25,28 @@ export function cloudEventsPrefix(protocol: string): string {
   }
 }
 export const KNOWN_PREFIXES = ["ce_", "ce-", "cloudEvents_"];
+
+/**
+ * The header a CloudEvents attribute travels in, in binary content mode, on `protocol`: the binding's prefix and the attribute name, except
+ * `datacontenttype`, which the Kafka and HTTP bindings map to the protocol's own content-type header. Pulsar has no CloudEvents binding and
+ * follows Kafka's. AMQP and MQTT map `datacontenttype` to a message property rather than a header, so there it keeps the prefixed name.
+ */
+export function cloudEventsHeaderName(attribute: string, protocol: string): string {
+  if (attribute === "datacontenttype") {
+    switch (protocol) {
+      case "kafka": case "pulsar": return "content-type";
+      case "http": case "https": case "ws": case "wss": return "Content-Type";
+    }
+  }
+  return `${cloudEventsPrefix(protocol)}${attribute}`;
+}
+/** Protocols with the same dialect name every CloudEvents header the same way, so one document's headers fit them all. */
+export function cloudEventsDialect(protocol: string): string {
+  return `${cloudEventsPrefix(protocol)}|${cloudEventsHeaderName("datacontenttype", protocol)}`;
+}
+/** The header names that stand for a CloudEvents attribute, with or without a prefix: the importer reads them back to the attribute. */
+export const CONTENT_TYPE_HEADERS = ["content-type", "Content-Type"];
+const isAttributeName = (name: string): boolean => (CLOUDEVENTS_ATTRIBUTES as readonly string[]).includes(name);
 
 const isObject = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
 /** Structural equality: object key order does not matter, array order does. */
@@ -110,7 +132,11 @@ export function effectiveHeaders(input: {
   const owner = new Map<string, string>();
   const required: string[] = [];
   let hadProperties = false;
+  // A contributor with any CloudEvents source is a CloudEvents envelope: each of its headers named after an attribute is that attribute,
+  // a header with no source (`subject`) included, so it carries the protocol's name.
+  const ceDefined = new Set<string>();
   for (const c of input.contributors) {
+    const envelope = Object.values(c.sources ?? {}).some(isCloudEvents);
     for (const [k, v] of Object.entries(c.schema)) if (k !== "properties" && k !== "required") merged[k] = v;
     if (Array.isArray(c.schema.required)) for (const r of c.schema.required) if (typeof r === "string" && !required.includes(r)) required.push(r);
     if (isObject(c.schema.properties)) hadProperties = true;
@@ -123,6 +149,7 @@ export function effectiveHeaders(input: {
       }
       Object.defineProperty(properties, name, { value: structuredClone(def), enumerable: true, writable: true, configurable: true });
       owner.set(name, c.name);
+      if (envelope && isAttributeName(name)) ceDefined.add(name);
     }
   }
 
@@ -155,16 +182,18 @@ export function effectiveHeaders(input: {
   }
   for (const [n, s] of Object.entries(input.overrides ?? {})) set(n, s, "The message", "message");
 
-  // 3. Rename CloudEvents headers to the protocol prefix, then apply sources.
-  const prefix = cloudEventsPrefix(input.protocol);
+  // 3. Rename CloudEvents headers to the protocol's names, then apply sources. A header stays a CloudEvents header when the message leaves
+  // it to the caller: the name on the wire does not depend on who sets the value.
+  const isCloudEventsHeader = (name: string): boolean =>
+    isCloudEvents(effective[name]) || isCloudEvents(inherited.get(name)) || ceDefined.has(name);
   const rename = (name: string): string => {
-    if (!isCloudEvents(effective[name])) return name;
+    if (!isCloudEventsHeader(name)) return name;
     if (KNOWN_PREFIXES.some((p) => name.startsWith(p))) {
       diagnostics.push(diagnostic("error", "CLOUDEVENTS_PREFIXED_NAME",
         `Header "${name}" has a CloudEvents source but is written with a protocol prefix; author CloudEvents names unprefixed (such as "id")`, input.pointer));
       return name;
     }
-    return `${prefix}${name}`;
+    return cloudEventsHeaderName(name, input.protocol);
   };
   const outProps: JsonObject = {};
   const sources: HeaderSources = {};

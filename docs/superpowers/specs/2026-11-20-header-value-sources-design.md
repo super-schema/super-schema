@@ -141,8 +141,11 @@ stores `caller` (absent already means it). A `cloudevents` source's attribute mu
 2. Effective source per header = message override › the last trait (in order) that sets one › `caller`. A `cloudevents` source whose
    attribute differs from the header's unprefixed name is an error `HEADER_SOURCE_ATTRIBUTE_MISMATCH` and is not applied (the
    attribute must equal the header name).
-3. CloudEvents header names are rewritten to the channel's protocol prefix (Kafka `ce_`, HTTP/WS `ce-`, AMQP `cloudEvents_`,
-   MQTT none) for every header with a `cloudevents` source. Traits author CloudEvents names unprefixed (`id`, `type`). A trait
+3. CloudEvents header names are rewritten to the protocol's binary-mode names (Kafka and Pulsar `ce_`, HTTP/WS `ce-`, AMQP
+   `cloudEvents_`, MQTT none; `datacontenttype` goes in `content-type` on Kafka and Pulsar and `Content-Type` on HTTP/WS, per the
+   bindings) for every CloudEvents header: one with a `cloudevents` source, one a trait gives a `cloudevents` source (a message's
+   `caller` override keeps the name), and every attribute-named header of a contributor that has any `cloudevents` source (the
+   built-in's `subject`). Pulsar has no CloudEvents binding and follows Kafka's. Traits author CloudEvents names unprefixed (`id`, `type`). A trait
    header written with a protocol prefix (`ce_id`) is an error `CLOUDEVENTS_PREFIXED_NAME`; the built-in is fixed to match and
    custom traits are corrected by hand (beta: no automatic rewrite).
 
@@ -172,11 +175,16 @@ and give `ResolvedEventSpec` what it needs (tenant and domain slugs next to `pro
 href and version label). The builder keeps calling the same function, so the UI and the published document show the same values. A
 slug change is not a version-bump trigger: a published version freezes its document.
 
-`components.messageTraits.*.headers` stay as authored, plus the trait-default `payload` and `supplier` expressions (no per-message
-`default`). Messages keep `traits: [$ref…]`.
+`components.messageTraits.*.headers` are as authored, with their CloudEvents headers under the same protocol names as the messages,
+plus the values every message shares: `payload` and `supplier` expressions and the CloudEvents `id` and `time` suppliers (no
+per-message `default`). Messages keep `traits: [$ref…]`. Because trait and message use the same names, applying the trait (JSON Merge
+Patch) adds no header to the message.
 
-Message variants: a message on channels with different CloudEvents prefixes needs separate variants. Extend the variant key
-(`variantOn`) with the prefix when the message has any `cloudevents` source.
+One naming per document (revised 2026-12-04, replacing per-prefix message variants): CloudEvents names follow the protocol of the
+channels that carry a message with a `cloudevents` source. Channels whose protocols name them differently (Kafka `ce_id` and HTTP
+`ce-id`) are an error `CLOUDEVENTS_PROTOCOL_CONFLICT` that blocks publishing; Kafka and Pulsar share one naming. The importer and Git
+validation read the names back with `liftHeaderSources`: in a CloudEvents envelope (a `specversion`, or a header whose expression is a
+CloudEvents supplier) every attribute-named header with the envelope's prefix, and `content-type` / `Content-Type`, is the attribute.
 
 Importer (`map-document.ts`, new-format only): read `x-runtime-expression` back into `HeaderSources` (`$message.payload#/…` → payload,
 `$cloudEvents{Id,Time}Supplier` → cloudevents, other `$name` → supplier); read a `default` on a CloudEvents header as derived when it equals the derived value, else as `constant`.
@@ -192,6 +200,7 @@ Importer (`map-document.ts`, new-format only): read `x-runtime-expression` back 
 | `HEADER_SOURCE_OPTIONAL_FIELD` | warning | A required header maps to an optional payload field |
 | `HEADER_REDEFINED` | warning | Two contributors define one header differently |
 | `CLOUDEVENTS_PREFIXED_NAME` | error | See resolution step 3 |
+| `CLOUDEVENTS_PROTOCOL_CONFLICT` | error | A message with CloudEvents headers goes out on protocols that name them differently (§3) |
 | `HEADER_SOURCE_UNSUPPORTED_GENERATOR` | info | Shown in the codegen picker for non-ZenWave generators when the event has any source |
 
 A trait-default pointer is validated against **every** message that uses the trait without overriding it; the message pointer path
@@ -303,6 +312,7 @@ Each entry gives the ruling and what it costs if it turns out wrong. Where this 
 15. **Codegen resolves headers one way**: the rules and the expression stripper both follow `$ref` and traits identically, so what is validated is what is stripped.
 16. **Unknown payload class on a binding shared by several messages: no interceptor and a generation note.** Cost: those messages get no auto-fill and no required-header check.
 17. **A CloudEvents source's attribute must equal the header's unprefixed name** (parse problem, `HEADER_SOURCE_ATTRIBUTE_MISMATCH`, and the UI offers CloudEvents only for such a name). Cost: a differently named header cannot be mapped to an attribute.
+19. **One CloudEvents naming per document** (2026-12-04, user decision). Per-prefix message variants (`OrderCreated_json_ce`) and unprefixed trait components were dropped: the trait components' `id`, `type`, … survived the AsyncAPI trait merge next to the message's `ce_id`, `ce_type`, …, so every tool that applies traits saw both. Cost: an event with CloudEvents headers cannot go out on Kafka and HTTP at once; publish it as two events.
 18. **Pinned-headers traits count as unresolved** for pruning and orphan detection until loaded. Cost: no source rows in the message card for headers that come from a pinned headers entity.
 
 Also as built: CloudEvents derived values (`type`, `source`, `datacontenttype`, `dataschema`) come from one function, `cloudEventsDefaults` in `src/lib/event-specs/cloudevents.ts`, used by the builder and the published document alike; `dataschema` uses the label of the pinned payload version in both. The instant (draft) Code panel skips pointer checks. Verified: the generated interceptor sources compile (Spring Cloud Stream 4.1.3, Java 17). Not verified: a real `StreamBridge` send or test binder, reactive style, nested Avro pointers.

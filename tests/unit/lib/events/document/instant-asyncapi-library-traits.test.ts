@@ -1,3 +1,4 @@
+import { cloudEventsTraitHeadersOnKafka } from "./fixtures/cloudevents-on-kafka";
 import { describe, expect, it } from "vitest";
 import { validateAsyncApi3Structure } from "@/lib/event-specs/validator";
 import type { Diagnostic, JsonObject } from "@/lib/event-specs/types";
@@ -45,14 +46,14 @@ describe("buildInstantAsyncApi: library traits with their real definition", () =
 
   it("emits the real CloudEvents and Trace Context properties, not a stub", () => {
     const traits = components(out.document).messageTraits;
-    expect(traits.CloudEvents.headers).toEqual(spec("CloudEvents").headers);
+    expect(traits.CloudEvents.headers).toEqual(cloudEventsTraitHeadersOnKafka());
     // The trait's own supplier source is stamped on its component; the rest is the definition as authored.
     const trace = structuredClone(spec("TraceContext").headers) as { properties: Record<string, Record<string, unknown>> };
     trace.properties.traceparent["x-runtime-expression"] = "$tracingIdSupplier";
     expect(traits.TraceContext.headers).toEqual(trace);
     expect(traits.CloudEvents.summary).toBe(spec("CloudEvents").summary);
     expect(JSON.stringify(out.document)).not.toContain(PLACEHOLDER_LIBRARY_TRAIT_KEY);
-    expect(out.yaml).toContain("specversion:");
+    expect(out.yaml).toContain("ce_specversion:");
     expect(out.yaml).toContain("traceparent:");
   });
 
@@ -108,7 +109,7 @@ describe("buildInstantAsyncApi: without the library definitions", () => {
     const partial = new Map([["lib-ce", LIBRARY.get("lib-ce")!]]);
     const r = buildInstantAsyncApi(document(), { ...OPTS, libraryTraits: partial });
     const traits = components(r.document).messageTraits;
-    expect(traits.CloudEvents.headers).toEqual(spec("CloudEvents").headers);
+    expect(traits.CloudEvents.headers).toEqual(cloudEventsTraitHeadersOnKafka());
     expect(traits.Trace).toEqual({ [PLACEHOLDER_LIBRARY_TRAIT_KEY]: "Trace" });
   });
 

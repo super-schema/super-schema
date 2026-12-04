@@ -3,7 +3,7 @@
 // The assembler emits a message's EFFECTIVE headers: trait headers flattened onto it, CloudEvents names prefixed per protocol, sources as
 // `x-runtime-expression` / `default` / `const`. Here the expressions become `HeaderSources`, CloudEvents names lose their prefix, and what the
 // message's traits contribute is taken away again, so only the message's own headers remain. Pure — client-safe.
-import { cloudEventsPrefix, KNOWN_PREFIXES, sourceFromExpression } from "@/lib/event-specs/effective-headers";
+import { cloudEventsPrefix, CONTENT_TYPE_HEADERS, KNOWN_PREFIXES, sourceFromExpression } from "@/lib/event-specs/effective-headers";
 import { setOwn } from "@/lib/event-specs/own-property";
 import type { JsonObject, JsonValue } from "@/lib/event-specs/types";
 import { CLOUDEVENTS_ATTRIBUTES, type CloudEventsAttribute, type HeaderSource, type HeaderSources } from "@/lib/events/header-sources";
@@ -48,6 +48,25 @@ export interface LiftedHeaders {
 export function liftHeaderSources(schema: JsonObject, options: { defaults: boolean; protocol?: string }): LiftedHeaders {
   const props = schema.properties;
   if (!isObject(props)) return { schema, sources: {}, fromDefault: {} };
+  // A CloudEvents envelope (its `specversion`, or a header an expression makes a CloudEvents attribute): the assembler writes every attribute
+  // of it under the protocol's name, a header with no source (`ce_subject`) and `datacontenttype` (`content-type`) included. Its prefix is
+  // the one those headers carry; the other attribute-named headers with that prefix are read back to the attribute too.
+  const envelopePrefix = ((): string | undefined => {
+    for (const [name, def] of Object.entries(props)) {
+      const base = unprefixed(name, options.protocol);
+      const expression = isObject(def) ? def[EXPRESSION_KEY] : undefined;
+      const ce = base === "specversion" || (typeof expression === "string" && sourceFromExpression(expression)?.kind === "cloudevents");
+      if (ce && base !== undefined) return name.slice(0, name.length - base.length);
+    }
+    return undefined;
+  })();
+  /** The attribute an envelope header stands for: by its prefix, or `datacontenttype` for the protocol's content-type header. */
+  const envelopeAttribute = (name: string): string | undefined => {
+    if (envelopePrefix === undefined) return undefined;
+    if (CONTENT_TYPE_HEADERS.includes(name)) return "datacontenttype";
+    const base = name.startsWith(envelopePrefix) ? name.slice(envelopePrefix.length) : undefined;
+    return base !== undefined && isAttribute(base) ? base : undefined;
+  };
   const outProps: JsonObject = {};
   const sources: HeaderSources = {};
   const fromDefault: Record<string, JsonValue> = {};
@@ -56,7 +75,8 @@ export function liftHeaderSources(schema: JsonObject, options: { defaults: boole
     let source: HeaderSource | undefined;
     let cleaned: JsonObject | undefined;
     let usedDefault = false;
-    const base = unprefixed(name, options.protocol);
+    const attribute = envelopeAttribute(name);
+    const base = attribute ?? unprefixed(name, options.protocol);
     if (isObject(def)) {
       const expression = def[EXPRESSION_KEY];
       if (typeof expression === "string") {
@@ -77,8 +97,10 @@ export function liftHeaderSources(schema: JsonObject, options: { defaults: boole
     }
     // a CloudEvents header is authored unprefixed; when that name is taken the header stays as it is
     let target = name;
-    if (source?.kind === "cloudevents" && base !== undefined) {
-      if (base !== name && own(props, base)) { source = undefined; cleaned = undefined; usedDefault = false; } else target = base;
+    if ((source?.kind === "cloudevents" || attribute !== undefined) && base !== undefined) {
+      if (base !== name && own(props, base)) {
+        if (source?.kind === "cloudevents") { source = undefined; cleaned = undefined; usedDefault = false; }
+      } else target = base;
     }
     setOwn(outProps, target, cleaned ?? def);
     renamed.set(name, target);

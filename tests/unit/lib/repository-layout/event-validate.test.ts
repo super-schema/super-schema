@@ -4,6 +4,8 @@ import type { ArtifactBundle } from "@/lib/deployments/contracts";
 import type { JsonObject, ResolvedEventSpec, ResolvedMessage } from "@/lib/event-specs/types";
 import { assembleAsyncApi3 } from "@/lib/event-specs/assemble";
 import { buildEventInputs, isEventLayoutPath, renderSchemaLayout, validateEventVersions } from "@/lib/repository-layout";
+import { BUNDLED_MARKER_KEY, BUNDLED_TRAITS } from "@/lib/events/bundled-traits";
+import { splitHeaderSources } from "@/lib/events/header-sources";
 
 const AVRO = "application/vnd.apache.avro+json;version=1.9.0";
 const JSON2020 = "application/schema+json;version=2020-12";
@@ -71,6 +73,27 @@ describe("validateEventVersions", () => {
       headerSources: { traceparent: { kind: "supplier" as const, name: "traceSupplier" }, tenantId: { kind: "payload" as const, pointer: "/id" } },
     };
     const channel = { id: "c1", name: "c", productSlug: "accounts", address: "accounts.v1", protocol: "kafka", profile: { format: "json-schema" as const, dialect: "2020-12" as const } };
+    const payload = { format: "json-schema" as const, dialect: "2020-12" as const, schema: { type: "object", properties: { id: { type: "string" } } } };
+    const msg: ResolvedMessage = { id: "m1", name: "AccountOpened", productSlug: "accounts", traitRefs: [trait.id], payloads: [payload] };
+    const resolved: ResolvedEventSpec = {
+      productSlug: "accounts", info: { title: "account-opened", version: "1.0.0" }, servers: [],
+      operations: [{ key: "o", action: "send", channelRef: channel.id, messageRefs: [msg.id], traitRefs: [] }],
+      channels: [channel], components: {}, traits: [trait], messages: [msg],
+    };
+    const { document } = assembleAsyncApi3(resolved);
+    const built = buildEventInputs({ event: "account-opened", yaml: stringify(document), resolved, entities: { [msg.name]: { id: "e1", name: "AccountOpenedData", version: "1.0.0" } } });
+    const bundle = { subjectKind: "event", versionLabel: "1.0.0", entity: { id: "ev", name: "account-opened", tenant: "acme", domain: "identity", product: "accounts", schema: "account-opened" }, format: "asyncapi", version: 1, sourceEntityVersion: 1, generatedAt: "2026-11-19", files: [{ path: "asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], primaryFile: "asyncapi.yaml", contentHash: "x", referenceEntityIds: [], layout: { files: built.files } } as unknown as ArtifactBundle;
+    const files = renderSchemaLayout(bundle, "1.0.0", "schemas").files.filter((f) => isEventLayoutPath(f.path));
+    expect(validateEventVersions(files)).toEqual([]);
+  });
+
+  it.each(["kafka", "http"])("accepts an assembled event on %s that uses the built-in CloudEvents trait (its headers carry the protocol's names)", (protocol) => {
+    const builtIn = BUNDLED_TRAITS.find((t) => t.name === "CloudEvents")!;
+    // what the resolver hands the assembler: the spec without its sources and built-in marker, the sources apart
+    const { spec: withoutSources, sources } = splitHeaderSources(structuredClone(builtIn.spec) as JsonObject, "");
+    const spec = Object.fromEntries(Object.entries(withoutSources).filter(([k]) => k !== BUNDLED_MARKER_KEY)) as JsonObject;
+    const trait = { id: "t-ce", name: "CloudEvents", kind: "MESSAGE" as const, ownerSlug: "acme", spec, headerSources: sources };
+    const channel = { id: "c1", name: "c", productSlug: "accounts", address: "accounts.v1", protocol, profile: { format: "json-schema" as const, dialect: "2020-12" as const } };
     const payload = { format: "json-schema" as const, dialect: "2020-12" as const, schema: { type: "object", properties: { id: { type: "string" } } } };
     const msg: ResolvedMessage = { id: "m1", name: "AccountOpened", productSlug: "accounts", traitRefs: [trait.id], payloads: [payload] };
     const resolved: ResolvedEventSpec = {

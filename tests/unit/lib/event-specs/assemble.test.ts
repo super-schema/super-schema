@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parse } from "yaml";
 import { assembleAsyncApi3 } from "@/lib/event-specs/assemble";
-import type { JsonObject, ResolvedChannel, ResolvedEventSpec, ResolvedMessage, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
+import type { Diagnostic, JsonObject, ResolvedChannel, ResolvedEventSpec, ResolvedMessage, ResolvedTrait, SchemaArtifact } from "@/lib/event-specs/types";
 import { channel, deepFreeze, jsonObject, message, operation, spec } from "./fixtures/builders";
 import { SPEC_6_2_CHECKOUT_YAML, checkoutServiceSpec, ordersChannel, orderCreatedV13 } from "./fixtures/worked-example";
 
@@ -567,35 +567,58 @@ describe("assembleAsyncApi3 — effective headers", () => {
   const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
   const http = channel({ id: "ch-h", name: "orders-h", protocol: "http", profile: { format: "json-schema" } });
 
-  it("emits one variant per CloudEvents prefix, keeping trait refs and trait components free of CE values", () => {
-    const m = message({ id: "m1", name: "OrderCreated", traitRefs: [ceTrait.id], profile: { format: "json-schema" }, cloudEventsDefaults: { type: "t" } });
-    const { document } = assembleAsyncApi3(spec({
-      channels: [kafka, http],
-      messages: [m],
-      traits: [ceTrait],
-      operations: [
-        operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] }),
-        operation({ key: "h", channelRef: http.id, messageRefs: [m.id] }),
-      ],
-    }));
+  const pulsar = channel({ id: "ch-p", name: "orders-p", protocol: "pulsar" });
+  const twoChannels = (a: ResolvedChannel, b: ResolvedChannel, m: ResolvedMessage, traits: ResolvedTrait[] = [ceTrait]) => assembleAsyncApi3(spec({
+    channels: [a, b], messages: [m], traits,
+    operations: [operation({ key: "a", channelRef: a.id, messageRefs: [m.id] }), operation({ key: "b", channelRef: b.id, messageRefs: [m.id] })],
+  }));
+  const ceMessage = () => message({ id: "m1", name: "OrderCreated", traitRefs: [ceTrait.id], profile: { format: "json-schema" }, cloudEventsDefaults: { type: "t" } });
+  const conflicts = (d: Diagnostic[]) => d.filter((x) => x.code === "CLOUDEVENTS_PROTOCOL_CONFLICT");
+
+  it("errors when CloudEvents headers go out on protocols that name them differently, and still emits the message once", () => {
+    const { document, diagnostics } = twoChannels(kafka, http, ceMessage());
+    expect(conflicts(diagnostics)).toHaveLength(1);
+    expect(conflicts(diagnostics)[0]).toMatchObject({ severity: "error", pointer: "/channels" });
+    expect(conflicts(diagnostics)[0].message).toContain("kafka");
+    expect(conflicts(diagnostics)[0].message).toContain("http");
+    expect(Object.keys((at(document, "components", "messages") ?? {}) as object)).toEqual(["OrderCreated"]);
+  });
+
+  it("emits one message for Kafka and Pulsar, which name CloudEvents headers the same way", () => {
+    const { document, diagnostics } = twoChannels(kafka, pulsar, ceMessage());
+    expect(conflicts(diagnostics)).toEqual([]);
     const messages = (at(document, "components", "messages") ?? {}) as Record<string, JsonObject>;
-    const headerNames = Object.values(messages).map((x) => Object.keys((x.headers as JsonObject).properties as object).sort());
-    expect(headerNames).toEqual(expect.arrayContaining([["ce_id", "tenantId"], ["ce-id", "tenantId"]]));
-    expect(Object.keys(messages)).toHaveLength(2);
-    for (const x of Object.values(messages)) {
-      expect(x.traits).toEqual([{ $ref: "#/components/messageTraits/CloudEvents" }]);
-      expect(((x.headers as JsonObject).properties as Record<string, JsonObject>).tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
-    }
+    expect(Object.keys(messages)).toEqual(["OrderCreated"]);
+    expect(Object.keys((messages.OrderCreated.headers as JsonObject).properties as object).sort()).toEqual(["ce_id", "tenantId"]);
+  });
+
+  it("allows Kafka and HTTP together when the message has no CloudEvents headers", () => {
+    const plain = { ...ceTrait, id: "t-plain", name: "Plain", headerSources: { tenantId: { kind: "payload" as const, pointer: "/tenantId" } } };
+    const m = message({ id: "m1", name: "OrderCreated", traitRefs: [plain.id], profile: { format: "json-schema" } });
+    const { document, diagnostics } = twoChannels(kafka, http, m, [plain]);
+    expect(conflicts(diagnostics)).toEqual([]);
+    expect(Object.keys((at(document, "components", "messages") ?? {}) as object)).toEqual(["OrderCreated"]);
+  });
+
+  it("names the trait component's CloudEvents headers like the message's, so applying the trait adds no header", () => {
+    const m = ceMessage();
+    const { document } = assembleAsyncApi3(spec({ channels: [http], messages: [m], traits: [ceTrait], operations: [operation({ key: "h", channelRef: http.id, messageRefs: [m.id] })] }));
+    const messageHeaders = at(document, "components", "messages", "OrderCreated", "headers") as JsonObject;
     const traitHeaders = at(document, "components", "messageTraits", "CloudEvents", "headers") as JsonObject;
     const tp = traitHeaders.properties as Record<string, JsonObject>;
+    expect(Object.keys(tp).sort()).toEqual(["ce-id", "tenantId"]);
+    expect(traitHeaders.required).toEqual(["ce-id"]);
+    expect(Object.keys(messageHeaders.properties as object).sort()).toEqual(Object.keys(tp).sort());
     expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
-    expect(tp.id).toEqual({ type: "string" });
+    expect(tp["ce-id"]["x-runtime-expression"]).toBe("$cloudEventsIdSupplier");
+    // a value that depends on the message (CloudEvents type, source) stays off the shared trait
+    expect(JSON.stringify(traitHeaders)).not.toContain('"default"');
     expect(JSON.stringify(traitHeaders)).not.toContain("x-header-sources");
   });
 });
 
 describe("assembleAsyncApi3 - inline trait header sources", () => {
-  it("stamps payload and supplier expressions on an inline-headers trait component, without CE defaults", () => {
+  it("stamps payload and supplier expressions on an inline-headers trait component, and names its CloudEvents headers for the protocol", () => {
     const inline = {
       id: "t-in", name: "Inline", kind: "MESSAGE" as const, ownerSlug: "checkout",
       spec: { headers: { type: "object", properties: { id: { type: "string" }, tenantId: { type: "string" }, traceparent: { type: "string" } } } },
@@ -612,7 +635,8 @@ describe("assembleAsyncApi3 - inline trait header sources", () => {
     const tp = (at(document, "components", "messageTraits", "Inline", "headers") as JsonObject).properties as Record<string, JsonObject>;
     expect(tp.tenantId["x-runtime-expression"]).toBe("$message.payload#/tenantId");
     expect(tp.traceparent["x-runtime-expression"]).toBe("$traceSupplier");
-    expect(tp.id).toEqual({ type: "string" });
+    expect(tp).not.toHaveProperty("id");
+    expect(tp.ce_id).toEqual({ type: "string", "x-runtime-expression": "$cloudEventsIdSupplier" });
     expect(inline.spec).toEqual(original);
   });
 });
@@ -625,12 +649,13 @@ describe("assembleAsyncApi3 - header named __proto__", () => {
     const kafka = channel({ id: "ch-k", name: "orders-k", protocol: "kafka" });
     const http = channel({ id: "ch-h", name: "orders-h", protocol: "http", profile: { format: "json-schema" } });
     const m = message({ id: "m1", name: "OrderCreated", traitRefs: [trait.id], profile: { format: "json-schema" } });
-    const { document } = assembleAsyncApi3(spec({
+    const { document, diagnostics } = assembleAsyncApi3(spec({
       channels: [kafka, http], messages: [m], traits: [trait],
       operations: [operation({ key: "k", channelRef: kafka.id, messageRefs: [m.id] }), operation({ key: "h", channelRef: http.id, messageRefs: [m.id] })],
     }));
-    // A CloudEvents source makes the message one variant per header prefix (ce_ vs ce-).
-    expect(Object.keys((at(document, "components", "messages") ?? {}) as object)).toHaveLength(2);
+    // The __proto__ CloudEvents source is seen: Kafka and HTTP name it differently.
+    expect(Object.keys((at(document, "components", "messages") ?? {}) as object)).toHaveLength(1);
+    expect(diagnostics.map((d) => d.code)).toContain("CLOUDEVENTS_PROTOCOL_CONFLICT");
   });
 });
 

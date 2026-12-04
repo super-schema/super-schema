@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applySourceToProperty, cloudEventsPrefix, sourceFromExpression, effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
+import { applySourceToProperty, cloudEventsDialect, cloudEventsHeaderName, cloudEventsPrefix, sourceFromExpression, effectiveHeaders, type HeaderContributor } from "@/lib/event-specs/effective-headers";
 import type { JsonObject } from "@/lib/event-specs/types";
 import type { HeaderSource, HeaderSources } from "@/lib/events/header-sources";
 
@@ -180,7 +180,7 @@ describe("effectiveHeaders: rows", () => {
     const r = run([ce, tenant]);
     expect(r.rows.map((x) => [x.header, x.emitted, x.required, x.definedBy, x.sourceOrigin])).toEqual([
       ["id", "ce_id", true, "CloudEvents", "CloudEvents"],
-      ["type", "type", false, "CloudEvents", "caller"],
+      ["type", "ce_type", false, "CloudEvents", "caller"],
       ["tenant", "tenant", true, "Tenant", "Tenant"],
     ]);
     expect(run([ce], { protocol: "http" }).rows[0].emitted).toBe("ce-id");
@@ -198,5 +198,63 @@ describe("effectiveHeaders: rows", () => {
     expect(r?.source).toBeUndefined();
     expect(r?.sourceOrigin).toBe("message");
     expect(r?.inherited).toEqual({ kind: "supplier", name: "s" });
+  });
+});
+
+describe("cloudEventsHeaderName", () => {
+  it("prefixes an attribute per the protocol binding", () => {
+    expect(cloudEventsHeaderName("id", "kafka")).toBe("ce_id");
+    expect(cloudEventsHeaderName("id", "pulsar")).toBe("ce_id");
+    expect(cloudEventsHeaderName("id", "http")).toBe("ce-id");
+    expect(cloudEventsHeaderName("id", "amqp")).toBe("cloudEvents_id");
+    expect(cloudEventsHeaderName("id", "mqtt")).toBe("id");
+  });
+
+  it("maps datacontenttype to the content-type header on Kafka, Pulsar and HTTP", () => {
+    expect(cloudEventsHeaderName("datacontenttype", "kafka")).toBe("content-type");
+    expect(cloudEventsHeaderName("datacontenttype", "pulsar")).toBe("content-type");
+    for (const p of ["http", "https", "ws", "wss"]) expect(cloudEventsHeaderName("datacontenttype", p)).toBe("Content-Type");
+    expect(cloudEventsHeaderName("datacontenttype", "amqp")).toBe("cloudEvents_datacontenttype");
+  });
+});
+
+describe("cloudEventsDialect", () => {
+  it("is the same for protocols that name every attribute the same way", () => {
+    expect(cloudEventsDialect("kafka")).toBe(cloudEventsDialect("pulsar"));
+    expect(cloudEventsDialect("http")).toBe(cloudEventsDialect("wss"));
+    expect(cloudEventsDialect("kafka")).not.toBe(cloudEventsDialect("http"));
+    // NATS keeps ce_datacontenttype, Kafka maps it to content-type: the prefix alone does not make them the same
+    expect(cloudEventsDialect("kafka")).not.toBe(cloudEventsDialect("nats"));
+  });
+});
+
+describe("effectiveHeaders: CloudEvents header names", () => {
+  const ce: HeaderContributor = {
+    name: "CloudEvents",
+    schema: obj(["id", "type"], "id", "type", "subject", "datacontenttype", "tenantId"),
+    sources: { id: { kind: "cloudevents", attribute: "id" }, type: { kind: "cloudevents", attribute: "type" } },
+  };
+
+  it("prefixes every CloudEvents attribute of a contributor that has a CloudEvents source, one without a source too", () => {
+    const r = run([ce]);
+    expect(Object.keys(props(r))).toEqual(["ce_id", "ce_type", "ce_subject", "content-type", "tenantId"]);
+    expect(r.rows.find((x) => x.header === "subject")?.emitted).toBe("ce_subject");
+  });
+
+  it("keeps the prefix when the message leaves a CloudEvents header to the caller", () => {
+    const r = run([ce], { overrides: { type: { kind: "caller" } }, cloudEventsDefaults: { type: "acme.order" } });
+    expect(props(r)).toHaveProperty("ce_type");
+    expect(props(r).ce_type).not.toHaveProperty("default");
+    expect(r.schema?.required).toEqual(["ce_id", "ce_type"]);
+  });
+
+  it("names datacontenttype after the protocol's content-type header", () => {
+    expect(Object.keys(props(run([ce], { protocol: "http" })))).toEqual(["ce-id", "ce-type", "ce-subject", "Content-Type", "tenantId"]);
+    expect(Object.keys(props(run([ce], { protocol: "pulsar" })))).toContain("content-type");
+  });
+
+  it("leaves attribute-named headers alone in a contributor with no CloudEvents source", () => {
+    const plain: HeaderContributor = { name: "Plain", schema: obj([], "type", "subject") };
+    expect(Object.keys(props(run([plain])))).toEqual(["type", "subject"]);
   });
 });

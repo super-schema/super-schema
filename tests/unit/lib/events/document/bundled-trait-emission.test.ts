@@ -8,6 +8,8 @@ import { BUNDLED_TRAITS } from "@/lib/events/bundled-traits";
 import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
 import type { FrozenTrait } from "@/lib/events/types";
 import { artifact, runPipeline } from "./fixtures/compat-pipeline";
+import { cloudEventsTraitHeadersOnKafka } from "./fixtures/cloudevents-on-kafka";
+import { Parser } from "@asyncapi/parser";
 
 /**
  * A library trait whose message properties are INLINE (`spec.headers`, no entity pin) is emitted from the stored spec: the real
@@ -50,17 +52,26 @@ const errorsOf = <T extends { severity: string }>(list: T[]) => list.filter((d) 
 describe("a library trait with inline headers, through resolve -> assemble", () => {
   const out = runPipeline(withBuiltIns(), { libraryTraits: builtIns(), libraryTraitHeaders: new Map() });
 
-  it("emits the CloudEvents headers from the stored spec, exactly as defined", () => {
+  it("emits the CloudEvents headers from the stored spec, under the names the Kafka binding gives them", () => {
     const ce = messageTraits(out.document).CloudEvents;
-    expect(ce.headers).toEqual(def("CloudEvents").spec.headers);
+    expect(ce.headers).toEqual(cloudEventsTraitHeadersOnKafka());
     expect(ce.summary).toBe(def("CloudEvents").spec.summary);
     expect(ce.description).toBe(def("CloudEvents").spec.description);
-    expect((ce.headers as JsonObject).required).toEqual(["specversion", "id", "source", "type"]);
+    expect((ce.headers as JsonObject).required).toEqual(["ce_specversion", "ce_id", "ce_source", "ce_type"]);
     const properties = (ce.headers as { properties: Record<string, JsonObject> }).properties;
-    expect(Object.keys(properties).sort()).toEqual(["datacontenttype", "dataschema", "id", "source", "specversion", "subject", "time", "type"]);
-    expect(properties.specversion).toMatchObject({ type: "string", const: "1.0" });
-    expect(properties.source).toMatchObject({ format: "uri-reference" });
+    expect(Object.keys(properties).sort()).toEqual(["ce_dataschema", "ce_id", "ce_source", "ce_specversion", "ce_subject", "ce_time", "ce_type", "content-type"]);
+    expect(properties.ce_specversion).toMatchObject({ type: "string", const: "1.0" });
+    expect(properties.ce_source).toMatchObject({ format: "uri-reference" });
   });
+
+  it("gives every tool the same headers, whether it applies the message traits or not", async () => {
+    const messages = (out.document.components as JsonObject).messages as Record<string, JsonObject>;
+    const own = (messages.OrderCreated.headers as { properties: JsonObject; required: string[] });
+    const { document } = await new Parser().parse(JSON.stringify(out.document));
+    const applied = document!.messages().all()[0].headers()!.json() as { properties: JsonObject; required: string[] };
+    expect(Object.keys(applied.properties).sort()).toEqual(Object.keys(own.properties).sort());
+    expect(applied.required).toEqual(own.required);
+  }, 30_000);
 
   it("emits CloudEvents headers with the Kafka prefix and runtime expression, and no x-header-sources anywhere", () => {
     const messages = (out.document.components as JsonObject).messages as Record<string, JsonObject>;
@@ -104,11 +115,11 @@ describe("a library trait with inline headers, through resolve -> assemble", () 
 
   it("serialises to YAML and JSON that read back to the same document, with the properties visible", () => {
     const yaml = toYaml(out.document);
-    expect(yaml).toContain("specversion:");
+    expect(yaml).toContain("ce_specversion:");
     expect(yaml).toMatch(/const: ['"]1\.0['"]/);
     expect(yaml).toContain("traceparent:");
     expect(parseYaml(yaml)).toEqual(JSON.parse(toJson(out.document)));
-    expect(messageTraits(parseYaml(yaml) as JsonObject).CloudEvents.headers).toEqual(def("CloudEvents").spec.headers);
+    expect(messageTraits(parseYaml(yaml) as JsonObject).CloudEvents.headers).toEqual(cloudEventsTraitHeadersOnKafka());
   });
 
   it("is the same document when the stored properties come back in another key order (a database round trip re-sorts keys)", () => {
@@ -117,7 +128,7 @@ describe("a library trait with inline headers, through resolve -> assemble", () 
     const libraryTraits = builtIns();
     libraryTraits.set("lib-ce", frozen("lib-ce", "CloudEvents", shuffled as unknown as JsonObject));
     const again = runPipeline(withBuiltIns(), { libraryTraits, libraryTraitHeaders: new Map() });
-    expect(messageTraits(again.document).CloudEvents.headers).toEqual(def("CloudEvents").spec.headers);
+    expect(messageTraits(again.document).CloudEvents.headers).toEqual(cloudEventsTraitHeadersOnKafka());
     expect(again.diagnostics).toEqual([]);
   });
 

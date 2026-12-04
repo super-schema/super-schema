@@ -76,11 +76,25 @@ describe("message headers", () => {
     expect(r.document.messages[0].headerSources).toEqual({
       type: { kind: "cloudevents", attribute: "type" }, source: { kind: "cloudevents", attribute: "source" },
       datacontenttype: { kind: "cloudevents", attribute: "datacontenttype" }, dataschema: { kind: "cloudevents", attribute: "dataschema" },
-      specversion: { kind: "cloudevents", attribute: "specversion" }, ce_subject: { kind: "constant", value: "s" },
+      specversion: { kind: "cloudevents", attribute: "specversion" }, subject: { kind: "constant", value: "s" },
     });
     const props = (headersEntity(r) as { properties: Record<string, Record<string, unknown>> }).properties;
     expect(props.type).not.toHaveProperty("default");
-    expect(props.ce_subject).not.toHaveProperty("default");
+    // in a CloudEvents envelope ce_subject is the subject attribute: it comes back under its own name
+    expect(props.subject).not.toHaveProperty("default");
+    expect(props).not.toHaveProperty("ce_subject");
+  });
+  it.each([["content-type", "kafka"], ["Content-Type", "http"]])("reads %s in a CloudEvents envelope back to datacontenttype", (name, protocol) => {
+    const prefix = protocol === "http" ? "ce-" : "ce_";
+    const r = run(doc({ protocol, message: { headers: { type: "object", properties: {
+      [`${prefix}specversion`]: { ...str, const: "1.0" }, [name]: { ...str, default: "avro/binary" }, [`${prefix}subject`]: { ...str },
+    } } } }));
+    expect(r.document.messages[0].headerSources).toMatchObject({ datacontenttype: { kind: "cloudevents", attribute: "datacontenttype" } });
+    expect(Object.keys((headersEntity(r) as { properties: object }).properties).sort()).toEqual(["datacontenttype", "specversion", "subject"]);
+  });
+  it("leaves a content-type header alone when the headers are no CloudEvents envelope", () => {
+    const r = run(doc({ message: { headers: { type: "object", properties: { "content-type": { ...str, default: "avro/binary" } } } } }));
+    expect(r.document.messages[0].headerSources).toEqual({ "content-type": { kind: "constant", value: "avro/binary" } });
   });
   it("a message without traits and without sources keeps its headers entity unchanged", () => {
     const headers = { type: "object", required: ["a"], properties: { a: { ...str, description: "x" } } };

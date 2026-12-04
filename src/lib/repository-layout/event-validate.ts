@@ -13,8 +13,7 @@
 import { parse } from "yaml";
 import { SCHEMA_FORMATS } from "@/lib/event-specs/schema-format";
 import type { JsonObject } from "@/lib/event-specs/types";
-import { sourceFromExpression } from "@/lib/event-specs/effective-headers";
-import type { HeaderSources } from "@/lib/events/header-sources";
+import { liftHeaderSources } from "@/lib/events/import/header-lift";
 import { ENTITY_EXTENSION, INPUT_EXTENSION, KEY_EXTENSION, canonical, headerExtensions, unrebase } from "./event-inputs";
 import { eventFileName, eventMetadataFileName, messageSegment } from "./paths";
 
@@ -130,7 +129,10 @@ function checkVersion(root: string, event: string, doc: JsonObject, byPath: Map<
   const expected: Record<string, unknown> = {};
   for (const t of traitNames) {
     const trait = traits[t];
-    try { Object.assign(expected, headerExtensions(t, isObject(trait) && isObject(trait.headers) ? trait.headers : undefined, emittedSources(trait))); } catch (e) { issue(generatedPath, (e as Error).message); }
+    // The emitted trait names its CloudEvents headers for the protocol (`ce_id`, `ce-id`, `content-type`): read them back to the authored
+    // names first, the way the importer does, so a core attribute is never taken for an extension.
+    const lifted = isObject(trait) && isObject(trait.headers) ? liftHeaderSources(trait.headers, { defaults: false }) : undefined;
+    try { Object.assign(expected, headerExtensions(t, lifted?.schema, lifted?.sources)); } catch (e) { issue(generatedPath, (e as Error).message); }
   }
   const declaredExtensions = isObject(metadata) && isObject(metadata.cloudEvents) && isObject(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
   if (!same(declaredExtensions, expected)) issue(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
@@ -164,17 +166,6 @@ function checkVersion(root: string, event: string, doc: JsonObject, byPath: Map<
 }
 
 /** Payload and supplier header sources of an emitted trait, read back from the `x-runtime-expression` the assembler stamped on them. */
-function emittedSources(trait: unknown): HeaderSources {
-  const props = isObject(trait) && isObject(trait.headers) && isObject(trait.headers.properties) ? trait.headers.properties : {};
-  const out: HeaderSources = {};
-  for (const [name, def] of Object.entries(props)) {
-    const expr = isObject(def) ? def["x-runtime-expression"] : undefined;
-    const source = typeof expr === "string" ? sourceFromExpression(expr) : undefined;
-    if (source) Object.defineProperty(out, name, { value: source, enumerable: true, writable: true, configurable: true });
-  }
-  return out;
-}
-
 /** Every issue of the event version directories in `files` (spec rules 1–7) and of message changes between their versions. */
 export function validateEventVersions(files: readonly RepoFile[]): EventIssue[] {
   const issues: EventIssue[] = [];

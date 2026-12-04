@@ -16,6 +16,8 @@ import { artifactsFor, runPipeline } from "../document/fixtures/compat-pipeline"
 import { maximalArtifacts, maximalDocument } from "../document/fixtures/maximal-document";
 import { demoCheckoutService, demoFraudScorer, demoReturnsService, libraryTraits, slice1KitchenSink, slice1Minimal } from "../document/fixtures/slice1-documents";
 import { asEmitted, comparableDocument } from "./comparable-document";
+import { BUNDLED_TRAITS } from "@/lib/events/bundled-traits";
+import type { FrozenTrait } from "@/lib/events/types";
 
 /** The three messages of the channel-protocol guess (map-document.ts), by their exact beginnings. */
 const PROTOCOL_GUESS = /^(This channel is on servers with different protocols|This channel names no server and the document's servers use different protocols|Nothing in the document tells the protocol of this channel)/;
@@ -33,14 +35,14 @@ const ORIGINALS: Record<string, () => EventDocument> = {
 };
 
 /** text → source → extract → fake pins → map: the whole pure pipeline, the way the importer will drive it. */
-function importText(text: string) {
+function importText(text: string, builtInTraitIds: { cloudEvents?: string; traceContext?: string } = {}) {
   const parsed = parseAsyncApiSource(text);
   if (!parsed.success) throw new Error(`source: ${parsed.error.code}: ${parsed.error.message}`);
   const raw: RawAsyncApi3 = parsed.data;
   const extracted = extractPayloads(raw);
   if (!extracted.success) throw new Error(`extract: ${extracted.error.code}: ${extracted.error.message}`);
   const payloadPins = new Map(extracted.data.map((p) => [`${p.messageKey}:${p.role}`, { entityId: `ent:${p.messageKey}:${p.role}`, entityVersionId: null }]));
-  const mapped = mapAsyncApiToEventDocument(raw, { payloadPins, builtInTraitIds: {} });
+  const mapped = mapAsyncApiToEventDocument(raw, { payloadPins, builtInTraitIds });
   if (!mapped.success) throw new Error(`map: ${mapped.error.code}: ${mapped.error.message}`);
   return { raw, extracted: extracted.data, ...mapped.data };
 }
@@ -190,17 +192,15 @@ describe("the imported documents are usable downstream", () => {
   });
 });
 
-describe("round trip: header value sources, author -> assemble -> import", () => {
+// One protocol per event: CloudEvents header names follow it (Kafka `ce_id`, HTTP `ce-id`, MQTT `id`), and protocols that name them
+// differently cannot share a document.
+describe.each(["kafka", "mqtt", "http"])("round trip: header value sources on %s, author -> assemble -> import", (protocol) => {
   const pin = (id: string) => ({ entityId: id, entityVersionId: "ev1" });
   const sources = (): EventDocument => ({
     documentVersion: 2, info: { title: "header-sources" }, externalRefs: [], defaultContentType: "application/json",
-    servers: [
-      { key: "kafka-prod", protocol: "kafka", host: "kafka.internal:9092" },
-      { key: "mqtt-prod", protocol: "mqtt", host: "mqtt.internal:1883" },
-    ],
+    servers: [{ key: "prod", protocol, host: "broker.internal:9092" }],
     channels: [
-      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "telemetry", protocols: [{ address: "telemetry/orders", protocol: "mqtt", serverKeys: ["mqtt-prod"] }], format: "avro", messageKeys: ["OrderSeen"] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol, serverKeys: ["prod"] }], format: "avro", messageKeys: ["OrderCreated", "OrderSeen"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin("ent-a"), traitKeys: ["Routing"], headerSources: { region: { kind: "constant", value: "eu" }, shard: { kind: "constant", value: "s2" } } },
@@ -231,7 +231,7 @@ describe("round trip: header value sources, author -> assemble -> import", () =>
     }],
     operations: [
       { key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] },
-      { key: "publishOrderSeen", action: "send", channelKey: "telemetry", messageKeys: ["OrderSeen"], traitKeys: [] },
+      { key: "publishOrderSeen", action: "send", channelKey: "orders", messageKeys: ["OrderSeen"], traitKeys: [] },
     ],
   });
   const emitted = () => runPipeline(sources(), { emitChannelServers: true }).document;
@@ -241,7 +241,7 @@ describe("round trip: header value sources, author -> assemble -> import", () =>
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 
-  it("imports back into an equivalent event document: trait sources on the trait, overrides on the messages, kafka and mqtt alike", () => {
+  it("imports back into an equivalent event document: trait sources on the trait, overrides on the messages", () => {
     const imported = importText(toYaml(emitted()));
     expect(imported.warnings.filter((w) => w.code !== "KEY_ADJUSTED")).toEqual([]);
     const options = { effectiveHeaderSources: true };
@@ -261,5 +261,30 @@ describe("round trip: header value sources, author -> assemble -> import", () =>
     expect(created).not.toHaveProperty("tenantId");
     expect(created).not.toHaveProperty("traceparent");
     expect(document.messages.find((m) => m.key === "OrderSeen")?.headerSources).toMatchObject({ traceparent: { kind: "caller" } });
+  });
+});
+
+describe.each(["kafka", "http"])("round trip: the built-in CloudEvents and Trace Context traits on %s", (protocol) => {
+  const builtIn = (id: string, name: string): FrozenTrait => ({
+    id, name, kind: "MESSAGE", ownerSlug: "acme", spec: structuredClone(BUNDLED_TRAITS.find((t) => t.name === name)!.spec) as JsonObject, headersEntityId: null, headersEntityVersionId: null,
+  });
+  const library = () => new Map([["lib-ce", builtIn("lib-ce", "CloudEvents")], ["lib-tc", builtIn("lib-tc", "TraceContext")]]);
+  const authored = (): EventDocument => ({
+    documentVersion: 2, info: { title: "built-ins" }, externalRefs: [], defaultContentType: "application/json",
+    servers: [{ key: "prod", protocol, host: "broker.internal:9092" }],
+    channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol, serverKeys: ["prod"] }], format: "avro", messageKeys: ["OrderCreated"] }],
+    messages: [{ key: "OrderCreated", payload: { entityId: "ent-a", entityVersionId: "ev1" }, traitKeys: ["CloudEvents", "Trace"] }],
+    traits: [{ key: "CloudEvents", kind: "MESSAGE", libraryTraitId: "lib-ce" }, { key: "Trace", kind: "MESSAGE", libraryTraitId: "lib-tc" }],
+    operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
+  });
+
+  it("imports the traits back as the built-ins, and the message gets no overrides or headers of its own", () => {
+    const { document, diagnostics } = runPipeline(authored(), { libraryTraits: library(), libraryTraitHeaders: new Map(), emitChannelServers: true });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const imported = importText(toYaml(document), { cloudEvents: "lib-ce", traceContext: "lib-tc" });
+    expect(imported.document.traits.map((t) => ("libraryTraitId" in t ? t.libraryTraitId : t.key)).sort()).toEqual(["lib-ce", "lib-tc"]);
+    const message = imported.document.messages.find((m) => m.key === "OrderCreated");
+    expect(message?.headerSources).toBeUndefined();
+    expect(message?.headers).toBeUndefined();
   });
 });
