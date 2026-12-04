@@ -39,7 +39,6 @@ import { IconAction } from "@/components/custom/IconAction";
 import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButton";
 import { publishButtonState, type ButtonState, type PublishStatus, type PullRequestChoice } from "@/lib/publish/status";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
-import { DeploymentsWorkInProgress } from "@/components/custom/deployments/DeploymentsWorkInProgress";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
 import { ConnectedEventCodePanel } from "./EventCodePanel";
 import { createEventCodeSourceStore, EventCodeSourceProvider, type EventCodeSource } from "./event-code-source";
@@ -50,6 +49,7 @@ import { VersionsTab } from "./VersionsTab";
 import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
 
 const EventDeployments = lazy(() => import("./EventDeployments").then((m) => ({ default: m.EventDeployments })));
+const DeploymentsBoard = lazy(() => import("./deployments-board/DeploymentsBoard").then((m) => ({ default: m.DeploymentsBoard })));
 const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", publish: "Publish", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
@@ -488,7 +488,9 @@ function EventPageBody({ data }: { data: EventPageData }) {
           </Suspense>}
         </TabsContent>
         <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
-          {tab === "deployments" && <DeploymentsWorkInProgress subjectName={name} />}
+          {tab === "deployments" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading deployments…</p>}>
+            <DeploymentsBoard eventId={event.id} productId={productId} eventName={name} />
+          </Suspense>}
         </TabsContent>
         <TabsContent value="used-by" keepMounted data-testid="event-panel-used-by" className="flex-none text-[length:inherit]">
           {tab === "used-by" && <UsedByPanel subject={{ kind: "event", eventId: event.id }} title="Used by" emptyText="No other event references this one." />}

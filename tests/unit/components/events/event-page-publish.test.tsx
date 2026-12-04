@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
 }));
 // The Publish tab lazy-loads EventDeployments, whose server actions pull in next-auth (unresolvable here); it has its own tests.
 vi.mock("@/features/events/event-page/EventDeployments", () => ({ EventDeployments: () => <div data-testid="event-deployments" /> }));
+vi.mock("@/features/events/event-page/deployments-board/DeploymentsBoard", () => ({ DeploymentsBoard: () => <div data-testid="deployments-board" /> }));
 vi.mock("@/features/events/preview-requests", () => ({ requestEventPreview: h.preview }));
 vi.mock("next/navigation", () => {
   const router = { refresh: h.refresh, push: h.push };
@@ -558,16 +559,16 @@ describe("EventPage: the six tabs", () => {
     expect(selected()).toEqual(["Used by"]);
   });
 
-  it("shows only a work-in-progress placeholder under Deployments, and the publish workflows under Publish", async () => {
+  it("shows the promotion board under Deployments, and the publish workflows under Publish", async () => {
     renderPage();
     openTab("Deployments");
     expect(search()).toBe("?tab=deployments");
     const panel = within(screen.getByTestId("event-panel-deployments"));
-    expect(panel.getByTestId("deployments-wip")).toBeDefined();
+    expect(await panel.findByTestId("deployments-board")).toBeDefined();
     expect(panel.queryByTestId("event-deployments")).toBeNull();
     openTab("Publish");
     expect(await within(screen.getByTestId("event-panel-publish")).findByTestId("event-deployments")).toBeDefined();
-    expect(within(screen.getByTestId("event-panel-deployments")).queryByTestId("deployments-wip")).toBeNull();
+    expect(within(screen.getByTestId("event-panel-deployments")).queryByTestId("deployments-board")).toBeNull();
   });
 
   it("keeps the builder mounted behind Versions and Used by: an unsaved edit survives the trip", async () => {

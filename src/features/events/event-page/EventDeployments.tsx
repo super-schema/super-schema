@@ -87,8 +87,8 @@ function EventDeploymentsPage({ eventId, productId, eventName, initialVersion, c
   const sequences = asyncapi?.versions ?? [];
   const labelOf = (seq: string) => asyncapi?.versionLabels?.[seq] ?? seq;
   // Workflows that deliver a whole AsyncAPI contract, through an active connection.
-  const workflows = data.workflows.filter((w) => w.active && workflowTargets(w).includes("asyncapi") && data.connections.some((c) => c.id === w.connectionId && c.active));
-  const workflow = workflows.find((w) => w.id === chosenWorkflow) ?? workflows.find((w) => w.isDefault) ?? workflows[0];
+  const workflows = deliverableWorkflows(data);
+  const workflow = defaultWorkflow(workflows, chosenWorkflow);
   // The version: what was asked for, else the unpublished candidate, else the latest published version.
   const requested = initialVersion ? sequences.find((s) => labelOf(String(s)) === initialVersion)?.toString() : undefined;
   const version = chosenVersion ?? requested ?? (candidate ? CANDIDATE : sequences[0]?.toString() ?? "");
@@ -133,7 +133,7 @@ function EventDeploymentsPage({ eventId, productId, eventName, initialVersion, c
 }
 
 /** The workflow being used, as a compact menu: its name and method; the other workflows on click. */
-function WorkflowMenu({ workflows, workflow, data, onChange }: { workflows: WorkflowView[]; workflow: WorkflowView | undefined; data: DeploymentWorkspace; onChange: (id: string) => void }) {
+export function WorkflowMenu({ workflows, workflow, data, onChange }: { workflows: WorkflowView[]; workflow: WorkflowView | undefined; data: DeploymentWorkspace; onChange: (id: string) => void }) {
   const methodOf = (w: WorkflowView) => DEPLOYMENT_METHODS.find((m) => m.value === data.connections.find((c) => c.id === w.connectionId)?.method)?.label;
   return <div className="flex min-w-0 items-center">
     <DropdownMenu>
@@ -207,7 +207,17 @@ function VersionMenu({ data, value, candidate, onChange }: { data: DeploymentWor
   </div>;
 }
 
-function NoWorkflow({ data }: { data: DeploymentWorkspace }) {
+/** Workflows that deliver a whole AsyncAPI contract, through an active connection. The Publish and Deployments tabs offer the same ones. */
+export function deliverableWorkflows(data: DeploymentWorkspace): WorkflowView[] {
+  return data.workflows.filter((w) => w.active && workflowTargets(w).includes("asyncapi") && data.connections.some((c) => c.id === w.connectionId && c.active));
+}
+
+/** The chosen workflow if it is still deliverable, else the default one, else the first. */
+export function defaultWorkflow(workflows: WorkflowView[], chosenId: string | null): WorkflowView | undefined {
+  return workflows.find((w) => w.id === chosenId) ?? workflows.find((w) => w.isDefault) ?? workflows[0];
+}
+
+export function NoWorkflow({ data }: { data: DeploymentWorkspace }) {
   const payload = data.workflows.filter((w) => w.active && !workflowTargets(w).includes("asyncapi"));
   return <div className="flex flex-col gap-2 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" data-testid="no-event-workflow">
     <p>No active workflow delivers AsyncAPI contracts. Create a Git PR, API endpoint or schema registry workflow supporting <span className="font-medium text-foreground">AsyncAPI (Events)</span>.</p>
