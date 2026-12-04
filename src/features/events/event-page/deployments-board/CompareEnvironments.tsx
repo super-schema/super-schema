@@ -19,20 +19,28 @@ export function CompareEnvironments({ eventId, productId, board, onClose }: { ev
   const names = board.columns.map((c) => c.environment);
   const [a, setA] = useState(names.at(-2) ?? names[0] ?? "");
   const [b, setB] = useState(names.at(-1) ?? "");
-  const labels = (environment: string) => board.columns.find((c) => c.environment === environment)?.cards.map((card) => card.label) ?? [];
-  const onlyA = useMemo(() => labels(a).filter((label) => !labels(b).includes(label)), [board, a, b]); // eslint-disable-line react-hooks/exhaustive-deps
-  const onlyB = useMemo(() => labels(b).filter((label) => !labels(a).includes(label)), [board, a, b]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Versions are matched by sequence, not label: the label is what was delivered to each environment (a snapshot on dev, the release on staging).
+  const { onlyA, onlyB } = useMemo(() => {
+    const cards = (environment: string) => board.columns.find((c) => c.environment === environment)?.cards ?? [];
+    const lacking = (from: string, other: string) => {
+      const have = new Set(cards(other).map((card) => card.sequence));
+      return cards(from).filter((card) => !have.has(card.sequence)).map((card) => card.label);
+    };
+    return { onlyA: lacking(a, b), onlyB: lacking(b, a) };
+  }, [board, a, b]);
 
   const [result, setResult] = useState<{ key: string; comparison: Comparison } | { key: string; error: string } | null>(null);
   const key = `${a}\n${b}`;
+  const same = a === b;
   useEffect(() => {
+    if (same) return;
     // An answer for a pair the user has since changed is dropped, never shown under the new selection.
     let cancelled = false;
     void compareEventEnvironmentsAction(eventId, productId, { workflowId: board.workflowId, a, b })
       .then((r) => { if (!cancelled) setResult("error" in r ? { key, error: r.error } : { key, comparison: r.data }); })
       .catch(() => { if (!cancelled) setResult({ key, error: "The comparison failed. Try again." }); });
     return () => { cancelled = true; };
-  }, [eventId, productId, board.workflowId, a, b, key]);
+  }, [eventId, productId, board.workflowId, a, b, key, same]);
   const current = result?.key === key ? result : null;
 
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -45,6 +53,7 @@ export function CompareEnvironments({ eventId, productId, board, onClose }: { ev
         <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">A<NativeSelect value={a} onChange={(e) => setA(e.target.value)}>{names.map((n) => <option key={n} value={n}>{n}</option>)}</NativeSelect></label>
         <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">B<NativeSelect value={b} onChange={(e) => setB(e.target.value)}>{names.map((n) => <option key={n} value={n}>{n}</option>)}</NativeSelect></label>
       </div>
+      {same ? <p className="text-sm text-muted-foreground">Choose two different environments.</p> : <>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <VersionList testId="compare-only-a" title={`On ${a}, not on ${b}`} labels={onlyA} />
         <VersionList testId="compare-only-b" title={`On ${b}, not on ${a}`} labels={onlyB} />
@@ -58,6 +67,7 @@ export function CompareEnvironments({ eventId, productId, board, onClose }: { ev
             {current.comparison.files.map((file) => <FileChange key={file.path} file={file} />)}
           </>}
       </section>
+      </>}
     </DialogContent>
   </Dialog>;
 }

@@ -174,9 +174,10 @@ it("clicking a card opens its drawer with every run", async () => {
   await waitFor(() => expect(within(drawer).getByText("abcdef1")).toBeTruthy());
 });
 
-it("compare lists staging versions prod lacks", async () => {
+it("compare lists the versions one environment lacks, matched by version not label", async () => {
   const onStaging = run({ id: "s", artifactVersion: 1, artifactVersionLabel: "1.0.0", environment: "staging" });
-  const onDev = run({ id: "d1", artifactVersion: 1, artifactVersionLabel: "1.0.0", environment: "dev" });
+  // Same version (sequence 1), labelled as the snapshot on dev and as the release on staging: listed on neither side.
+  const onDev = run({ id: "d1", artifactVersion: 1, artifactVersionLabel: "1.0.0_snapshot", environment: "dev" });
   const onlyDev = run({ id: "d2", artifactVersion: 2, artifactVersionLabel: "1.1.0", environment: "dev" });
   compare.mockResolvedValue({ success: true, data: { a: "1.0.0", b: "1.0.0", files: [] } });
   load([onStaging, onDev, onlyDev]);
@@ -185,6 +186,7 @@ it("compare lists staging versions prod lacks", async () => {
   const dialog = await screen.findByTestId("compare-environments");
   // Defaults to the last two columns: dev (A) against staging (B).
   expect(within(dialog).getByTestId("compare-only-a").textContent).toContain("1.1.0");
+  expect(within(dialog).getByTestId("compare-only-a").textContent).not.toContain("1.0.0");
   expect(within(dialog).getByTestId("compare-only-b").textContent).not.toContain("1.0.0");
   expect(compare).toHaveBeenCalledWith("e1", "p1", { workflowId: "w1", a: "dev", b: "staging" });
 });
@@ -199,4 +201,15 @@ it("compare shows the file diff between the newest versions", async () => {
   expect(within(dialog).getByText("gone.txt")).toBeTruthy();
   await waitFor(() => expect(dialog.textContent).toContain("alpha-new"));
   expect(dialog.textContent).toContain("alpha-old");
+});
+
+it("compare asks for two different environments when both selects match", async () => {
+  compare.mockResolvedValue({ success: true, data: { a: null, b: null, files: [] } });
+  load([merged]);
+  renderBoard();
+  fireEvent.click(await screen.findByRole("button", { name: "Compare environments" }));
+  const dialog = await screen.findByTestId("compare-environments");
+  fireEvent.change(within(dialog).getAllByRole("combobox")[0], { target: { value: "staging" } });
+  expect(within(dialog).getByText("Choose two different environments.")).toBeTruthy();
+  expect(within(dialog).queryByTestId("compare-only-a")).toBeNull();
 });

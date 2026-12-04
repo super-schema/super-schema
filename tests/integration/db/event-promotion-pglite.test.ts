@@ -326,4 +326,10 @@ describe("comparing environments", () => {
     await expect(getRunPromotion(subject, promoted.id, ctx())).resolves.toEqual(promotion);
     await expect(getRunPromotion(subject, plain.id, ctx())).resolves.toBeNull();
   });
+
+  it("refuses a run id that belongs to another event", async () => {
+    await h.db.eventSpec.create({ data: { id: "other", name: "Other", tenantId: "tenant", domainId: "domain", productId: "product", document: {} } });
+    const foreign = await h.db.deploymentRun.create({ data: { tenantId: "tenant", eventSpecId: "other", workflowId, connectionId, connectionRevision: 1, method: "git", format: "asyncapi", artifactVersion: 1, environment: "staging", status: "SUCCEEDED", snapshot: JSON.parse(JSON.stringify(planOf("staging", "1.0.0", []))), planHash: "sha256:x", idempotencyKey: `run-foreign-${++runs}`, createdBy: "actor", expiresAt: new Date(Date.now() + 60_000) } });
+    await expect(getRunPromotion(subject, foreign.id, ctx())).rejects.toThrow("Run not found");
+  });
 });
