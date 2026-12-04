@@ -72,6 +72,8 @@ async function execute(argv: string[], deps: Deps): Promise<number> {
     }
   };
 
+  const existsAt = (sha: string, path: string) => git("ls-tree", sha, "--", path).trim() !== "";
+
   let pr: PullRequestEvent | undefined;
   if (env.GITHUB_EVENT_PATH)
     pr = (JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")) as { pull_request?: PullRequestEvent }).pull_request;
@@ -108,22 +110,20 @@ async function execute(argv: string[], deps: Deps): Promise<number> {
     .filter(Boolean);
 
   const identity = (name: string, email: string): Identity => ({ name: name || null, email: email || null, login: null });
-  const commits: CommitInput[] = git("log", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e", `${baseSha}..${headSha}`)
-    .split("\x1e")
-    .map((r) => r.replace(/^\n/, ""))
+  // One process per commit: fields are read per SHA so message content can never forge a record boundary.
+  const commits: CommitInput[] = git("rev-list", "--reverse", `${baseSha}..${headSha}`)
+    .split("\n")
     .filter(Boolean)
-    .map((r) => {
-      const [sha, an, ae, cn, ce, ...msg] = r.split("\0");
-      return {
-        sha,
-        message: msg.join("\0"),
-        author: identity(an, ae),
-        committer: identity(cn, ce),
-        verified: null,
-      };
+    .map((sha) => {
+      if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new CliError(`Unexpected commit id from git: ${sha}`);
+      const [an, ae, cn, ce, ...msg] = git("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", sha).split("\0");
+      if (msg.length === 0) throw new CliError(`Cannot parse commit ${sha}`);
+      return { sha, message: msg.join("\0"), author: identity(an, ae), committer: identity(cn, ce), verified: null };
     });
 
   if (token) {
+    if (number === 0)
+      throw new CliError("--pr-number is required with github-token when there is no pull request event");
     const doFetch = deps.fetch ?? fetch;
     const listed = new Map<string, ApiCommit>();
     for (let page = 1; page <= 10; page++) {
@@ -148,6 +148,11 @@ async function execute(argv: string[], deps: Deps): Promise<number> {
       c.committer.login = api.committer?.login ?? null;
       c.verified = api.commit?.verification?.verified ?? null;
     }
+    const missing = commits.filter((c) => !listed.has(c.sha)).length;
+    if (missing > 0) {
+      warnings.push(`GitHub did not list ${missing} commit(s) in the pull request`);
+      complete = false;
+    }
     const total = pr?.commits;
     if (total !== undefined && total > listed.size) {
       warnings.push(`GitHub listed ${listed.size} of ${total} commits`);
@@ -165,9 +170,13 @@ async function execute(argv: string[], deps: Deps): Promise<number> {
     changedPaths,
     productExistsInBase: (p) => {
       const dir = accessFilePath(root, p).replace(/\/\.config\/access\.yaml$/, "");
-      return (tryGit("ls-tree", "-d", baseSha, "--", dir) ?? "").trim() !== "";
+      return existsAt(baseSha, dir);
     },
-    readAccess: (side, path) => tryGit("show", `${side === "base" ? baseSha : headSha}:${path}`),
+    readAccess: (side, path) => {
+      const sha = side === "base" ? baseSha : headSha;
+      // Only "absent" means unrestricted; any other git failure throws and fails the run.
+      return existsAt(sha, path) ? git("show", `${sha}:${path}`) : undefined;
+    },
     commits,
     appBotLogin,
     complete,

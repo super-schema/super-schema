@@ -27399,6 +27399,7 @@ async function execute(argv, deps) {
       return void 0;
     }
   };
+  const existsAt = (sha, path) => git("ls-tree", sha, "--", path).trim() !== "";
   let pr;
   if (env.GITHUB_EVENT_PATH)
     pr = JSON.parse((0, import_node_fs.readFileSync)(env.GITHUB_EVENT_PATH, "utf8")).pull_request;
@@ -27427,17 +27428,15 @@ async function execute(argv, deps) {
   }
   const changedPaths = git("diff", "--name-only", "-z", "--no-renames", `${baseSha}...${headSha}`).split("\0").filter(Boolean);
   const identity = (name, email3) => ({ name: name || null, email: email3 || null, login: null });
-  const commits = git("log", "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e", `${baseSha}..${headSha}`).split("").map((r) => r.replace(/^\n/, "")).filter(Boolean).map((r) => {
-    const [sha, an, ae, cn, ce, ...msg] = r.split("\0");
-    return {
-      sha,
-      message: msg.join("\0"),
-      author: identity(an, ae),
-      committer: identity(cn, ce),
-      verified: null
-    };
+  const commits = git("rev-list", "--reverse", `${baseSha}..${headSha}`).split("\n").filter(Boolean).map((sha) => {
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new CliError(`Unexpected commit id from git: ${sha}`);
+    const [an, ae, cn, ce, ...msg] = git("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", sha).split("\0");
+    if (msg.length === 0) throw new CliError(`Cannot parse commit ${sha}`);
+    return { sha, message: msg.join("\0"), author: identity(an, ae), committer: identity(cn, ce), verified: null };
   });
   if (token) {
+    if (number4 === 0)
+      throw new CliError("--pr-number is required with github-token when there is no pull request event");
     const doFetch = deps.fetch ?? fetch;
     const listed = /* @__PURE__ */ new Map();
     for (let page = 1; page <= 10; page++) {
@@ -27462,6 +27461,11 @@ async function execute(argv, deps) {
       c.committer.login = api.committer?.login ?? null;
       c.verified = api.commit?.verification?.verified ?? null;
     }
+    const missing = commits.filter((c) => !listed.has(c.sha)).length;
+    if (missing > 0) {
+      warnings.push(`GitHub did not list ${missing} commit(s) in the pull request`);
+      complete = false;
+    }
     const total = pr?.commits;
     if (total !== void 0 && total > listed.size) {
       warnings.push(`GitHub listed ${listed.size} of ${total} commits`);
@@ -27478,9 +27482,12 @@ async function execute(argv, deps) {
     changedPaths,
     productExistsInBase: (p) => {
       const dir = accessFilePath(root, p).replace(/\/\.config\/access\.yaml$/, "");
-      return (tryGit("ls-tree", "-d", baseSha, "--", dir) ?? "").trim() !== "";
+      return existsAt(baseSha, dir);
     },
-    readAccess: (side, path) => tryGit("show", `${side === "base" ? baseSha : headSha}:${path}`),
+    readAccess: (side, path) => {
+      const sha = side === "base" ? baseSha : headSha;
+      return existsAt(sha, path) ? git("show", `${sha}:${path}`) : void 0;
+    },
     commits,
     appBotLogin,
     complete,

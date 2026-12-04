@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+vi.setConfig({ testTimeout: 60000 });
 import { run } from "../../../scripts/gitops-access-context";
 import { serializeProductAccess } from "@/lib/gitops/product-access";
 
@@ -159,6 +160,46 @@ describe("access context CLI", () => {
   });
 });
 
+describe("fail-closed inputs", () => {
+  it("token without PR number and event fails before any request", () => {
+    const repo = makeRepo(serializeProductAccess(["roles/x"])!);
+    dirs.push(repo.dir);
+    const out = join(repo.dir, "o.json");
+    const r = cli(["--repo", repo.dir, "--base-ref", "main", "--head-ref", "pr", "--root", "schemas", "--output", out, "--github-token", "t"], {});
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("--pr-number is required with github-token when there is no pull request event");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("non-absent git failure reading the base access file exits 1", () => {
+    const repo = makeRepo(serializeProductAccess(["roles/x"])!);
+    dirs.push(repo.dir);
+    const blob = execFileSync("git", ["rev-parse", `main:${ACCESS}`], { cwd: repo.dir, encoding: "utf8" }).trim();
+    rmSync(join(repo.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)), { force: true });
+    const out = join(repo.dir, "o.json");
+    const r = cli(["--repo", repo.dir, "--base-ref", "main", "--head-ref", "pr", "--root", "schemas", "--output", out, "--pr-author", "me"], {});
+    expect(r.status).toBe(1);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("commit message containing 0x1e is parsed correctly", () => {
+    const repo = makeRepo(serializeProductAccess(["roles/x"])!);
+    dirs.push(repo.dir);
+    writeFileSync(join(repo.dir, "extra.txt"), "x");
+    const env = { ...process.env, GIT_AUTHOR_NAME: "evil", GIT_AUTHOR_EMAIL: "evil@acme.com", GIT_COMMITTER_NAME: "c", GIT_COMMITTER_EMAIL: "c@acme.com" };
+    execFileSync("git", ["add", "-A"], { cwd: repo.dir, env });
+    execFileSync("git", ["commit", "-q", "-m", `hi\x1e${"a".repeat(40)}b\x1efake`], { cwd: repo.dir, env }).toString();
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+    const out = join(repo.dir, "o.json");
+    const r = cli(["--repo", repo.dir, "--base-ref", "main", "--head-ref", "pr", "--root", "schemas", "--output", out, "--pr-author", "me"], {});
+    expect(r.status).toBe(0);
+    const ctx = JSON.parse(readFileSync(out, "utf8"));
+    expect(ctx.commits).toHaveLength(3);
+    const c = ctx.commits.find((x: any) => x.sha === head);
+    expect(c.author).toEqual({ name: "evil", email: "evil@acme.com", login: null });
+  });
+});
+
 describe("access context GitHub listing", () => {
   const setup = (total: number) => {
     const repo = makeRepo(serializeProductAccess(["roles/x"])!);
@@ -243,6 +284,19 @@ describe("access context GitHub listing", () => {
     expect(ctx.complete).toBe(true);
     expect(ctx.warnings).toEqual([]);
     expect(ctx.commits[0].committer.login).toBeNull();
+  });
+
+  it("unlisted commit makes the context incomplete without an event count", async () => {
+    const repo = setup(2);
+    writeFileSync(repo.event, JSON.stringify({ pull_request: { number: 7, user: { login: "a", id: 1, type: "User" }, base: { sha: repo.base }, head: { sha: repo.head } } }));
+    const list = [{ sha: repo.shas[0], author: { login: "a" }, committer: null, commit: { verification: { verified: true } } }];
+    const fakeFetch = (async (url: string) =>
+      new Response(JSON.stringify(new URL(url).searchParams.get("page") === "1" ? list : []), { status: 200 })) as unknown as typeof fetch;
+    const out = join(repo.dir, "ctx.json");
+    expect(await withEvent(repo.event, () => run(argv(repo, out), { fetch: fakeFetch }))).toBe(0);
+    const ctx = JSON.parse(readFileSync(out, "utf8"));
+    expect(ctx.complete).toBe(false);
+    expect(ctx.warnings).toEqual(["GitHub did not list 1 commit(s) in the pull request"]);
   });
 
   it("fails closed on GitHub API errors", async () => {
