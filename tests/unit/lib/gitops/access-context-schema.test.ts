@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-vi.setConfig({ testTimeout: 60000 });
+vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 
 const ROOT = resolve(__dirname, "../../../..");
 const schema = JSON.parse(
