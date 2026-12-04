@@ -4,6 +4,7 @@
  */
 import { isCanonicalPath, isRetiredHierarchyPath, validateRepository } from "./canonical";
 import type { CanonicalDocument } from "./contracts";
+import { isConfigPath, parseConfigFile, type ConfigFile } from "./config-files";
 import { isLevelFilePath, parseLevelFiles } from "./level-documents";
 
 type File = { path: string; content: string };
@@ -14,20 +15,23 @@ const retiredEnvironments = (base: string, path: string) => path.startsWith(base
 
 /** Every file `readSourceFiles` looks at, including retired layout files, which it reports. */
 export const isSourcePath = (base: string, path: string): boolean =>
-  isCanonicalPath(path) || isLevelFilePath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
+  isCanonicalPath(path) || isLevelFilePath(base, path) || isConfigPath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
 
 export function readSourceFiles(
   base: string,
   files: File[],
   previous: File[] = [],
   external: CanonicalDocument[] = [],
-): { documents: { path: string; content: string; document: CanonicalDocument }[]; errors: Problem[] } {
+): { documents: { path: string; content: string; document: CanonicalDocument }[]; configs: ConfigFile[]; errors: Problem[] } {
   const errors: Problem[] = [];
   const levels: File[] = [];
   const canonical: File[] = [];
+  const configs: ConfigFile[] = [];
   for (const f of files) {
     if (isRetiredHierarchyPath(f.path) || retiredEnvironments(base, f.path)) errors.push({ path: f.path, message: RETIRED });
-    else if (isLevelFilePath(base, f.path)) levels.push(f);
+    else if (isConfigPath(base, f.path)) {
+      try { configs.push(parseConfigFile(base, f.path, f.content)); } catch (e) { errors.push({ path: f.path, message: (e as Error).message }); }
+    } else if (isLevelFilePath(base, f.path)) levels.push(f);
     else if (isCanonicalPath(f.path)) canonical.push(f);
   }
   const parsed = parseLevelFiles(base, levels);
@@ -37,5 +41,5 @@ export function readSourceFiles(
     previous.filter((f) => isCanonicalPath(f.path)),
     [...external, ...parsed.documents.map((d) => d.document)],
   );
-  return { documents: [...parsed.documents, ...result.documents], errors: [...parsed.errors, ...errors, ...result.errors] };
+  return { documents: [...parsed.documents, ...result.documents], configs, errors: [...parsed.errors, ...errors, ...result.errors] };
 }
