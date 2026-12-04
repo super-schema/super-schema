@@ -94,9 +94,23 @@ async function seedRegistryWorkflow(f: NavFixtures, url: string): Promise<string
   return pipeline;
 }
 
+/** The tenant settings this spec changes, as they were before (restored after). */
+let savedTenant: { eventAuthoring: unknown; deploymentTargetMethods: unknown } | undefined;
+
 test.beforeAll(async () => {
   if (!MOCK_ENABLED) return;
   fixtures = await createNavFixtures();
+  // Servers and channels are off by default (Tenant → Authoring), and the event this spec builds needs both. AsyncAPI is Git and API
+  // until an administrator allows the registry for it (src/lib/deployments/target-methods.ts), and this spec delivers through a registry.
+  const tenant = await pg().query(`SELECT "eventAuthoring", "deploymentTargetMethods" FROM tenants WHERE id = $1`, [fixtures.tenantId]);
+  const row = tenant.rows[0] as { eventAuthoring?: unknown; deploymentTargetMethods?: unknown } | undefined;
+  savedTenant = { eventAuthoring: row?.eventAuthoring ?? {}, deploymentTargetMethods: row?.deploymentTargetMethods ?? {} };
+  await pg().query(
+    `UPDATE tenants SET "eventAuthoring" = COALESCE("eventAuthoring", '{}'::jsonb) || '{"servers": true, "channels": true}'::jsonb,
+       "deploymentTargetMethods" = COALESCE("deploymentTargetMethods", '{}'::jsonb) || '{"asyncapi": ["git", "http", "registry"]}'::jsonb
+     WHERE id = $1`,
+    [fixtures.tenantId],
+  );
   entity = await createPublishedEntity(fixtures, `BoardOrder${Date.now().toString(36)}`, ["1.0"]);
   registry = mockRegistry();
   await new Promise<void>((resolve) => registry!.listen(0, "127.0.0.1", resolve));
@@ -105,8 +119,16 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   try {
+    // The runs reference the workflow (deployment_runs_workflowId_fkey), so they go first.
+    if (workflowId) await pg().query(`DELETE FROM deployment_runs WHERE "workflowId" = $1`, [workflowId]);
     if (workflowId) await pg().query(`DELETE FROM deployment_workflows WHERE id = $1`, [workflowId]);
     if (connectionId) await pg().query(`DELETE FROM deployment_connections WHERE id = $1`, [connectionId]);
+    if (fixtures && savedTenant) {
+      await pg().query(
+        `UPDATE tenants SET "eventAuthoring" = $1::jsonb, "deploymentTargetMethods" = $2::jsonb WHERE id = $3`,
+        [JSON.stringify(savedTenant.eventAuthoring), JSON.stringify(savedTenant.deploymentTargetMethods), fixtures.tenantId],
+      );
+    }
     await deleteNavFixtures(fixtures);
   } finally {
     await new Promise<void>((resolve) => (registry ? registry.close(() => resolve()) : resolve()));
@@ -151,7 +173,8 @@ test.describe("event deployments board end to end", () => {
       await dialog.getByTestId("confirm-publish").click();
       await dialog.getByTestId("publish-deliver").click({ timeout: PUBLISH_TIMEOUT });
       await expect(dialog).toBeHidden({ timeout: PUBLISH_TIMEOUT });
-      await expect(main.getByTestId("event-version-badge")).toHaveText("v1.0", { timeout: 60_000 });
+      // The header's split Publish button names what the first environment has (publish-is-deploy, mockup A).
+      await expect(main.getByTestId("event-publish")).toContainText(`${first} has 1.0.0`, { timeout: 60_000 });
     });
 
     await test.step("the Publish tab names the first environment and has no environment tabs", async () => {
@@ -176,7 +199,8 @@ test.describe("event deployments board end to end", () => {
       const board = main.getByTestId("deployments-board");
       await board.locator('[data-testid^="promote-"]').first().click();
       const dialog = dialogOf(page);
-      await expect(dialog.getByTestId("promotion-dialog")).toBeVisible();
+      // The test id is on the dialog element itself (DialogContent), not inside it.
+      await expect(page.getByTestId("promotion-dialog")).toBeVisible();
       await dialog.getByRole("button", { name: /^Release .+ as .+$/ }).click({ timeout: PUBLISH_TIMEOUT });
       await dialog.getByRole("button", { name: `Deliver to ${second}` }).click({ timeout: PUBLISH_TIMEOUT });
       await expect(dialog).toBeHidden({ timeout: PUBLISH_TIMEOUT });

@@ -48,8 +48,9 @@ export async function createPublishedEntity(f: NavFixtures, name: string, labels
     if (!Number.isInteger(major) || !Number.isInteger(minor)) throw new Error(`"${label}" is not a MAJOR.MINOR version label`);
     const id = newId();
     await db.query(
-      `INSERT INTO entity_versions (id, "entityId", major, minor, sequence, "resolvedSource", "fieldSnapshot", "changeKind", "compatReport", "publishedById")
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, '{}'::jsonb, $9)`,
+      // A RELEASED row must carry its release (entity_versions_released_check, migration 20261102000000_snapshot_versioning).
+      `INSERT INTO entity_versions (id, "entityId", major, minor, sequence, "resolvedSource", "fieldSnapshot", "changeKind", "compatReport", "publishedById", stage, "releasedAt", "releasedById")
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, '{}'::jsonb, $9, 'RELEASED', now(), $9)`,
       [
         id, entityId, major, minor, i + 1, `model ${name} {\n  id: string;\n}\n`, JSON.stringify([{ name: "id", fieldNumber: 1 }]),
         i === 0 ? "INITIAL" : minor === 0 ? "MAJOR" : "MINOR", ownerId,
