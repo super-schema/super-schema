@@ -234,7 +234,7 @@ export function GitProfileFields({
         <div>
           <h3 className="text-sm font-medium">Environment order</h3>
           <p className="text-xs text-muted-foreground">
-            Promote in this order. Branch and output paths are configurable.
+            Promote in this order. Branches are configurable.
           </p>
         </div>
         <Button
