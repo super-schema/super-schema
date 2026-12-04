@@ -32,6 +32,12 @@ const click = (testId: string) => fireEvent.click(screen.getByTestId(testId));
 const box = (testId: string) => screen.getByTestId(testId) as HTMLInputElement;
 const text = (testId: string) => screen.getByTestId(testId).textContent;
 const missing = (testId: string) => screen.queryByTestId(testId) === null;
+/** A box's address input, opening it with the pencil first when the address shows as text. */
+const address = (index: number) => {
+  const edit = screen.queryByTestId(`channel-box-${index}-address-edit`);
+  if (edit) fireEvent.click(edit);
+  return box(`channel-box-${index}-address`);
+};
 
 /** Opens an AddPicker and chooses one of its items. */
 async function pick(trigger: string, item: string) {
@@ -82,7 +88,7 @@ describe("ChannelsSection: the one channel", () => {
     expect(text("channel-protocol-chip-0")).toContain("Kafka");
     expect(missing("channel-protocol-chip-1")).toBe(true);
     expect(text("channel-box-0")).toContain("Kafka");
-    expect(box("channel-box-0-address").value).toBe("orders.v1");
+    expect(address(0).value).toBe("orders.v1");
     expect(missing("channel-extra")).toBe(true);
   });
 
@@ -99,8 +105,8 @@ describe("ChannelsSection: the one channel", () => {
   it("a second channel shows the notice and its Remove button; only the first channel is edited", () => {
     const { probe } = renderSection(ChannelsSection);
     expect(text("channel-extra")).toContain("refunds");
-    expect(box("channel-box-0-address").value).toBe("orders.v1");
-    type(box("channel-box-0-address"), "orders.v2");
+    expect(address(0).value).toBe("orders.v1");
+    type(address(0), "orders.v2");
     expect(probe.draft.doc.channels.map((c) => c.protocols[0].address)).toEqual(["orders.v2", "refunds.v1"]);
     click("channel-extra-remove-1");
     expect(probe.draft.doc.channels.map((c) => c.key)).toEqual(["orders"]);
@@ -179,9 +185,9 @@ describe("ChannelsSection: protocols", () => {
   it("editing one box's address leaves the others alone and a blank address is stored as null", async () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
     await pick("channel-protocol-add", "pulsar");
-    type(box("channel-box-1-address"), "persistent://t/n/orders");
+    type(address(1), "persistent://t/n/orders");
     expect(probe.draft.doc.channels[0].protocols.map((b) => b.address)).toEqual(["orders.v1", "persistent://t/n/orders"]);
-    type(box("channel-box-1-address"), "  ");
+    type(address(1), "  ");
     expect(probe.draft.doc.channels[0].protocols[1].address).toBeNull();
     expect(probe.draft.doc.channels[0].protocols[0].address).toBe("orders.v1");
   });
@@ -217,6 +223,47 @@ describe("ChannelsSection: protocol binding fields", () => {
     expect(probe.draft.doc.channels[0].protocols[0]).not.toHaveProperty("bindings");
     expect(probe.draft.doc.channels[0].protocols[1].bindings).toEqual({ partitions: 12 });
     expect(missing("channel-box-0-bindings-partitions-row")).toBe(true);
+  });
+});
+
+describe("ChannelsSection: required binding fields", () => {
+  it("a Pulsar box shows its required fields from the start, without a remove button, and does not offer them in the picker", async () => {
+    renderSection(ChannelsSection, { doc: oneChannelDocument() });
+    await pick("channel-protocol-add", "pulsar");
+    for (const key of ["namespace", "persistence"]) {
+      expect(screen.getByTestId(`channel-box-1-bindings-${key}-row`)).toBeDefined();
+      expect(missing(`channel-box-1-bindings-${key}-remove`)).toBe(true);
+    }
+    click("channel-box-1-bindings-add");
+    await screen.findByTestId("channel-box-1-bindings-add-item-retention");
+    expect(missing("channel-box-1-bindings-add-item-namespace")).toBe(true);
+  });
+});
+
+describe("ChannelsSection: the Kafka topic name override", () => {
+  it("is not offered by default: the address is the topic", async () => {
+    renderSection(ChannelsSection, { doc: oneChannelDocument() });
+    click("channel-box-0-bindings-add");
+    await screen.findByTestId("channel-box-0-bindings-add-item-partitions");
+    expect(missing("channel-box-0-bindings-add-item-topic")).toBe(true);
+  });
+
+  it("a stored topic shows read-only with the reason, and can still be removed", () => {
+    const doc = oneChannelDocument();
+    doc.channels[0].protocols[0].bindings = { topic: "legacy.orders" };
+    const { probe } = renderSection(ChannelsSection, { doc });
+    expect(box("channel-box-0-bindings-topic").value).toBe("legacy.orders");
+    expect(box("channel-box-0-bindings-topic").disabled).toBe(true);
+    expect(text("channel-box-0-bindings-topic-locked")).toContain("Tenant → Authoring");
+    click("channel-box-0-bindings-topic-remove");
+    expect(probe.draft.doc.channels[0].protocols[0]).not.toHaveProperty("bindings");
+  });
+
+  it("is offered when the tenant allows the override", async () => {
+    const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument(), options: { entityOptions: [], libraryTraits: [], eventAuthoring: { servers: false, channels: true, channelTopicOverride: true } } });
+    await pick("channel-box-0-bindings-add", "topic");
+    type(box("channel-box-0-bindings-topic"), "orders.raw");
+    expect(probe.draft.doc.channels[0].protocols[0].bindings).toEqual({ topic: "orders.raw" });
   });
 });
 
@@ -282,7 +329,7 @@ describe("ChannelsSection: address parameters", () => {
   it("adds a parameter card for each {name} in the address, so the document stays valid", () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
     expect(missing("channel-box-0-parameters")).toBe(true);
-    type(box("channel-box-0-address"), "orders.{tenantId}");
+    type(address(0), "orders.{tenantId}");
     expect(probe.draft.doc.channels[0].protocols[0].address).toBe("orders.{tenantId}");
     expect(params(probe)).toEqual({ tenantId: {} });
     expect(probe.draft.problems).toEqual([]);
@@ -293,7 +340,7 @@ describe("ChannelsSection: address parameters", () => {
 
   it("draws each parameter from the channel parameter template: basics up front, the rest under 'More properties'", () => {
     renderSection(ChannelsSection, { doc: oneChannelDocument() });
-    type(box("channel-box-0-address"), "orders.{tenantId}");
+    type(address(0), "orders.{tenantId}");
     const basics = TEMPLATES.channelParameter.fields.filter((f) => f.group === "basics").map((f) => f.key);
     const more = TEMPLATES.channelParameter.fields.filter((f) => f.group === "more").map((f) => f.key);
     for (const key of basics) expect(missing(`channel-box-0-parameter-0-${key}`), `basics ${key}`).toBe(false);
@@ -304,7 +351,7 @@ describe("ChannelsSection: address parameters", () => {
 
   it("one card per distinct name, in address order", () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
-    type(box("channel-box-0-address"), "{region}.orders.{tenantId}.{region}");
+    type(address(0), "{region}.orders.{tenantId}.{region}");
     expect(Object.keys(params(probe) ?? {})).toEqual(["region", "tenantId"]);
     expect(screen.getAllByTestId(/^channel-box-0-parameter-\d+$/)).toHaveLength(2);
     expect(probe.draft.problems).toEqual([]);
@@ -312,7 +359,7 @@ describe("ChannelsSection: address parameters", () => {
 
   it("writes description and default into that box's parameter definition", () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
-    type(box("channel-box-0-address"), "orders.{tenantId}");
+    type(address(0), "orders.{tenantId}");
     type(box("channel-box-0-parameter-0-description"), "The tenant");
     type(box("channel-box-0-parameter-0-default"), "acme");
     expect(params(probe)).toEqual({ tenantId: { description: "The tenant", default: "acme" } });
@@ -321,11 +368,11 @@ describe("ChannelsSection: address parameters", () => {
 
   it("keeps a definition while its name stays in the address and drops it, and the empty object, when it leaves", () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
-    type(box("channel-box-0-address"), "orders.{tenantId}");
+    type(address(0), "orders.{tenantId}");
     type(box("channel-box-0-parameter-0-description"), "The tenant");
-    type(box("channel-box-0-address"), "orders.{tenantId}.v2");
+    type(address(0), "orders.{tenantId}.v2");
     expect(params(probe)).toEqual({ tenantId: { description: "The tenant" } });
-    type(box("channel-box-0-address"), "orders.v1");
+    type(address(0), "orders.v1");
     expect(probe.draft.doc.channels[0].protocols[0]).not.toHaveProperty("parameters");
     expect(missing("channel-box-0-parameters")).toBe(true);
     expect(probe.draft.problems).toEqual([]);
@@ -334,7 +381,7 @@ describe("ChannelsSection: address parameters", () => {
   it("parameters belong to their box", async () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
     await pick("channel-protocol-add", "pulsar");
-    type(box("channel-box-1-address"), "persistent://t/n/{id}");
+    type(address(1), "persistent://t/n/{id}");
     expect(probe.draft.doc.channels[0].protocols[1].parameters).toEqual({ id: {} });
     expect(probe.draft.doc.channels[0].protocols[0]).not.toHaveProperty("parameters");
     expect(missing("channel-box-0-parameters")).toBe(true);
@@ -343,9 +390,9 @@ describe("ChannelsSection: address parameters", () => {
 
   it("an empty expression is reported at the address and adds no card", () => {
     const { probe } = renderSection(ChannelsSection, { doc: oneChannelDocument() });
-    type(box("channel-box-0-address"), "orders.{}");
+    type(address(0), "orders.{}");
     expect(document.getElementById("channel-box-0-address-error")?.textContent).toBe('Address contains an empty expression "{}"');
-    expect(box("channel-box-0-address").getAttribute("aria-invalid")).toBe("true");
+    expect(address(0).getAttribute("aria-invalid")).toBe("true");
     expect(probe.draft.doc.channels[0].protocols[0].parameters).toBeUndefined();
     expect(missing("channel-box-0-parameters")).toBe(true);
   });
@@ -497,7 +544,7 @@ describe("ChannelsSection: remove channel", () => {
     const { probe } = renderSection(ChannelsSection, { doc });
     click("channel-remove");
     expect(probe.draft.doc.channels.map((c) => c.key)).toEqual(["refunds"]);
-    expect(box("channel-box-0-address").value).toBe("refunds.v1");
+    expect(address(0).value).toBe("refunds.v1");
   });
 });
 
@@ -508,11 +555,11 @@ describe("ChannelsSection: field errors", () => {
       details: { problems: [{ pointer: "/channels/0/protocols/0/address", message: "address is not allowed" }] },
     });
     const { probe } = renderBuilder({ doc: oneChannelDocument(), saveDocument, section: "channels" });
-    type(box("channel-box-0-address"), "orders.v2");
+    type(address(0), "orders.v2");
     await act(async () => { click("builder-save"); });
     expect(document.getElementById("channel-box-0-address-error")?.textContent).toBe("address is not allowed");
-    expect(box("channel-box-0-address").getAttribute("aria-invalid")).toBe("true");
-    expect(box("channel-box-0-address").value).toBe("orders.v2");
+    expect(address(0).getAttribute("aria-invalid")).toBe("true");
+    expect(address(0).value).toBe("orders.v2");
     expect(probe.draft.dirty).toBe(true);
   });
 
@@ -574,6 +621,6 @@ describe("ChannelsSection: a new channel starts focused", () => {
   it("puts the cursor in the first box's address after Add channel", () => {
     renderSection(ChannelsSection, { doc: emptyEventDocument("Orders") });
     click("channel-empty-add");
-    expect(document.activeElement).toBe(box("channel-box-0-address"));
+    expect(document.activeElement).toBe(address(0));
   });
 });

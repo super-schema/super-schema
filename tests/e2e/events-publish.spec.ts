@@ -82,11 +82,12 @@ async function cancelDialog(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-/** Confirms the open dialog and waits for the publish toast and the closed dialog. */
+/** Confirms the open dialog (step 1 cuts the version and prepares its delivery), delivers the reviewed plan (step 2), and waits for the toast. */
 async function confirmPublish(page: Page, label: string): Promise<void> {
   const dialog = dialogOf(page);
   await dialog.getByTestId("confirm-publish").click();
-  await expect(page.getByText(new RegExp(`Published .* v${label.replace(".", "\\.")}`)).first()).toBeVisible({ timeout: PUBLISH_TIMEOUT });
+  await dialog.getByTestId("publish-deliver").click({ timeout: PUBLISH_TIMEOUT });
+  await expect(page.getByText(new RegExp(`Publishing .* v${label.replace(".", "\\.")}`)).first()).toBeVisible({ timeout: PUBLISH_TIMEOUT });
   await expect(dialog).toBeHidden();
 }
 
@@ -131,7 +132,7 @@ test.describe("event publish end to end", () => {
       const dialog = await openPublishDialog(page);
       await expect(dialog.getByText(/First publish of/)).toContainText("v1.0");
       await expect(dialog.getByTestId("confirm-publish")).toBeEnabled();
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("Publish v1.0");
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v1.0");
       await dialog.getByRole("textbox").fill("First cut");
       await confirmPublish(page, "1.0");
       await expect(main.getByTestId("event-version-badge")).toHaveText("v1.0", { timeout: 60_000 });
@@ -172,7 +173,7 @@ test.describe("event publish end to end", () => {
       await expect(dialog.getByText(/Latest published:/)).toContainText("MINOR");
       await expect(dialog.getByTestId("bump-minor")).toHaveAttribute("aria-checked", "true");
       await expect(dialog.getByTestId("bump-minor")).toBeEnabled();
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("Publish v1.1");
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v1.1");
       await confirmPublish(page, "1.1");
       await expect(main.getByTestId("event-version-badge")).toHaveText("v1.1", { timeout: 60_000 });
       await expect(main.getByTestId("event-draft-badge")).toHaveCount(0);
@@ -249,7 +250,7 @@ test.describe("event publish end to end", () => {
       await expect(dialog.getByText(/Latest published:/)).toContainText("MAJOR");
       await expect(dialog.getByTestId("bump-minor")).toBeDisabled();
       await expect(dialog.getByTestId("bump-major")).toHaveAttribute("aria-checked", "true");
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("Publish v2.0");
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v2.0");
       await expect(dialog.getByText("These changes are breaking, so they can only be published as a major version.")).toBeVisible();
       await cancelDialog(page);
     });

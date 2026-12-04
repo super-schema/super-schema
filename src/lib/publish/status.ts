@@ -32,7 +32,7 @@ export type PendingDelivery = { runId: string; stage: "queued" | "running" | "pr
 
 export type PublishStatus = {
   /** The default workflow; null = publishing is impossible until one is set up. */
-  workflow: { id: string; name: string; environment: string; /** Why this workflow, when it is not the obvious one (a product default that cannot deliver events). */ note?: string } | null;
+  workflow: { id: string; name: string; environment: string; /** How it delivers: `git` opens a PR (the publish dialog reviews it first). */ method?: string; /** Why this workflow, when it is not the obvious one (a product default that cannot deliver events). */ note?: string } | null;
   /** Where to set up a default workflow (the product's workflows tab, or Admin › Workflows › Default workflow). */
   setupHref: string;
   /** What publishing now would produce, without the `_snapshot` suffix; null when unknown. */

@@ -234,7 +234,7 @@ test.describe("event builder end to end", () => {
       await main.getByTestId(ID.outline("servers")).click();
       await expect(main.getByTestId(ID.serverHost)).toHaveValue(flow.host);
       await main.getByTestId(ID.outline("channels")).click();
-      await expect(main.getByTestId(ID.channelAddress)).toHaveValue(flow.address);
+      await expect(main.getByTestId(`${ID.channelAddress}-value`)).toHaveText(flow.address); // a saved address shows as text, edited with the pencil
       await expect(main.getByTestId(ID.channelParameters)).toContainText("tenantId");
       await main.getByTestId(ID.outline("messages")).click();
       await expect(main.getByTestId(ID.messageTitle)).toHaveValue(flow.messageTitle);

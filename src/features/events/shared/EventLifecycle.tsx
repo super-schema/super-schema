@@ -66,10 +66,11 @@ interface EventLifecycleControlProps {
 }
 
 /**
- * The control in the header: "Deprecate" for an active event; for a deprecated one, the dialog edits its sunset date and reason, retires it,
- * or reactivates it. A retired event has no control: its state is final.
+ * The lifecycle dialog and the action that opens it: "Deprecate" for an active event; for a deprecated one ("Lifecycle"), the dialog edits
+ * its sunset date and reason, retires it, or reactivates it. A retired event has none (`available` false): its state is final. The page
+ * puts `openDialog` wherever it likes (the header's "More actions" menu) and renders `dialog` outside that menu, so it outlives the menu.
  */
-export function EventLifecycleControl({ eventId, productId, status, deprecation, replacementName }: EventLifecycleControlProps) {
+export function useEventLifecycleDialog({ eventId, productId, status, deprecation, replacementName }: EventLifecycleControlProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [sunset, setSunset] = useState(deprecation?.sunset ?? "");
@@ -90,7 +91,6 @@ export function EventLifecycleControl({ eventId, productId, status, deprecation,
     }, 200);
     return () => { live = false; clearTimeout(timer); };
   }, [open, query, productId, eventId]);
-  if (status === "RETIRED") return null;
 
   function openDialog() {
     setSunset(deprecation?.sunset ?? "");
@@ -122,9 +122,7 @@ export function EventLifecycleControl({ eventId, productId, status, deprecation,
     }
   }
 
-  return (
-    <>
-      <IconAction label={status === "ACTIVE" ? "Deprecate" : "Lifecycle"} testId="event-lifecycle" onClick={openDialog} icon={<Archive className="size-4" aria-hidden="true" />} />
+  const dialog = status === "RETIRED" ? null : (
       <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
         <DialogContent>
           <DialogHeader>
@@ -196,6 +194,18 @@ export function EventLifecycleControl({ eventId, productId, status, deprecation,
           </form>
         </DialogContent>
       </Dialog>
+  );
+  return { available: status !== "RETIRED", label: status === "ACTIVE" ? "Deprecate" : "Lifecycle", openDialog, dialog };
+}
+
+/** The lifecycle action as a standalone icon button with its dialog; nothing for a retired event. */
+export function EventLifecycleControl(props: EventLifecycleControlProps) {
+  const { available, label, openDialog, dialog } = useEventLifecycleDialog(props);
+  if (!available) return null;
+  return (
+    <>
+      <IconAction label={label} testId="event-lifecycle" onClick={openDialog} icon={<Archive className="size-4" aria-hidden="true" />} />
+      {dialog}
     </>
   );
 }

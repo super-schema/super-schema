@@ -45,6 +45,11 @@ export interface FormEnv {
   compactHelp?: boolean;
   /** Draw short single-line fields (text, url, email, integer, enum) with the label beside the control (set for an object's children). */
   inlineLabels?: boolean;
+  /**
+   * Draw every field as a key/value row: the label in a left column, the control (a group's fields in a bordered box) on the right.
+   * Inherited by nested fields. Set by OptionalFields, so every protocol's binding fields read the same way.
+   */
+  keyValueRows?: boolean;
 }
 
 /** What a control that contains fields (an object, a list item, a tag's details) asks its form to render. */

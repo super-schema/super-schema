@@ -237,7 +237,9 @@ async function publishEvent(page: Page, opts: { major?: boolean } = {}): Promise
   // Both buttons are in the dialog, which shows them once the preview of the publish has rendered.
   if (opts.major) await page.getByTestId(ID.bumpMajor).click({ timeout: PUBLISH_TIMEOUT });
   await page.getByTestId(ID.confirmPublish).click({ timeout: PUBLISH_TIMEOUT });
-  await expect(page.getByTestId(ID.confirmPublish)).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
+  // Step 2 reviews the prepared delivery; delivering it closes the dialog.
+  await page.getByTestId("publish-deliver").click({ timeout: PUBLISH_TIMEOUT });
+  await expect(page.getByTestId("publish-dialog")).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
 }
 
 test.describe("external event references end to end", () => {

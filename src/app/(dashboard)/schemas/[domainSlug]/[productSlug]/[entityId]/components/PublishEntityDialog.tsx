@@ -56,6 +56,8 @@ interface PublishEntityFormProps {
   onPickReference?: () => void;
   onCancel: () => void;
   onConfirm: (input: PublishInput) => void | Promise<void>;
+  /** Replaces "Publish v…" on the confirm button, given the version it produces (a reviewed publish: "Review PR · v1.1"). */
+  confirmLabel?: (targetLabel: string) => string;
 }
 
 /** Dialog body: suggested bump, raise-only control (spec Q6), summary, blockers. */
@@ -68,6 +70,7 @@ export function PublishEntityForm({
   onPickReference,
   onCancel,
   onConfirm,
+  confirmLabel,
 }: PublishEntityFormProps) {
   const [bump, setBump] = useState<BumpKind>(preview.suggestedBump ?? "MINOR");
   const [summary, setSummary] = useState("");
@@ -236,7 +239,7 @@ export function PublishEntityForm({
           data-testid="confirm-publish"
         >
           {isPublishing ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
-          Publish v{targetLabel}
+          {confirmLabel ? confirmLabel(targetLabel ?? "") : `Publish v${targetLabel}`}
         </Button>
       </div>
     </div>
@@ -271,6 +274,13 @@ export interface PublishEntityDialogProps {
   deliveryTitle?: { value: string; onChange: (next: string) => void };
   /** An earlier delivery's PR is still open: add a commit to it, or open a new one. */
   pullRequestChoice?: { prNumber: number | null; prUrl: string | null; value: PullRequestChoice; onChange: (next: PullRequestChoice) => void };
+  /** See `PublishEntityForm`. */
+  confirmLabel?: (targetLabel: string) => string;
+  /**
+   * A later step of a reviewed publish (the prepared PR): replaces the form, the delivery note and the description, and widens the
+   * dialog for the file tree and diffs.
+   */
+  step?: { title: string; description: string; content: ReactNode };
 }
 
 export function PublishEntityDialog({
@@ -291,6 +301,8 @@ export function PublishEntityDialog({
   deliversTo,
   deliveryTitle,
   pullRequestChoice,
+  confirmLabel,
+  step,
 }: PublishEntityDialogProps) {
   return (
     <Dialog
@@ -301,13 +313,18 @@ export function PublishEntityDialog({
         if (!isPublishing) onOpenChange(next);
       }}
     >
-      <DialogContent showCloseButton={!isPublishing} className={cn("max-h-[85dvh] overflow-y-auto", consumerPreview ? "sm:max-w-2xl" : "sm:max-w-md")} data-testid="publish-dialog">
+      <DialogContent
+        showCloseButton={!isPublishing}
+        className={cn("max-h-[85dvh] overflow-y-auto", step ? "sm:max-w-5xl" : consumerPreview ? "sm:max-w-2xl" : "sm:max-w-md")}
+        data-testid="publish-dialog" data-step={step ? "review" : "publish"}
+      >
         <DialogHeader>
-          <DialogTitle className="text-heading-3 text-foreground">Publish {entityName}</DialogTitle>
+          <DialogTitle className="text-heading-3 text-foreground">{step?.title ?? `Publish ${entityName}`}</DialogTitle>
           <DialogDescription className="text-body-small text-muted-foreground">
-            {description ?? "Publishing freezes the current draft as an immutable version that messages and other entities can pin."}
+            {step?.description ?? description ?? "Publishing freezes the current draft as an immutable version that messages and other entities can pin."}
           </DialogDescription>
         </DialogHeader>
+        {step ? step.content : <>
         {deliversTo && (
           <div data-testid="publish-delivers-to" className="space-y-space-2 rounded-lg border border-border bg-muted/20 p-space-3 text-body-small">
             <p className="text-foreground">
@@ -350,9 +367,11 @@ export function PublishEntityDialog({
             onPickReference={onPickReference}
             onCancel={() => onOpenChange(false)}
             onConfirm={onConfirm}
+            confirmLabel={confirmLabel}
           />
         )}
-        {consumerPreview && preview !== null && !loadError && (
+        </>}
+        {consumerPreview && !step && preview !== null && !loadError && (
           <section data-testid="publish-consumers" className="flex flex-col gap-space-2 border-t border-border pt-space-4">
             {consumerPreview}
             <p className="text-caption text-muted-foreground">Publishing does not update existing consumers. Pinned versions stay fixed until their references are explicitly updated.</p>

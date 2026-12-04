@@ -21,7 +21,7 @@ const saveProductDeploymentWorkflow = async (...args: Parameters<typeof saveProd
 const saveTenantDeploymentConnection = async (...args: Parameters<typeof saveConnectionRaw>) => (await saveConnectionRaw(...args)) as { id: string };
 import { promoteEvent } from "@/services/events/event-publish.service";
 import { getPublishStatus } from "@/services/publish-status.service";
-import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
+import { confirmEventPublish, prepareEventPublish, publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";
 import { ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 
@@ -212,6 +212,38 @@ describe("publishAndDeployEvent", () => {
     expect(holder.deliver).not.toHaveBeenCalled();
     const again = unwrap(await sc.publish());
     expect(again.run).toMatchObject({ artifactVersion: 1, status: "QUEUED" });
+  });
+});
+
+describe("reviewed publish: prepare, then confirm", () => {
+  it("prepare cuts the version and a PREVIEWED run (nothing delivered); confirm queues exactly that plan", async () => {
+    const sc = await scope("http");
+    const prepared = unwrap(await prepareEventPublish(sc.event.id, sc.product.id, {}, ctx, deps));
+    expect(prepared).toMatchObject({ label: "1.0.0_snapshot", deliveryError: null, version: { sequence: 1 } });
+    expect(prepared.preview?.plan.validation).toContain("prepared");
+    expect(await sc.runs()).toEqual([expect.objectContaining({ status: "PREVIEWED", artifactVersion: 1 })]);
+    expect(holder.deliver).not.toHaveBeenCalled();
+
+    const run = unwrap(await confirmEventPublish(sc.event.id, sc.product.id, { runId: prepared.preview!.run.id, planHash: prepared.preview!.run.planHash }, ctx));
+    expect(run).toMatchObject({ id: prepared.preview!.run.id, status: "QUEUED" });
+    expect(await sc.versions()).toHaveLength(1);
+  });
+
+  it("closing the review leaves the version ready: the next prepare delivers it again without a new version", async () => {
+    const sc = await scope("http");
+    unwrap(await prepareEventPublish(sc.event.id, sc.product.id, {}, ctx, deps));
+    const again = unwrap(await prepareEventPublish(sc.event.id, sc.product.id, {}, ctx, deps));
+    expect(again).toMatchObject({ version: null, label: "1.0.0_snapshot" });
+    expect(await sc.versions()).toHaveLength(1);
+  });
+
+  it("a refused preparation keeps the version and says why; confirm of a plan that is not there is refused", async () => {
+    const sc = await scope("http");
+    holder.prepare.mockRejectedValueOnce(new DeliveryError("Rename this event before deploying"));
+    const refused = unwrap(await prepareEventPublish(sc.event.id, sc.product.id, {}, ctx, deps));
+    expect(refused).toMatchObject({ preview: null, deliveryError: "Rename this event before deploying", version: { sequence: 1 } });
+    const missing = await confirmEventPublish(sc.event.id, sc.product.id, { runId: "missing-run", planHash: `sha256:${"0".repeat(64)}` }, ctx);
+    expect(codeOf(missing)).toBe("DELIVERY_FAILED");
   });
 });
 

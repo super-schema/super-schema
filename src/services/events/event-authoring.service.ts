@@ -32,6 +32,7 @@ const configurationSchema = z.object({
   channelsTooltip: z.string().trim().max(500).optional(),
   schemaBasePath: schemaBasePath.optional(),
   channelNaming: channelNamingSchema.optional(),
+  channelTopicOverride: z.boolean().optional(),
 }).strict();
 
 export async function loadEventAuthoringConfiguration(tenantId: string, db: Pick<PrismaClient, "tenant"> = prisma): Promise<EventAuthoringConfiguration> {

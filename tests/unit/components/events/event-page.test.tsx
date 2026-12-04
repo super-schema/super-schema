@@ -949,11 +949,19 @@ describe("EventPage: the more-actions menu", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBe(screen.getByTestId("event-delete"));
   });
 
-  it("offers only Delete, in the destructive style", () => {
+  it("offers Deprecate and Delete, Delete in the destructive style", () => {
     renderPage();
     fireEvent.click(button("event-actions"));
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual(["Delete"]);
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual(["Deprecate…", "Delete"]);
     expect(screen.getByTestId("event-delete").getAttribute("data-variant")).toBe("destructive");
+  });
+
+  it("opens the deprecation dialog from the menu (no Deprecate button in the header)", async () => {
+    renderPage();
+    expect(screen.queryByTestId("event-lifecycle")).toBeNull();
+    fireEvent.click(button("event-actions"));
+    fireEvent.click(screen.getByTestId("event-lifecycle"));
+    expect(await screen.findByTestId("event-lifecycle-sunset")).toBeTruthy();
   });
 
   it("closes after Delete is chosen, and does not delete before the confirmation is answered", async () => {

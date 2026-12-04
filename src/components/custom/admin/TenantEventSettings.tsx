@@ -132,6 +132,17 @@ export function TenantEventSettings({ initial }: { initial: EventAuthoringConfig
           </dl>
         )}
         <p className="text-caption text-muted-foreground">Preview for event ScmCaseClosed in domain compliance, product onescm. Each domain sets its platform under Domains → policy template.</p>
+        <Field className="flex flex-row items-start gap-3" data-disabled={busy || undefined}>
+          <Checkbox id="event-authoring-topic-override" data-testid="event-authoring-topic-override" checked={configuration.channelTopicOverride ?? false} disabled={busy}
+            aria-describedby="event-authoring-topic-override-description"
+            onChange={(event) => { const checked = event.currentTarget.checked; setConfiguration((current) => { const next = { ...current }; if (checked) next.channelTopicOverride = true; else delete next.channelTopicOverride; return next; }); }} />
+          <div className="flex flex-col gap-1">
+            <FieldLabel htmlFor="event-authoring-topic-override">Allow topic name override</FieldLabel>
+            <FieldDescription id="event-authoring-topic-override-description">
+              Lets authors set a binding topic name (Kafka topic) that differs from the channel address. Off: the address is the topic.
+            </FieldDescription>
+          </div>
+        </Field>
       </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="button" disabled={busy || !dirty || Boolean(namingProblem)} onClick={() => void save()} className="self-end">{busy ? "Saving…" : "Save event settings"}</Button>

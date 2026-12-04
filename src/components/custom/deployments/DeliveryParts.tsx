@@ -96,6 +96,24 @@ function useResizableDialog() {
   return { style, maximized, toggleMaximized: () => setMaximized((m) => !m), reset: () => { setSize(null); setMaximized(false); }, onHandlePointerDown };
 }
 
+/** A prepared delivery's content: a Git PR's files and diffs, or the artifact and destination of a registry or API delivery. */
+export function DeliveryPlanPreview({ run, plan }: { run: RunView; plan: PreparedPlan }) {
+  if (run.method === "git") return <GitPrPreview key={run.id} plan={plan} />;
+  return <div className="flex min-w-0 flex-col gap-3">
+    <h3 className="text-sm font-semibold">{plan.bundle.format} v{plan.bundle.versionLabel ?? plan.bundle.version}</h3>
+    <p className="break-all text-xs text-muted-foreground">{plan.bundle.contentHash}</p>
+    <p className="break-all text-sm">Destination: {plan.connectionConfig.url}</p>
+    <ul className="list-inside list-disc text-sm text-muted-foreground">{plan.validation.map((v) => <li key={v}>{v}</li>)}</ul>
+    <div className="max-h-96 overflow-auto rounded-md bg-muted/30 p-3"><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(plan.files ?? { destination: plan.connectionConfig.url, artifact: plan.bundle }, null, 2)}</pre></div>
+  </div>;
+}
+
+/** The label of the button that delivers a reviewed plan. */
+export function deliverLabel(run: RunView, plan: PreparedPlan): string {
+  if (run.method === "git") return plan.pullRequest ? `Add commit to PR #${plan.pullRequest.number}` : "Open PR";
+  return run.method === "registry" ? "Register schema" : "Send to API";
+}
+
 /** The reviewed plan: exactly what will be written, nothing written until the deployer confirms. Resizable from its corner, or maximized. */
 export function DeploymentPreviewDialog({ preview, busy, error, canRun, onCancel, onExecute, onDiscard, onRegenerate }: {
   preview: { run: RunView; plan: PreparedPlan; reused?: boolean } | null; busy: string | null; error: string | null; canRun: boolean;
@@ -121,13 +139,7 @@ export function DeploymentPreviewDialog({ preview, busy, error, canRun, onCancel
       </DialogHeader>
       <div className="min-h-0 min-w-0 overflow-y-auto">
         {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-        {preview.run.method === "git" ? <GitPrPreview key={preview.run.id} plan={preview.plan} /> : <div className="flex min-w-0 flex-col gap-3">
-          <h3 className="text-sm font-semibold">{preview.plan.bundle.format} v{preview.plan.bundle.versionLabel ?? preview.plan.bundle.version}</h3>
-          <p className="break-all text-xs text-muted-foreground">{preview.plan.bundle.contentHash}</p>
-          <p className="break-all text-sm">Destination: {preview.plan.connectionConfig.url}</p>
-          <ul className="list-inside list-disc text-sm text-muted-foreground">{preview.plan.validation.map((v) => <li key={v}>{v}</li>)}</ul>
-          <div className="max-h-96 overflow-auto rounded-md bg-muted/30 p-3"><pre className="whitespace-pre-wrap break-all text-xs">{JSON.stringify(preview.plan.files ?? { destination: preview.plan.connectionConfig.url, artifact: preview.plan.bundle }, null, 2)}</pre></div>
-        </div>}
+        <DeliveryPlanPreview run={preview.run} plan={preview.plan} />
       </div>
       <DialogFooter>
         {onDiscard && preview.run.status === "PREVIEWED" && <Tooltip><TooltipTrigger render={<Button variant="ghost" className="sm:mr-auto" disabled={!!busy} data-testid="deployment-preview-discard" onClick={() => onDiscard(preview.run)} />}>{busy === "discard" ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}Discard preview</TooltipTrigger><TooltipContent>Delete this stored preview so the next one generates from scratch. Nothing was written to the repository.</TooltipContent></Tooltip>}

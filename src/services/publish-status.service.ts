@@ -87,7 +87,7 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
   const nextLabel = planned?.success ? displayLabel(hasChanges || !latest ? planned.data.label : label(latest)) : latest ? label(latest) : null;
   return {
     workflow: workflow ? {
-      id: workflow.id, name: workflow.name, environment: workflow.environment,
+      id: workflow.id, name: workflow.name, environment: workflow.environment, method: workflow.method,
       ...(workflow.skippedProductDefault ? { note: `The product's default workflow “${workflow.skippedProductDefault}” does not deliver AsyncAPI, so the tenant default is used` } : {}),
     } : null,
     setupHref, nextLabel, hasChanges, latestOnFirst, firstLabel: firstVersion ? label(firstVersion) : null, environments, pending,

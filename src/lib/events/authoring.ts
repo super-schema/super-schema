@@ -11,6 +11,11 @@ export interface EventAuthoringConfiguration {
   schemaBasePath?: string;
   /** How a new channel's address is suggested (absent = `DEFAULT_CHANNEL_NAMING`). A suggestion only: authors may override it. */
   channelNaming?: ChannelNamingConvention;
+  /**
+   * Whether authors may give a channel binding its own topic name (Kafka `topic`), different from the box's address. Off by default:
+   * the address is the topic. A stored value stays visible, read-only, so it can be removed.
+   */
+  channelTopicOverride?: boolean;
 }
 
 export const DEFAULT_EVENT_AUTHORING: Readonly<EventAuthoringConfiguration> = Object.freeze({ servers: false, channels: false });
@@ -25,6 +30,7 @@ export function normalizeEventAuthoring(value: unknown): EventAuthoringConfigura
     ...(typeof source.channelsTooltip === "string" ? { channelsTooltip: source.channelsTooltip.trim() } : {}),
     ...(typeof source.schemaBasePath === "string" ? { schemaBasePath: source.schemaBasePath.trim().replace(/\/+$/, "") } : {}),
     ...(channelNaming ? { channelNaming } : {}),
+    ...(source.channelTopicOverride === true ? { channelTopicOverride: true } : {}),
   };
 }
 
@@ -39,6 +45,15 @@ function normalizeChannelNaming(value: unknown): ChannelNamingConvention | undef
 /** The tenant's channel naming convention, or the default when it has none. */
 export function channelNamingOf(configuration: EventAuthoringConfiguration | undefined): ChannelNamingConvention {
   return configuration?.channelNaming ?? { ...DEFAULT_CHANNEL_NAMING };
+}
+
+/** Per protocol, the channel binding keys that name the topic apart from the address: offered only with `channelTopicOverride`. */
+export const TOPIC_OVERRIDE_BINDING_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({ kafka: ["topic"] });
+
+/** The channel binding keys of `protocol` an author may not set under this configuration (empty when overrides are allowed). */
+export function lockedChannelBindingKeys(protocol: string, configuration: EventAuthoringConfiguration = DEFAULT_EVENT_AUTHORING): readonly string[] {
+  if (configuration.channelTopicOverride === true) return [];
+  return TOPIC_OVERRIDE_BINDING_KEYS[protocol.trim().toLowerCase()] ?? [];
 }
 
 export function eventSectionTooltip(section: BuilderSection, label: string, configuration: EventAuthoringConfiguration): string {

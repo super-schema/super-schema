@@ -75,7 +75,11 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
     </li>;
   };
   return <div className="flex min-w-0 flex-col gap-4" data-testid="git-pr-preview">
-    <div className="flex min-w-0 flex-col gap-2"><p className="break-words text-sm font-medium" data-testid="git-preview-title">{plan.settings.title}</p><p className="break-all text-sm text-muted-foreground">{plan.connectionConfig.url}</p>
+    <div className="flex min-w-0 flex-col gap-2">
+      {plan.pullRequest
+        ? <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="git-preview-append"><Badge variant="info">Commit to PR #{plan.pullRequest.number}</Badge><span className="text-muted-foreground">Its files become this version&apos;s; reviewers keep one PR.</span></p>
+        : <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="git-preview-new"><Badge variant="success">New PR</Badge></p>}
+      <p className="break-words text-sm font-medium" data-testid="git-preview-title">{plan.settings.title}</p><p className="break-all text-sm text-muted-foreground">{plan.connectionConfig.url}</p>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="outline">{plan.connectionConfig.baseBranch}</Badge><span>←</span><span className="break-all font-mono">{plan.branch}</span><span>Base {plan.baseSha?.slice(0, 12)}</span>{generated.length ? <span>{`${files.length} files${count !== undefined ? ` · ${count} changed` : ""} · schema ${files.length - generatedCount} · generated ${generatedCount} (${generated.length} ${generated.length === 1 ? "generator" : "generators"})`}</span> : <span>{files.length} files{count !== undefined ? ` · ${count} changed` : ""}</span>}</div>
     </div>
     {plan.codegenSkipped && <p role="status" data-testid="git-codegen-skipped" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground">{plan.codegenSkipped}. You can still create the PR.</p>}

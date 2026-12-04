@@ -64,7 +64,7 @@ describe("Channels section with a naming convention", () => {
     const { probe } = renderSection(ChannelsSection, { doc: emptyEventDocument("Cases"), options: options(kafkaNaming, false) });
     fireEvent.click(screen.getByTestId("channel-empty-add"));
     expect(probe.draft.doc.channels[0].protocols[0]).toMatchObject({ address: "compliance.onescm.scm-case-closed", protocol: "kafka", bindings: { partitions: 6 } });
-    expect(screen.getByTestId("channel-box-0-convention").dataset.state).toBe("follows");
+    expect(screen.queryByTestId("channel-box-0-convention")).toBeNull(); // following the convention needs no note
 
     fireEvent.change(screen.getByTestId("channel-box-0-address"), { target: { value: "legacy.case.closed" } });
     expect(screen.getByTestId("channel-box-0-convention").dataset.state).toBe("custom");
@@ -72,6 +72,6 @@ describe("Channels section with a naming convention", () => {
 
     fireEvent.click(screen.getByTestId("channel-box-0-convention-use"));
     expect(probe.draft.doc.channels[0].protocols[0].address).toBe("compliance.onescm.scm-case-closed");
-    expect(screen.getByTestId("channel-box-0-convention").dataset.state).toBe("follows");
+    expect(screen.queryByTestId("channel-box-0-convention")).toBeNull();
   });
 });

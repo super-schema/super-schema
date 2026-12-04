@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   refresh: vi.fn(), push: vi.fn(), invalidate: vi.fn(), toastSuccess: vi.fn(),
   update: vi.fn(), rename: vi.fn(), remove: vi.fn(), preview: vi.fn(),
-  previewPublish: vi.fn(), publish: vi.fn(), listVersions: vi.fn(), readVersion: vi.fn(), listUsages: vi.fn(), status: vi.fn(), stopWaiting: vi.fn(),
+  previewPublish: vi.fn(), publish: vi.fn(), prepare: vi.fn(), confirm: vi.fn(), listVersions: vi.fn(), readVersion: vi.fn(), listUsages: vi.fn(), status: vi.fn(), stopWaiting: vi.fn(),
 }));
 // The Publish tab lazy-loads EventDeployments, whose server actions pull in next-auth (unresolvable here); it has its own tests.
 vi.mock("@/features/events/event-page/EventDeployments", () => ({ EventDeployments: () => <div data-testid="event-deployments" /> }));
@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: vi.fn(), mes
 vi.mock("@/hooks/useDomainsTree", () => ({ useInvalidateDomainsTree: () => h.invalidate }));
 vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({
   updateEventDocumentAction: h.update, renameEventAction: h.rename, deleteEventAction: h.remove, previewEventDocumentAction: h.preview,
-  previewEventPublishAction: h.previewPublish, publishAndDeployEventAction: h.publish, listEventVersionsAction: h.listVersions, readEventVersionAction: h.readVersion,
+  previewEventPublishAction: h.previewPublish, publishAndDeployEventAction: h.publish, prepareEventPublishAction: h.prepare, confirmEventPublishAction: h.confirm, listEventVersionsAction: h.listVersions, readEventVersionAction: h.readVersion,
   getEventPublishStatusAction: h.status, stopWaitingEventDeliveryAction: h.stopWaiting,
 }));
 vi.mock("@/app/(dashboard)/schemas/usage-actions", () => ({ listUsagesAction: h.listUsages }));
@@ -78,6 +78,10 @@ const BREAKING: EventPublishAnalysis = { ...REPUBLISH, suggestedBump: "MAJOR", r
 const summaryBox = (dialog: HTMLElement) => dialog.querySelector("textarea") as HTMLTextAreaElement;
 /** What publish = deploy answers: the version and its queued delivery. */
 const delivered = (version: unknown) => ({ version, run: null, deliveryError: null });
+/** A prepared (not yet delivered) delivery of `label`: what step 1 of a reviewed publish answers. */
+const RUN = { id: "run-1", workflowId: "w1", method: "registry", format: "asyncapi", artifactVersion: 2, environment: "development", status: "PREVIEWED", createdAt: "2026-12-01T10:00:00.000Z", attemptCount: 0, error: null, receipt: null, planHash: `sha256:${"a".repeat(64)}`, expiresAt: "2026-12-01T10:30:00.000Z" };
+const PLAN = { bundle: { format: "asyncapi", version: 2, versionLabel: "1.1.0_snapshot", contentHash: "sha256:b" }, connectionConfig: { url: "https://registry.example.com" }, validation: ["Schema is valid"], settings: { title: "Publish orders" } };
+const prepared = (label: string, over: Record<string, unknown> = {}) => ({ version: null, label, preview: { run: RUN, plan: PLAN }, deliveryError: null, ...over });
 /** The header's publish state of a draft with changes and a default workflow that has nothing on its first environment yet. */
 const STATUS = {
   workflow: { id: "w1", name: "Dev registry", environment: "development" }, setupHref: "/schemas/payments/checkout?tab=workflows",
@@ -100,6 +104,8 @@ beforeEach(() => {
   h.preview.mockResolvedValue({ success: true, data: { document: null, json: null, yaml: null, diagnostics: [] } });
   h.previewPublish.mockResolvedValue({ success: true, data: FIRST });
   h.publish.mockResolvedValue({ success: true, data: delivered({ ...SUMMARY, label: "1.0", sequence: 1, changeKind: "INITIAL" }) });
+  h.prepare.mockResolvedValue({ success: true, data: prepared("1.0") });
+  h.confirm.mockResolvedValue({ success: true, data: { ...RUN, status: "QUEUED" } });
   h.listVersions.mockResolvedValue({ success: true, data: [] });
   h.readVersion.mockImplementation(async (_e: string, _p: string, label: string) => ({ success: true, data: { yaml: `info:\n  version: ${label}\n`, json: `{"info":{"version":"${label}"}}` } }));
   h.listUsages.mockResolvedValue({ success: true, data: { rows: [], truncated: false } });
@@ -221,7 +227,7 @@ describe("EventPage: the Publish dialog", () => {
     expect(h.previewPublish).toHaveBeenCalledWith("ev1", "p1");
     expect(within(dialog).getByRole("heading", { name: "Publish orders" })).toBeDefined();
     expect(within(dialog).getByText(/First publish of/).textContent).toContain("v1.0");
-    expect(button("confirm-publish").textContent).toContain("Publish v1.0");
+    expect(button("confirm-publish").textContent).toContain("Review delivery · v1.0");
     expect(button("confirm-publish").disabled).toBe(false);
   });
 
@@ -263,30 +269,30 @@ describe("EventPage: the Publish dialog", () => {
     await within(dialog).findByTestId("confirm-publish");
     fireEvent.change(summaryBox(dialog), { target: { value: "  First cut  " } });
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.publish).toHaveBeenCalledTimes(1));
-    expect(h.publish).toHaveBeenCalledWith("ev1", "p1", { bump: undefined, changeSummary: "First cut", title: undefined });
+    await waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(1));
+    expect(h.prepare).toHaveBeenCalledWith("ev1", "p1", { bump: undefined, changeSummary: "First cut", title: undefined });
   });
 
   it("publishes a republish with the suggested bump, and a raised one when the user raises it", async () => {
     h.previewPublish.mockResolvedValue({ success: true, data: REPUBLISH });
-    h.publish.mockResolvedValue({ success: true, data: delivered(SUMMARY) });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.1") });
     renderPage({ event: published("1.0", true) });
     let dialog = await open();
     await within(dialog).findByTestId("confirm-publish");
-    expect(button("confirm-publish").textContent).toContain("Publish v1.1");
+    expect(button("confirm-publish").textContent).toContain("Review delivery · v1.1");
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.publish).toHaveBeenCalledTimes(1));
-    expect(h.publish).toHaveBeenLastCalledWith("ev1", "p1", { bump: "MINOR", changeSummary: undefined, title: undefined });
+    await waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(1));
+    expect(h.prepare).toHaveBeenLastCalledWith("ev1", "p1", { bump: "MINOR", changeSummary: undefined, title: undefined });
 
-    h.publish.mockResolvedValue({ success: false, error: "stop here", code: "CONFLICT" });
+    h.prepare.mockResolvedValue({ success: false, error: "stop here", code: "CONFLICT" });
     dialog = await open();
-    await waitFor(() => expect(button("confirm-publish").textContent).toContain("Publish v1.1"));
+    await waitFor(() => expect(button("confirm-publish").textContent).toContain("Review delivery · v1.1"));
     fireEvent.click(button("bump-major"));
-    expect(button("confirm-publish").textContent).toContain("Publish v2.0");
+    expect(button("confirm-publish").textContent).toContain("Review delivery · v2.0");
     fireEvent.change(summaryBox(dialog), { target: { value: "Breaking on purpose" } });
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.publish).toHaveBeenCalledTimes(2));
-    expect(h.publish).toHaveBeenLastCalledWith("ev1", "p1", { bump: "MAJOR", changeSummary: "Breaking on purpose", title: undefined });
+    await waitFor(() => expect(h.prepare).toHaveBeenCalledTimes(2));
+    expect(h.prepare).toHaveBeenLastCalledWith("ev1", "p1", { bump: "MAJOR", changeSummary: "Breaking on purpose", title: undefined });
   });
 
   it("will not let a breaking change go out as a minor", async () => {
@@ -296,23 +302,29 @@ describe("EventPage: the Publish dialog", () => {
     await within(dialog).findByTestId("confirm-publish");
     expect(button("bump-minor").disabled).toBe(true);
     expect(button("bump-major").getAttribute("aria-checked")).toBe("true");
-    expect(button("confirm-publish").textContent).toContain("Publish v2.0");
+    expect(button("confirm-publish").textContent).toContain("Review delivery · v2.0");
   });
 
   it("closes, toasts, and refreshes the page data after a successful publish", async () => {
     h.previewPublish.mockResolvedValue({ success: true, data: REPUBLISH });
-    h.publish.mockResolvedValue({ success: true, data: delivered(SUMMARY) });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.1") });
     renderPage({ event: published("1.0", true) });
     await open();
     await screen.findByTestId("confirm-publish");
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Published orders v1.1"));
-    expect(h.refresh).toHaveBeenCalledTimes(1);
+    // Step 2: the prepared delivery, reviewed before anything is delivered.
+    await screen.findByTestId("publish-review");
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    fireEvent.click(button("publish-deliver"));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalledWith("ev1", "p1", { runId: "run-1", planHash: RUN.planHash }));
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Publishing orders v1.1 to development"));
+    expect(h.refresh).toHaveBeenCalledTimes(2); // the version was cut (step 1), then delivered (step 2)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("keeps the dialog open and shows the error when the publish fails, so the user can try again", async () => {
-    h.publish.mockResolvedValue({ success: false, error: "The event changed while publishing.", code: "CONFLICT", suggestedFix: "Reload the event and publish again." });
+    h.prepare.mockResolvedValue({ success: false, error: "The event changed while publishing.", code: "CONFLICT", suggestedFix: "Reload the event and publish again." });
     renderPage();
     const dialog = await open();
     await within(dialog).findByTestId("confirm-publish");
@@ -323,14 +335,14 @@ describe("EventPage: the Publish dialog", () => {
     expect(h.toastSuccess).not.toHaveBeenCalled();
     expect(h.refresh).not.toHaveBeenCalled();
     // A second try goes through.
-    h.publish.mockResolvedValue({ success: true, data: delivered({ ...SUMMARY, label: "1.0" }) });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.0") });
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
-    expect(h.publish).toHaveBeenCalledTimes(2);
+    await screen.findByTestId("publish-review");
+    expect(h.prepare).toHaveBeenCalledTimes(2);
   });
 
   it("shows a refused publish's message when the plan is blocked at the server too", async () => {
-    h.publish.mockResolvedValue({ success: false, error: "OrderCreated has no published version pinned", code: "PUBLISH_BLOCKED", details: { blockers: [] } });
+    h.prepare.mockResolvedValue({ success: false, error: "OrderCreated has no published version pinned", code: "PUBLISH_BLOCKED", details: { blockers: [] } });
     renderPage();
     const dialog = await open();
     await within(dialog).findByTestId("confirm-publish");
@@ -341,7 +353,7 @@ describe("EventPage: the Publish dialog", () => {
   });
 
   it("lists every blocker of a publish refused at the server (a race), a message that came from several places once", async () => {
-    h.publish.mockResolvedValue({
+    h.prepare.mockResolvedValue({
       success: false, error: "Order has no published version pinned; Shipment has no published version pinned", code: "PUBLISH_BLOCKED",
       suggestedFix: "Resolve every blocker, then publish again.",
       details: {
@@ -363,13 +375,13 @@ describe("EventPage: the Publish dialog", () => {
     expect(screen.getByRole("dialog")).toBeDefined();
     expect(button("confirm-publish").disabled).toBe(false);
     // The next attempt starts clean.
-    h.publish.mockResolvedValue({ success: true, data: delivered({ ...SUMMARY, label: "1.0" }) });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.0") });
     fireEvent.click(button("confirm-publish"));
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
+    await screen.findByTestId("publish-review");
   });
 
   it("shows only the message for a refusal of another code, even if its details carry blockers", async () => {
-    h.publish.mockResolvedValue({
+    h.prepare.mockResolvedValue({
       success: false, error: "The event changed while publishing.", code: "CONFLICT", suggestedFix: "Reload the event and publish again.",
       details: { blockers: [{ kind: "VALIDATION_ERROR", message: "must not be listed" }] },
     });
@@ -380,6 +392,72 @@ describe("EventPage: the Publish dialog", () => {
     expect((await within(dialog).findByText(/The event changed while publishing\./)).textContent).toContain("Reload the event and publish again.");
     expect(within(dialog).queryByTestId("publish-error-blockers")).toBeNull();
     expect(within(dialog).queryByText("must not be listed")).toBeNull();
+  });
+});
+
+describe("EventPage: the Publish dialog reviews the delivery before it goes out", () => {
+  const open = async () => {
+    await waitFor(() => expect(publishButton().disabled).toBe(false));
+    fireEvent.click(publishButton());
+    return screen.findByRole("dialog");
+  };
+  const GIT_PLAN = {
+    ...PLAN, connectionConfig: { url: "https://github.com/acme/schemas", baseBranch: "dev" }, branch: "superschema/orders-1.1.0", baseSha: "abc123",
+    files: [{ path: "orders/asyncapi.yaml", content: "asyncapi: 3.0.0\n" }], fileChanges: [{ path: "orders/asyncapi.yaml", status: "modified", before: "asyncapi: 2.6.0\n" }],
+  };
+
+  it("a Git workflow: Review PR shows the PR's files, and the button opens the PR", async () => {
+    h.status.mockResolvedValue({ success: true, data: { ...STATUS, workflow: { ...STATUS.workflow, method: "git" } } });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.0", { preview: { run: { ...RUN, method: "git" }, plan: GIT_PLAN } }) });
+    renderPage();
+    const dialog = await open();
+    expect((await within(dialog).findByTestId("confirm-publish")).textContent).toContain("Review PR · v1.0");
+    fireEvent.click(button("confirm-publish"));
+    await within(dialog).findByTestId("git-pr-preview");
+    expect(dialog.dataset.step).toBe("review");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Review PR · orders v1.0");
+    expect(within(dialog).getByTestId("git-preview-new")).toBeDefined();
+    expect(button("publish-deliver").textContent).toContain("Open PR");
+  });
+
+  it("with an open PR and Add a commit chosen, the review names the PR and the button adds the commit to it", async () => {
+    h.status.mockResolvedValue({ success: true, data: { ...STATUS, workflow: { ...STATUS.workflow, method: "git" }, pending: { stage: "pr", runId: "r0", label: "1.0.0", prNumber: 16, prUrl: "https://github.com/acme/schemas/pull/16" } } });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.0", { preview: { run: { ...RUN, method: "git" }, plan: { ...GIT_PLAN, pullRequest: { number: 16, headSha: "def456" } } } }) });
+    renderPage();
+    const dialog = await open();
+    fireEvent.click(await within(dialog).findByTestId("confirm-publish"));
+    await waitFor(() => expect(h.prepare).toHaveBeenCalledWith("ev1", "p1", expect.objectContaining({ pullRequest: "append" })));
+    expect((await within(dialog).findByTestId("git-preview-append")).textContent).toContain("Commit to PR #16");
+    expect(button("publish-deliver").textContent).toContain("Add commit to PR #16");
+  });
+
+  it("Cancel on the review delivers nothing", async () => {
+    renderPage();
+    const dialog = await open();
+    fireEvent.click(await within(dialog).findByTestId("confirm-publish"));
+    fireEvent.click(await within(dialog).findByTestId("publish-review-close"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  it("a delivery that could not be prepared says why, with no deliver button", async () => {
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.0", { preview: null, deliveryError: "Rename this event before deploying" }) });
+    renderPage();
+    const dialog = await open();
+    fireEvent.click(await within(dialog).findByTestId("confirm-publish"));
+    expect((await within(dialog).findByTestId("publish-review-error")).textContent).toBe("Rename this event before deploying");
+    expect(within(dialog).queryByTestId("publish-deliver")).toBeNull();
+  });
+
+  it("a refused delivery keeps the review open with the reason, so it can be tried again", async () => {
+    h.confirm.mockResolvedValueOnce({ success: false, error: "This preview expired; create a new validated preview", code: "DELIVERY_FAILED" });
+    renderPage();
+    const dialog = await open();
+    fireEvent.click(await within(dialog).findByTestId("confirm-publish"));
+    fireEvent.click(await within(dialog).findByTestId("publish-deliver"));
+    expect((await within(dialog).findByTestId("publish-deliver-error")).textContent).toContain("This preview expired");
+    expect(screen.getByRole("dialog")).toBeDefined();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
   });
 });
 
@@ -396,7 +474,7 @@ describe("EventPage: after a publish", () => {
 
   it("reloads the Versions list when a publish from the header changes the latest version", async () => {
     h.previewPublish.mockResolvedValue({ success: true, data: REPUBLISH });
-    h.publish.mockResolvedValue({ success: true, data: delivered(SUMMARY) });
+    h.prepare.mockResolvedValue({ success: true, data: prepared("1.1") });
     h.listVersions.mockResolvedValue({ success: true, data: [{ ...SUMMARY, label: "1.0", sequence: 1, changeKind: "INITIAL" }] });
     const { rerender } = renderPage({ event: published("1.0", true), initialTab: "versions" });
     await screen.findByTestId("event-version-list");
@@ -404,6 +482,8 @@ describe("EventPage: after a publish", () => {
     await waitFor(() => expect(publishButton().disabled).toBe(false));
     fireEvent.click(publishButton());
     fireEvent.click(await screen.findByTestId("confirm-publish"));
+    fireEvent.click(await screen.findByTestId("publish-deliver"));
+    await waitFor(() => expect(h.confirm).toHaveBeenCalled());
     await waitFor(() => expect(h.refresh).toHaveBeenCalled());
     h.listVersions.mockResolvedValue({ success: true, data: [SUMMARY, { ...SUMMARY, label: "1.0", sequence: 1, changeKind: "INITIAL" }] });
     rerender(<EventPage data={pageData({ event: published("1.1", false), initialTab: "versions" })} />);

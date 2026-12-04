@@ -8,8 +8,8 @@
 // channel keyed by its box name (`channel-protocols.ts`). Every edit goes through `draft.update(fn)`.
 //
 // The pieces the Messages and Operations sections share live in ./graph-parts; the ones Operations imports from here are re-exported.
-import { useMemo, useState } from "react";
-import { Check, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Check, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import { JSON_SCHEMA_DIALECTS } from "@/lib/events/inputs";
 import { ENTITY_JSON_SCHEMA_DIALECT } from "@/lib/events/document/representation";
 import { BINDING_PROTOCOLS, bindingProtocolLabel, bindingTemplate, TEMPLATES, type FieldTemplate } from "@/lib/events/templates";
 import { addSuggestedChannel, conventionState, suggestedBox } from "../channel-suggestion";
-import { isEventSectionEnabled } from "@/lib/events/authoring";
+import { isEventSectionEnabled, lockedChannelBindingKeys, type EventAuthoringConfiguration } from "@/lib/events/authoring";
 import type { ChannelNamingContext } from "@/lib/events/channel-naming";
 import type { SectionProps } from "../EventBuilder";
 import { AttributesSection } from "@/components/custom/metadata/AttributesSection";
@@ -177,7 +177,7 @@ export function ChannelsSection({ draft, options, onSelectItem }: SectionProps) 
           <ExtraChannels draft={draft} onSelectItem={onSelectItem} />
           <ChannelForm
             key={channel.key} draft={draft} channel={channel} problems={problems} context={context} definitions={options.metadataAttributes ?? []}
-            onSelectItem={onSelectItem} naming={naming}
+            onSelectItem={onSelectItem} naming={naming} justAdded={addedKey === channel.key} authoring={options.eventAuthoring}
           />
         </div>
       )}
@@ -241,10 +241,13 @@ async function removeChannel(draft: DraftState, index: number, confirm: Confirm,
   onSelectItem(null);
 }
 
-function ChannelForm({ draft, channel, problems, context, definitions, onSelectItem, naming }: {
+function ChannelForm({ draft, channel, problems, context, definitions, onSelectItem, naming, justAdded, authoring }: {
   draft: DraftState; channel: DocChannel; problems: DocumentProblem[];
   context: TemplateFormContext; definitions: readonly MetadataAttributeDefinition[]; onSelectItem: (key: string | null) => void;
   naming?: ChannelNamingContext;
+  /** The channel was just added: its first box opens with the address in edit mode, so the user can type at once. */
+  justAdded?: boolean;
+  authoring?: EventAuthoringConfiguration;
 }) {
   const { doc, update } = draft;
   const { confirm, confirmDialog } = useConfirm();
@@ -330,7 +333,7 @@ function ChannelForm({ draft, channel, problems, context, definitions, onSelectI
           <ProtocolBox
             // Keyed by box name, not position: removing a box must not hand its form state to the next one.
             key={names[j]} index={j} label={boxLabel(channel.protocols, j)} box={box} problems={problems} prefix={`${prefix}/protocols/${j}`}
-            naming={naming} onChange={(change) => patchBox(j, change)}
+            naming={naming} startEditing={justAdded && j === 0} authoring={authoring} onChange={(change) => patchBox(j, change)}
           />
         ))}
       </section>
@@ -370,8 +373,9 @@ function ChannelForm({ draft, channel, problems, context, definitions, onSelectI
 }
 
 /** One protocol box: its address (always), the convention hint, a card per address parameter, and binding fields added on demand. */
-function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: {
+function ProtocolBox({ index, label, box, problems, prefix, naming, startEditing, authoring, onChange }: {
   index: number; label: string; box: DocChannelProtocol; problems: DocumentProblem[]; prefix: string; naming?: ChannelNamingContext;
+  startEditing?: boolean; authoring?: EventAuthoringConfiguration;
   onChange: (change: (box: DocChannelProtocol) => DocChannelProtocol) => void;
 }) {
   const id = `channel-box-${index}`;
@@ -380,6 +384,11 @@ function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: 
   const parameterError = problemMessage(problems.filter((p) => p.pointer === `${prefix}/parameters`));
   const bindings = (box.bindings ?? {}) as Record<string, unknown>;
   const fields = bindingFields(box.protocol, bindings);
+  // The address is the topic: a binding that names another one is offered only when the tenant allows it.
+  const lockedKeys = lockedChannelBindingKeys(box.protocol, authoring);
+  const locked = lockedKeys.length > 0
+    ? { keys: lockedKeys, reason: "The address is the topic name. Overriding it is off in Tenant → Authoring; remove this value." }
+    : undefined;
 
   function setBindings(next: Record<string, unknown>) {
     onChange((b) => {
@@ -393,16 +402,7 @@ function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: 
   return (
     <section aria-labelledby={`${id}-heading`} data-testid={id} className="space-y-space-3 rounded-lg border border-border p-space-4">
       <h4 id={`${id}-heading`} className="text-body font-medium text-foreground">{label}</h4>
-      <div className="space-y-space-1">
-        <label htmlFor={`${id}-address`} className="block text-caption text-muted-foreground">Address</label>
-        <Input
-          id={`${id}-address`} data-testid={`${id}-address`} value={box.address ?? ""} autoComplete="off" spellCheck={false}
-          placeholder={box.protocol === "pulsar" ? "persistent://tenant/namespace/topic" : "orders.created"}
-          aria-invalid={addressError ? true : undefined} aria-describedby={addressError ? `${id}-address-error` : undefined}
-          onChange={(e) => { const address = e.target.value.trim() === "" ? null : e.target.value; onChange((b) => withAddress(b, address)); }}
-        />
-        {addressError && <p id={`${id}-address-error`} className="text-body-small text-destructive">{addressError}</p>}
-      </div>
+      <AddressRow id={id} box={box} error={addressError} startEditing={startEditing} onChange={(address) => onChange((b) => withAddress(b, address))} />
       <ConventionHint box={box} naming={naming} testId={`${id}-convention`} onUse={(address) => onChange((b) => withAddress(b, address))} />
       {parameterNames.length > 0 && (
         <div data-testid={`${id}-parameters`} className="space-y-space-3 rounded-md bg-muted/40 p-space-3">
@@ -423,6 +423,7 @@ function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: 
       {fields ? (
         <OptionalFields
           fields={fields} value={bindings} idPrefix={`${id}-bindings`} errorPrefix={`${prefix}/bindings`} errors={problems} onChange={setBindings}
+          locked={locked}
         />
       ) : (
         <OptionalFields
@@ -436,27 +437,80 @@ function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: 
 }
 
 /**
- * Under a box's address: whether it follows the tenant's naming convention for this protocol. A custom address is flagged, with the
- * convention's address and a button to use it; nothing is ever rewritten without the user asking.
+ * A box's address as a key/value row: "Address" on the left, the address on the right with a pencil to edit it. The input shows while
+ * editing, while the address is empty, and while it has a problem; Enter, Escape, Done or leaving the field ends editing.
+ */
+function AddressRow({ id, box, error, startEditing, onChange }: {
+  id: string; box: DocChannelProtocol; error?: string; startEditing?: boolean; onChange: (address: string | null) => void;
+}) {
+  const [editing, setEditing] = useState(Boolean(startEditing));
+  // Focus goes back to the pencil when editing ends from the keyboard or Done, so it is not lost with the input.
+  const restoreFocus = useRef(false);
+  const inputId = `${id}-address`;
+  const showInput = editing || !box.address || Boolean(error);
+
+  function finish(keepFocus: boolean) {
+    if (!box.address || error) return;
+    restoreFocus.current = keepFocus;
+    setEditing(false);
+  }
+
+  return (
+    <div className="space-y-space-1">
+      <div className="grid grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-x-space-3">
+        <label htmlFor={showInput ? inputId : undefined} id={`${inputId}-label`} className="text-caption text-muted-foreground">Address</label>
+        {showInput ? (
+          <Input
+            id={inputId} data-testid={inputId} value={box.address ?? ""} autoComplete="off" spellCheck={false} autoFocus={editing}
+            placeholder={box.protocol === "pulsar" ? "persistent://tenant/namespace/topic" : "orders.created"}
+            aria-invalid={error ? true : undefined} aria-describedby={error ? `${inputId}-error` : undefined}
+            onChange={(e) => { setEditing(true); onChange(e.target.value.trim() === "" ? null : e.target.value); }}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); finish(true); } }}
+            onBlur={(e) => { if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) finish(false); }}
+          />
+        ) : (
+          <code data-testid={`${inputId}-value`} aria-labelledby={`${inputId}-label`} className="min-w-0 break-all font-mono text-body-small text-foreground">
+            {box.address}
+          </code>
+        )}
+        {showInput ? editing && (
+          <Button
+            type="button" variant="ghost" size="icon-sm" aria-label="Done editing address" data-testid={`${inputId}-done`}
+            disabled={!box.address || Boolean(error)} onClick={() => finish(true)} className="text-muted-foreground"
+          >
+            <Check aria-hidden="true" className="size-4" />
+          </Button>
+        ) : (
+          <Button
+            type="button" variant="ghost" size="icon-sm" aria-label="Edit address" data-testid={`${inputId}-edit`}
+            onClick={() => setEditing(true)} className="text-muted-foreground"
+            ref={(el) => { if (el && restoreFocus.current) { restoreFocus.current = false; el.focus(); } }}
+          >
+            <Pencil aria-hidden="true" className="size-4" />
+          </Button>
+        )}
+      </div>
+      {error && <p id={`${inputId}-error`} className="pl-[calc(9rem+var(--spacing-space-3))] text-body-small text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * Under a box's address, only when it matters: an address that differs from the tenant's channel naming convention (Tenant → Events)
+ * is flagged, with the convention's address and a button to use it; nothing is ever rewritten without the user asking. An address
+ * that follows the convention shows nothing.
  */
 function ConventionHint({ box, naming, testId, onUse }: { box: DocChannelProtocol; naming?: ChannelNamingContext; testId: string; onUse: (address: string) => void }) {
   const state = conventionState(box, naming);
-  if (state.kind === "none") return null;
+  if (state.kind === "none" || state.kind === "follows") return null;
   if (state.kind === "unavailable") {
     return <p data-testid={testId} data-state="unavailable" className="text-caption text-muted-foreground">{state.message}</p>;
-  }
-  if (state.kind === "follows") {
-    return (
-      <p data-testid={testId} data-state="follows" className="flex items-center gap-space-1 text-caption text-muted-foreground">
-        <Check aria-hidden="true" className="size-3.5 text-success" /> Follows the naming convention.
-      </p>
-    );
   }
   return (
     <div data-testid={testId} data-state="custom" className="flex flex-wrap items-center gap-space-2 rounded-md border border-warning/40 bg-warning/10 px-space-3 py-space-2 text-caption">
       <span className="rounded bg-warning/20 px-space-1 font-medium text-foreground">Custom</span>
       <span className="text-muted-foreground">
-        {box.address ? "Differs from the naming convention:" : "The naming convention gives"} <code className="font-mono break-all text-foreground">{state.address}</code>
+        {box.address ? "Differs from the tenant's naming convention, which gives" : "The tenant's naming convention gives"} <code className="font-mono break-all text-foreground">{state.address}</code>
       </span>
       <Button type="button" variant="ghost" size="xs" data-testid={`${testId}-use`} onClick={() => onUse(state.address)} className="ml-auto gap-space-1">
         <RotateCcw aria-hidden="true" className="size-3.5" /> Use convention

@@ -10,7 +10,7 @@ import { eventSpecLabel } from "@/features/events/spec-label";
 import { channelNamingOf } from "@/lib/events/authoring";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, FileCode2, Loader2, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Trash2, X } from "lucide-react";
+import { Archive, Check, FileCode2, Loader2, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,8 +19,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  deleteEventAction, getEventPublishStatusAction, previewEventPublishAction, publishAndDeployEventAction, renameEventAction, stopWaitingEventDeliveryAction,
-  updateEventDocumentAction,
+  confirmEventPublishAction, deleteEventAction, getEventPublishStatusAction, prepareEventPublishAction, previewEventPublishAction, publishAndDeployEventAction,
+  renameEventAction, stopWaitingEventDeliveryAction, updateEventDocumentAction,
 } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { useRightPanelContent } from "@/hooks/useRightPanelContent";
@@ -33,8 +33,8 @@ import { UnsavedChangesDialog } from "@/features/events/builder/UnsavedChangesDi
 import { useEventDraft } from "@/features/events/builder/use-event-draft";
 import { useLeaveGuard } from "@/features/events/builder/use-leave-guard";
 import { EventBreadcrumb } from "@/features/events/shared/EventBreadcrumb";
-import { EventLifecycleBanner, EventLifecycleControl } from "@/features/events/shared/EventLifecycle";
-import { PublishVersionButton } from "@/features/events/shared/PublishVersionButton";
+import { EventLifecycleBanner, useEventLifecycleDialog } from "@/features/events/shared/EventLifecycle";
+import { PublishVersionButton, type PublishReview } from "@/features/events/shared/PublishVersionButton";
 import { IconAction } from "@/components/custom/IconAction";
 import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButton";
 import { publishButtonState, type ButtonState, type PublishStatus, type PullRequestChoice } from "@/lib/publish/status";
@@ -183,6 +183,23 @@ function EventPageBody({ data }: { data: EventPageData }) {
     afterPublish(result.data.deliveryError);
     return { success: true as const, data: { label: result.data.version?.label ?? publishStatus?.nextLabel ?? "" } };
   }
+  // Publish reviews the delivery first: the version is cut and its PR prepared (nothing written), the dialog shows the files and diffs,
+  // and its button opens the PR or adds the commit to the open one.
+  const publishRequest = (input: PublishInput) => ({ ...input, title: deliveryTitle.trim() || undefined, ...(publishStatus?.pending?.stage === "pr" ? { pullRequest: prChoice } : {}) });
+  const publishReview: PublishReview = {
+    label: publishStatus?.workflow?.method === "git" ? "Review PR" : "Review delivery",
+    prepare: async (input) => {
+      const result = await prepareEventPublishAction(event.id, productId, publishRequest(input));
+      return result.success ? { success: true as const, data: { label: result.data.label, preview: result.data.preview, deliveryError: result.data.deliveryError } } : result;
+    },
+    confirm: (run) => confirmEventPublishAction(event.id, productId, { runId: run.id, planHash: run.planHash }),
+    onPrepared: () => { void refreshPublishStatus(); },
+    onDelivered: (run, label) => {
+      setDeliveryTitle("");
+      toast.success(run.method === "git" ? `Publishing ${name} v${label}: the PR is on its way` : `Publishing ${name} v${label} to ${run.environment}`);
+      void refreshPublishStatus();
+    },
+  };
   function afterPublish(deliveryError: string | null) {
     setDeliveryTitle(""); // a title is for one PR; the next publish starts from the generated one
     if (deliveryError) toast.error(`The version was created, but delivery was refused: ${deliveryError}`);
@@ -291,6 +308,10 @@ function EventPageBody({ data }: { data: EventPageData }) {
   // Opens the header's Publish dialog from the Publish tab (the unpublished candidate is delivered by publishing it).
   const openPublish = useRef<(() => void) | null>(null);
   const { confirm, confirmDialog } = useConfirm();
+  // Deprecate (or, once deprecated, the lifecycle dialog) sits in the "More actions" menu next to Delete.
+  const lifecycle = useEventLifecycleDialog({
+    eventId: event.id, productId, status: event.status, deprecation: event.deprecation, replacementName: data.replacementEvent?.name ?? null,
+  });
 
   async function remove() {
     if (deleteInFlight.current) return;
@@ -375,8 +396,8 @@ function EventPageBody({ data }: { data: EventPageData }) {
           {renameAdvice && <p id="event-rename-warning" data-testid="event-rename-warning" className="text-caption text-warning">{renameAdvice}</p>}
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
-          <EventLifecycleControl eventId={event.id} productId={productId} status={event.status} deprecation={event.deprecation} replacementName={data.replacementEvent?.name ?? null} />
-          {/* Delete is away from Publish: one stray click next to the primary action must not be able to remove the event. */}
+          {/* Deprecate and Delete are away from Publish: one stray click next to the primary action must not be able to remove the event. */}
+          {lifecycle.dialog}
           <DropdownMenu>
             <DropdownMenuTrigger
               type="button" data-testid="event-actions" aria-label="More actions" title="More actions" disabled={deleting}
@@ -385,6 +406,11 @@ function EventPageBody({ data }: { data: EventPageData }) {
               {deleting ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <MoreHorizontal aria-hidden="true" className="size-4" />}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-40">
+              {lifecycle.available && (
+                <DropdownMenuItem data-testid="event-lifecycle" onClick={lifecycle.openDialog}>
+                  <Archive aria-hidden="true" /> {lifecycle.label}…
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem variant="destructive" data-testid="event-delete" onClick={() => { void remove(); }}>
                 <Trash2 aria-hidden="true" /> Delete
               </DropdownMenuItem>
@@ -392,7 +418,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
           </DropdownMenu>
           <PublishVersionButton
             subjectName={name} description="Publishing freezes the saved draft as an immutable version and delivers it, so producers and consumers can use it."
-            loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish" openRef={openPublish}
+            loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish" openRef={openPublish} review={publishStatus?.workflow ? publishReview : undefined}
             deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
             deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
             pullRequestChoice={publishStatus?.pending?.stage === "pr" ? { prNumber: publishStatus.pending.prNumber, prUrl: publishStatus.pending.prUrl, value: prChoice, onChange: setPrChoice } : undefined}

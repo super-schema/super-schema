@@ -23,7 +23,10 @@ import { requireOwnedEvent } from "@/services/events/service-guards";
 import { GENERIC_ACTION_ERROR, type ActionResult } from "@/types/action-result";
 import { err, ok, type Result, type ServiceError } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
-import { publishAndDeployEvent, stopWaiting, type PublishAndDeployResult, type PullRequestChoice } from "@/services/events/event-publish-deploy.service";
+import {
+  confirmEventPublish, prepareEventPublish, publishAndDeployEvent, stopWaiting, type PreparedEventPublish, type PublishAndDeployResult, type PullRequestChoice,
+} from "@/services/events/event-publish-deploy.service";
+import type { RunView } from "@/lib/deployments/contracts";
 import { getPublishStatus } from "@/services/publish-status.service";
 import { processDeploymentRun } from "@/services/deployment-workflow.service";
 import { assertOwnedEvent } from "@/services/events/service-guards";
@@ -191,6 +194,23 @@ export async function publishAndDeployEventAction(eventId: string, productId: st
     // Like Execute on the Deployments tab: the queued delivery starts once the response is sent, so publishing needs no worker.
     const run = result.success ? result.data.run : null;
     if (run?.status === "QUEUED") runAfterResponse("Event publish delivery", () => processDeploymentRun(run.id));
+    return result;
+  });
+}
+
+/**
+ * Reviewed publish, step 1: versions the saved draft and prepares its delivery (the PR's files and diffs), delivering nothing. The publish
+ * dialog shows the prepared plan; `confirmEventPublishAction` delivers it.
+ */
+export async function prepareEventPublishAction(eventId: string, productId: string, input: PublishInput & { title?: string; pullRequest?: PullRequestChoice }): Promise<ActionResult<PreparedEventPublish>> {
+  return mutation("prepareEventPublishAction", "event.publish", productId, (ctx) => prepareEventPublish(eventId, productId, input, ctx));
+}
+
+/** Reviewed publish, step 2: delivers the reviewed plan (opens the PR or adds the commit); the delivery starts once the response is sent. */
+export async function confirmEventPublishAction(eventId: string, productId: string, input: { runId: string; planHash: string }): Promise<ActionResult<RunView>> {
+  return mutation("confirmEventPublishAction", "event.publish", productId, async (ctx) => {
+    const result = await confirmEventPublish(eventId, productId, input, ctx);
+    if (result.success && result.data.status === "QUEUED") runAfterResponse("Event publish delivery", () => processDeploymentRun(result.data.id));
     return result;
   });
 }

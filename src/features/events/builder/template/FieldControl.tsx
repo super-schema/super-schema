@@ -117,6 +117,33 @@ export function FieldControl({ field, value, onChange, idPrefix, errorPrefix, en
   const help = field.help && !compact && <p id={hintId} data-testid={hintId} className="text-caption text-muted-foreground">{field.help}</p>;
   const error = errorId && <p id={errorId} data-testid={errorId} className="text-body-small text-destructive">{messages.join(" ")}</p>;
 
+  // Key/value rows: the label (or a group's name) on the left from the small breakpoint up; control, help and errors on the right.
+  if (env.keyValueRows && frame !== "pin") {
+    const group = frame === "group";
+    const labelId = `${id}-label`;
+    return (
+      <div
+        data-testid={group ? id : `${id}-field`} role={group ? "group" : undefined} aria-labelledby={group ? labelId : undefined}
+        aria-describedby={group ? describedBy : undefined}
+        className="space-y-space-1 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-start sm:gap-x-space-3 sm:space-y-0"
+      >
+        <div className="flex items-center gap-space-1 sm:min-h-8">
+          {group
+            ? <span id={labelId} className="text-caption text-muted-foreground">{field.label}</span>
+            : <label htmlFor={id} id={labelId} className="text-caption text-muted-foreground">{field.label}</label>}
+          {required && <span aria-hidden="true" data-testid={`${id}-required`} className="text-caption text-destructive">*</span>}
+          {tip}
+        </div>
+        <div className="min-w-0 space-y-space-1">
+          {group && required && <span id={noteId} data-testid={noteId} className="sr-only">Required</span>}
+          {group ? <div className="space-y-space-3 rounded-md border border-border p-space-3">{control(field, props)}</div> : control(field, props)}
+          {help}
+          {error}
+        </div>
+      </div>
+    );
+  }
+
   if (frame === "group") {
     return (
       <fieldset data-testid={id} aria-describedby={describedBy} className="space-y-space-3 rounded-md border border-border p-space-3">
