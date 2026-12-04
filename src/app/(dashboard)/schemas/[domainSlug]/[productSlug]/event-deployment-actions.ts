@@ -9,6 +9,7 @@ import { DeliveryError } from "@/lib/deployments/contracts";
 import { SecretBoxError } from "@/lib/crypto/secret-box";
 import type { ServiceContext } from "@/types/service-context";
 import * as workflows from "@/services/deployment-workflow.service";
+import * as promotions from "@/services/deployments/promotion.service";
 import { z } from "zod";
 import { getEventCodegenPackages, saveCodegenPackageOverride } from "@/services/codegen-packages.service";
 
@@ -39,6 +40,23 @@ export async function discardEventDeploymentPreviewAction(eventId: string, produ
 export async function executeEventDeploymentAction(eventId: string, productId: string, input: unknown) {
   return call(productId, "deploy.run", async (ctx) => {
     const result = await workflows.queueDeployment({ kind: "event", id: eventId, productId }, input, ctx);
+    if (result.status === "QUEUED") after(async () => { await workflows.processDeploymentRun(result.id); });
+    revalidatePath("/schemas", "layout");
+    return result;
+  });
+}
+const PromotionTarget = z.object({ workflowId: z.string().min(1).max(100), version: z.number().int().positive(), environment: z.string().min(1).max(100) });
+const PromotionPreview = PromotionTarget.extend({ selectedCommits: z.array(z.string().min(1).max(100)).max(250), idempotencyKey: z.string().uuid() }).strict();
+/** The commits that make up a version on the environment below `target.environment`, which a promotion lets the promoter choose from. */
+export async function listEventPromotionSourcesAction(eventId: string, productId: string, target: unknown) {
+  return call(productId, "deploy.read", (ctx) => promotions.listPromotionSources({ kind: "event", id: eventId, productId }, PromotionTarget.strict().parse(target), ctx));
+}
+export async function previewEventPromotionAction(eventId: string, productId: string, input: unknown) {
+  return call(productId, "deploy.run", (ctx) => promotions.previewPromotion({ kind: "event", id: eventId, productId }, PromotionPreview.parse(input), ctx));
+}
+export async function confirmEventPromotionAction(eventId: string, productId: string, input: unknown) {
+  return call(productId, "deploy.run", async (ctx) => {
+    const result = await promotions.confirmPromotion({ kind: "event", id: eventId, productId }, input as Parameters<typeof promotions.confirmPromotion>[1], ctx);
     if (result.status === "QUEUED") after(async () => { await workflows.processDeploymentRun(result.id); });
     revalidatePath("/schemas", "layout");
     return result;

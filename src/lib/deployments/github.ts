@@ -120,12 +120,16 @@ export class GitHubClient {
   /** The PR's commits, oldest first (the order GitHub lists them in), read in full so a squash never misses a late commit. */
   async pullCommits(number: number): Promise<{ sha: string; message: string; author: string; date: string }[]> {
     const raw = await this.allPages<{ sha: string; commit: { message: string; author?: { name?: string; date?: string } | null } }>(`/pulls/${number}/commits`, (r) => r as never[] | undefined);
+    // GitHub lists at most 250 commits of a PR and says nothing when it stops there, so a full list may be missing later commits.
+    if (raw.length >= 250) throw new DeliveryError(`PR #${number} has too many commits to promote safely`);
     return raw.map((c) => ({ sha: c.sha, message: c.commit.message, author: c.commit.author?.name ?? "", date: c.commit.author?.date ?? "" }));
   }
   /** The files one commit changed (GitHub lists at most 300 per commit). */
   async commitFiles(sha: string): Promise<SourceCommit["files"]> {
     const result = await this.request<{ files?: { filename: string; status: string; previous_filename?: string }[] }>("GET", `/commits/${encodeURIComponent(sha)}`);
     if (!result) throw new DeliveryError(`Commit ${sha} not found`);
+    // Beyond 300 files GitHub drops the rest without a marker, which would silently leave paths out of the squash.
+    if ((result.files?.length ?? 0) >= 300) throw new DeliveryError(`Commit ${sha.slice(0, 7)} changes too many files to promote safely`);
     return (result.files ?? []).map((f) => {
       // GitHub also reports copied/changed/unchanged; for a squash they read as a write or a plain edit.
       const status = f.status === "added" || f.status === "removed" || f.status === "renamed" ? f.status : f.status === "copied" ? "added" : "modified";

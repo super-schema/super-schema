@@ -260,6 +260,17 @@ describe("promotion reads", () => {
     });
     expect(await client().commitFiles("abc")).toEqual([{ path: "a.yaml", status: "modified" }, { path: "b.yaml", status: "renamed", previousPath: "c.yaml" }]);
   });
+  it("pullCommits refuses a PR at GitHub's 250-commit cap, which truncates silently", async () => {
+    h.call.mockImplementation(async (url: string) => {
+      const page = Number(new URL(url).searchParams.get("page"));
+      return Array.from({ length: page < 3 ? 100 : 50 }, (_, i) => ({ sha: `s${page}-${i}`, commit: { message: "m", author: null } }));
+    });
+    await expect(client().pullCommits(9)).rejects.toThrow("PR #9 has too many commits to promote safely");
+  });
+  it("commitFiles refuses a commit at GitHub's 300-file cap, which truncates silently", async () => {
+    h.call.mockImplementation(async () => ({ files: Array.from({ length: 300 }, (_, i) => ({ filename: `f${i}.yaml`, status: "added" })) }));
+    await expect(client().commitFiles("abcdef1234567")).rejects.toThrow("Commit abcdef1 changes too many files to promote safely");
+  });
   it("fileAt reads the base64 content at a ref and returns null on 404", async () => {
     h.call.mockImplementation(async (url: string, _m: string, _h: unknown, _b: unknown, allow404?: boolean) => {
       const u = new URL(url);

@@ -66,16 +66,16 @@ async function entityFor(entityId: string, ctx: ServiceContext, action: "deploy.
 }
 
 export type DeploymentSubject = string | { kind: "event"; id: string; productId: string };
-async function subjectFor(subject: DeploymentSubject, ctx: ServiceContext, action: "deploy.read" | "deploy.run") {
+export async function subjectFor(subject: DeploymentSubject, ctx: ServiceContext, action: "deploy.read" | "deploy.run") {
   if (typeof subject === "string") return { ...await entityFor(subject, ctx, action), subjectKind: "entity" as const };
   const event = await prisma.eventSpec.findUnique({ where: { id: subject.id }, include: { tenant: true, domain: true, product: true } });
   if (!event || event.productId !== subject.productId || !ctxCan(ctx, action, event)) return asError("Event not found or deployment access denied");
   return { ...event, subjectKind: "event" as const, slug: `event-${event.id.toLowerCase()}`, metadata: null };
 }
-const subjectWhere = (subject: { id: string; subjectKind: "entity" | "event" }) =>
+export const subjectWhere = (subject: { id: string; subjectKind: "entity" | "event" }) =>
   subject.subjectKind === "event" ? { eventSpecId: subject.id, entityId: null } : { entityId: subject.id, eventSpecId: null };
 /** The workflows a subject may use: its own (schema), its product's, and the tenant's (neither product nor entity). */
-const workflowWhere = (subject: { id: string; productId: string | null; subjectKind: "entity" | "event" }) => {
+export const workflowWhere = (subject: { id: string; productId: string | null; subjectKind: "entity" | "event" }) => {
   const tenantWide = { entityId: null, productId: null };
   return subject.subjectKind === "event"
     ? { OR: [{ entityId: null, productId: subject.productId ?? "" }, tenantWide] }
@@ -111,6 +111,18 @@ function gitDestinationFor(config: ConnectionConfig, environment: string, detail
   return { url: config.url, branch: resolved.branch, gitRoot: config.gitRoot, source: resolved.overridden ? "environment-override" : "environment-name" };
 }
 const environmentDetails = (raw: unknown): EnvironmentDetails => EnvironmentDetailsSchema.parse(raw ?? {});
+
+/**
+ * The repository, root and branch a Git delivery to `environment` goes to: the GitOps stage policy when the workflow has one, else the
+ * stage destination or the environment's own branch. Shared by previews and promotions so both open their PR against the same branch.
+ */
+export async function gitDeliveryTarget(
+  workflowId: string, baseConfig: ConnectionConfig, tenant: { deploymentEnvironmentDetails: unknown }, environment: string,
+  policy: { url: string; baseBranch: string; gitRoot?: string } | null,
+): Promise<GitDestinationView> {
+  if (policy) return { url: policy.url, branch: policy.baseBranch, gitRoot: policy.gitRoot, source: "gitops-stage" };
+  return gitDestinationFor(baseConfig, environment, environmentDetails(tenant.deploymentEnvironmentDetails), (await gitOpsStageDestinations([workflowId])).get(workflowId));
+}
 
 /** One environment of an event: the label it was delivered as and the PR that put it there (the first environment keeps its snapshot). */
 function eventRecordView(r: { environment: string; recordedAt: Date; eventSpecVersion: { sequence: number; major: number; minor: number; patch: number; stage: "RELEASED" | "SNAPSHOT"; updatedAt: Date; releasedAt: Date | null }; run: { artifactVersionLabel: string | null; receipt: unknown; createdAt: Date } | null }): DeploymentWorkspace["recorded"][number] {
@@ -585,7 +597,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     if (input.baseBranch && input.baseBranch !== gitOps.baseBranch) return asError(`GitOps delivers ${environment} to its stage branch ${gitOps.baseBranch}`);
     config = { ...baseConfig, url: gitOps.url, baseBranch: gitOps.baseBranch, gitRoot: gitOps.gitRoot };
   } else if (methodOf(connection) === "git") {
-    const target = gitDestinationFor(baseConfig, environment, environmentDetails(entity.tenant.deploymentEnvironmentDetails), (await gitOpsStageDestinations([workflow.id])).get(workflow.id));
+    const target = await gitDeliveryTarget(workflow.id, baseConfig, entity.tenant, environment, null);
     // The deployer may target another base branch for this PR; the PR itself is still reviewed in the repository.
     config = { ...baseConfig, url: target.url, baseBranch: input.baseBranch ?? target.branch, gitRoot: target.gitRoot };
     // A branch merely named after the environment is a guess: without it, the PR targets the connection's base branch.
@@ -679,7 +691,7 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
   return { run: runView(row), plan };
 }
 
-const PREVIEW_TTL_MS = 30 * 60 * 1000;
+export const PREVIEW_TTL_MS = 30 * 60 * 1000;
 
 /**
  * The deployer's newest stored Git preview with the same fingerprint, when the repository still matches it (gitPreviewStillCurrent):
