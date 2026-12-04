@@ -667,7 +667,7 @@ export function createArtifactRenderer(options: ArtifactRendererOptions): Artifa
     // never reaches the payload either. The same artifact when nothing matched.
     const artifact = { ...picked, data: deepStripInternal(picked.data, internalKeys) };
     // Avro records live in their entity's Java package (override, else the tenant pattern), so the published full name, the registry's
-    // schema and the generated class agree; the level namespace the emitter wrote stays an alias (earlier versions still resolve).
+    // schema and the generated class agree. The level namespace the emitter wrote is not kept as an alias (see `withJavaPackages`).
     if (artifact.data.format === "avro" && options.javaPackages) {
       const packages = await avroPackages(subject.tenantId, parts);
       artifact.data = { ...artifact.data, schema: withJavaPackages(artifact.data.schema, (name) => packages.get(name)).schema as typeof artifact.data.schema };

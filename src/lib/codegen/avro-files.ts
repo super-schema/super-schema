@@ -100,8 +100,9 @@ export function avroNamedTypeFiles(payloads: ReadonlyArray<{ message: string; sc
 /**
  * An Avro payload schema with its Java packages applied: each named type whose name is an entity with a Java package (`packageOf`: an
  * override, else the tenant's package pattern, as JSON Schema payloads use) takes that package as its namespace, and a nested type
- * that inherited its entity's namespace follows the entity. A renamed type keeps its Avro full name as an alias, so a reader of the
- * generated class still resolves data written with the published schema. Every name in the result is fully qualified.
+ * that inherited its entity's namespace follows the entity. Every name in the result is fully qualified.
+ * The old full name is NOT written as an alias: AsyncAPI's Avro meta-schema allows only simple names in `aliases` (a dotted alias fails
+ * the whole document), and a simple-name alias would resolve against the new namespace, i.e. to the type itself.
  * `renamed`: [published full name, generated full name] pairs.
  */
 export function withJavaPackages(schema: unknown, packageOf: (name: string) => string | undefined): { schema: unknown; renamed: Array<[string, string]> } {
@@ -141,7 +142,6 @@ export function withJavaPackages(schema: unknown, packageOf: (name: string) => s
       const out: Obj = { ...node, name: simpleOf(target) };
       const ns = namespaceOf(target);
       if (ns) out.namespace = ns; else delete out.namespace;
-      if (target !== full) out.aliases = [...new Set([...(Array.isArray(node.aliases) ? node.aliases.filter((a): a is string => typeof a === "string").map((a) => fullName(a, namespaceOf(full))) : []), full])];
       if (Array.isArray(node.fields)) out.fields = node.fields.map((f) => (isObj(f) ? { ...f, type: apply(f.type, namespaceOf(full)) } : f));
       return out;
     }

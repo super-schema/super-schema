@@ -94,7 +94,7 @@ describe("artifact renderer", () => {
     expect(source.indexOf("model Order")).toBeLessThan(source.indexOf("model Address"));
   });
 
-  it("puts each entity's Avro records in its Java package, keeping the level namespace as an alias", async () => {
+  it("puts each entity's Avro records in its Java package, without aliasing the level namespace", async () => {
     const emitFiles = vi.fn<EmitFiles>(async () => ({
       success: true,
       data: [{ relativePath: "Order.avsc.json", content: JSON.stringify({ type: "record", name: "Order", namespace: "Acme.Payments.Checkout", fields: [
@@ -106,10 +106,12 @@ describe("artifact renderer", () => {
     const renderer = createArtifactRenderer({ db: fakeDb() as never, emitFiles, javaPackages });
     const r = await renderer.render(order, "avro");
     if (!r.success) throw new Error(r.error.message);
-    const schema = r.data.artifact.schema as { name: string; namespace: string; aliases: string[]; fields: Array<{ type: { namespace: string; aliases: string[] } }> };
+    const schema = r.data.artifact.schema as { name: string; namespace: string; fields: Array<{ type: { namespace: string } }> };
     const [orderEntity, addressEntity] = javaPackages.mock.calls[0][1];
-    expect(schema).toMatchObject({ name: "Order", namespace: `com.acme.${orderEntity.toLowerCase()}`, aliases: ["Acme.Payments.Checkout.Order"] });
-    expect(schema.fields[0].type).toMatchObject({ namespace: `com.acme.${addressEntity.toLowerCase()}`, aliases: ["Acme.Payments.Checkout.Address"] });
+    expect(schema).toMatchObject({ name: "Order", namespace: `com.acme.${orderEntity.toLowerCase()}` });
+    expect(schema).not.toHaveProperty("aliases");
+    expect(schema.fields[0].type).toMatchObject({ namespace: `com.acme.${addressEntity.toLowerCase()}` });
+    expect(schema.fields[0].type).not.toHaveProperty("aliases");
     // A nested type that is not an entity follows its entity.
     expect(schema.fields[1].type).toMatchObject({ namespace: `com.acme.${orderEntity.toLowerCase()}` });
   });

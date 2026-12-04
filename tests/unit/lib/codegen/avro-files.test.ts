@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { avroNamedTypeFiles, avroPayloads, withJavaPackages } from "@/lib/codegen/avro-files";
+import { createAsyncApiParser } from "@/lib/event-specs/validation/parser-core";
 
 const orderLine = { type: "record", name: "OrderLine", fields: [{ name: "sku", type: "string" }] };
 const order = {
@@ -59,7 +60,7 @@ describe("avroNamedTypeFiles", () => {
     expect(() => avroNamedTypeFiles([{ message: "M", schema: { type: "record", name: "Evil", namespace: "../../tmp", fields: [] } }])).toThrow(/not a valid Avro full name/);
   });
 
-  it("moves each entity's records to its Java package, nested types with it, keeping the published name as an alias", () => {
+  it("moves each entity's records to its Java package, nested types with it, without aliasing the old name", () => {
     const schema = { type: "record", name: "Order", namespace: "Acme.Payments.Checkout", fields: [
       { name: "line", type: { type: "record", name: "OrderLine", fields: [{ name: "tier", type: { type: "enum", name: "Tier", symbols: ["A"] } }] } },
       { name: "again", type: ["null", "OrderLine"] },
@@ -71,10 +72,25 @@ describe("avroNamedTypeFiles", () => {
     const files = avroNamedTypeFiles([{ message: "M", schema: out }]);
     expect([...files.keys()].sort()).toEqual(["com.acme.payments.checkout.order.Order.avsc", "com.acme.payments.checkout.order.OrderLine.avsc", "com.acme.payments.checkout.order.Tier.avsc", "com.acme.shared.money.Money.avsc", "org.ext.Unowned.avsc"]);
     const order = JSON.parse(files.get("com.acme.payments.checkout.order.Order.avsc")!);
-    expect(order.aliases).toEqual(["Acme.Payments.Checkout.Order"]);
+    expect(order).not.toHaveProperty("aliases");
     expect(order.fields[1].type).toEqual(["null", "com.acme.payments.checkout.order.OrderLine"]);
     expect(renamed).toContainEqual(["Acme.Shared.Money", "com.acme.shared.money.Money"]);
     expect(renamed.some(([from]) => from === "org.ext.Unowned")).toBe(false);
+  });
+
+  it("writes a schema the AsyncAPI parser accepts (its Avro meta-schema allows only simple names in aliases)", async () => {
+    const schema = { type: "record", name: "AccountActivationDecisionData", namespace: "Acme.Policy", fields: [
+      { name: "new_decision", type: { type: "enum", name: "NewDecision", symbols: ["APPROVED", "DECLINED"] } },
+      { name: "old_decision", type: ["null", { type: "enum", name: "OldDecision", symbols: ["APPROVED", "DECLINED"] }], default: null },
+    ] };
+    const { schema: out, renamed } = withJavaPackages(schema, (n) => (n === "AccountActivationDecisionData" ? "com.acme.policy" : undefined));
+    expect(renamed.length).toBeGreaterThan(0);
+    const document = JSON.stringify({
+      asyncapi: "3.0.0", info: { title: "t", version: "1" },
+      components: { messages: { AccountActivationDecisionEvent: { payload: { schemaFormat: "application/vnd.apache.avro;version=1.9.0", schema: out } } } },
+    });
+    const { diagnostics } = await createAsyncApiParser().parse(document);
+    expect(diagnostics.filter((d) => d.severity === 0).map((d) => `${d.path.join("/")}: ${d.message}`)).toEqual([]);
   });
 
   it("refuses one full name defined two ways, naming both messages", () => {
