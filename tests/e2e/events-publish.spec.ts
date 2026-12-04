@@ -1,9 +1,14 @@
 /**
- * Event publish E2E (self-contained events; spec 2026-10-15-events-self-contained-design §5 publish and versions, plan
- * 2026-10-16-events-completion WP-P2): an event is built in the Design tab (server, channel, a message whose payload is a PUBLISHED
- * entity version, operation), saved and published as v1.0; a description edit publishes as v1.1 (the suggested MINOR); the Versions
- * tab lists 1.1 and 1.0 and shows each version's stored code with its `info.version`; the Used by tab says nothing references the
- * event; changing the payload to another entity suggests MAJOR and refuses the lower option; an unpinned payload lists a blocker.
+ * Event publish E2E (self-contained events; spec 2026-10-15-events-self-contained-design §5 publish and versions, with publish-is-deploy
+ * and snapshot versioning): an event is built in the Design tab (server, channel, a message whose payload is a PUBLISHED entity version,
+ * operation), saved and published: Publish cuts 1.0.0_snapshot and delivers it to the first environment. Republishing an unreleased
+ * snapshot updates it in place; the first promotion (Deployments board) releases 1.0.0; after that a description edit is suggested as
+ * PATCH (1.0.1_snapshot). The Versions tab lists 1.0.1_snapshot and 1.0.0 and shows each version's stored code with its `info.version`;
+ * the Used by tab says nothing references the event; changing the payload to another entity suggests MAJOR against the release and
+ * refuses the lower option; an unpinned payload lists a blocker.
+ *
+ * Delivery goes through the mock schema registry of helpers/registry-delivery.ts: the app must run with
+ * `WEBHOOK_ALLOW_PRIVATE_TARGETS=1` and the run sets `E2E_REGISTRY_MOCK=1`, else the spec is skipped (`@external`).
  *
  * Everything goes through the real UI. The domain, the product and the two payload entities (each with a published 1.0) are
  * fixtures (helpers/db.ts, helpers/entity-versions.ts); `deleteNavFixtures` removes them in `afterAll`, and the domain cascade takes
@@ -13,8 +18,9 @@
  *
  * PREREQS: see helpers/auth.ts and helpers/db.ts (PostgreSQL provider, seeded admin, app on :3000).
  *
- * SELECTORS: the builder flows are in helpers/event-builder.ts. The publish controls are `event-publish` (header button),
- * `confirm-publish` / `bump-minor` / `bump-major` (the shared publish dialog), `event-version-badge` / `event-draft-badge` (header),
+ * SELECTORS: the builder flows are in helpers/event-builder.ts. The publish controls are `event-publish` (the header's split button,
+ * which names what the first environment has), `confirm-publish` / `publish-deliver` / `bump-patch` / `bump-minor` / `bump-major` (the
+ * shared publish dialog),
  * `event-tab-versions` / `event-tab-used-by`, `event-version-list` with a "View vX.Y" button per row, `event-version-code-text`
  * (the read-only editor) and `used-by-panel`. If a step fails on a locator, adjust it there, not in the flow.
  */
@@ -25,18 +31,22 @@ import { createPublishedEntity, type PublishedEntity } from "./helpers/entity-ve
 import {
   addChannel, addMessage, addOperation, addServer, BUILDER_ID, centerPanel, createEventFromMenu, expectNoRawDbText, productUrlOf, pickEntity,
 } from "./helpers/event-builder";
+import { REGISTRY_MOCK_ENABLED, setUpRegistryDelivery, type RegistryDelivery } from "./helpers/registry-delivery";
 
 const PUBLISH_TIMEOUT = 120_000;
 
 let fixtures: NavFixtures | undefined;
 let orderA: PublishedEntity | undefined;
 let orderB: PublishedEntity | undefined;
+let delivery: RegistryDelivery | undefined;
 
 /** What the first test creates and the later tests read. */
 const flow = { s: "", eventName: "", eventSlug: "", messageKey: "", description: "" };
 
 test.beforeAll(async () => {
+  if (!REGISTRY_MOCK_ENABLED) return;
   fixtures = await createNavFixtures();
+  delivery = await setUpRegistryDelivery(fixtures);
   const s = Date.now().toString(36);
   orderA = await createPublishedEntity(fixtures, `PubOrderA${s}`, ["1.0"]);
   orderB = await createPublishedEntity(fixtures, `PubOrderB${s}`, ["1.0"]);
@@ -44,6 +54,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   try {
+    await delivery?.restore();
     // Deletes the edge rows first, then the domain: the product with its entities, events and event versions.
     await deleteNavFixtures(fixtures);
   } finally {
@@ -57,6 +68,8 @@ const need = <T>(value: T | undefined, what: string): T => {
 };
 
 const publishButton = (page: Page): Locator => centerPanel(page).getByTestId("event-publish");
+/** The environment Publish delivers to (the tenant's first). */
+const firstEnv = (): string => need(delivery, "registry delivery").environments[0];
 const dialogOf = (page: Page): Locator => page.getByRole("dialog");
 
 /** Save in the builder and wait for the confirmation: the first save compiles the action module and validates every pin. */
@@ -94,8 +107,10 @@ async function confirmPublish(page: Page, label: string): Promise<void> {
 test.describe("event publish end to end", () => {
   // The tests share the state `flow` carries: a failure in the first one makes the rest meaningless.
   test.describe.configure({ mode: "serial" });
+  // A literal reason: the suite guard reads it from the source (tests/unit/e2e-suite-guard.test.ts).
+  test.skip(!REGISTRY_MOCK_ENABLED, "needs the app started with WEBHOOK_ALLOW_PRIVATE_TARGETS=1 and E2E_REGISTRY_MOCK=1 (helpers/registry-delivery.ts)");
 
-  test("build an event → Publish waits for Save → publish v1.0", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("build an event → Publish waits for Save → publish 1.0.0_snapshot to the first environment", { tag: ["@regression", "@external"] }, async ({ authedPage: page }) => {
     test.setTimeout(420_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
@@ -108,8 +123,8 @@ test.describe("event publish end to end", () => {
 
     await test.step("create the event and build a server, channel, message with a published payload entity, and an operation", async () => {
       flow.eventSlug = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
-      // A new event is unpublished, and a draft.
-      await expect(main.getByTestId("event-version-badge")).toHaveText("Unpublished");
+      // A new event is on no environment yet (the header's split Publish button says where things stand).
+      await expect(publishButton(page)).toContainText(`not on ${firstEnv()} yet`);
       await addServer(page, `kafka-${flow.s}.internal:9092`);
       const channelKey = await addChannel(page, "orders.v1");
       flow.messageKey = await addMessage(page, `Order created ${flow.s}`, entity.name, channelKey);
@@ -119,7 +134,7 @@ test.describe("event publish end to end", () => {
     await test.step("Publish is disabled, and says why, while the changes are unsaved", async () => {
       await expect(main.getByTestId(BUILDER_ID.status)).toHaveText("Unsaved changes");
       await expect(publishButton(page)).toBeDisabled();
-      await expect(publishButton(page)).toHaveAttribute("title", "Save your changes first");
+      await expect(publishButton(page)).toContainText("save first");
     });
 
     await test.step("Save, then Publish is enabled", async () => {
@@ -128,60 +143,79 @@ test.describe("event publish end to end", () => {
       await expectNoRawDbText(page);
     });
 
-    await test.step("Publish offers v1.0 for a first publish, and publishes it with the change summary", async () => {
+    await test.step("Publish offers 1.0.0_snapshot for a first publish, and delivers it with the change summary", async () => {
       const dialog = await openPublishDialog(page);
-      await expect(dialog.getByText(/First publish of/)).toContainText("v1.0");
+      await expect(dialog.getByText(/First publish of/)).toContainText("v1.0.0_snapshot");
       await expect(dialog.getByTestId("confirm-publish")).toBeEnabled();
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v1.0");
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("v1.0.0_snapshot");
       await dialog.getByRole("textbox").fill("First cut");
-      await confirmPublish(page, "1.0");
-      await expect(main.getByTestId("event-version-badge")).toHaveText("v1.0", { timeout: 60_000 });
-      await expect(main.getByTestId("event-draft-badge")).toHaveCount(0);
-      await expect(publishButton(page)).toBeEnabled();
+      await confirmPublish(page, "1.0.0_snapshot");
+      await expect(publishButton(page)).toContainText(`${firstEnv()} has 1.0`, { timeout: 60_000 });
+      await expect(publishButton(page)).toContainText("Up to date");
       await expectNoRawDbText(page);
     });
 
-    await test.step("a second Publish with nothing changed is refused in the dialog", async () => {
-      const dialog = await openPublishDialog(page);
-      await expect(dialog.getByText("No unpublished changes since v1.0.")).toBeVisible();
-      await expect(dialog.getByTestId("confirm-publish")).toBeDisabled();
-      await cancelDialog(page);
+    await test.step("with nothing changed, Publish is disabled: the header says the first environment is up to date", async () => {
+      await expect(publishButton(page)).toBeDisabled();
+      await expect(publishButton(page)).toContainText("Up to date");
     });
 
     expect(pageErrors, "uncaught browser exceptions").toEqual([]);
   });
 
-  test("edit the description → Save → Publish suggests MINOR and publishes v1.1", { tag: ["@regression"] }, async ({ authedPage: page }) => {
-    test.setTimeout(300_000);
+  test("republishing the open snapshot updates it in place; once released, a description edit suggests PATCH and publishes 1.0.1", { tag: ["@regression", "@external"] }, async ({ authedPage: page }) => {
+    test.setTimeout(480_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
+    const [first, second] = need(delivery, "registry delivery").environments;
     flow.description = `Edited ${flow.s}`;
 
     await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
-    await expect(main.getByTestId("event-version-badge")).toHaveText("v1.0", { timeout: 60_000 });
+    await expect(publishButton(page)).toContainText(`${first} has 1.0`, { timeout: 60_000 });
 
-    await test.step("edit the description and Save: the draft badge is back", async () => {
+    await test.step("edit the description and Save: Publish updates the open snapshot in place, no new version", async () => {
       await main.getByTestId(BUILDER_ID.outline("metadata")).click();
       await main.getByRole("textbox", { name: "Description" }).fill(flow.description);
       await save(page);
-      await expect(main.getByTestId("event-draft-badge")).toBeVisible({ timeout: 60_000 });
+      await expect(publishButton(page)).toBeEnabled({ timeout: 60_000 });
+      const dialog = await openPublishDialog(page);
+      await expect(dialog.getByText(/It becomes v1\.0\.0_snapshot/)).toBeVisible();
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("v1.0.0_snapshot");
+      await confirmPublish(page, "1.0.0_snapshot");
+      await expect(publishButton(page)).toContainText("Up to date", { timeout: 60_000 });
     });
 
-    await test.step("the dialog suggests MINOR and v1.1", async () => {
+    await test.step("the first promotion releases 1.0.0 (Deployments board)", async () => {
+      await main.getByTestId("event-tab-deployments").click();
+      const board = main.getByTestId("deployments-board");
+      await expect(board).toBeVisible({ timeout: 60_000 });
+      await board.locator('[data-testid^="promote-"]').first().click();
+      const dialog = dialogOf(page);
+      await dialog.getByRole("button", { name: "Release 1.0.0_snapshot as 1.0.0" }).click({ timeout: PUBLISH_TIMEOUT });
+      await dialog.getByRole("button", { name: `Deliver to ${second}` }).click({ timeout: PUBLISH_TIMEOUT });
+      await expect(dialog).toBeHidden({ timeout: PUBLISH_TIMEOUT });
+      await expect(board.getByTestId(`board-column-${second}`).locator('[data-testid^="board-card-"]').first()).toContainText("1.0.0", { timeout: 60_000 });
+    });
+
+    await test.step("edit again and Save: a documentation change suggests PATCH (1.0.1) against the release, and publishes it", async () => {
+      await main.getByTestId("event-tab-design").click();
+      await main.getByTestId(BUILDER_ID.outline("metadata")).click();
+      await main.getByRole("textbox", { name: "Description" }).fill(`${flow.description} again`);
+      await save(page);
+      await expect(publishButton(page)).toBeEnabled({ timeout: 60_000 });
       const dialog = await openPublishDialog(page);
-      await expect(dialog.getByText(/Latest published:/)).toContainText("v1.0");
-      await expect(dialog.getByText(/Latest published:/)).toContainText("MINOR");
-      await expect(dialog.getByTestId("bump-minor")).toHaveAttribute("aria-checked", "true");
+      await expect(dialog.getByText(/Latest published:/)).toContainText("v1.0.0");
+      await expect(dialog.getByText(/Latest published:/)).toContainText("PATCH");
+      await expect(dialog.getByTestId("bump-patch")).toHaveAttribute("aria-checked", "true");
       await expect(dialog.getByTestId("bump-minor")).toBeEnabled();
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v1.1");
-      await confirmPublish(page, "1.1");
-      await expect(main.getByTestId("event-version-badge")).toHaveText("v1.1", { timeout: 60_000 });
-      await expect(main.getByTestId("event-draft-badge")).toHaveCount(0);
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("v1.0.1_snapshot");
+      await confirmPublish(page, "1.0.1_snapshot");
+      await expect(publishButton(page)).toContainText(`${first} has 1.0.1`, { timeout: 60_000 });
       await expectNoRawDbText(page);
     });
   });
 
-  test("the Versions tab lists 1.1 and 1.0, and View shows each stored version's info.version", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("the Versions tab lists 1.0.1_snapshot and 1.0.0, and View shows each stored version's info.version", { tag: ["@regression", "@external"] }, async ({ authedPage: page }) => {
     test.setTimeout(240_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
@@ -190,33 +224,33 @@ test.describe("event publish end to end", () => {
     await main.getByTestId("event-tab-versions").click();
     await expect(page).toHaveURL(/[?&]tab=versions\b/);
 
+    // Newest first: the open snapshot, then the release (the snapshot republished in place before the release left one version, not two).
     const rows = main.getByTestId("event-version-list").getByRole("listitem");
     await expect(rows).toHaveCount(2, { timeout: 60_000 });
-    await expect(rows.nth(0)).toContainText("v1.1");
-    await expect(rows.nth(1)).toContainText("v1.0");
+    await expect(rows.nth(0)).toContainText("v1.0.1_snapshot");
+    await expect(rows.nth(0)).toContainText("PATCH");
+    await expect(rows.nth(1)).toContainText("v1.0.0");
     await expect(rows.nth(1)).toContainText("INITIAL");
-    await expect(rows.nth(1)).toContainText("First cut");
 
     const code = main.getByTestId("event-version-code-text");
-    await main.getByRole("button", { name: "View v1.0" }).click();
-    await expect(page).toHaveURL(/[?&]version=1\.0\b/);
-    await expect(code).toContainText(/version:\s*['"]?1\.0['"]?/, { timeout: 60_000 });
+    await rows.nth(1).getByRole("button", { name: /^View/ }).click();
+    await expect(page).toHaveURL(/[?&]version=1\.0\.0\b/);
+    await expect(code).toContainText(/version:\s*['"]?1\.0\.0['"]?/, { timeout: 60_000 });
     await main.getByTestId("version-code-format-json").click();
-    await expect(code).toContainText(/"version":\s*"1\.0"/);
+    await expect(code).toContainText(/"version":\s*"1\.0\.0"/);
 
-    await main.getByRole("button", { name: "View v1.1" }).click();
-    await expect(page).toHaveURL(/[?&]version=1\.1\b/);
-    await expect(code).toContainText(/"version":\s*"1\.1"/, { timeout: 60_000 });
+    await rows.nth(0).getByRole("button", { name: /^View/ }).click();
+    await expect(page).toHaveURL(/[?&]version=1\.0\.1_snapshot\b/);
+    await expect(code).toContainText(/"version":\s*"1\.0\.1_snapshot"/, { timeout: 60_000 });
 
     // The link is a deep link: a reload opens the same version.
     await page.reload();
-    await expect(main.getByTestId("event-version-code-text")).toContainText(/version/, { timeout: 60_000 });
-    await expect(main.getByTestId("event-version-code-text")).toContainText(/1\.1/);
-    await expect(main.getByRole("button", { name: "View v1.1" })).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByTestId("event-version-code-text")).toContainText(/1\.0\.1_snapshot/, { timeout: 60_000 });
+    await expect(main.getByTestId("event-version-list").getByRole("listitem").nth(0).getByRole("button", { name: /^View/ })).toHaveAttribute("aria-pressed", "true");
     await expectNoRawDbText(page);
   });
 
-  test("the Used by tab says no other event references this one", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("the Used by tab says no other event references this one", { tag: ["@regression", "@external"] }, async ({ authedPage: page }) => {
     test.setTimeout(180_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
@@ -228,7 +262,7 @@ test.describe("event publish end to end", () => {
     await expectNoRawDbText(page);
   });
 
-  test("another payload entity suggests MAJOR and refuses the lower option; an unpinned payload lists a blocker", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("another payload entity suggests MAJOR and refuses the lower option; an unpinned payload lists a blocker", { tag: ["@regression", "@external"] }, async ({ authedPage: page }) => {
     test.setTimeout(420_000);
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
@@ -236,21 +270,24 @@ test.describe("event publish end to end", () => {
     const picker = main.getByTestId(BUILDER_ID.payloadPicker);
 
     await page.goto(`${productUrlOf(f)}/events/${flow.eventSlug}`);
-    await expect(main.getByTestId("event-version-badge")).toHaveText("v1.1", { timeout: 60_000 });
+    await expect(publishButton(page)).toContainText(`${firstEnv()} has 1.0.1`, { timeout: 60_000 });
 
     await test.step("move the payload to another entity and Save", async () => {
       await main.getByTestId(BUILDER_ID.outline("messages")).click();
+      // An existing message opens on its first pane; the payload picker is on Payload.
+      await main.getByTestId(BUILDER_ID.messagePane("payload")).click();
       await pickEntity(picker, "Payload", other.name);
       await save(page);
     });
 
-    await test.step("the dialog suggests MAJOR (v2.0), the lower option is disabled", async () => {
+    await test.step("the dialog suggests MAJOR (v2.0.0), the lower option is disabled", async () => {
       const dialog = await openPublishDialog(page);
-      await expect(dialog.getByText(/Latest published:/)).toContainText("v1.1");
+      // The suggestion is against the latest RELEASE (1.0.0); the open 1.0.1_snapshot is what this publish would replace.
+      await expect(dialog.getByText(/Latest published:/)).toContainText("v1.0.0");
       await expect(dialog.getByText(/Latest published:/)).toContainText("MAJOR");
       await expect(dialog.getByTestId("bump-minor")).toBeDisabled();
       await expect(dialog.getByTestId("bump-major")).toHaveAttribute("aria-checked", "true");
-      await expect(dialog.getByTestId("confirm-publish")).toContainText("· v2.0");
+      await expect(dialog.getByTestId("confirm-publish")).toContainText("v2.0.0_snapshot");
       await expect(dialog.getByText("These changes are breaking, so they can only be published as a major version.")).toBeVisible();
       await cancelDialog(page);
     });

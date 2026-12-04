@@ -72,7 +72,7 @@ when a test is added or removed: the unit test compares the two.
 | events-external-refs.spec.ts | 4 | @regression 4, @slow 4 | 0 | 0 | 4 | 0 |
 | events-import.spec.ts | 3 | @regression 3 | 0 | 3 | 3 | 0 |
 | events-leave-guard.spec.ts | 4 | @regression 4 | 0 | 4 | 4 | 0 |
-| events-publish.spec.ts | 5 | @regression 5 | 0 | 5 | 5 | 0 |
+| events-publish.spec.ts | 5 | @external 5, @regression 5 | 0 | 0 | 5 | 0 |
 | glossary-lineage.spec.ts | 12 | @regression 12 | 0 | 12 | 12 | 0 |
 | governance-compliance.spec.ts | 27 | @regression 27 | 0 | 27 | 27 | 0 |
 | hierarchy-crud.spec.ts | 12 | @regression 12, @smoke 1 | 1 | 12 | 12 | 0 |
