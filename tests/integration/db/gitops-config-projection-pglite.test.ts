@@ -74,7 +74,7 @@ const files = {
   }),
   governance: config("Governance", {
     tiers: { GOLD: { ...colors, sortOrder: 1 } },
-    classifications: { RESTRICTED: { ...colors, classNumber: 1 } },
+    classifications: { SECRET: { ...colors, classNumber: 1 } },
     schemaPolicy: { requireOwner: true },
     eventAuthoring: { template: "basic" },
   }),
@@ -82,7 +82,7 @@ const files = {
     attributes: { "x-owner": { label: "Owner", valueSchema: { type: "string" }, targets: ["field"], protobufOptionNumber: 50001 } },
     reserved: [50000],
   }),
-  dictionary: config("Dictionary", { entries: { customer_id: { type: "string", classification: "RESTRICTED", aliases: ["cust_id"] } } }),
+  dictionary: config("Dictionary", { entries: { customer_id: { type: "string", classification: "SECRET", aliases: ["cust_id"] } } }),
   webhooks: config("Webhooks", { webhooks: { notify: { url: "https://example.test/hook", events: ["event.published"], active: true, secretRef: "notify-secret" } } }),
   product: config("ProductWorkflow", {
     stages: [{ name: "development", branch: "main", path: "environments" }],
@@ -178,9 +178,9 @@ describe("configuration projection on PGlite", () => {
       ["publish", null, true, true],
     ]);
     expect(await h.db.productTier.findFirstOrThrow({ where: { tenantId: "tenant", name: "GOLD" } })).toMatchObject({ sortOrder: 1, isSystem: false });
-    expect(await h.db.classificationLevel.findFirstOrThrow({ where: { tenantId: "tenant", name: "RESTRICTED" } })).toMatchObject({ classNumber: 1 });
+    expect(await h.db.classificationLevel.findFirstOrThrow({ where: { tenantId: "tenant", name: "SECRET" } })).toMatchObject({ classNumber: 1 });
     expect(await h.db.metadataAttributeDefinition.findFirstOrThrow({ where: { tenantId: "tenant", key: "x-owner" } })).toMatchObject({ protobufOptionNumber: 50001, label: "Owner" });
-    expect(await h.db.fieldDictionaryEntry.findFirstOrThrow({ where: { tenantId: "tenant", name: "customer_id" } })).toMatchObject({ type: "string", classification: "RESTRICTED", aliases: ["cust_id"] });
+    expect(await h.db.fieldDictionaryEntry.findFirstOrThrow({ where: { tenantId: "tenant", name: "customer_id" } })).toMatchObject({ type: "string", classification: "SECRET", aliases: ["cust_id"] });
     expect(await h.db.webhookEndpoint.findFirstOrThrow({ where: { tenantId: "tenant", name: "notify" } })).toMatchObject({ secret: null, secretRef: "notify-secret", active: true });
     const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
     expect(settings).toMatchObject({ bindingId: "binding", workflowId: workflows.find((w) => w.name === "publish")!.id });
@@ -265,5 +265,71 @@ describe("configuration projection on PGlite", () => {
     expect(errors.map((e) => e.path)).toEqual([`${ROOT}/.config/attributes.yaml`]);
     expect(errors[0].message).toContain("50001");
     expect(await h.db.metadataAttributeDefinition.findFirstOrThrow({ where: { tenantId: "tenant", key: "x-owner" } })).toMatchObject({ protobufOptionNumber: 50001 });
+  });
+
+  async function appMade() {
+    return projectionTransaction(h.db, async (tx) => {
+      const connection = await tx.deploymentConnection.create({ data: { tenantId: "tenant", name: "GitOps repository binding", method: "git", config: {}, credentials: "sealed", system: true, createdBy: "author" } });
+      return tx.deploymentWorkflow.create({
+        data: { tenantId: "tenant", productId: "product", connectionId: connection.id, name: "GitOps · same repository", format: "asyncapi", supportedTargets: [], environment: "development", settings: {}, system: true, isDefault: true, createdBy: "author" },
+      });
+    });
+  }
+
+  it("retires a connection made in the UI, leaves app-made rows alone and reports a name clash", async () => {
+    repo.commit(allFiles());
+    await sync();
+    const system = await appMade();
+    await projectionTransaction(h.db, (tx) => tx.deploymentConnection.create({ data: { tenantId: "tenant", name: "ui-made", method: "kafka", config: {}, credentials: "sealed", createdBy: "author" } }));
+    await sync(true);
+    expect(await h.db.deploymentConnection.findUnique({ where: { tenantId_name: { tenantId: "tenant", name: "ui-made" } } })).toBeNull();
+    const kept = await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: system.connectionId } });
+    expect(kept).toMatchObject({ active: true, system: true, credentials: "sealed", revision: 1 });
+    expect(await h.db.deploymentWorkflow.findUniqueOrThrow({ where: { id: system.id } })).toMatchObject({ active: true, system: true, revision: 1 });
+
+    repo.commit({
+      [`${ROOT}/.config/connections.yaml`]: config("Connections", {
+        connections: { "GitOps repository binding": { method: "kafka", config: {}, credentialRef: "x" } },
+      }),
+    });
+    await sync();
+    const errors = await h.db.indexError.findMany({ where: { bindingId: "binding" } });
+    expect(errors.map((e) => [e.path, e.message])).toContainEqual([`${ROOT}/.config/connections.yaml`, "GitOps repository binding is reserved for the GitOps repository connection"]);
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: system.connectionId } })).toMatchObject({ method: "git", credentials: "sealed" });
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } })).toMatchObject({ active: true });
+  });
+
+  it("deleting a product's workflow.yaml resets its settings to the tenant defaults", async () => {
+    repo.commit(allFiles());
+    await sync();
+    const system = await appMade();
+    repo.commit({ [`${PRODUCT}/.config/workflow.yaml`]: null });
+    await sync();
+    expect((await binding()).lastSyncStatus).toBe("SYNCED");
+    const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
+    expect(settings.stages).toEqual([
+      { name: "development", branch: "main", path: "environments" },
+      { name: "staging", branch: "staging", path: "environments" },
+      { name: "production", branch: "production", path: "environments" },
+    ]);
+    expect(settings).toMatchObject({ targets: [], workflowId: system.id, repositoryUrl: null, branch: null });
+    expect(await h.db.deploymentWorkflow.findMany({ where: { productId: "product", system: false } })).toEqual([]);
+  });
+
+  it("a tenant binding leaves the products of a product binding alone", async () => {
+    await h.db.tenantGitBinding.create({
+      data: { id: "product-binding", tenantId: "tenant", productId: "product", repositoryUrl: "https://github.com/owner/other", installationId: "1", branch: "main", basePath: "other", createdBy: "author", nextSyncAt: new Date(Date.now() + 3600000) },
+    });
+    repo.commit(allFiles());
+    await sync();
+    expect(await h.db.deploymentWorkflow.findMany({ where: { productId: "product" } })).toEqual([]);
+    expect(await h.db.productGitSettings.findUnique({ where: { productId: "product" } })).toBeNull();
+    await projectionTransaction(h.db, async (tx) => {
+      const connection = await tx.deploymentConnection.findFirstOrThrow({ where: { tenantId: "tenant", name: "kafka-prod" } });
+      await tx.deploymentWorkflow.create({ data: { tenantId: "tenant", productId: "product", connectionId: connection.id, name: "owned", format: "asyncapi", supportedTargets: [], environment: "development", settings: {}, createdBy: "author" } });
+    });
+    repo.commit({ [`${PRODUCT}/.config/workflow.yaml`]: null });
+    await sync(true);
+    expect((await h.db.deploymentWorkflow.findMany({ where: { productId: "product" } })).map((w) => w.name)).toEqual(["owned"]);
   });
 });

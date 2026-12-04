@@ -10931,7 +10931,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject6 = isObject;
+  const isObject7 = isObject;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -10939,7 +10939,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject6(input2)) {
+    if (!isObject7(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -11075,7 +11075,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject6 = isObject;
+  const isObject7 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -11084,7 +11084,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject6(input2)) {
+    if (!isObject7(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -27205,11 +27205,23 @@ var import_yaml5 = __toESM(require_dist());
 
 // src/lib/codegen/packages.ts
 var PACKAGE_LANGUAGES = ["java", "kotlin", "go"];
+var PACKAGE_LANGUAGE_LABELS = { java: "Java", kotlin: "Kotlin", go: "Go" };
 var RESERVED = {
   java: new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield".split(" ")),
   kotlin: new Set("as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while".split(" ")),
   go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" "))
 };
+var PACKAGE_NAME = {
+  java: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
+  kotlin: { re: /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*$/i, message: "Use a dotted package name like com.acme.events" },
+  go: { re: /^[a-z_][a-z0-9_]*$/, message: "A Go package is a single identifier like events" }
+};
+function packageNameProblem(language, name2) {
+  const rule = PACKAGE_NAME[language];
+  if (rule && !rule.re.test(name2.trim())) return rule.message;
+  const word = name2.trim().split(".").find((part) => RESERVED[language].has(part));
+  return word ? `"${word}" is a reserved word in ${PACKAGE_LANGUAGE_LABELS[language]}` : null;
+}
 
 // src/lib/events/document/types.ts
 var DOCUMENT_VERSION = 2;
@@ -32690,16 +32702,48 @@ var normalizeKey = (key) => key.toLowerCase().replace(/[-_ ]/g, "");
 var isRef2 = (key) => normalizeKey(key).endsWith("ref");
 var PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 var holdsString = (v) => typeof v === "string" || !!v && typeof v === "object" && Object.values(v).some(holdsString);
-function findSecret(value, trail = []) {
+var isObject3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function findPem(value, trail = []) {
   if (typeof value === "string") return PEM.test(value) ? trail.join(".") : void 0;
+  if (!value || typeof value !== "object") return void 0;
+  for (const [k, v] of Object.entries(value)) {
+    const found = findPem(v, [...trail, k]);
+    if (found) return found;
+  }
+  return void 0;
+}
+function findSecretKey(value, trail) {
   if (!value || typeof value !== "object") return void 0;
   for (const [k, v] of Object.entries(value)) {
     const here = [...trail, k];
     if (SECRET_KEY.test(normalizeKey(k)) && !isRef2(k) && holdsString(v)) return here.join(".");
-    const found = findSecret(v, here);
+    const found = findSecretKey(v, here);
     if (found) return found;
   }
   return void 0;
+}
+function freeForm(kind, body) {
+  const entries = (key) => isObject3(body[key]) ? Object.entries(body[key]) : [];
+  const out = [];
+  const settingsOf = (key) => entries(key).flatMap(([n, w]) => isObject3(w) ? [[[key, n, "settings"], w.settings]] : []);
+  if (kind === "Connections") {
+    for (const [n, c] of entries("connections")) if (isObject3(c)) out.push([["connections", n, "config"], c.config]);
+  }
+  if (kind === "Webhooks") for (const [n, w] of entries("webhooks")) out.push([["webhooks", n], w]);
+  if (kind === "Workflows") out.push(...settingsOf("workflows"), [["targetMethods"], body.targetMethods], [["gitDefaults"], body.gitDefaults]);
+  if (kind === "ProductWorkflow") out.push(...settingsOf("workflows"));
+  if (kind === "Environments" && Array.isArray(body.environments))
+    body.environments.forEach((e, i) => {
+      if (isObject3(e)) out.push([["environments", String(i), "details"], e.details]);
+    });
+  return out;
+}
+function findSecret(kind, body) {
+  for (const [trail, value] of freeForm(kind, body)) {
+    const found = findSecretKey(value, trail);
+    if (found) return found;
+  }
+  return findPem(body);
 }
 function yamlSyntaxMessage(e) {
   const pos = e.linePos?.[0];
@@ -32722,7 +32766,7 @@ function parseConfigFile(base, path, text2) {
   const { apiVersion, kind: declared, ...rest } = raw;
   if (apiVersion !== API_VERSION) throw new GitOpsError(`${where.file} must have apiVersion ${API_VERSION}`);
   if (declared !== kind) throw new GitOpsError(`File ${where.file} must have kind ${kind}`);
-  const secret = findSecret(rest);
+  const secret = findSecret(kind, rest);
   if (secret) throw new GitOpsError(`Config files must not contain secret values (${secret}); use ${kind === "Webhooks" ? "secretRef" : "credentialRef"}`);
   const parsed = BODIES[kind].safeParse(rest);
   if (!parsed.success) {
@@ -33421,6 +33465,8 @@ function parseSchemaFile(owner, path, content) {
   for (const [language, value] of Object.entries(packages)) {
     if (!PACKAGE_LANGUAGES.includes(language)) throw new Error(`codegen.packages.${language}: unsupported language`);
     if (typeof value !== "string" || !value.trim()) throw new Error(`codegen.packages.${language} must be a package name`);
+    const problem = packageNameProblem(language, value);
+    if (problem) throw new Error(`codegen.packages.${language}: ${problem}`);
   }
   return { path, ...owner, packages };
 }
@@ -33575,7 +33621,7 @@ var EXTENSION_FORMATS = /* @__PURE__ */ new Set(["date-time", "uri", "uuid", "by
 var EXTENSION_KEYS = ["description", "type", "required", "enum", "pattern", "format", "minLength", "maxLength", "example"];
 var EXTENSION_NAME = /^[a-z][a-z0-9]+$/;
 var EXTENSION_NAME_RULE = "a CloudEvents extension name is 2\u201320 lowercase letters and digits, starting with a letter";
-var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var unprefixed = (name2) => name2.replace(/^ce_/i, "");
 function extensionPropertyIssues(name2, schema) {
   const found = [];
@@ -33591,15 +33637,15 @@ function becomesExtension(raw, sources) {
   return !CORE_ATTRIBUTES.has(unprefixed(raw).toLowerCase());
 }
 function scanHeaderExtensions(headers, sources) {
-  const schema = isObject3(headers) ? headers : void 0;
-  const properties = isObject3(schema?.properties) ? schema.properties : {};
+  const schema = isObject4(headers) ? headers : void 0;
+  const properties = isObject4(schema?.properties) ? schema.properties : {};
   const required2 = new Set(Array.isArray(schema?.required) ? schema.required.filter((r) => typeof r === "string") : []);
   const extensions = {};
   const issues = [];
   for (const [raw, value] of Object.entries(properties)) {
     const name2 = unprefixed(raw);
     if (!becomesExtension(raw, sources)) continue;
-    const p = isObject3(value) ? value : {};
+    const p = isObject4(value) ? value : {};
     const found = extensionPropertyIssues(name2, p);
     if (found.length) {
       issues.push(...found.map((f) => ({ header: raw, ...f })));
@@ -33629,21 +33675,21 @@ function headerExtensions(traitName, headers, sources) {
 var INPUT_EXTENSION = "x-superschema-input";
 var ENTITY_EXTENSION = "x-superschema-entity";
 var KEY_EXTENSION = "x-superschema-key";
-var isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (isObject4(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+  if (isObject5(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
   return value;
 }
 function unrebase(value, pointer) {
   if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
-  if (!isObject4(value)) return value;
+  if (!isObject5(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
 }
 
 // src/lib/repository-layout/event-validate.ts
 var isEventLayoutPath = (path) => /(?:^|\/)[^/]+\/[^/]+\/(?:generated\/asyncapi\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
-var isObject5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 var formatOfFile = (name2) => name2.endsWith(".avsc") ? "avro" : "json-schema";
 function semver(label) {
@@ -33660,46 +33706,46 @@ function parseFile(file2, kind, issues) {
   }
 }
 function documentMessages(doc) {
-  const components = isObject5(doc.components) ? doc.components : {};
-  return isObject5(components.messages) ? components.messages : {};
+  const components = isObject6(doc.components) ? doc.components : {};
+  return isObject6(components.messages) ? components.messages : {};
 }
 function messageKey(name2, message) {
-  const key = isObject5(message) ? message[KEY_EXTENSION] : void 0;
+  const key = isObject6(message) ? message[KEY_EXTENSION] : void 0;
   return typeof key === "string" && key ? key : name2;
 }
 function checkVersion(root2, event, doc, byPath, issues) {
   const at = (rel) => `${root2}/${rel}`;
   const issue2 = (rel, message) => issues.push({ path: at(rel), message });
   const generatedPath = eventFileName(event);
-  const components = isObject5(doc.components) ? doc.components : {};
+  const components = isObject6(doc.components) ? doc.components : {};
   const messages = documentMessages(doc);
   const names = Object.keys(messages);
   if (!names.length) {
     issue2(generatedPath, "declares no messages");
     return;
   }
-  const channels = isObject5(doc.channels) ? Object.entries(doc.channels) : [];
+  const channels = isObject6(doc.channels) ? Object.entries(doc.channels) : [];
   if (channels.length > 1) issue2(generatedPath, `declares ${channels.length} channels; an event is one topic with at most one channel`);
   if (channels.length === 1) {
     const [channelName, channel] = channels[0];
-    const refs = isObject5(channel) && isObject5(channel.messages) ? Object.values(channel.messages).map((m) => isObject5(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
+    const refs = isObject6(channel) && isObject6(channel.messages) ? Object.values(channel.messages).map((m) => isObject6(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
     if (!same2([...refs].sort(), [...names].sort())) issue2(generatedPath, `channel ${channelName} carries ${refs.join(", ") || "no messages"}, not the event's messages ${names.join(", ")}`);
   }
-  const protocols = new Set(Object.values(isObject5(doc.servers) ? doc.servers : {}).map((s) => isObject5(s) ? s.protocol : void 0).filter(Boolean));
+  const protocols = new Set(Object.values(isObject6(doc.servers) ? doc.servers : {}).map((s) => isObject6(s) ? s.protocol : void 0).filter(Boolean));
   if (protocols.size > 1) issue2(generatedPath, `uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event uses one`);
   const named2 = /* @__PURE__ */ new Map();
   const formats = /* @__PURE__ */ new Set();
   const many = names.length > 1;
   for (const name2 of names) {
     const message = messages[name2];
-    const input2 = isObject5(message) && isObject5(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
+    const input2 = isObject6(message) && isObject6(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
     const payloadName = typeof input2?.payload === "string" ? input2.payload : void 0;
     if (!payloadName) {
       issue2(generatedPath, `message ${name2} has no ${INPUT_EXTENSION}.payload`);
       continue;
     }
-    const entity = isObject5(message) ? message[ENTITY_EXTENSION] : void 0;
-    if (entity !== void 0 && (!isObject5(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name2}: ${ENTITY_EXTENSION} needs name and version`);
+    const entity = isObject6(message) ? message[ENTITY_EXTENSION] : void 0;
+    if (entity !== void 0 && (!isObject6(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name2}: ${ENTITY_EXTENSION} needs name and version`);
     for (const [role, file2] of Object.entries(input2)) {
       if (typeof file2 !== "string") continue;
       if (file2.includes("/")) {
@@ -33711,7 +33757,7 @@ function checkVersion(root2, event, doc, byPath, issues) {
       if (other) issue2(file2, `is named by messages ${other} and ${name2}; each input belongs to one message`);
       named2.set(file2, name2);
     }
-    const payload = isObject5(message) && isObject5(message.payload) ? message.payload : {};
+    const payload = isObject6(message) && isObject6(message.payload) ? message.payload : {};
     const schemaFormat = typeof payload.schemaFormat === "string" ? payload.schemaFormat : "";
     const declared = schemaFormat.startsWith("application/vnd.apache.avro") ? "avro" : schemaFormat === SCHEMA_FORMATS.jsonSchema202012 ? "json-schema" : void 0;
     if (!declared) issue2(generatedPath, `message ${name2} uses ${schemaFormat || "an untagged schema"}; event payloads are Avro or JSON Schema 2020-12`);
@@ -33724,7 +33770,7 @@ function checkVersion(root2, event, doc, byPath, issues) {
     }
     if (typeof input2.headers === "string") {
       const headers = parseFile(byPath.get(at(input2.headers)), "json", issues);
-      const prefixed = isObject5(headers) && isObject5(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
+      const prefixed = isObject6(headers) && isObject6(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
       if (prefixed.length) issue2(input2.headers, `uses the ce_ prefix reserved for CloudEvents attributes: ${prefixed.join(", ")}`);
     }
   }
@@ -33739,26 +33785,26 @@ function checkVersion(root2, event, doc, byPath, issues) {
     issue2(metadataPath, "is missing");
     return;
   }
-  const traits = isObject5(components.messageTraits) ? components.messageTraits : {};
+  const traits = isObject6(components.messageTraits) ? components.messageTraits : {};
   const traitNames = new Set(names.flatMap((n) => {
     const m = messages[n];
-    return isObject5(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject5(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
+    return isObject6(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject6(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
   }));
   const expected = {};
   for (const t of traitNames) {
     const trait = traits[t];
     try {
-      Object.assign(expected, headerExtensions(t, isObject5(trait) && isObject5(trait.headers) ? trait.headers : void 0, emittedSources(trait)));
+      Object.assign(expected, headerExtensions(t, isObject6(trait) && isObject6(trait.headers) ? trait.headers : void 0, emittedSources(trait)));
     } catch (e) {
       issue2(generatedPath, e.message);
     }
   }
-  const declaredExtensions = isObject5(metadata) && isObject5(metadata.cloudEvents) && isObject5(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
+  const declaredExtensions = isObject6(metadata) && isObject6(metadata.cloudEvents) && isObject6(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
   if (!same2(declaredExtensions, expected)) issue2(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
-  const map2 = isObject5(metadata) && isObject5(metadata.messages) ? metadata.messages : void 0;
+  const map2 = isObject6(metadata) && isObject6(metadata.messages) ? metadata.messages : void 0;
   if (many) {
     const wanted = Object.fromEntries(names.map((n) => {
-      const input2 = isObject5(messages[n]) && isObject5(messages[n][INPUT_EXTENSION]) ? messages[n][INPUT_EXTENSION] : {};
+      const input2 = isObject6(messages[n]) && isObject6(messages[n][INPUT_EXTENSION]) ? messages[n][INPUT_EXTENSION] : {};
       let segment2;
       try {
         segment2 = messageSegment(messageKey(n, messages[n]));
@@ -33772,14 +33818,14 @@ function checkVersion(root2, event, doc, byPath, issues) {
   for (const [file2, name2] of named2) {
     if (!file2.endsWith(".example.yaml")) continue;
     const example = parseFile(byPath.get(at(file2)), "yaml", issues);
-    if (!isObject5(example)) {
+    if (!isObject6(example)) {
       if (byPath.has(at(file2))) issue2(file2, "must be a mapping (a logical CloudEvent)");
       continue;
     }
     if (typeof example.id !== "string" || !example.id) issue2(file2, `example of ${name2} needs an id`);
     if (!("data" in example)) issue2(file2, `example of ${name2} needs data`);
     for (const [ext, def] of Object.entries(expected)) {
-      const d = isObject5(def) ? def : {};
+      const d = isObject6(def) ? def : {};
       const value = example[ext];
       if (value === void 0) {
         if (d.required === true) issue2(file2, `example of ${name2} lacks the required extension ${ext}`);
@@ -33792,10 +33838,10 @@ function checkVersion(root2, event, doc, byPath, issues) {
   }
 }
 function emittedSources(trait) {
-  const props = isObject5(trait) && isObject5(trait.headers) && isObject5(trait.headers.properties) ? trait.headers.properties : {};
+  const props = isObject6(trait) && isObject6(trait.headers) && isObject6(trait.headers.properties) ? trait.headers.properties : {};
   const out = {};
   for (const [name2, def] of Object.entries(props)) {
-    const expr = isObject5(def) ? def["x-runtime-expression"] : void 0;
+    const expr = isObject6(def) ? def["x-runtime-expression"] : void 0;
     const source = typeof expr === "string" ? sourceFromExpression(expr) : void 0;
     if (source) Object.defineProperty(out, name2, { value: source, enumerable: true, writable: true, configurable: true });
   }
@@ -33811,9 +33857,9 @@ function validateEventVersions(files) {
     const [, parent, event, label] = m;
     const root2 = file2.path.slice(0, -(eventFileName(event).length + 1));
     const doc = parseFile(file2, "yaml", issues);
-    if (!isObject5(doc)) continue;
+    if (!isObject6(doc)) continue;
     const messages = documentMessages(doc);
-    if (!Object.values(messages).some((msg) => isObject5(msg) && isObject5(msg[INPUT_EXTENSION]))) continue;
+    if (!Object.values(messages).some((msg) => isObject6(msg) && isObject6(msg[INPUT_EXTENSION]))) continue;
     checkVersion(root2, event, doc, byPath, issues);
     versions.push({ root: root2, schemaDir: parent ? `${parent}/${event}` : event, event, label, keys: Object.entries(messages).map(([n, msg]) => messageKey(n, msg)) });
   }

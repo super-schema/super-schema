@@ -1194,6 +1194,8 @@ model DeploymentConnection {
   credentialRef String?
   revision    Int      @default(1)
   active      Boolean  @default(true)
+  /// Made by the app for a binding's own repository; never written or removed by configuration in Git.
+  system      Boolean  @default(false)
   createdBy   String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1221,6 +1223,8 @@ model DeploymentWorkflow {
   /// The default workflow publishing delivers to: at most one per product, and one per tenant for a workflow with neither product nor
   /// entity (partial unique indexes). A product without one uses the tenant's.
   isDefault    Boolean  @default(false)
+  /// Made by the app (the product's same-repository workflow); never written or removed by configuration in Git.
+  system       Boolean  @default(false)
   createdBy    String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt

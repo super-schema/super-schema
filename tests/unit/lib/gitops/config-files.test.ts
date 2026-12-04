@@ -72,6 +72,21 @@ describe("config files", () => {
     const body = { connections: { c: { method: "kafka", config: { "x-secret": true, tokenTtl: 30, token_cache: null }, credentialRef: "c" } } };
     expect(() => parseConfigFile("schemas", TENANT_CONNECTIONS, text("Connections", body))).not.toThrow();
   });
+  it("accepts user-chosen entry names that look like secret keys, and still rejects PEM under governance", () => {
+    const colors = { displayColor: "#111", bgColor: "#eee", textColor: "#000" };
+    const gov = { classifications: { SECRET: { ...colors, classNumber: 1 } } };
+    expect(() => parseConfigFile("schemas", "schemas/acme/.config/governance.yaml", text("Governance", gov))).not.toThrow();
+    const dict = { entries: { accessToken: { type: "string", description: "a token field", classification: "SECRET" } } };
+    expect(() => parseConfigFile("schemas", "schemas/acme/.config/dictionary.yaml", text("Dictionary", dict))).not.toThrow();
+    const pem = { tiers: { GOLD: { ...colors, description: "-----BEGIN RSA PRIVATE KEY-----\nabc" } } };
+    fails("schemas/acme/.config/governance.yaml", text("Governance", pem), "tiers.GOLD.description)");
+  });
+  it("checks secret key names in free-form workflow, webhook and environment JSON", () => {
+    const wf = { workflows: { w: { connection: "c", environment: "e", targets: [], settings: { api_key: "x" } } } };
+    fails("schemas/acme/.config/workflows.yaml", text("Workflows", wf), "workflows.w.settings.api_key)");
+    fails("schemas/acme/.config/workflows.yaml", text("Workflows", { workflows: {}, gitDefaults: { token: "x" } }), "gitDefaults.token)");
+    fails("schemas/acme/.config/environments.yaml", text("Environments", { environments: [{ name: "dev", details: { password: "x" } }] }), "environments.0.details.password)");
+  });
   it("does not echo source text of a YAML syntax error", () => {
     let message = "";
     try { parseConfigFile("schemas", TENANT_CONNECTIONS, "apiVersion: superschema.io/v1\nkind: Connections\npassword: hunter2: x\n"); } catch (e) { message = (e as Error).message; }

@@ -3,7 +3,7 @@
  * hierarchy. Pure: callers fetch the files and decide what to do with the result.
  */
 import { parse } from "yaml";
-import { PACKAGE_LANGUAGES } from "@/lib/codegen/packages";
+import { PACKAGE_LANGUAGES, packageNameProblem, type PackageLanguage } from "@/lib/codegen/packages";
 import { isCanonicalPath, isRetiredHierarchyPath, validateRepository } from "./canonical";
 import type { CanonicalDocument } from "./contracts";
 import { isConfigPath, parseConfigFile, yamlSyntaxMessage, type ConfigFile } from "./config-files";
@@ -41,6 +41,8 @@ function parseSchemaFile(owner: NonNullable<ReturnType<typeof schemaFileOwner>>,
   for (const [language, value] of Object.entries(packages)) {
     if (!(PACKAGE_LANGUAGES as readonly string[]).includes(language)) throw new Error(`codegen.packages.${language}: unsupported language`);
     if (typeof value !== "string" || !value.trim()) throw new Error(`codegen.packages.${language} must be a package name`);
+    const problem = packageNameProblem(language as PackageLanguage, value);
+    if (problem) throw new Error(`codegen.packages.${language}: ${problem}`);
   }
   return { path, ...owner, packages: packages as Record<string, string> };
 }

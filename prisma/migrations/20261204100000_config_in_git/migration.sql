@@ -59,3 +59,9 @@ DROP INDEX "classification_levels_name_key";
 CREATE UNIQUE INDEX "classification_levels_tenantId_name_key" ON "classification_levels"("tenantId", "name");
 CREATE UNIQUE INDEX "classification_levels_builtin_name_key" ON "classification_levels"("name") WHERE "tenantId" IS NULL;
 ALTER TABLE "classification_levels" ADD CONSTRAINT "classification_levels_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Rows the app makes itself (a binding's repository connection and its workflow); configuration in Git never writes or removes them.
+ALTER TABLE "deployment_connections" ADD COLUMN "system" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "deployment_workflows" ADD COLUMN "system" BOOLEAN NOT NULL DEFAULT false;
+UPDATE "deployment_connections" SET "system" = true WHERE "name" LIKE 'GitOps repository %';
+UPDATE "deployment_workflows" SET "system" = true WHERE "name" = 'GitOps · same repository';

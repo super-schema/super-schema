@@ -47,7 +47,9 @@ const PACKAGE_NAME: Record<PackageLanguage, { re: RegExp; message: string }> = {
 /** Null when `name` is a valid package of `language` (a per-schema override), else the reason: the service and the panel share it. */
 export function packageNameProblem(language: PackageLanguage, name: string): string | null {
   const rule = PACKAGE_NAME[language];
-  return rule && !rule.re.test(name.trim()) ? rule.message : null;
+  if (rule && !rule.re.test(name.trim())) return rule.message;
+  const word = name.trim().split(".").find((part) => RESERVED[language].has(part));
+  return word ? `"${word}" is a reserved word in ${PACKAGE_LANGUAGE_LABELS[language]}` : null;
 }
 
 /** Null when the pattern is usable, else the reason (shown in tenant settings). */

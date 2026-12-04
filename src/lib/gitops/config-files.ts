@@ -159,17 +159,51 @@ const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 const holdsString = (v: unknown): boolean =>
   typeof v === "string" || (!!v && typeof v === "object" && Object.values(v).some(holdsString));
 
-/** The dotted path of the first secret value (never the value itself), or undefined. Booleans, numbers and null under a secret-named key are flags, not secrets. */
-function findSecret(value: unknown, trail: string[] = []): string | undefined {
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** The dotted path of the first PEM private key anywhere in `value` (never the key itself), or undefined. */
+function findPem(value: unknown, trail: string[] = []): string | undefined {
   if (typeof value === "string") return PEM.test(value) ? trail.join(".") : undefined;
+  if (!value || typeof value !== "object") return undefined;
+  for (const [k, v] of Object.entries(value)) {
+    const found = findPem(v, [...trail, k]);
+    if (found) return found;
+  }
+  return undefined;
+}
+/** The dotted path of the first secret-named key holding a string, or undefined. Booleans, numbers and null under a secret-named key are flags, not secrets. */
+function findSecretKey(value: unknown, trail: string[]): string | undefined {
   if (!value || typeof value !== "object") return undefined;
   for (const [k, v] of Object.entries(value)) {
     const here = [...trail, k];
     if (SECRET_KEY.test(normalizeKey(k)) && !isRef(k) && holdsString(v)) return here.join(".");
-    const found = findSecret(v, here);
+    const found = findSecretKey(v, here);
     if (found) return found;
   }
   return undefined;
+}
+
+/**
+ * The parts of a body where credentials could be pasted, as free-form JSON. Entry names of name-keyed maps (a classification
+ * `SECRET`, a dictionary entry `accessToken`) are the user's, never field names, so they are not checked.
+ */
+function freeForm(kind: ConfigKind, body: Record<string, unknown>): [string[], unknown][] {
+  const entries = (key: string) => (isObject(body[key]) ? Object.entries(body[key] as object) : []);
+  const out: [string[], unknown][] = [];
+  const settingsOf = (key: string) => entries(key).flatMap(([n, w]) => (isObject(w) ? [[[key, n, "settings"], w.settings] as [string[], unknown]] : []));
+  if (kind === "Connections") for (const [n, c] of entries("connections")) if (isObject(c)) out.push([["connections", n, "config"], c.config]);
+  if (kind === "Webhooks") for (const [n, w] of entries("webhooks")) out.push([["webhooks", n], w]);
+  if (kind === "Workflows") out.push(...settingsOf("workflows"), [["targetMethods"], body.targetMethods], [["gitDefaults"], body.gitDefaults]);
+  if (kind === "ProductWorkflow") out.push(...settingsOf("workflows"));
+  if (kind === "Environments" && Array.isArray(body.environments))
+    body.environments.forEach((e, i) => { if (isObject(e)) out.push([["environments", String(i), "details"], e.details]); });
+  return out;
+}
+function findSecret(kind: ConfigKind, body: Record<string, unknown>): string | undefined {
+  for (const [trail, value] of freeForm(kind, body)) {
+    const found = findSecretKey(value, trail);
+    if (found) return found;
+  }
+  return findPem(body);
 }
 
 /** A YAML syntax error as position only: the library's message carries a code frame of the source line, which may hold a secret. */
@@ -195,7 +229,7 @@ export function parseConfigFile(base: string, path: string, text: string): Confi
   const { apiVersion, kind: declared, ...rest } = raw as Record<string, unknown>;
   if (apiVersion !== API_VERSION) throw new GitOpsError(`${where.file} must have apiVersion ${API_VERSION}`);
   if (declared !== kind) throw new GitOpsError(`File ${where.file} must have kind ${kind}`);
-  const secret = findSecret(rest);
+  const secret = findSecret(kind, rest);
   if (secret) throw new GitOpsError(`Config files must not contain secret values (${secret}); use ${kind === "Webhooks" ? "secretRef" : "credentialRef"}`);
   const parsed = BODIES[kind].safeParse(rest);
   if (!parsed.success) {

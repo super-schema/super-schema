@@ -23,6 +23,9 @@ describe("schema level files", () => {
     const bad = (content: string) => readSourceFiles("base", [...hierarchy, { path: `${dir}/account.yaml`, content }]).errors.map((e) => e.path);
     expect(bad("codegen:\n  packages:\n    cobol: x\n")).toEqual([`${dir}/account.yaml`]);
     expect(bad("codegen:\n  packages:\n    java: 3\n")).toEqual([`${dir}/account.yaml`]);
+    expect(bad("codegen:\n  packages:\n    java: com.acme;evil\n")).toEqual([`${dir}/account.yaml`]);
+    expect(bad("codegen:\n  packages:\n    kotlin: com.class.events\n")).toEqual([`${dir}/account.yaml`]);
+    expect(bad("codegen:\n  packages:\n    go: a.b\n")).toEqual([`${dir}/account.yaml`]);
   });
 
   it("resolve to the entity of the directory, and are left out when the file is broken", () => {

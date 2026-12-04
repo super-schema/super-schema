@@ -306,6 +306,7 @@ export async function ensureDefaultWorkflow(
         supportsIdempotency: false,
       },
       credentials,
+      system: true,
       createdBy: userId,
     },
     update: {
@@ -316,6 +317,7 @@ export async function ensureDefaultWorkflow(
         supportsIdempotency: false,
       },
       credentials,
+      system: true,
       active: true,
       revision: { increment: 1 },
     },
@@ -338,9 +340,11 @@ export async function ensureDefaultWorkflow(
       supportedTargets,
       environment: stages[0].name,
       settings: {},
+      system: true,
       createdBy: userId,
     },
     update: {
+      system: true,
       connectionId: connection.id,
       supportedTargets,
       environment: stages[0].name,

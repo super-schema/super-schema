@@ -15,7 +15,7 @@ import {
 import { MODELS, objectIdentity } from "@/lib/gitops/canonical";
 import { isSchemaFilePath, isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
 import { isConfigPath, parseConfigFile, type ConfigFile } from "@/lib/gitops/config-files";
-import { projectConfiguration, schemaPackages } from "@/lib/gitops/config-projection";
+import { projectConfiguration, reservedNameProblems, schemaPackages } from "@/lib/gitops/config-projection";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { rebuildProjection } from "@/lib/gitops/projection";
 import { verifyWebhook } from "@/lib/gitops/provider";
@@ -193,18 +193,9 @@ export async function synchronizeBinding(
           (f) => objectIdentity(f.document),
         ),
       );
-      const failedPaths = new Set(configErrors.map((e) => e.path));
-      const effective: ConfigFile[] = result.configs.filter(
-        (c) => !failedPaths.has(c.path) && c.owner.tenant === tenant.slug,
-      );
-      for (const row of previousConfigs.filter((c) => failedPaths.has(c.path)))
-        try {
-          effective.push(parseConfigFile(binding.basePath, row.path, row.content));
-        } catch {
-          /* an unreadable previous file projects nothing */
-        }
+      // Products a product-only binding overrides are projected by that binding's own sync, never by this one (`selected` leaves them out).
       const productIds = new Map(
-        result.documents
+        selected
           .filter(
             (f) =>
               f.document.kind === "Product" &&
@@ -215,9 +206,27 @@ export async function synchronizeBinding(
             f.document.id,
           ]),
       );
+      configErrors.push(
+        ...(await reservedNameProblems(
+          prisma,
+          binding.tenantId,
+          result.configs.filter((c) => c.owner.tenant === tenant.slug),
+          productIds,
+        )),
+      );
+      const failedPaths = new Set(configErrors.map((e) => e.path));
+      const effective: ConfigFile[] = result.configs.filter(
+        (c) => !failedPaths.has(c.path) && c.owner.tenant === tenant.slug,
+      );
+      for (const row of previousConfigs.filter((c) => failedPaths.has(c.path)))
+        try {
+          effective.push(parseConfigFile(binding.basePath, row.path, row.content));
+        } catch {
+          /* an unreadable previous file projects nothing */
+        }
       const schemas = schemaPackages(
         binding.basePath,
-        result.documents.map((f) => f.document),
+        selected.map((f) => f.document),
         result.schemaFiles,
         [...failedPaths],
       );
@@ -350,6 +359,11 @@ export async function synchronizeBinding(
               bindingId: id,
               tenantLevel: !binding.productId,
               schemas,
+              hadProductFile: new Set(
+                previousConfigs
+                  .filter((c) => c.kind === "ProductWorkflow" && c.productId)
+                  .map((c) => c.productId!),
+              ),
             },
           );
           await tx.indexError.deleteMany({ where: { bindingId: id } });
