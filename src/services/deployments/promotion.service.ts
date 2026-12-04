@@ -7,7 +7,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { gitOpsWorkflowPolicy } from "@/lib/gitops/workflow-policy";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
-import { availableBranch } from "@/lib/deployments/adapters";
+import { assertNoTreeCollisions, availableBranch } from "@/lib/deployments/adapters";
 import { ConnectionConfigSchema, DeliveryError, ExecuteSchema, type ArtifactFile, type PreparedPlan, type RunView } from "@/lib/deployments/contracts";
 import { workflowPipeline } from "@/lib/deployments/environments";
 import { branchDate } from "@/lib/deployments/git-branch";
@@ -16,7 +16,7 @@ import { generatedGitPrTitle } from "@/lib/deployments/pr-title";
 import { hotPatches, pickSquash, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import type { ServiceContext } from "@/types/service-context";
-import { gitDeliveryTarget, PREVIEW_TTL_MS, queueDeployment, reusableGitPreview, runView, subjectFor, subjectWhere, workflowWhere, type DeploymentSubject } from "../deployment-workflow.service";
+import { assertQueueable, gitDeliveryTarget, PREVIEW_TTL_MS, queueDeployment, reusableGitPreview, runView, subjectFor, subjectWhere, workflowWhere, type DeploymentSubject } from "../deployment-workflow.service";
 import { promoteEvent } from "../events/event-publish.service";
 import { credentialsOf } from "./connection-credentials";
 
@@ -49,6 +49,14 @@ async function context(subject: DeploymentSubject, target: Target, ctx: ServiceC
   return { entity, workflow, policy, version, sourceEnvironment: pipeline[position - 1] };
 }
 
+/** The target has neither a PR open for the version (the run being confirmed excepted) nor a record of it. */
+async function assertTargetFree(entity: { id: string; tenantId: string }, versionId: string, environment: string, label: string, exceptRunId?: string): Promise<void> {
+  const onTarget = { tenantId: entity.tenantId, eventSpecId: entity.id, eventSpecVersionId: versionId, environment };
+  const inFlight = await prisma.deploymentRun.findMany({ where: { ...onTarget, method: "git", ...(exceptRunId ? { id: { not: exceptRunId } } : {}), OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { status: "SUCCEEDED", prState: "open" }] }, select: { snapshot: true } });
+  if (inFlight.some((r) => !(r.snapshot as unknown as PreparedPlan).customBaseBranch)) refuse(`A PR for v${label} is already open on ${environment}`);
+  if (await prisma.environmentDeployment.findFirst({ where: onTarget, select: { id: true } })) refuse(`${environment} already has v${label}`);
+}
+
 /**
  * The runs that put the version on the source environment, oldest first, and what the promotion would call it. Only a PR merged into the
  * environment's own branch counts (a custom-base PR is a dead end), and the target must not already have the version or a PR for it.
@@ -66,10 +74,7 @@ async function sources(c: Awaited<ReturnType<typeof context>>, target: Target) {
   // The delivered label says whether this is the first promotion: the version row may have been released by an earlier, closed attempt.
   const releasedFrom = label.endsWith(SNAPSHOT_SUFFIX) ? label : undefined;
   const releaseLabel = releasedFrom ? label.slice(0, -SNAPSHOT_SUFFIX.length) : label;
-  const onTarget = { tenantId: entity.tenantId, eventSpecId: entity.id, eventSpecVersionId: version.id, environment: target.environment };
-  const inFlight = await prisma.deploymentRun.findMany({ where: { ...onTarget, method: "git", OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { status: "SUCCEEDED", prState: "open" }] }, select: { snapshot: true } });
-  if (inFlight.some((r) => !(r.snapshot as unknown as PreparedPlan).customBaseBranch)) refuse(`A PR for v${releaseLabel} is already open on ${target.environment}`);
-  if (await prisma.environmentDeployment.findFirst({ where: onTarget, select: { id: true } })) refuse(`${target.environment} already has v${releaseLabel}`);
+  await assertTargetFree(entity, version.id, target.environment, releaseLabel);
   return { runs, label, releasedFrom, releaseLabel };
 }
 
@@ -122,6 +127,7 @@ export async function previewPromotion(subject: DeploymentSubject, input: Target
   // The target is resolved the way a delivery to it is (the GitOps stage policy, else the environment's branch).
   const destination = await gitDeliveryTarget(workflow.id, ConnectionConfigSchema.parse(workflow.connection.config), entity.tenant, input.environment, policy);
   const client = destination.url === newest.plan.connectionConfig.url ? sourceClient : new GitHubClient(destination.url, await credentialsOf(workflow.connection, ctx.userId, destination.url));
+  await client.verify();
   const baseSha = await client.base(destination.branch);
   const previewFingerprint = digest({ connectionRevision: workflow.connection.revision, workflowRevision: workflow.revision, gitOpsRevision: policy?.revision ?? null, version: input.version, environment: input.environment, selectedCommits: [...selectedCommits].sort(), baseSha });
   const reused = await reusableGitPreview(entity, { workflowId: workflow.id, connectionId: workflow.connectionId, environment: input.environment, artifactVersion: newest.row.artifactVersion }, previewFingerprint, destination.branch, credentials, ctx);
@@ -142,7 +148,10 @@ export async function previewPromotion(subject: DeploymentSubject, input: Target
   try { validateFiles(files); } catch (e) { return refuse(e instanceof Error ? e.message : "The promotion's files are not valid"); }
 
   // Every squashed path against the target's tree: what the PR would add, change, or delete there.
-  const present = new Set((await client.tree(baseSha)).filter((e) => e.type === "blob").map((e) => e.path));
+  const tree = await client.tree(baseSha);
+  // The source delivery was checked against its own tree; the target may hold another case, a symlink, or a file where a directory is needed.
+  assertNoTreeCollisions(files, tree);
+  const present = new Set(tree.filter((e) => e.type === "blob").map((e) => e.path));
   const wanted = new Set([...files.map((f) => f.path), ...deletions]);
   const current = new Map((await client.readFiles(baseSha, (p) => present.has(p) && wanted.has(p))).map((f) => [f.path, f.content]));
   const fileChanges: NonNullable<PreparedPlan["fileChanges"]> = [
@@ -192,20 +201,22 @@ export async function previewPromotion(subject: DeploymentSubject, input: Target
  * Opens the promotion: the first one releases the snapshot first (the point where Publish cuts its version too), then the run is queued.
  * Everything that could refuse the delivery is checked before the release, so a refused confirm never leaves a release behind.
  */
-export async function confirmPromotion(subject: DeploymentSubject, input: { runId: string; planHash: string; acknowledgeOverwrites?: boolean }, ctx: ServiceContext): Promise<RunView> {
+export async function confirmPromotion(subject: DeploymentSubject, input: unknown, ctx: ServiceContext): Promise<RunView> {
   if (typeof subject === "string") return refuse("Only events are promoted");
   const entity = await subjectFor(subject, ctx, "deploy.run");
   const parsed = ExecuteSchema.parse(input);
-  const run = await prisma.deploymentRun.findFirst({ where: { id: parsed.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId } });
+  const run = await prisma.deploymentRun.findFirst({ where: { id: parsed.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
   if (!run || run.planHash !== parsed.planHash || digest(run.snapshot) !== run.planHash) return refuse("Validated preview not found");
   const promotion = (run.snapshot as unknown as PreparedPlan).promotion;
   if (!promotion) return refuse("This preview is not a promotion");
-  if (promotion.hotPatches.length && !parsed.acknowledgeOverwrites) return refuse(`Confirm replacing the changes made directly on ${run.environment}`);
+  // Everything that can refuse happens before the release, so a refused confirm never leaves a snapshot released without a PR.
+  await assertQueueable(subject, run, parsed, ctx);
   if (run.status === "PREVIEWED") {
-    if (run.expiresAt < new Date()) refuse("This preview expired; create a new validated preview");
+    if (run.eventSpecVersionId) await assertTargetFree(entity, run.eventSpecVersionId, run.environment, run.artifactVersionLabel ?? "", run.id);
     const versionId = run.eventSpecVersionId;
     // A closed first promotion already released the version: promoting again must not release twice.
     if (promotion.releasedFrom && versionId && (await prisma.eventSpecVersion.findUnique({ where: { id: versionId }, select: { stage: true } }))?.stage === "SNAPSHOT") {
+      // The database allows one open snapshot, so this normally cannot fire; it stays as a guard against promoting a replaced snapshot.
       if (await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entity.id, stage: "SNAPSHOT", id: { not: versionId } }, select: { id: true } })) refuse(`v${promotion.releasedFrom} is no longer the open snapshot`);
       const released = await promoteEvent(entity.id, subject.productId, ctx);
       if (!released.success) refuse(released.error.message);

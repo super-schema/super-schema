@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   changed: {} as Record<string, SourceCommit["files"]>,
   at: {} as Record<string, Record<string, string>>,
   target: {} as Record<string, string>,
+  extra: [] as { path: string; type: string; mode: string }[],
 }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_t, p) { const v = Reflect.get(h.db, p); return typeof v === "function" ? v.bind(h.db) : v; } }) }));
 vi.mock("@/lib/deployments/github", async (original) => ({
@@ -26,7 +27,8 @@ vi.mock("@/lib/deployments/github", async (original) => ({
     async fileAt(sha: string, path: string) { return h.at[sha]?.[path] ?? null; }
     async base(branch: string) { return `base-${branch}`; }
     async branchExists() { return false; }
-    async tree() { return Object.keys(h.target).map((path) => ({ path, sha: path, type: "blob", mode: "100644" })); }
+    async verify() { return { repository: "r", writable: true }; }
+    async tree() { return [...Object.keys(h.target).map((path) => ({ path, sha: path, type: "blob", mode: "100644" })), ...h.extra.map((e) => ({ ...e, sha: e.path }))]; }
     async readFiles(_commit: string, select: (path: string) => boolean) { return Object.entries(h.target).filter(([path]) => select(path)).map(([path, content]) => ({ path, content })); }
   },
 }));
@@ -58,7 +60,7 @@ const planOf = (environment: string, label: string, paths: string[], extra: Part
 
 let workflowId: string, connectionId: string, versionId: string, nextSequence: number;
 beforeEach(async () => {
-  h.promote.mockReset(); h.prs = {}; h.changed = {}; h.at = {}; h.target = {}; nextSequence = 2;
+  h.promote.mockReset(); h.prs = {}; h.changed = {}; h.at = {}; h.target = {}; h.extra = []; nextSequence = 2;
   for (const remove of [() => h.db.environmentDeployment.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.eventSpec.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()]) await remove();
   await h.db.user.upsert({ where: { id: "actor" }, update: {}, create: { id: "actor", email: "actor@example.test" } });
   await h.db.tenant.create({ data: { id: "tenant", name: "T", slug: "t", deploymentEnvironments: ["development", "staging", "production"], deploymentTargetMethods: { asyncapi: ["git", "http", "registry"] } } });
@@ -173,9 +175,25 @@ describe("the squashed plan", () => {
 
   it("refuses a promotion that changes nothing on the target", async () => {
     await devDelivery();
-    h.target = { [`${REL}/orders.asyncapi.yaml`]: "version: 1.2.0" };
     h.target = { [`${REL}/orders.asyncapi.yaml`]: "version: 1.2.0", [`${REL}/payload.avsc`]: "payload v1" };
     await expect(previewPromotion(subject, target("staging", ["c1"]), ctx())).rejects.toThrow("The promotion contains no file changes");
+  });
+
+  it("refuses squash paths that collide with the target's tree", async () => {
+    await devDelivery();
+    const preview = () => previewPromotion(subject, target("staging", ["c1"]), ctx());
+    // Another case of a squash path.
+    h.extra = [{ path: `${REL}/Orders.asyncapi.yaml`, type: "blob", mode: "100644" }];
+    await expect(preview()).rejects.toThrow("A planned path collides with an existing repository entry");
+    // A tree where the squash writes a file.
+    h.extra = [{ path: `${REL}/orders.asyncapi.yaml`, type: "tree", mode: "040000" }];
+    await expect(preview()).rejects.toThrow("A planned path collides with an existing repository entry");
+    // A file where the squash needs a directory.
+    h.extra = [{ path: REL, type: "blob", mode: "100644" }];
+    await expect(preview()).rejects.toThrow("A planned directory collides with an existing repository entry");
+    // A symlink at a squash path.
+    h.extra = [{ path: `${REL}/payload.avsc`, type: "blob", mode: "120000" }];
+    await expect(preview()).rejects.toThrow("A planned path collides with an existing repository entry");
   });
 
   it("plans a path the picked commit deleted as a deletion when the target still has it", async () => {
@@ -220,6 +238,33 @@ describe("confirming", () => {
     await expect(confirmPromotion(subject, { runId: run.id, planHash: run.planHash }, ctx())).rejects.toThrow("The draft has changes the snapshot does not have");
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe("PREVIEWED");
     expect((await h.db.eventSpecVersion.findUniqueOrThrow({ where: { id: versionId } })).stage).toBe("SNAPSHOT");
+  });
+
+  it("refuses to release when the workflow changed after the preview", async () => {
+    await devDelivery();
+    const { run } = await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx());
+    await h.db.deploymentWorkflow.update({ where: { id: workflowId }, data: { revision: { increment: 1 } } });
+    await expect(confirmPromotion(subject, { runId: run.id, planHash: run.planHash }, ctx())).rejects.toThrow("Workflow or connection changed; create a new preview");
+    expect(h.promote).not.toHaveBeenCalled();
+    expect((await h.db.eventSpecVersion.findUniqueOrThrow({ where: { id: versionId } })).stage).toBe("SNAPSHOT");
+  });
+
+  it("does not let two previews of the same version and target both open a PR", async () => {
+    await devDelivery();
+    const first = await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx());
+    const second = await previewPromotion(subject, target("staging", ["c1"]), ctx());
+    await confirmPromotion(subject, { runId: first.run.id, planHash: first.run.planHash }, ctx());
+    h.promote.mockClear();
+    await expect(confirmPromotion(subject, { runId: second.run.id, planHash: second.run.planHash }, ctx())).rejects.toThrow("A PR for v1.2.0 is already open on staging");
+    expect(h.promote).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the target recorded the version after the preview", async () => {
+    await devDelivery();
+    const { run } = await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx());
+    await h.db.environmentDeployment.create({ data: { tenantId: "tenant", eventSpecId: "event", eventSpecVersionId: versionId, environment: "staging", source: "MANUAL", recordedBy: "actor" } });
+    await expect(confirmPromotion(subject, { runId: run.id, planHash: run.planHash }, ctx())).rejects.toThrow("staging already has v1.2.0");
+    expect(h.promote).not.toHaveBeenCalled();
   });
 
   it("promotes again after a closed promotion PR without releasing twice", async () => {

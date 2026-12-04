@@ -56,7 +56,7 @@ export async function previewEventPromotionAction(eventId: string, productId: st
 }
 export async function confirmEventPromotionAction(eventId: string, productId: string, input: unknown) {
   return call(productId, "deploy.run", async (ctx) => {
-    const result = await promotions.confirmPromotion({ kind: "event", id: eventId, productId }, input as Parameters<typeof promotions.confirmPromotion>[1], ctx);
+    const result = await promotions.confirmPromotion({ kind: "event", id: eventId, productId }, input, ctx);
     if (result.status === "QUEUED") after(async () => { await workflows.processDeploymentRun(result.id); });
     revalidatePath("/schemas", "layout");
     return result;

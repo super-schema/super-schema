@@ -158,17 +158,7 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
     }
     // Schema files (≤ DELIVERY_LIMITS) and generated files (≤ codegenTotals) were each validated; the union may use both budgets.
     validateFiles(plan.files, input.codegen?.selection.length && input.bundle.subjectKind === "event" ? { maxFiles: DELIVERY_LIMITS.maxFiles + codegenTotals().maxFiles, maxBytes: DELIVERY_LIMITS.maxBytes + codegenTotals().maxBytes } : DELIVERY_LIMITS);
-    const lower = new Map(existing.map((f) => [f.path.toLowerCase(), f]));
-    for (const f of plan.files) {
-      const old = lower.get(f.path.toLowerCase());
-      if (old && (old.path !== f.path || old.type !== "blob" || old.mode !== "100644")) throw new DeliveryError("A planned path collides with an existing repository entry");
-      const parts = f.path.split("/");
-      for (let i = 1; i < parts.length; i++) {
-        const parent = parts.slice(0, i).join("/");
-        const entry = lower.get(parent.toLowerCase());
-        if (entry && (entry.path !== parent || entry.type !== "tree")) throw new DeliveryError("A planned directory collides with an existing repository entry");
-      }
-    }
+    assertNoTreeCollisions(plan.files, existing);
     const plannedPaths = new Set(plan.files.map((file) => file.path));
     const existingPaths = new Set(existing.filter((file) => file.type === "blob" && plannedPaths.has(file.path)).map((file) => file.path));
     const baseline = existingPaths.size ? await client.readFiles(plan.baseSha, (path) => existingPaths.has(path)) : [];
@@ -241,6 +231,21 @@ export async function gitPreviewStillCurrent(plan: PreparedPlan, requestedBaseBr
     if (await client.base(plan.connectionConfig.baseBranch) !== plan.baseSha) return false;
   }
   return !(await client.branchExists(plan.branch));
+}
+
+/** A planned file must not land on another case of an existing path, on a non-regular entry, or through a file or tree where the other kind is needed. */
+export function assertNoTreeCollisions(files: readonly { path: string }[], existing: readonly { path: string; type: string; mode: string }[]): void {
+  const lower = new Map(existing.map((f) => [f.path.toLowerCase(), f]));
+  for (const f of files) {
+    const old = lower.get(f.path.toLowerCase());
+    if (old && (old.path !== f.path || old.type !== "blob" || old.mode !== "100644")) throw new DeliveryError("A planned path collides with an existing repository entry");
+    const parts = f.path.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join("/");
+      const entry = lower.get(parent.toLowerCase());
+      if (entry && (entry.path !== parent || entry.type !== "tree")) throw new DeliveryError("A planned directory collides with an existing repository entry");
+    }
+  }
 }
 
 export async function availableBranch(client: GitHubClient, input: { schema: string; contractVersion: string; date: string }): Promise<string> {

@@ -740,11 +740,11 @@ export async function discardDeploymentPreview(subject: DeploymentSubject, runId
   return { discarded: count };
 }
 
-export async function queueDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<RunView> {
+type QueueableRun = Prisma.DeploymentRunGetPayload<{ include: { workflow: true; connection: true } }>;
+
+/** Everything that can refuse a queued delivery, so a caller with side effects of its own (a release) can check first and queue after. */
+export async function assertQueueable(subject: DeploymentSubject, run: QueueableRun, input: { acknowledgeOverwrites?: boolean }, ctx: ServiceContext): Promise<void> {
   const entity = await subjectFor(subject, ctx, "deploy.run");
-  const input = ExecuteSchema.parse(raw);
-  const run = await prisma.deploymentRun.findFirst({ where: { id: input.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
-  if (!run || run.planHash !== input.planHash || digest(run.snapshot) !== run.planHash) return asError("Validated preview not found");
   // A promotion overwrites files edited directly on the environment's branch; those edits are lost silently unless the publisher agreed.
   if ((run.snapshot as unknown as PreparedPlan).promotion?.hotPatches.length && !input.acknowledgeOverwrites) return asError(`Confirm replacing the changes made directly on ${run.environment}`);
   if (!workflowApplies(run.workflow, entity) || !workflowTargets(run.workflow).includes(run.format)) return asError("Workflow is no longer available for this schema or target");
@@ -758,6 +758,14 @@ export async function queueDeployment(subject: DeploymentSubject, raw: unknown, 
   await readableBundle((run.snapshot as unknown as PreparedPlan).bundle, ctx, entity.tenantId);
   if (!run.workflow.active || !run.connection.active || run.workflow.revision !== (run.snapshot as unknown as PreparedPlan).workflowRevision || run.connection.revision !== run.connectionRevision) asError("Workflow or connection changed; create a new preview");
   if (run.status === "PREVIEWED" && run.expiresAt < new Date()) asError("This preview expired; create a new validated preview");
+}
+
+export async function queueDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<RunView> {
+  const entity = await subjectFor(subject, ctx, "deploy.run");
+  const input = ExecuteSchema.parse(raw);
+  const run = await prisma.deploymentRun.findFirst({ where: { id: input.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
+  if (!run || run.planHash !== input.planHash || digest(run.snapshot) !== run.planHash) return asError("Validated preview not found");
+  await assertQueueable(subject, run, input, ctx);
   // A repeated execute is a read, never a second external side effect.
   if (run.status === "PREVIEWED") await prisma.deploymentRun.updateMany({ where: { id: run.id, status: "PREVIEWED" }, data: { status: "QUEUED", nextAttemptAt: new Date() } });
   else if (run.status === "UNKNOWN" && run.method !== "http") await prisma.deploymentRun.updateMany({ where: { id: run.id, status: "UNKNOWN" }, data: { status: "QUEUED", nextAttemptAt: new Date() } });
