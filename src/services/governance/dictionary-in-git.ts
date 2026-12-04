@@ -37,9 +37,15 @@ export async function draftDictionary(tenantId: string, body: DictionaryBody, ct
  * The tenant's entries as the author's open draft of dictionary.yaml has them, or undefined when they have none. `rows` are every stored
  * entry (identity and timestamps); `conceptIds` maps a concept's name to its id. An entry only in the draft gets a placeholder id.
  */
-export async function overlayDictionaryEntries(tenantId: string, ctx: ServiceContext, rows: DictionaryEntry[], conceptIds: ReadonlyMap<string, string>): Promise<DictionaryEntry[] | undefined> {
+export async function overlayDictionaryEntries(
+  tenantId: string,
+  ctx: ServiceContext,
+  load: (conceptNames: string[]) => Promise<{ rows: DictionaryEntry[]; conceptIds: ReadonlyMap<string, string> }>,
+): Promise<DictionaryEntry[] | undefined> {
+  // Nothing is loaded unless the author has a draft; then only the tenant's entries and the concepts the draft names.
   const draft = await readOpenDraft({ tenantId }, "Dictionary", ctx);
   if (!draft) return undefined;
+  const { rows, conceptIds } = await load([...new Set(Object.values(draft.body?.entries ?? {}).flatMap((e) => (e.concept === undefined ? [] : [e.concept])))]);
   return Object.entries(draft.body?.entries ?? {})
     .map(([name, e]) => {
       const row = rows.find((r) => r.name === name);

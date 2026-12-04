@@ -25,7 +25,10 @@ import { GitContentStore } from "@/services/gitops/content-store";
 import { openConfigDraft, saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
 import { draftFirstGovernance } from "@/services/governance/settings-in-git";
 import { getTenantDeploymentConfiguration } from "@/services/deployment-workflow.service";
-import { listMetadataAttributes } from "@/services/metadata-attribute.service";
+import { deleteMetadataAttribute, listMetadataAttributes, updateMetadataAttribute } from "@/services/metadata-attribute.service";
+import { saveTenantDeploymentConnection, saveTenantDeploymentWorkflow } from "@/services/deployment-workflow.service";
+import { listFieldDictionaryPage, updateFieldDictionaryEntry, deleteFieldDictionaryEntry } from "@/services/field-dictionary.service";
+import { readConfigBody } from "@/services/gitops/config-drafts";
 import { loadTenantDetails } from "@/services/tenant-details.service";
 import { synchronizeBinding } from "@/services/gitops/sync";
 import { getGitOpsWorkspace } from "@/services/gitops/workspace";
@@ -285,5 +288,49 @@ describe("tenant-scoped configuration drafts", () => {
     expect(mine.success && [mine.data.name, mine.data.description]).toEqual(["Renamed", "Drafted description"]);
     const theirs = await loadTenantDetails("tenant", ctx("ADMIN", "other"));
     expect(theirs.success && theirs.data.name).toBe("tenant");
+  });
+
+  it("a connection, then a workflow on it, can be created and edited through their draft placeholder ids", async () => {
+    vi.stubEnv("SECRETS_ENCRYPTION_KEY", Buffer.alloc(32, 3).toString("base64"));
+    const made = await saveTenantDeploymentConnection("tenant", { name: "fresh", method: "http", config: { url: "https://fresh.example" }, credentials: { authType: "bearer", token: "t" }, active: true }, ctx());
+    expect(made).toHaveProperty("draft");
+    const workflow = (extra: object) => ({ name: "on-fresh", connectionId: "draft:fresh", supportedTargets: ["asyncapi"], environment: "production", settings: {}, ...extra });
+    expect(await saveTenantDeploymentWorkflow("tenant", workflow({}), ctx())).toHaveProperty("draft");
+    // Edit both by their placeholder ids: the same draft, no "not found".
+    expect(await saveTenantDeploymentWorkflow("tenant", workflow({ id: "draft:on-fresh", environment: "staging" }), ctx())).toHaveProperty("draft");
+    expect(await saveTenantDeploymentConnection("tenant", { id: "draft:fresh", name: "fresh", method: "http", config: { url: "https://changed.example" }, active: true }, ctx())).toHaveProperty("draft");
+    const connections = await readConfigBody({ tenantId: "tenant" }, "Connections", ctx());
+    const workflows = await readConfigBody({ tenantId: "tenant" }, "Workflows", ctx());
+    expect(connections?.connections.fresh.config).toMatchObject({ url: "https://changed.example" });
+    expect(workflows?.workflows["on-fresh"]).toMatchObject({ connection: "fresh", environment: "staging" });
+    expect(await h.db.changeSet.count()).toBe(1);
+  });
+
+  it("a draft-only attribute can be edited and deleted by its placeholder id", async () => {
+    const body = { attributes: { "x-owner": { label: "Owner", valueSchema: { type: "string" }, targets: ["field"], protobufOptionNumber: 50000 } }, reserved: [] };
+    await saveConfigDraft({ tenantId: "tenant", kind: "Attributes", body }, ctx());
+    const edited = await updateMetadataAttribute("tenant", "draft:x-owner", { label: "Owner team" }, ctx());
+    expect(edited.success).toBe(true);
+    expect((await readConfigBody({ tenantId: "tenant" }, "Attributes", ctx()))?.attributes["x-owner"].label).toBe("Owner team");
+    expect((await deleteMetadataAttribute("tenant", "draft:x-owner", ctx())).success).toBe(true);
+    const after = await readConfigBody({ tenantId: "tenant" }, "Attributes", ctx());
+    expect(after?.attributes).toEqual({});
+    expect(after?.reserved).toEqual([50000]);
+  });
+
+  it("a draft-only dictionary entry can be edited and deleted, and the list pages and searches the draft", async () => {
+    const entries = Object.fromEntries(["alpha", "beta", "gamma", "delta", "epsilon"].map((n) => [n, { type: "string", ...(n === "gamma" ? { description: "find me" } : {}) }]));
+    await saveConfigDraft({ tenantId: "tenant", kind: "Dictionary", body: { entries } }, ctx());
+    const page2 = await listFieldDictionaryPage("tenant", { page: 2, pageSize: 2 }, ctx());
+    expect(page2.success && [page2.data.total, page2.data.page, page2.data.items.map((e) => e.name)]).toEqual([5, 2, ["delta", "epsilon"]]);
+    const found = await listFieldDictionaryPage("tenant", { q: "FIND" }, ctx());
+    expect(found.success && found.data.items.map((e) => e.name)).toEqual(["gamma"]);
+    const other = await listFieldDictionaryPage("tenant", {}, ctx("ADMIN", "other"));
+    expect(other.success && other.data.total).toBe(0);
+    expect((await updateFieldDictionaryEntry("tenant", "draft:alpha", { description: "first" }, ctx())).success).toBe(true);
+    expect((await deleteFieldDictionaryEntry("tenant", "draft:beta", ctx())).success).toBe(true);
+    const body = await readConfigBody({ tenantId: "tenant" }, "Dictionary", ctx());
+    expect(Object.keys(body!.entries).sort()).toEqual(["alpha", "delta", "epsilon", "gamma"]);
+    expect(body!.entries.alpha.description).toBe("first");
   });
 });

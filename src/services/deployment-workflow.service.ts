@@ -45,7 +45,7 @@ import { confirmPullRequest, confirmPullRequests, receiptWithHealth } from "./de
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 import { ENTITY_SCOPE_UNAVAILABLE, currentEnvironmentDetails, draftConnection, draftEnvironments, draftProductWorkflow, draftTargetMethods, draftTenantWorkflow, isGitStorage, orderedTargets, type ConfigDraft } from "./deployments/config-in-git";
 import { GitOpsError } from "@/lib/gitops/contracts";
-import { overlayCommon, overlayProductWorkflows, overlayTenantWorkflows } from "./deployments/config-draft-view";
+import { draftConnectionOf, draftNameOf, draftWorkflowOf, overlayCommon, overlayProductWorkflows, overlayTenantWorkflows } from "./deployments/config-draft-view";
 
 const secretField = CONNECTION_SECRET_FIELD;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -208,7 +208,9 @@ export async function saveTenantDeploymentConnection(tenantId: string, raw: unkn
   const entity = { tenantId };
   const input = SaveConnectionSchema.parse(raw);
   const config = destination(input.config, input.method);
-  const old = input.id ? await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } }) : null;
+  const gitTenant = isGitStorage(await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true } }));
+  // A placeholder id names a connection that exists only in the author's open draft (Git-mode tenants).
+  const old = input.id ? (gitTenant && draftNameOf(input.id) !== undefined ? ((await draftConnectionOf(tenantId, input.id, ctx)) as unknown as DeploymentConnection | null) : await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } })) : null;
   if (input.id && !old) asError("Connection not found");
   if (old && old.method !== input.method) asError("Create a separate connection to change its deployment method");
   if (isGitStorage(await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true } }))) {
@@ -424,11 +426,13 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
   const tenantId = product.domain.tenantId, input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(product.domain.tenant.deploymentEnvironments, input.environment);
   if (input.supportedTargets.some((key) => key !== "asyncapi" && !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
-  const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
+  const gitProduct = isGitStorage(product.domain.tenant);
+  // A placeholder id names a connection or workflow that exists only in the author's open draft (Git-mode tenants).
+  const connection = gitProduct && draftNameOf(input.connectionId) !== undefined ? ((await draftConnectionOf(tenantId, input.connectionId, ctx)) as unknown as DeploymentConnection | null) : await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), product.domain.tenant.deploymentTargetMethods);
   validateCodegenOptions(input.settings.codegen);
-  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, select: { entityId: true, name: true, system: true } }) : null;
+  const existing = input.id ? (gitProduct && draftNameOf(input.id) !== undefined ? await draftWorkflowOf({ tenantId, productId }, input.id, ctx) : await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, select: { entityId: true, name: true, system: true } })) : null;
   if (input.id && !existing) asError("Workflow not found");
   if (isGitStorage(product.domain.tenant)) {
     if (existing?.entityId) throw new GitOpsError(ENTITY_SCOPE_UNAVAILABLE);
@@ -463,12 +467,13 @@ export async function saveTenantDeploymentWorkflow(tenantId: string, raw: unknow
   const input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(tenant.deploymentEnvironments, input.environment);
   if (input.supportedTargets.some((key) => key !== "asyncapi" && !getSchemaTargetDefinition(key)?.enabledInSchemaTab)) return asError("Choose a supported target datastore or format");
-  const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
+  const gitTenant = isGitStorage(tenant);
+  const connection = gitTenant && draftNameOf(input.connectionId) !== undefined ? ((await draftConnectionOf(tenantId, input.connectionId, ctx)) as unknown as DeploymentConnection | null) : await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId, active: true } });
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), tenant.deploymentTargetMethods);
   validateCodegenOptions(input.settings.codegen);
   const tenantWide = { tenantId, productId: null, entityId: null };
-  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, ...tenantWide }, select: { id: true, name: true, system: true } }) : null;
+  const existing = input.id ? (gitTenant && draftNameOf(input.id) !== undefined ? await draftWorkflowOf({ tenantId }, input.id, ctx) : await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, ...tenantWide }, select: { id: true, name: true, system: true } })) : null;
   if (input.id && !existing) asError("Workflow not found");
   if (isGitStorage(tenant)) {
     return draftTenantWorkflow({ tenantId, name: input.name, connection: connection.name, environment: input.environment, targets: orderedTargets(input.format, input.supportedTargets), settings: input.settings, active: input.active, isDefault: input.isDefault, previous: existing ? { name: existing.name, system: existing.system } : null }, ctx);

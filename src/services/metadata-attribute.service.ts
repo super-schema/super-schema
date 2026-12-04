@@ -22,6 +22,16 @@ import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in
 import { attributeEntry, definitionOf, draftAttributes, nextOptionNumber, overlayAttributeRecords, readAttributes, withoutAttribute } from "@/services/governance/attributes-in-git";
 
 /** A Git-mode tenant's attribute definitions are `.config/attributes.yaml`: the write becomes a draft of that file. */
+/**
+ * The stored definition an id names. A `draft:<key>` id (an attribute that exists only in the author's open draft, see `overlayAttributeRecords`)
+ * names the file entry instead: only its key, scope and pack are read for it.
+ */
+async function attributeRow(tenantId: string, id: string, file: { attributes: Record<string, { scope?: string; pack?: string }> } | undefined) {
+  if (!id.startsWith("draft:")) return prisma.metadataAttributeDefinition.findFirst({ where: { id, tenantId } });
+  const key = id.slice("draft:".length);
+  const entry = file?.attributes[key];
+  return entry ? ({ id, tenantId, key, scope: entry.scope ?? "schema", pack: entry.pack ?? null } as unknown as Row) : null;
+}
 const gitMode = async (tenantId: string) => isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
 
 /** Git mode always has the caller's context: the draft is theirs. */
@@ -256,9 +266,9 @@ export async function updateMetadataAttribute(
   patch: Partial<MetadataAttributeDefinition>,
   ctx?: ServiceContext,
 ): Promise<Result<MetadataAttributeRecord | ConfigDraft>> {
-  const row = await prisma.metadataAttributeDefinition.findFirst({ where: { id, tenantId } });
-  if (!row) return notFound();
   const file = (await gitMode(tenantId)) ? await readAttributes(tenantId, requireCtx(ctx)) : undefined;
+  const row = await attributeRow(tenantId, id, file);
+  if (!row) return notFound();
   const entry = file?.attributes[row.key];
   // In Git mode the file (or the author's draft of it) is the definition; a row the draft already removed is gone.
   if (file && !entry) return notFound();
@@ -312,9 +322,9 @@ export async function updateMetadataAttribute(
 export async function deleteMetadataAttribute(tenantId: string, id: string): Promise<Result<{ id: string }>>;
 export async function deleteMetadataAttribute(tenantId: string, id: string, ctx: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>>;
 export async function deleteMetadataAttribute(tenantId: string, id: string, ctx?: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>> {
-  const row = await prisma.metadataAttributeDefinition.findFirst({ where: { id, tenantId } });
-  if (!row) return notFound();
   const file = (await gitMode(tenantId)) ? await readAttributes(tenantId, requireCtx(ctx)) : undefined;
+  const row = await attributeRow(tenantId, id, file);
+  if (!row) return notFound();
   const entry = file?.attributes[row.key];
   if (file && !entry) return notFound();
   const pack = entry ? entry.pack : row.pack;

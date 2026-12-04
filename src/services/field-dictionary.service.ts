@@ -66,6 +66,13 @@ async function entryFromFile(row: Row, e: DictionaryFileEntry): Promise<Dictiona
   };
 }
 
+/** The stored entry an id names; a `draft:<name>` id (an entry only in the author's open draft) names the file entry, with placeholder identity. */
+async function dictionaryRow(tenantId: string, id: string, file: DictionaryBody | undefined): Promise<Row | null> {
+  if (!id.startsWith("draft:")) return prisma.fieldDictionaryEntry.findFirst({ where: { id, tenantId } });
+  const name = id.slice("draft:".length);
+  return file && name in file.entries ? ({ id, tenantId, name, createdAt: new Date(0), updatedAt: new Date(0) } as unknown as Row) : null;
+}
+
 function notFound() {
   return err({ code: "NOT_FOUND", message: "Dictionary entry not found", suggestedFix: "Refresh and try again." });
 }
@@ -220,9 +227,10 @@ export async function listFieldDictionaryPage(tenantId: string, query: FieldDict
   const q = (query.q ?? "").trim().slice(0, FIELD_LIST_MAX_QUERY_LENGTH);
   if (author) {
     // A Git-mode author with an open draft of dictionary.yaml pages and searches the draft's entries (in memory) instead of the rows.
-    const stored = (await prisma.fieldDictionaryEntry.findMany({ where: { tenantId } })).map(toEntry);
-    const concepts = new Map((await prisma.businessConcept.findMany({ select: { id: true, name: true } })).map((c) => [c.name, c.id]));
-    const drafted = await overlayDictionaryEntries(tenantId, author, stored, concepts);
+    const drafted = await overlayDictionaryEntries(tenantId, author, async (names) => ({
+      rows: (await prisma.fieldDictionaryEntry.findMany({ where: { tenantId } })).map(toEntry),
+      conceptIds: new Map((await prisma.businessConcept.findMany({ where: { name: { in: names } }, select: { id: true, name: true } })).map((c) => [c.name, c.id])),
+    }));
     if (drafted) {
       const term = q.toLowerCase();
       const matching = term ? drafted.filter((e) => e.name.toLowerCase().includes(term) || e.description.toLowerCase().includes(term) || e.aliases.includes(q)) : drafted;
@@ -311,9 +319,9 @@ export async function updateFieldDictionaryEntry(
   patch: Partial<FieldDictionaryEntryData>,
   ctx?: ServiceContext,
 ): Promise<Result<DictionaryEntry | ConfigDraft>> {
-  const row = await prisma.fieldDictionaryEntry.findFirst({ where: { id, tenantId } });
-  if (!row) return notFound();
   const git = await dictionaryFile(tenantId, ctx);
+  const row = await dictionaryRow(tenantId, id, git?.file);
+  if (!row) return notFound();
   const fileEntry = git?.file.entries[row.name];
   // In Git mode the file (or the author's draft of it) is the entry; one the draft already removed is gone.
   if (git && !fileEntry) return notFound();
@@ -370,9 +378,9 @@ export async function updateFieldDictionaryEntry(
 export async function deleteFieldDictionaryEntry(tenantId: string, id: string): Promise<Result<{ id: string }>>;
 export async function deleteFieldDictionaryEntry(tenantId: string, id: string, ctx: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>>;
 export async function deleteFieldDictionaryEntry(tenantId: string, id: string, ctx?: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>> {
-  const row = await prisma.fieldDictionaryEntry.findFirst({ where: { id, tenantId } });
-  if (!row) return notFound();
   const git = await dictionaryFile(tenantId, ctx);
+  const row = await dictionaryRow(tenantId, id, git?.file);
+  if (!row) return notFound();
   if (git) {
     if (!(row.name in git.file.entries)) return notFound();
     const { [row.name]: _removed, ...rest } = git.file.entries;

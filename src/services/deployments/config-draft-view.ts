@@ -87,3 +87,22 @@ export async function overlayProductWorkflows<W extends WorkflowRow>(tenantId: s
   if (!draft) return rows;
   return fromEntries(rows, draft.body?.workflows ?? {}, draft.body?.workflow, connections, { tenantId, productId }, "product");
 }
+
+export const DRAFT_ID_PREFIX = "draft:";
+/** The name a placeholder id (`draft:<name>`, see the overlays) stands for; undefined for a real row id. */
+export const draftNameOf = (id: string | undefined): string | undefined => (id?.startsWith(DRAFT_ID_PREFIX) ? id.slice(DRAFT_ID_PREFIX.length) : undefined);
+
+/** The connection a placeholder id names in the author's open draft of connections.yaml (only its name and method are known). */
+export async function draftConnectionOf(tenantId: string, id: string, ctx: ServiceContext): Promise<{ id: string; name: string; method: string; system: false } | null> {
+  const name = draftNameOf(id);
+  const entry = name === undefined ? undefined : (await readOpenDraft({ tenantId }, "Connections", ctx))?.body?.connections[name];
+  return name !== undefined && entry ? { id, name, method: entry.method, system: false } : null;
+}
+
+/** The workflow a placeholder id names in the author's open draft of workflows.yaml (tenant) or the product's workflow.yaml. */
+export async function draftWorkflowOf(scope: { tenantId: string; productId?: string }, id: string, ctx: ServiceContext): Promise<{ id: string; name: string; system: false; entityId: null } | null> {
+  const name = draftNameOf(id);
+  if (name === undefined) return null;
+  const draft = scope.productId ? await readOpenDraft(scope, "ProductWorkflow", ctx) : await readOpenDraft(scope, "Workflows", ctx);
+  return draft?.body?.workflows?.[name] ? { id, name, system: false, entityId: null } : null;
+}
