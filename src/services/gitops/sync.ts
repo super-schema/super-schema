@@ -13,7 +13,9 @@ import {
   objectKey,
 } from "@/lib/gitops/canonical";
 import { MODELS, objectIdentity } from "@/lib/gitops/canonical";
-import { isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
+import { isSchemaFilePath, isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
+import { isConfigPath, parseConfigFile, type ConfigFile } from "@/lib/gitops/config-files";
+import { projectConfiguration, schemaPackages } from "@/lib/gitops/config-projection";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { rebuildProjection } from "@/lib/gitops/projection";
 import { verifyWebhook } from "@/lib/gitops/provider";
@@ -92,6 +94,13 @@ export async function synchronizeBinding(
         });
         return;
       }
+      const previousConfigs = await prisma.gitConfigDocument.findMany({
+        where: { bindingId: id },
+      });
+      const known = {
+        tiers: (await prisma.productTier.findMany({ where: { tenantId: null } })).map((t) => t.name),
+        classifications: (await prisma.classificationLevel.findMany({ where: { tenantId: null } })).map((c) => c.name),
+      };
       const external = (
         await prisma.gitCanonicalDocument.findMany({
           where: { tenantId: binding.tenantId, bindingId: { not: id } },
@@ -100,8 +109,9 @@ export async function synchronizeBinding(
       const result = readSourceFiles(
         binding.basePath,
         files,
-        previous.map((p) => ({ path: p.path, content: p.content })),
+        [...previous, ...previousConfigs].map((p) => ({ path: p.path, content: p.content })),
         external,
+        known,
       );
       const tenant = await prisma.tenant.findUniqueOrThrow({
         where: { id: binding.tenantId },
@@ -124,7 +134,19 @@ export async function synchronizeBinding(
           path: prefix + "tenant.yaml",
           message: "A canonical tenant manifest is required",
         });
+      // A broken configuration file does not stop the sync: its previous projection stands and the file is reported.
+      const isConfigProblem = (e: { path: string }) =>
+        isConfigPath(binding.basePath, e.path) || isSchemaFilePath(binding.basePath, e.path);
+      for (const c of result.configs)
+        if (c.owner.tenant !== tenant.slug)
+          result.errors.push({
+            path: c.path,
+            message: "Configuration belongs to a different tenant",
+          });
+      const configErrors = result.errors.filter(isConfigProblem);
+      result.errors = result.errors.filter((e) => !isConfigProblem(e));
       if (result.errors.length) {
+        result.errors.push(...configErrors);
         await prisma.$transaction(async (tx) => {
           await tx.indexError.deleteMany({ where: { bindingId: id } });
           for (const e of result.errors)
@@ -140,7 +162,7 @@ export async function synchronizeBinding(
             });
         });
         throw new GitOpsError(
-          `${result.errors.length} canonical file validation error(s); the previous projection is preserved`,
+          `${result.errors.length} canonical file validation error(s) (${result.errors[0].message.slice(0, 300)}); the previous projection is preserved`,
           "INDEX_FAILED",
         );
       }
@@ -170,6 +192,34 @@ export async function synchronizeBinding(
         (force || binding.lastSyncStatus === "ERROR" ? selected : changed).map(
           (f) => objectIdentity(f.document),
         ),
+      );
+      const failedPaths = new Set(configErrors.map((e) => e.path));
+      const effective: ConfigFile[] = result.configs.filter(
+        (c) => !failedPaths.has(c.path) && c.owner.tenant === tenant.slug,
+      );
+      for (const row of previousConfigs.filter((c) => failedPaths.has(c.path)))
+        try {
+          effective.push(parseConfigFile(binding.basePath, row.path, row.content));
+        } catch {
+          /* an unreadable previous file projects nothing */
+        }
+      const productIds = new Map(
+        result.documents
+          .filter(
+            (f) =>
+              f.document.kind === "Product" &&
+              (!binding.productId || f.document.id === binding.productId),
+          )
+          .map((f) => [
+            [f.document.scope.tenantSlug, f.document.scope.domainSlug, f.document.scope.productSlug].join("/"),
+            f.document.id,
+          ]),
+      );
+      const schemas = schemaPackages(
+        binding.basePath,
+        result.documents.map((f) => f.document),
+        result.schemaFiles,
+        [...failedPaths],
       );
       await rebuildProjection(
         prisma,
@@ -264,7 +314,55 @@ export async function synchronizeBinding(
                 data: { outOfDate: true },
               });
           }
+          await tx.gitConfigDocument.deleteMany({
+            where: {
+              bindingId: id,
+              path: { notIn: [...result.configs.map((c) => c.path), ...failedPaths] },
+            },
+          });
+          for (const c of result.configs.filter((c) => !failedPaths.has(c.path))) {
+            const file = files.find((x) => x.path === c.path)!;
+            const prior = previousConfigs.find((p) => p.path === c.path);
+            const data = {
+              tenantId: binding.tenantId,
+              productId: c.owner.product
+                ? (productIds.get([c.owner.tenant, c.owner.domain, c.owner.product].join("/")) ?? null)
+                : null,
+              kind: c.kind,
+              blobSha: file.sha,
+              content: file.content,
+              commitSha: prior?.blobSha === file.sha ? prior.commitSha : sha,
+              body: json(c.body),
+            };
+            await tx.gitConfigDocument.upsert({
+              where: { bindingId_path: { bindingId: id, path: c.path } },
+              create: { bindingId: id, path: c.path, ...data },
+              update: data,
+            });
+          }
+          const { warnings } = await projectConfiguration(
+            tx,
+            binding.tenantId,
+            effective,
+            productIds,
+            {
+              userId: binding.createdBy,
+              bindingId: id,
+              tenantLevel: !binding.productId,
+              schemas,
+            },
+          );
           await tx.indexError.deleteMany({ where: { bindingId: id } });
+          for (const e of configErrors)
+            await tx.indexError.create({
+              data: { bindingId: id, path: e.path, sha, message: e.message.slice(0, 4000) },
+            });
+          const notes = [
+            ...(configErrors.length
+              ? [`${configErrors.length} configuration file(s) skipped; their previous projection is kept`]
+              : []),
+            ...warnings,
+          ];
           if (
             (
               await tx.tenantGitBinding.updateMany({
@@ -273,7 +371,7 @@ export async function synchronizeBinding(
                   indexedSha: sha,
                   lastSyncAt: new Date(),
                   lastSyncStatus: "SYNCED",
-                  lastError: null,
+                  lastError: notes.length ? notes.join("; ").slice(0, 4000) : null,
                 },
               })
             ).count !== 1

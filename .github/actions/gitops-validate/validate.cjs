@@ -7263,7 +7263,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse6(src, reviver, options) {
+    function parse7(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7304,7 +7304,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports2.parse = parse6;
+    exports2.parse = parse7;
     exports2.parseAllDocuments = parseAllDocuments;
     exports2.parseDocument = parseDocument4;
     exports2.stringify = stringify5;
@@ -9227,18 +9227,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result2.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse6 = _parse(_Err);
+  const parse7 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse6(schema, value, ctx, finalizeParams(fn, _params));
+    return parse7(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse6 = _parse(_Err);
+  const parse7 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse6(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse7(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -10733,7 +10733,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse6 = inst._zod.parse;
+  const parse7 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -10747,7 +10747,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse6(payload, ctx);
+    return parse7(payload, ctx);
   };
 }
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
@@ -27200,6 +27200,17 @@ var GitOpsError = class extends Error {
   }
 };
 
+// src/lib/gitops/source-files.ts
+var import_yaml5 = __toESM(require_dist());
+
+// src/lib/codegen/packages.ts
+var PACKAGE_LANGUAGES = ["java", "kotlin", "go"];
+var RESERVED = {
+  java: new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield".split(" ")),
+  kotlin: new Set("as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while".split(" ")),
+  go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" "))
+};
+
 // src/lib/events/document/types.ts
 var DOCUMENT_VERSION = 2;
 var KEY_PATTERN = /^[a-zA-Z0-9._-]+$/;
@@ -32364,13 +32375,6 @@ function canonicalCodegenId(id2) {
   return LEGACY_IDS[id2] ?? id2;
 }
 
-// src/lib/codegen/packages.ts
-var RESERVED = {
-  java: new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield".split(" ")),
-  kotlin: new Set("as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while".split(" ")),
-  go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" "))
-};
-
 // src/lib/codegen/settings.ts
 var optionValues = external_exports.record(external_exports.string(), external_exports.union([external_exports.string().max(250), external_exports.boolean()]));
 var CodeGeneratorSettingsSchema = external_exports.object({
@@ -33393,12 +33397,40 @@ function validateConfiguration(configs, documents, base = [], known, root2 = "")
 // src/lib/gitops/source-files.ts
 var RETIRED = "Retired layout file; remove it (hierarchy identity lives in the level file)";
 var retiredEnvironments = (base, path) => path.startsWith(base ? `${base}/environments/` : "environments/");
-var isSourcePath = (base, path) => isCanonicalPath(path) || isLevelFilePath(base, path) || isConfigPath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
+function schemaFileOwner(base, path) {
+  const prefix = base ? `${base}/` : "";
+  if (prefix && !path.startsWith(prefix)) return void 0;
+  const parts = path.slice(prefix.length).split("/");
+  if (parts.length !== 5 || parts.some((p) => !p)) return void 0;
+  const [tenant, domain2, product, schema, file2] = parts;
+  return schema.startsWith(".") || file2 !== `${schema}.yaml` ? void 0 : { tenant, domain: domain2, product, schema };
+}
+var isSchemaFilePath = (base, path) => schemaFileOwner(base, path) !== void 0;
+function parseSchemaFile(owner, path, content) {
+  let raw;
+  try {
+    raw = (0, import_yaml5.parse)(content);
+  } catch (e) {
+    throw new Error(yamlSyntaxMessage(e));
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Schema level file must be a mapping");
+  const codegen = raw.codegen;
+  const packages = codegen && typeof codegen === "object" ? codegen.packages : void 0;
+  if (packages === void 0 || packages === null) return { path, ...owner, packages: {} };
+  if (typeof packages !== "object" || Array.isArray(packages)) throw new Error("codegen.packages must be a mapping of language to package name");
+  for (const [language, value] of Object.entries(packages)) {
+    if (!PACKAGE_LANGUAGES.includes(language)) throw new Error(`codegen.packages.${language}: unsupported language`);
+    if (typeof value !== "string" || !value.trim()) throw new Error(`codegen.packages.${language} must be a package name`);
+  }
+  return { path, ...owner, packages };
+}
+var isSourcePath = (base, path) => isCanonicalPath(path) || isSchemaFilePath(base, path) || isLevelFilePath(base, path) || isConfigPath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
 function readSourceFiles(base, files, previous2 = [], external = [], known) {
   const errors = [];
   const levels = [];
   const canonical2 = [];
   const configs = [];
+  const schemaFiles = [];
   for (const f of files) {
     if (isRetiredHierarchyPath(f.path) || retiredEnvironments(base, f.path)) errors.push({ path: f.path, message: RETIRED });
     else if (isConfigPath(base, f.path)) {
@@ -33408,7 +33440,13 @@ function readSourceFiles(base, files, previous2 = [], external = [], known) {
         errors.push({ path: f.path, message: e.message });
       }
     } else if (isLevelFilePath(base, f.path)) levels.push(f);
-    else if (isCanonicalPath(f.path)) canonical2.push(f);
+    else if (isSchemaFilePath(base, f.path)) {
+      try {
+        schemaFiles.push(parseSchemaFile(schemaFileOwner(base, f.path), f.path, f.content));
+      } catch (e) {
+        errors.push({ path: f.path, message: e.message });
+      }
+    } else if (isCanonicalPath(f.path)) canonical2.push(f);
   }
   const parsed = parseLevelFiles(base, levels);
   const result2 = validateRepository(
@@ -33427,11 +33465,11 @@ function readSourceFiles(base, files, previous2 = [], external = [], known) {
     }
   }
   const crossFile = validateConfiguration(configs, documents.map((d) => d.document), baseConfigs, known, base);
-  return { documents, configs, errors: [...parsed.errors, ...errors, ...result2.errors, ...crossFile] };
+  return { documents, configs, schemaFiles, errors: [...parsed.errors, ...errors, ...result2.errors, ...crossFile] };
 }
 
 // src/lib/repository-layout/event-validate.ts
-var import_yaml6 = __toESM(require_dist());
+var import_yaml7 = __toESM(require_dist());
 
 // src/lib/schema-targets/spec-versions.ts
 var SPECS = {
@@ -33529,7 +33567,7 @@ function sourceFromExpression(expr) {
 }
 
 // src/lib/repository-layout/event-inputs.ts
-var import_yaml5 = __toESM(require_dist());
+var import_yaml6 = __toESM(require_dist());
 
 // src/lib/repository-layout/cloudevents-extensions.ts
 var CORE_ATTRIBUTES = /* @__PURE__ */ new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
@@ -33615,7 +33653,7 @@ function semver(label) {
 function parseFile(file2, kind, issues) {
   if (!file2) return void 0;
   try {
-    return kind === "json" ? JSON.parse(file2.content) : (0, import_yaml6.parse)(file2.content);
+    return kind === "json" ? JSON.parse(file2.content) : (0, import_yaml7.parse)(file2.content);
   } catch (e) {
     issues.push({ path: file2.path, message: `is not valid ${kind === "json" ? "JSON" : "YAML"}: ${e.message}` });
     return void 0;
