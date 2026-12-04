@@ -106,7 +106,7 @@ describe("dictionary admin actions: behavior", () => {
     expect(await actions.fieldDictionaryPageAction({ q: " e ", page: 2, pageSize: 2 })).toEqual({
       data: { items, total: 3210, page: 2, pageSize: 2, q: "e", usage: { f1: 4 } },
     });
-    expect(h.listFieldsPage).toHaveBeenCalledWith(T, { q: " e ", page: 2, pageSize: 2 });
+    expect(h.listFieldsPage).toHaveBeenCalledWith(T, { q: " e ", page: 2, pageSize: 2 }, expect.anything());
     expect(h.usageCounts).toHaveBeenCalledWith(T, ["f1", "f2"]);
   });
 

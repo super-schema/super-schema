@@ -16,6 +16,7 @@ import { AuditUserMissingError, withAudit } from "@/lib/audit";
 import { dbErrorResult } from "@/lib/db-error";
 import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 import { GitOpsError } from "@/lib/gitops/contracts";
+import { readOpenLevelDraft } from "@/services/gitops/config-drafts";
 import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
 import { draftFirstGovernance, draftGovernanceSetting, draftTenantDetails } from "@/services/governance/settings-in-git";
 import type { ChangeSet } from "@/generated/prisma/client";
@@ -79,6 +80,13 @@ export async function loadTenantDetails(tenantId: string, ctx: ServiceContext): 
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: SELECT });
   if (!tenant) return err({ code: "NOT_FOUND", message: "Tenant not found." });
   const canChangeSlug = ctxCan(ctx, "platform.admin");
+  // A Git tenant's form shows the author's open draft of the tenant level file (name and description) until the change set merges.
+  const owner = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+  const drafted = owner && isGitStorage(owner) ? (await readOpenLevelDraft(tenantId, "Tenant", ctx))?.spec.record : undefined;
+  if (drafted) {
+    if (typeof drafted.name === "string") tenant.name = drafted.name;
+    if (typeof drafted.description === "string") tenant.description = drafted.description;
+  }
   return ok({ ...tenant, canChangeSlug, slugLock: canChangeSlug ? await slugLock(prisma, tenantId) : null });
 }
 

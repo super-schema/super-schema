@@ -26,7 +26,7 @@ import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
-import { dictionaryEntry, draftDictionary, readDictionary, type DictionaryBody, type DictionaryFileEntry } from "@/services/governance/dictionary-in-git";
+import { dictionaryEntry, draftDictionary, overlayDictionaryEntries, readDictionary, type DictionaryBody, type DictionaryFileEntry } from "@/services/governance/dictionary-in-git";
 
 type Row = Awaited<ReturnType<typeof prisma.fieldDictionaryEntry.findFirstOrThrow>>;
 
@@ -214,10 +214,22 @@ export function fieldDictionarySearchWhere(tenantId: string, q: string | undefin
 }
 
 /** One page of the tenant's entries, in a stable order (name, then id), with the total for the pager. Database paging: skip and take. */
-export async function listFieldDictionaryPage(tenantId: string, query: FieldDictionaryPageQuery = {}): Promise<Result<FieldDictionaryPage>> {
+export async function listFieldDictionaryPage(tenantId: string, query: FieldDictionaryPageQuery = {}, author?: ServiceContext): Promise<Result<FieldDictionaryPage>> {
   const pageSize = boundedInt(query.pageSize, 1, FIELD_LIST_MAX_PAGE_SIZE, FIELD_LIST_DEFAULT_PAGE_SIZE);
   const page = boundedInt(query.page, 1, 1_000_000, 1);
   const q = (query.q ?? "").trim().slice(0, FIELD_LIST_MAX_QUERY_LENGTH);
+  if (author) {
+    // A Git-mode author with an open draft of dictionary.yaml pages and searches the draft's entries (in memory) instead of the rows.
+    const stored = (await prisma.fieldDictionaryEntry.findMany({ where: { tenantId } })).map(toEntry);
+    const concepts = new Map((await prisma.businessConcept.findMany({ select: { id: true, name: true } })).map((c) => [c.name, c.id]));
+    const drafted = await overlayDictionaryEntries(tenantId, author, stored, concepts);
+    if (drafted) {
+      const term = q.toLowerCase();
+      const matching = term ? drafted.filter((e) => e.name.toLowerCase().includes(term) || e.description.toLowerCase().includes(term) || e.aliases.includes(q)) : drafted;
+      const served = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
+      return ok({ items: matching.slice((served - 1) * pageSize, served * pageSize), total: matching.length, page: served, pageSize, q });
+    }
+  }
   const where = fieldDictionarySearchWhere(tenantId, q);
   const total = await prisma.fieldDictionaryEntry.count({ where });
   // A page past the last one is served as the last page (as the template page is), so the page returned is the one whose items it holds.

@@ -123,7 +123,7 @@ export async function dictionariesOverviewAction(): Promise<DictionaryActionResu
   const g = await gate();
   if (!g.ok) return fail(g.error);
   const [attributes, installed, formOptions, libraries] = await Promise.all([
-    listMetadataAttributes(g.tenantId),
+    listMetadataAttributes(g.tenantId, undefined, undefined, g.ctx),
     installedPacks(g.tenantId),
     dictionaryFormOptions(g.tenantId),
     listTenantLibraries(g.ctx),
@@ -179,7 +179,7 @@ export async function fieldDictionaryPageAction(query: { q?: string; page?: numb
   const g = await gate();
   if (!g.ok) return fail(g.error);
   try {
-    const list = await listFieldDictionaryPage(g.tenantId, query);
+    const list = await listFieldDictionaryPage(g.tenantId, query, g.ctx);
     if (!list.success) return fail(list.error.message);
     const usage = await dictionaryUsageCounts(
       g.tenantId,

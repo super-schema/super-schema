@@ -20,6 +20,13 @@ describe("config files", () => {
     expect(file).toEqual({ kind: "Connections", owner: { tenant: "acme" }, path: TENANT_CONNECTIONS, body: connections });
   });
 
+  it("accepts a connection without credentialRef and a webhook without secretRef", () => {
+    const bare = { connections: { bare: { method: "kafka", config: {} } } };
+    expect(parseConfigFile("schemas", TENANT_CONNECTIONS, serializeConfigFile({ kind: "Connections", body: bare })).body).toEqual(bare);
+    const hooks = { webhooks: { plain: { url: "https://example.test/h", events: [], active: true } } };
+    const path = "schemas/acme/.config/webhooks.yaml";
+    expect(parseConfigFile("schemas", path, serializeConfigFile({ kind: "Webhooks", body: hooks })).body).toEqual(hooks);
+  });
   it("builds and recognises config paths", () => {
     expect(configPath("schemas", { tenant: "acme" }, "Connections")).toBe(TENANT_CONNECTIONS);
     expect(configPath("", { tenant: "acme", domain: "payments", product: "cards" }, "ProductWorkflow")).toBe("acme/payments/cards/.config/workflow.yaml");

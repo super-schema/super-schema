@@ -2,7 +2,8 @@
 import type { ConfigBodies } from "@/lib/gitops/config-files";
 import type { FieldDictionaryEntryData } from "@/types/schemas/field-dictionary";
 import type { ServiceContext } from "@/types/service-context";
-import { readConfigBody, saveConfigDraft } from "@/services/gitops/config-drafts";
+import { readConfigBody, readOpenDraft, saveConfigDraft } from "@/services/gitops/config-drafts";
+import type { DictionaryEntry } from "@/types/schemas/field-dictionary";
 import type { ConfigDraft } from "@/services/deployments/config-in-git";
 
 export type DictionaryBody = ConfigBodies["Dictionary"];
@@ -30,4 +31,34 @@ export function dictionaryEntry(d: FieldDictionaryEntryData, concept: string | n
 
 export async function draftDictionary(tenantId: string, body: DictionaryBody, ctx: ServiceContext): Promise<ConfigDraft> {
   return { draft: await saveConfigDraft({ tenantId, kind: "Dictionary", body }, ctx) };
+}
+
+/**
+ * The tenant's entries as the author's open draft of dictionary.yaml has them, or undefined when they have none. `rows` are every stored
+ * entry (identity and timestamps); `conceptIds` maps a concept's name to its id. An entry only in the draft gets a placeholder id.
+ */
+export async function overlayDictionaryEntries(tenantId: string, ctx: ServiceContext, rows: DictionaryEntry[], conceptIds: ReadonlyMap<string, string>): Promise<DictionaryEntry[] | undefined> {
+  const draft = await readOpenDraft({ tenantId }, "Dictionary", ctx);
+  if (!draft) return undefined;
+  return Object.entries(draft.body?.entries ?? {})
+    .map(([name, e]) => {
+      const row = rows.find((r) => r.name === name);
+      return {
+        id: row?.id ?? `draft:${name}`,
+        tenantId,
+        name,
+        aliases: e.aliases ?? [],
+        type: e.type,
+        description: e.description ?? "",
+        classification: e.classification ?? null,
+        attributes: e.attributes ?? {},
+        conceptId: e.concept === undefined ? null : (conceptIds.get(e.concept) ?? null),
+        precision: e.precision ?? null,
+        scale: e.scale ?? null,
+        maxLength: e.maxLength ?? null,
+        createdAt: row?.createdAt ?? new Date(0),
+        updatedAt: row?.updatedAt ?? new Date(0),
+      } as DictionaryEntry;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }

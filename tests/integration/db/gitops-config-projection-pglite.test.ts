@@ -332,4 +332,23 @@ describe("configuration projection on PGlite", () => {
     await sync(true);
     expect((await h.db.deploymentWorkflow.findMany({ where: { productId: "product" } })).map((w) => w.name)).toEqual(["owned"]);
   });
+
+  it("a workflow.yaml without workflow: keeps the product's system workflow; connections and webhooks may omit their refs", async () => {
+    await projectionTransaction(h.db, async (tx) => {
+      const c = await tx.deploymentConnection.create({ data: { id: "sys-c", tenantId: "tenant", name: "GitOps repository x", method: "git", config: {}, system: true, createdBy: "author" } });
+      await tx.deploymentWorkflow.create({ data: { id: "sys-w", tenantId: "tenant", productId: "product", name: "GitOps same repository", connectionId: c.id, format: "git", supportedTargets: ["git"], environment: "development", settings: {}, system: true, createdBy: "author" } });
+    });
+    repo.commit({
+      ...hierarchy(),
+      [`${ROOT}/.config/connections.yaml`]: config("Connections", { connections: { bare: { method: "kafka", config: { bootstrap: "b:1" } } } }),
+      [`${ROOT}/.config/webhooks.yaml`]: config("Webhooks", { webhooks: { plain: { url: "https://example.test/h", events: [], active: true } } }),
+      [`${PRODUCT}/.config/workflow.yaml`]: config("ProductWorkflow", { stages: [{ name: "development", branch: "main", path: "environments" }], targets: [] }),
+    });
+    await sync(true);
+    expect((await binding()).lastSyncStatus).toBe("SYNCED");
+    expect((await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } })).workflowId).toBe("sys-w");
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "bare" } } })).toMatchObject({ credentialRef: null, credentials: null, active: true });
+    expect(await h.db.webhookEndpoint.findFirstOrThrow({ where: { tenantId: "tenant", name: "plain" } })).toMatchObject({ secretRef: null, secret: null });
+    expect(((await binding()).lastError ?? "")).not.toContain("is not set");
+  });
 });

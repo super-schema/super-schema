@@ -84,6 +84,8 @@ async function seed() {
     await tx.tenantGitBinding.update({ where: { id: "binding" }, data: { workflowDefaults: { environment: "qa" } } });
     const sealed = sealSecret(JSON.stringify({ authType: "bearer", token: "tok-123" }), "DeploymentConnection.credentials");
     await tx.deploymentConnection.create({ data: { id: "c1", tenantId: "tenant", name: "Kafka Prod", method: "kafka", config: { bootstrap: "k:9092" }, credentials: sealed, createdBy: "author" } });
+    await tx.deploymentConnection.create({ data: { id: "c2", tenantId: "tenant", name: "Bare", method: "kafka", config: { bootstrap: "b:9092" }, createdBy: "author" } });
+    await tx.deploymentWorkflow.create({ data: { id: "w3", tenantId: "tenant", name: "bare-publish", connectionId: "c2", format: "asyncapi", supportedTargets: ["asyncapi"], environment: "production", settings: {}, createdBy: "author" } });
     await tx.deploymentConnection.create({ data: { id: "c-sys", tenantId: "tenant", name: "GitOps repository x", method: "git", config: { url: "https://github.com/o/r" }, credentials: sealed, system: true, createdBy: "author" } });
     await tx.deploymentWorkflow.create({ data: { id: "w1", tenantId: "tenant", name: "publish", connectionId: "c1", format: "asyncapi", supportedTargets: ["asyncapi", "avro"], environment: "production", settings: { retries: 3 }, isDefault: true, createdBy: "author" } });
     await tx.deploymentWorkflow.create({ data: { id: "w2", tenantId: "tenant", productId: "product", name: "local", connectionId: "c1", format: "asyncapi", supportedTargets: ["asyncapi"], environment: "development", settings: {}, createdBy: "author" } });
@@ -95,6 +97,7 @@ async function seed() {
     await tx.metadataAttributeDefinition.create({ data: { id: "a1", tenantId: "tenant", key: "x-owner", label: "Owner", valueSchema: { type: "string" }, targets: ["field"], protobufOptionNumber: 50001 } });
     await tx.fieldDictionaryEntry.create({ data: { id: "d1", tenantId: "tenant", name: "customer_id", aliases: ["cust"], type: "string", classification: "RESTRICTED" } });
     await tx.webhookEndpoint.create({ data: { id: "h1", tenantId: "tenant", url: "https://hooks.example.test/in", events: ["event.published"], secret: sealSecret("whsec", "WebhookEndpoint.secret"), name: null } });
+    await tx.webhookEndpoint.create({ data: { id: "h3", tenantId: "tenant", url: "https://plain.example.test/hook", events: [], name: "plain", createdAt: new Date(1) } });
     await tx.webhookEndpoint.create({ data: { id: "h2", tenantId: "tenant", url: "https://hooks.example.test/other", events: [], secret: sealSecret("two", "WebhookEndpoint.secret"), name: "notify", createdAt: new Date(0) } });
   });
 }
@@ -207,8 +210,14 @@ describe("bootstrap configuration export on PGlite", () => {
     const connection = await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: "c1" } });
     expect(connection).toMatchObject({ credentials: null, credentialRef: "kafka-prod" });
     expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: "c-sys" } })).toMatchObject({ system: true });
+    // Rows without a stored value survive with the same ids and no ref.
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: "c2" } })).toMatchObject({ credentialRef: null, credentials: null, active: true });
+    expect(await h.db.deploymentWorkflow.findUniqueOrThrow({ where: { id: "w3" } })).toMatchObject({ connectionId: "c2", active: true });
+    expect(await h.db.webhookEndpoint.findUniqueOrThrow({ where: { id: "h3" } })).toMatchObject({ name: "plain", secretRef: null, secret: null });
     const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
     expect(settings.stages).toEqual([{ name: "development", branch: "main", path: "environments" }]);
+    // The product keeps the app's own system workflow although the file does not name it.
+    expect(settings.workflowId).toBe("w-sys");
     const secret = await h.db.tenantSecret.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } });
     expect(openSecret(secret.value, "TenantSecret.value")).toContain("tok-123");
     expect(await h.db.webhookEndpoint.findUniqueOrThrow({ where: { id: "h1" } })).toMatchObject({ secret: null, secretRef: "webhook-hooks-example-test", name: "hooks-example-test" });

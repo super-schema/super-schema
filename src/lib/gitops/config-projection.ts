@@ -62,10 +62,10 @@ async function connections(tx: Tx, tenantId: string, configs: ConfigFile[], user
   const defined = one(configs, "Connections")?.body.connections ?? {};
   for (const [name, c] of Object.entries(defined)) {
     const row = await tx.deploymentConnection.findUnique({ where: { tenantId_name: { tenantId, name } } });
-    const data = { method: c.method, config: j(c.config), credentialRef: c.credentialRef, credentials: null, active: true };
+    const data = { method: c.method, config: j(c.config), credentialRef: c.credentialRef ?? null, credentials: null, active: true };
     if (row?.system) continue;
     if (!row) await tx.deploymentConnection.create({ data: { ...data, tenantId, name, createdBy: userId } });
-    else if (row.method !== c.method || !equal(row.config, c.config) || row.credentialRef !== c.credentialRef || row.credentials !== null || !row.active)
+    else if (row.method !== c.method || !equal(row.config, c.config) || row.credentialRef !== (c.credentialRef ?? null) || row.credentials !== null || !row.active)
       await tx.deploymentConnection.update({ where: { id: row.id }, data: { ...data, revision: row.revision + 1 } });
   }
   return Object.keys(defined);
@@ -143,7 +143,8 @@ async function productWorkflows(tx: Tx, tenantId: string, configs: ConfigFile[],
     const own = await workflows(tx, tenantId, productId, file?.body.workflows ?? {}, file?.body.workflow, ctx.userId, warnings);
     if (!file) { if (ctx.hadProductFile?.has(productId)) await resetProductSettings(tx, tenantId, productId); continue; }
     const chosen = file.body.workflow;
-    const workflowId = chosen === undefined ? null : (own.get(chosen) ?? (await tx.deploymentWorkflow.findFirst({ where: { tenantId, productId: null, entityId: null, name: chosen, active: true } }))?.id ?? null);
+    // No `workflow:` means the product's own system (same-repository) workflow when it has one, like a reset product.
+    const workflowId = chosen === undefined ? ((await tx.deploymentWorkflow.findFirst({ where: { tenantId, productId, system: true, active: true } }))?.id ?? null) : (own.get(chosen) ?? (await tx.deploymentWorkflow.findFirst({ where: { tenantId, productId: null, entityId: null, name: chosen, active: true } }))?.id ?? null);
     const repo = file.body.repository;
     const data = {
       stages: j(file.body.stages), targets: j(file.body.targets), workflowId,
@@ -208,7 +209,7 @@ async function webhooks(tx: Tx, tenantId: string, configs: ConfigFile[]) {
   const defined = one(configs, "Webhooks")?.body.webhooks ?? {};
   await tx.webhookEndpoint.deleteMany({ where: { tenantId, name: { not: null, notIn: Object.keys(defined) } } });
   for (const [name, w] of Object.entries(defined)) {
-    const data = { url: w.url, events: w.events, active: w.active, secret: null, secretRef: w.secretRef };
+    const data = { url: w.url, events: w.events, active: w.active, secret: null, secretRef: w.secretRef ?? null };
     await tx.webhookEndpoint.upsert({ where: { tenantId_name: { tenantId, name } }, create: { ...data, tenantId, name }, update: data });
   }
 }
@@ -251,8 +252,8 @@ export async function projectConfiguration(
     await productWorkflows(tx, tenantId, configs, products, ctx, warnings);
     await retireConnections(tx, tenantId, kept);
     const refs = [
-      ...Object.values(one(configs, "Connections")?.body.connections ?? {}).map((c) => c.credentialRef),
-      ...Object.values(one(configs, "Webhooks")?.body.webhooks ?? {}).map((w) => w.secretRef),
+      ...Object.values(one(configs, "Connections")?.body.connections ?? {}).flatMap((c) => (c.credentialRef ? [c.credentialRef] : [])),
+      ...Object.values(one(configs, "Webhooks")?.body.webhooks ?? {}).flatMap((w) => (w.secretRef ? [w.secretRef] : [])),
     ];
     const known = new Set((await tx.tenantSecret.findMany({ where: { tenantId }, select: { name: true } })).map((s) => s.name));
     for (const name of new Set(refs)) if (!known.has(name)) warnings.push(`Secret "${name}" is not set`);

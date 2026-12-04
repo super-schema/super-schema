@@ -80,12 +80,10 @@ export async function exportTenantConfiguration(db: Db, tenantId: string, base: 
 
   const connections: ConfigBodies["Connections"]["connections"] = {};
   for (const c of connectionRows) {
-    let credentialRef = c.credentialRef;
-    if (!credentialRef) {
-      if (c.credentials === null) continue; // nothing to deliver with: not carried
-      credentialRef = allocator.allocate(c.name, openSecret(c.credentials, "DeploymentConnection.credentials"));
-    }
-    connections[c.name] = { method: c.method, config: plain(object(c.config)) as Json, credentialRef };
+    // A connection with no stored credentials is still carried (without a ref) so its row and its workflows survive the merge.
+    let credentialRef = c.credentialRef ?? undefined;
+    if (!credentialRef && c.credentials !== null) credentialRef = allocator.allocate(c.name, openSecret(c.credentials, "DeploymentConnection.credentials"));
+    connections[c.name] = { method: c.method, config: plain(object(c.config)) as Json, ...(credentialRef ? { credentialRef } : {}) };
   }
   if (filled(connections)) put(owner, "Connections", { connections });
 
@@ -179,12 +177,11 @@ export async function exportTenantConfiguration(db: Db, tenantId: string, base: 
   const webhookNames: ExportedConfiguration["webhookNames"] = [];
   const used = new Set(webhookRows.flatMap((w) => (w.name ? [w.name] : [])));
   for (const w of webhookRows) {
-    let secretRef = w.secretRef;
-    if (!secretRef && w.secret === null) continue; // an endpoint nothing can be signed for is not carried
     const name = w.name ?? webhookKey(w.url, used);
     if (!w.name) webhookNames.push({ id: w.id, name });
-    if (!secretRef) secretRef = allocator.allocate(`webhook-${name}`, openSecret(w.secret as string, "WebhookEndpoint.secret"));
-    webhooks[name] = { url: w.url, events: w.events, active: w.active, secretRef };
+    let secretRef = w.secretRef ?? undefined;
+    if (!secretRef && w.secret !== null) secretRef = allocator.allocate(`webhook-${name}`, openSecret(w.secret, "WebhookEndpoint.secret"));
+    webhooks[name] = { url: w.url, events: w.events, active: w.active, ...(secretRef ? { secretRef } : {}) };
   }
   if (filled(webhooks)) put(owner, "Webhooks", { webhooks });
 

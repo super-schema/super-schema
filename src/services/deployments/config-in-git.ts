@@ -63,8 +63,8 @@ export async function takenSecretNames(tenantId: string, ctx: ServiceContext, ow
   const webhookFile = (await readConfigBody({ tenantId }, "Webhooks", ctx))?.webhooks ?? {};
   return new Set<string>([
     ...(await prisma.tenantSecret.findMany({ where: { tenantId }, select: { name: true } })).map((s) => s.name),
-    ...Object.entries(connectionFile).filter(([n]) => n !== own.connection).map(([, c]) => c.credentialRef),
-    ...Object.entries(webhookFile).filter(([n]) => n !== own.webhook).map(([, w]) => w.secretRef),
+    ...Object.entries(connectionFile).filter(([n]) => n !== own.connection).flatMap(([, c]) => (c.credentialRef ? [c.credentialRef] : [])),
+    ...Object.entries(webhookFile).filter(([n]) => n !== own.webhook).flatMap(([, w]) => (w.secretRef ? [w.secretRef] : [])),
     ...refs((await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, ...(own.connection ? { NOT: { name: own.connection } } : {}) }, select: { credentialRef: true } })).map((r) => ({ ref: r.credentialRef }))),
     ...refs((await prisma.webhookEndpoint.findMany({ where: { tenantId, secretRef: { not: null }, ...(own.webhook ? { NOT: { name: own.webhook } } : {}) }, select: { secretRef: true } })).map((r) => ({ ref: r.secretRef }))),
   ]);

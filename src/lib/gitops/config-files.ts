@@ -53,7 +53,7 @@ const BODIES = {
     .object({ environments: z.array(z.object({ name, details: jsonRecord.optional() }).strict()) })
     .strict(),
   Connections: z
-    .object({ connections: named(z.object({ method: z.string().min(1), config: jsonRecord, credentialRef: name }).strict()) })
+    .object({ connections: named(z.object({ method: z.string().min(1), config: jsonRecord, credentialRef: name.optional() }).strict()) })
     .strict(),
   Workflows: z.object({ ...workflows, targetMethods: jsonRecord.optional(), gitDefaults: jsonRecord.optional() }).strict(),
   Governance: z
@@ -106,7 +106,7 @@ const BODIES = {
     })
     .strict(),
   Webhooks: z
-    .object({ webhooks: named(z.object({ url: z.string().url(), events: z.array(z.string()), active: z.boolean(), secretRef: name }).strict()) })
+    .object({ webhooks: named(z.object({ url: z.string().url(), events: z.array(z.string()), active: z.boolean(), secretRef: name.optional() }).strict()) })
     .strict(),
   ProductWorkflow: z
     .object({

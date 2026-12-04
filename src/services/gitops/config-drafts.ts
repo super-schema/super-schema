@@ -152,3 +152,34 @@ export async function openConfigDraft(scope: { tenantId: string; productId?: str
   if (!open || ["MERGED", "CLOSED"].includes(open.state)) return null;
   return (await prisma.changeSetItem.count({ where: { changeSetId: open.id } })) ? open : null;
 }
+
+/** The author's open change set for a scope, when it is still open; never creates one. */
+async function openSetOf(scope: { tenantId: string; productId?: string }, ctx: ServiceContext) {
+  const open = await prisma.changeSet.findUnique({ where: { openKey: `${ctx.userId}:${scope.productId ?? `tenant:${scope.tenantId}`}:EDIT` } });
+  return open && !["MERGED", "CLOSED"].includes(open.state) ? open : null;
+}
+
+/**
+ * The body of a configuration file in the author's open draft: `{ body }` (undefined when the draft deletes the file), or undefined when
+ * they have no draft of it. Unlike `readConfigBody` it never falls back to the indexed file, so a screen can overlay a draft on the rows
+ * (the projection of the indexed file) and leave them alone when there is none.
+ */
+export async function readOpenDraft<K extends ConfigKind>(
+  scope: { tenantId: string; productId?: string },
+  kind: K,
+  ctx: ServiceContext,
+): Promise<{ body: ConfigBodies[K] | undefined } | undefined> {
+  const open = await openSetOf(scope, ctx);
+  if (!open) return undefined;
+  const item = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: open.id, objectKey: `Config:${kind}:${scope.productId ?? scope.tenantId}` } } });
+  if (!item) return undefined;
+  return { body: item.operation === "DELETE" ? undefined : (item.document as ConfigBodies[K]) };
+}
+
+/** The Tenant level document in the author's open tenant change set, if they have drafted it. */
+export async function readOpenLevelDraft(tenantId: string, kind: "Tenant", ctx: ServiceContext): Promise<CanonicalDocument | undefined> {
+  const open = await openSetOf({ tenantId }, ctx);
+  if (!open) return undefined;
+  const item = await prisma.changeSetItem.findFirst({ where: { changeSetId: open.id, objectKind: kind, objectId: tenantId } });
+  return item?.document ? (item.document as unknown as CanonicalDocument) : undefined;
+}

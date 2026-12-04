@@ -5,7 +5,8 @@ import type { ConfigBodies } from "@/lib/gitops/config-files";
 import { PROTOBUF_OPTION_RANGE } from "@/lib/gitops/config-validate";
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import type { ServiceContext } from "@/types/service-context";
-import { readConfigBody, saveConfigDraft } from "@/services/gitops/config-drafts";
+import { readConfigBody, readOpenDraft, saveConfigDraft } from "@/services/gitops/config-drafts";
+import type { MetadataAttributeRecord } from "@/types/schemas/metadata-attribute";
 import type { ConfigDraft } from "@/services/deployments/config-in-git";
 
 export type AttributesBody = ConfigBodies["Attributes"];
@@ -68,4 +69,26 @@ export function withoutAttribute(body: AttributesBody, key: string): AttributesB
 
 export async function draftAttributes(tenantId: string, body: AttributesBody, ctx: ServiceContext): Promise<ConfigDraft> {
   return { draft: await saveConfigDraft({ tenantId, kind: "Attributes", body }, ctx) };
+}
+
+/**
+ * The attribute list as the author's open draft of attributes.yaml has it (rows give identity and timestamps; an attribute only in the draft
+ * gets a placeholder id until the change set merges). Without a draft the rows are returned as they are.
+ */
+export async function overlayAttributeRecords(tenantId: string, ctx: ServiceContext, rows: MetadataAttributeRecord[]): Promise<MetadataAttributeRecord[]> {
+  const draft = await readOpenDraft({ tenantId }, "Attributes", ctx);
+  if (!draft) return rows;
+  return Object.entries(draft.body?.attributes ?? {})
+    .map(([key, e]) => {
+      const row = rows.find((r) => r.key === key);
+      return {
+        ...definitionOf(key, e),
+        id: row?.id ?? `draft:${key}`,
+        tenantId,
+        protobufOptionNumber: e.protobufOptionNumber ?? null,
+        createdAt: row?.createdAt ?? new Date(0),
+        updatedAt: row?.updatedAt ?? new Date(0),
+      } as unknown as MetadataAttributeRecord;
+    })
+    .sort((a, b) => a.key.localeCompare(b.key));
 }

@@ -32633,7 +32633,7 @@ var display = {
 var workflows = { workflows: named(WorkflowSchema), default: name.optional() };
 var BODIES = {
   Environments: external_exports.object({ environments: external_exports.array(external_exports.object({ name, details: jsonRecord2.optional() }).strict()) }).strict(),
-  Connections: external_exports.object({ connections: named(external_exports.object({ method: external_exports.string().min(1), config: jsonRecord2, credentialRef: name }).strict()) }).strict(),
+  Connections: external_exports.object({ connections: named(external_exports.object({ method: external_exports.string().min(1), config: jsonRecord2, credentialRef: name.optional() }).strict()) }).strict(),
   Workflows: external_exports.object({ ...workflows, targetMethods: jsonRecord2.optional(), gitDefaults: jsonRecord2.optional() }).strict(),
   Governance: external_exports.object({
     tiers: named(external_exports.object(display).strict()).optional(),
@@ -32674,7 +32674,7 @@ var BODIES = {
       }).strict()
     )
   }).strict(),
-  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: external_exports.string().url(), events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name }).strict()) }).strict(),
+  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: external_exports.string().url(), events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name.optional() }).strict()) }).strict(),
   ProductWorkflow: external_exports.object({
     stages: external_exports.array(StageSchema),
     targets: external_exports.array(TargetSchema),

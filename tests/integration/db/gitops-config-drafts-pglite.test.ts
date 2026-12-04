@@ -24,6 +24,9 @@ import { projectionTransaction } from "@/lib/gitops/projection-transaction";
 import { GitContentStore } from "@/services/gitops/content-store";
 import { openConfigDraft, saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
 import { draftFirstGovernance } from "@/services/governance/settings-in-git";
+import { getTenantDeploymentConfiguration } from "@/services/deployment-workflow.service";
+import { listMetadataAttributes } from "@/services/metadata-attribute.service";
+import { loadTenantDetails } from "@/services/tenant-details.service";
 import { synchronizeBinding } from "@/services/gitops/sync";
 import { getGitOpsWorkspace } from "@/services/gitops/workspace";
 
@@ -247,5 +250,40 @@ describe("tenant-scoped configuration drafts", () => {
     expect((await draftFirstGovernance("tenant", ctx()))?.schemaPolicy).toEqual({ requireOwner: true });
     expect(await draftFirstGovernance("tenant", ctx("ADMIN", "other"))).toBeUndefined();
     expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).schemaPolicy).toEqual({});
+  });
+
+  it("the connections screen shows the author's open draft of connections.yaml and nobody else's", async () => {
+    // The screens parse the connection config: give the projected row a config of the shape they read.
+    await projectionTransaction(h.db, (tx) => tx.deploymentConnection.updateMany({ where: { tenantId: "tenant" }, data: { config: { url: "https://kafka.example" } } }));
+    const body = { connections: { "kafka-prod": { method: "kafka", config: { url: "https://kafka.example" }, credentialRef: "kafka-prod" }, "kafka-new": { method: "kafka", config: { url: "https://new.example" }, credentialRef: "kafka-new" } } };
+    const stored = await h.db.deploymentConnection.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } });
+    const names = async (who = ctx()) => {
+      const config = await getTenantDeploymentConfiguration("tenant", who);
+      if ("error" in config) throw new Error(String(config.error));
+      return config.connections.map((c) => [c.name, c.id]);
+    };
+    expect(await names()).toEqual([["kafka-prod", stored.id]]);
+    await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body }, ctx());
+    expect(await names()).toEqual([["kafka-new", "draft:kafka-new"], ["kafka-prod", stored.id]]);
+    expect(await names(ctx("ADMIN", "other"))).toEqual([["kafka-prod", stored.id]]);
+    expect(await h.db.deploymentConnection.count({ where: { tenantId: "tenant" } })).toBe(1);
+  });
+
+  it("the attributes screen shows the author's open draft of attributes.yaml", async () => {
+    const body = { attributes: { "x-owner": { label: "Owner", valueSchema: { type: "string" }, targets: ["field"], protobufOptionNumber: 50000 } }, reserved: [] };
+    await saveConfigDraft({ tenantId: "tenant", kind: "Attributes", body }, ctx());
+    const shown = await listMetadataAttributes("tenant", undefined, undefined, ctx());
+    expect(shown.success && shown.data.map((a) => [a.key, a.label, a.protobufOptionNumber])).toEqual([["x-owner", "Owner", 50000]]);
+    const other = await listMetadataAttributes("tenant", undefined, undefined, ctx("ADMIN", "other"));
+    expect(other.success && other.data).toEqual([]);
+  });
+
+  it("the tenant details form shows the author's open draft of the tenant level file", async () => {
+    const doc = validateDocument((await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind: "Tenant" } })).document);
+    await saveLevelDraft({ ...doc, spec: { ...doc.spec, record: { ...doc.spec.record, name: "Renamed", description: "Drafted description" } } } as never, ctx());
+    const mine = await loadTenantDetails("tenant", ctx());
+    expect(mine.success && [mine.data.name, mine.data.description]).toEqual(["Renamed", "Drafted description"]);
+    const theirs = await loadTenantDetails("tenant", ctx("ADMIN", "other"));
+    expect(theirs.success && theirs.data.name).toBe("tenant");
   });
 });

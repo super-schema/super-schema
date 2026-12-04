@@ -19,7 +19,7 @@ import type { Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { PROTOBUF_OPTION_RANGE } from "@/lib/gitops/config-validate";
 import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
-import { attributeEntry, definitionOf, draftAttributes, nextOptionNumber, readAttributes, withoutAttribute } from "@/services/governance/attributes-in-git";
+import { attributeEntry, definitionOf, draftAttributes, nextOptionNumber, overlayAttributeRecords, readAttributes, withoutAttribute } from "@/services/governance/attributes-in-git";
 
 /** A Git-mode tenant's attribute definitions are `.config/attributes.yaml`: the write becomes a draft of that file. */
 const gitMode = async (tenantId: string) => isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
@@ -80,12 +80,17 @@ export async function listMetadataAttributes(
   tenantId: string,
   target?: "field" | "entity",
   db: Pick<Prisma.TransactionClient, "metadataAttributeDefinition"> = prisma,
+  /** A Git-mode author: their open draft of attributes.yaml is shown instead of the rows. */
+  author?: ServiceContext,
 ): Promise<Result<MetadataAttributeRecord[]>> {
   const rows = await db.metadataAttributeDefinition.findMany({
     where: { tenantId, ...(target ? { targets: { has: target satisfies MetadataAttributeTarget } } : {}) },
     orderBy: { key: "asc" },
   });
-  return ok(rows.map(toRecord));
+  const records = rows.map(toRecord);
+  if (!author) return ok(records);
+  const shown = await overlayAttributeRecords(tenantId, author, records);
+  return ok(target ? shown.filter((r) => r.targets.includes(target)) : shown);
 }
 
 /** The Protobuf option numbers metadata attributes get: in the range protobuf reserves for an organization's own extensions. */

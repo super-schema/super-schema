@@ -45,6 +45,7 @@ import { confirmPullRequest, confirmPullRequests, receiptWithHealth } from "./de
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 import { ENTITY_SCOPE_UNAVAILABLE, currentEnvironmentDetails, draftConnection, draftEnvironments, draftProductWorkflow, draftTargetMethods, draftTenantWorkflow, isGitStorage, orderedTargets, type ConfigDraft } from "./deployments/config-in-git";
 import { GitOpsError } from "@/lib/gitops/contracts";
+import { overlayCommon, overlayProductWorkflows, overlayTenantWorkflows } from "./deployments/config-draft-view";
 
 const secretField = CONNECTION_SECRET_FIELD;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -299,8 +300,11 @@ export async function getTenantWorkflowConfiguration(tenantId: string, ctx: Serv
     prisma.deploymentWorkflow.findMany({ where: { tenantId, productId: null, entityId: null }, orderBy: { name: "asc" } }),
   ]);
   if (!tenant) return asError("Tenant not found");
-  return { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
-    workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: "tenant" as const })),
+  // A Git-mode author sees their open drafts of the files over the rows.
+  const common = await overlayCommon(tenantId, ctx, { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView) });
+  const tenantWorkflows = workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: "tenant" as const }));
+  return { ...common,
+    workflows: await overlayTenantWorkflows(tenantId, ctx, tenantWorkflows, common.connections),
     codeGenerators: await enabledCodeGenerators(await loadCodegenSettings()),
     canConfigureCodegen: ctxCan(ctx, "emitter.manage"),
     canManage: ctxCan(ctx, "deploy.run", { tenantId }) };
@@ -314,7 +318,8 @@ export async function getTenantDeploymentConfiguration(tenantId: string, ctx: Se
   ]);
   if (!tenant) return asError("Tenant not found");
   const legacyGit = ctxCan(ctx, "git.manage") ? (await prisma.gitConfig.findMany({ select: { id: true } })).map((c, i) => ({ id: c.id, name: `Legacy Git configuration ${i + 1}` })) : [];
-  return { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), environmentUsage: await environmentUsage(tenantId), connections: connections.map(connectionView), legacyGit };
+  const common = await overlayCommon(tenantId, ctx, { targetMethods: TargetMethodMappingsSchema.parse(tenant.deploymentTargetMethods), environments: tenant.deploymentEnvironments, environmentDetails: environmentDetails(tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView) });
+  return { ...common, environmentUsage: await environmentUsage(tenantId), legacyGit };
 }
 
 /** Active workflows per environment, with where each one is defined. */
@@ -393,8 +398,10 @@ export async function getProductDeploymentConfiguration(productId: string, ctx: 
     prisma.deploymentConnection.findMany({ where: { tenantId }, select: CONNECTION_VIEW_SELECT, orderBy: { name: "asc" } }),
     prisma.deploymentWorkflow.findMany({ where: { tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, orderBy: { name: "asc" } }),
   ]);
-  return { targetMethods: TargetMethodMappingsSchema.parse(product.domain.tenant.deploymentTargetMethods), environments: product.domain.tenant.deploymentEnvironments, environmentDetails: environmentDetails(product.domain.tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView),
-    workflows: workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: w.entityId ? "schema" as const : "product" as const })),
+  const common = await overlayCommon(tenantId, ctx, { targetMethods: TargetMethodMappingsSchema.parse(product.domain.tenant.deploymentTargetMethods), environments: product.domain.tenant.deploymentEnvironments, environmentDetails: environmentDetails(product.domain.tenant.deploymentEnvironmentDetails), connections: connections.map(connectionView) });
+  const productWorkflows = workflows.map((w) => ({ ...w, supportedTargets: [...workflowTargets(w)], settings: WorkflowSettingsSchema.parse(w.settings), scope: w.entityId ? "schema" as const : "product" as const }));
+  return { ...common,
+    workflows: await overlayProductWorkflows(tenantId, productId, ctx, productWorkflows, common.connections),
     codeGenerators: await enabledCodeGenerators(await loadCodegenSettings()),
     canConfigureCodegen: ctxCan(ctx, "emitter.manage"),
     canManage: ctxCan(ctx, "deploy.run", { tenantId, domainId: product.domainId, productId }) };
