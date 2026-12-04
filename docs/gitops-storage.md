@@ -96,7 +96,7 @@ Use the supported Node version (`>=22.22.2 <25`) and the normal TypeSpec sibling
 8. **Connect GitHub**, then **Create initial PRs**. Review and merge each product's import PR in GitHub. The import includes full stored entity/event history, hierarchy and shared definitions. Repository verification and tenant creation do not silently publish contracts.
 9. Run the worker below and choose **Index repository**. Refresh the status until **Git active** appears. Merged contracts are visible in the schema UI and GitOps workspace. Continue authoring using private drafts and PRs. Environment promotion follows the product's configured sequence.
 
-Returning to database storage is allowed only before Git history, published source PRs or open drafts exist. After cutover it requires an explicit content migration; the settings UI blocks an unsafe switch. The application database remains required for identities, permissions, settings, encrypted credentials, private drafts, job receipts and the read projection.
+Returning to database storage is allowed only before Git history, published source PRs or open drafts exist. After cutover it requires an explicit content migration; the settings UI blocks an unsafe switch. The application database remains required for identities, permissions, the repository binding, secret values, private drafts, job receipts, runtime history and the read projection. A Git tenant's configuration is not on that list: it lives in the repository (see [Configuration in Git](#configuration-in-git)).
 
 ```dotenv
 GITOPS_WORKER_TOKEN=<server-only random secret of at least 32 characters>
@@ -116,21 +116,52 @@ Keep the worker running alongside the web application. Signed webhooks enqueue j
 An empty root owns the repository root. `contracts/catalog` owns only that folder. Every source, artifact, owner fragment and environment write is confined to the configured root. Application operations close PRs when discarded; they do not delete repositories or existing branches.
 
 ```text
-<root>/<tenant>/.superschema/<tenant>.superschema.yaml
-<root>/<tenant>/<domain>/.superschema/<domain>.superschema.yaml
-<root>/<tenant>/<domain>/<product>/.superschema/<product>.superschema.yaml
+<root>/<tenant>/<tenant>.tenant.yaml                              # id, name, description, codeowners
+<root>/<tenant>/.config/<file>.yaml                               # tenant configuration (see Configuration in Git)
+<root>/<tenant>/<domain>/<domain>.domain.yaml
+<root>/<tenant>/<domain>/<product>/<product>.product.yaml         # id, owners, tier, codeowners, teamEmails, compatibilityMode
+<root>/<tenant>/<domain>/<product>/.config/workflow.yaml          # the product's workflow
+<root>/<tenant>/<domain>/<product>/.superschema/environments/<environment>.json   # deployed state, written by promotion PRs
 <root>/<tenant>/<domain>/<product>/<entity>/1.0.0_snapshot/.superschema/<entity>.superschema.yaml
 <root>/<tenant>/<domain>/<product>/<event>/1.0.0_snapshot/.superschema/<event>.superschema.yaml
 <root>/<tenant>/<domain>/<product>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml
-<root>/<tenant>/<domain>/<product>/<object>/<version>/…   # artifact targets
-<root>/environments/<product>/<environment>.json
+<root>/<tenant>/<domain>/<product>/<object>/<version>/…           # artifact targets
 ```
 
 The full layout, including level configuration files and deployment PRs, is described in [repository-layout.md](repository-layout.md).
 
-Shared definitions (traits, enums, scalars, …) live under their owning level's `.superschema/<kinds>/` directory. The Tenant, Domain and Product canonical documents are the *hierarchy manifests* (the term index errors use); they carry stable identities, and the product manifest also carries owners and workflow settings. IDs survive renames. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
+Shared definitions (traits, enums, scalars, …) live under their owning level's `.superschema/<kinds>/` directory. The Tenant, Domain and Product *level files* (`<slug>.tenant.yaml`, `<slug>.domain.yaml`, `<slug>.product.yaml`) are the hierarchy manifests (the term index errors use): each carries the level's stable `id` and `codeowners`, a product file also `teamEmails` and `compatibilityMode`. Domain and Product ids come from their own file; a child's parent is the level file one directory up. IDs survive renames. The retired `.superschema/<level>.superschema.yaml` hierarchy documents and `<root>/environments/` are index errors; remove them. Released files are byte immutable; a rename moves their bytes unchanged. `1.0.0_snapshot` becomes `1.0.0` through a promotion PR. New snapshots must exceed the last release and meet the semantic change classification.
 
 The canonical schema supports entities, events, traits, enums, scalars, unions, services, interfaces, models and decorators. Frozen version rows and reference pins travel with the source; generated schema caches do not. Hand-edited YAML is validated before the read projection changes. Invalid files appear as index errors while the last successful projection remains readable.
+
+## Configuration in Git
+
+A Git tenant's configuration lives in the repository next to its content. Code: `src/lib/gitops/{level-documents,config-files,config-validate,config-projection,source-files}.ts`. Design: [superpowers/specs/2026-12-03-gitops-config-in-git-design.md](superpowers/specs/2026-12-03-gitops-config-in-git-design.md).
+
+| Where | Holds |
+|---|---|
+| `<tenant>/.config/` | `environments`, `connections`, `workflows`, `governance`, `attributes`, `dictionary`, `webhooks` (each `.yaml`, each optional) |
+| `<product>/.config/workflow.yaml` | the product's stages, targets, workflow reference and product-scoped workflows |
+| Domain | no `.config/`; its `policyTemplate` stays in `<domain>.domain.yaml` |
+
+Each file has `apiVersion: superschema.io/v1`, a `kind` naming it and a body; an unknown file name under `.config/`, or a file at a level that may not hold it, is an index error. The database becomes a projection of these files, except for the items below.
+
+| Stays in the database | Projected from Git |
+|---|---|
+| repository binding, sync state | every `.config/` file, level file keys |
+| secret values (Admin → Tenant → Secrets) | |
+| users, roles, sessions | |
+| install-wide defaults; runtime state (change sets, jobs, runs, receipts, audit log) | |
+
+**Secrets.** Files carry names only: `credentialRef` on a connection, `secretRef` on a webhook, both optional. Values are entered under **Admin → Tenant → Secrets** and stored encrypted (`src/services/tenant-secret.service.ts`); a secret's name is derived from its connection's name. Synchronization rejects a file that holds a PEM private key anywhere, or a string under a secret-like key (`password`, `token`, `secret`, `apiKey`, `credential`, ...) in the free-form parts only: connection `config`, webhook bodies, workflow `settings`, `targetMethods`, `gitDefaults` and environment `details`. Entry names such as a classification called `SECRET` are the user's and are not checked. Errors never echo the value.
+
+**Editing.** In a Git tenant, saving a settings form creates a draft change set: tenant-scoped for tenant files, product-scoped for a product's `workflow.yaml`. The form shows its author the draft values and a notice (`ConfigDraftNotice`) until the PR merges and synchronization projects it. Refused in Git mode: environment renames and reassignment (edit in one PR), tenant slug changes (rename the folder in a PR), enterprise import, and connections or workflows scoped to a single entity.
+
+**Enforcement.** A PostgreSQL trigger guard (migration `20261204100000_config_in_git`) covers the configuration tables and the tenant columns the files own, so only the projection writes them. Rows the application makes itself (the `system` connection and workflow) are exempt and never appear in files.
+
+**Projection.** Rows are upserted by name, so ids that runs and receipts reference survive. A row dropped from a file but still referenced is deactivated, otherwise deleted. A product whose workflow overrides the tenant's keeps its product binding. A product whose `workflow.yaml` existed and is removed returns to the tenant defaults; a product with no `workflow:` reference uses its system workflow.
+
+**Bootstrap** exports the tenant's configuration and every product's `workflow.yaml` into the first change set and moves stored credentials into the secret store, so no connection loses its credential.
 
 ## How synchronization reads the repository
 
@@ -149,18 +180,19 @@ are marked **◆**; everything else is ignored by it.
 ```text
 schemas/                                                    # binding basePath; nothing outside it is read
   acme/
-    acme.tenant.yaml                                        #   level configuration (Event Schema Central reads it)
-    .superschema/
-      acme.superschema.yaml                                 # ◆ Tenant   id t_acme
+    acme.tenant.yaml                                        # ◆ Tenant   id t_acme
+    .config/
+      connections.yaml                                      # ◆ tenant configuration (Connections)
     payments/
-      payments.domain.yaml                                  #   level configuration
+      payments.domain.yaml                                  # ◆ Domain   id d_payments
       .superschema/
-        payments.superschema.yaml                           # ◆ Domain   id d_payments
         enums/CardStatus/1.0.0/CardStatus.superschema.yaml  # ◆ Enum     domain-shared, released
       cards/
-        cards.product.yaml                                  #   level configuration
+        cards.product.yaml                                  # ◆ Product  id p_cards (owners, codeowners)
+        .config/
+          workflow.yaml                                     # ◆ product configuration (ProductWorkflow)
         .superschema/
-          cards.superschema.yaml                            # ◆ Product  id p_cards (owners, workflow settings)
+          environments/production.json                      #   deployed state written by promotion PRs
         card/
           card.yaml                                         #   schema configuration (kind: Entity)
           1.0.0/
@@ -178,72 +210,42 @@ schemas/                                                    # binding basePath; 
             generated/asyncapi/CardIssued.event.yaml        #   generated AsyncAPI
             .superschema/
               CardIssued.superschema.yaml                   # ◆ Event    CardIssued 1.0.0
-  environments/cards/production.json                        #   environment manifest written by promotion PRs
 ```
 
-The hierarchy manifests (shown as serialized; keys are always sorted):
+The hierarchy lives in the level files (shown as written; the slugs come from the directories):
 
 ```yaml
-# schemas/acme/.superschema/acme.superschema.yaml
-apiVersion: superschema.io/v1
+# schemas/acme/acme.tenant.yaml
 id: t_acme
-kind: Tenant
-owners: []
-references: []
-scope:
-  tenantId: t_acme
-  tenantSlug: acme
-spec:
-  children: {}
-  record:
-    id: t_acme
-    name: Acme
-    slug: acme
+name: Acme
 ```
 
 ```yaml
-# schemas/acme/payments/.superschema/payments.superschema.yaml
-apiVersion: superschema.io/v1
+# schemas/acme/payments/payments.domain.yaml
 id: d_payments
-kind: Domain
-owners: []
-references: []
-scope:
-  domainId: d_payments
-  domainSlug: payments
-  tenantId: t_acme
-  tenantSlug: acme
-spec:
-  children: {}
-  record:
-    id: d_payments
-    name: Payments
-    slug: payments
-    tenantId: t_acme
+name: Payments
 ```
 
 ```yaml
-# schemas/acme/payments/cards/.superschema/cards.superschema.yaml
-apiVersion: superschema.io/v1
+# schemas/acme/payments/cards/cards.product.yaml
 id: p_cards
-kind: Product
-owners:
+name: Cards
+codeowners:
   - "@acme/cards-team"
-references: []
-scope:
-  domainId: d_payments
-  domainSlug: payments
-  productId: p_cards
-  productSlug: cards
-  tenantId: t_acme
-  tenantSlug: acme
-spec:
-  children: {}
-  record:
-    domainId: d_payments
-    id: p_cards
-    name: Cards
-    slug: cards
+```
+
+A tenant configuration file:
+
+```yaml
+# schemas/acme/.config/connections.yaml
+apiVersion: superschema.io/v1
+connections:
+  kafka-prod:
+    config:
+      bootstrap: broker.prod:9092
+    credentialRef: kafka-prod
+    method: kafka
+kind: Connections
 ```
 
 An entity snapshot that uses the domain-shared enum:
@@ -297,13 +299,13 @@ The expected path comes from the document's `kind`, `scope` slugs, file-name slu
 
 | Kind | Path under `basePath` |
 |---|---|
-| Tenant | `<tenantSlug>/.superschema/<tenantSlug>.superschema.yaml` |
-| Domain | `<tenantSlug>/<domainSlug>/.superschema/<domainSlug>.superschema.yaml` |
-| Product | `<tenantSlug>/<domainSlug>/<productSlug>/.superschema/<productSlug>.superschema.yaml` |
+| Tenant (level file) | `<tenantSlug>/<tenantSlug>.tenant.yaml` |
+| Domain (level file) | `<tenantSlug>/<domainSlug>/<domainSlug>.domain.yaml` |
+| Product (level file) | `<tenantSlug>/<domainSlug>/<productSlug>/<productSlug>.product.yaml` |
 | Entity, Event with a product | `<product dir>/<slug>/<version>/.superschema/<slug>.superschema.yaml` |
 | Trait, Enum, Scalar, Union, Service, Interface, Model, Decorator; entities and events without a product | `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml` |
 
-`<owner dir>` is the deepest level the scope names: the product directory when it has a product, the domain directory when
+The three level files are not canonical documents: synchronization builds each level's Tenant, Domain or Product record from its `id`, name and settings, with the slugs taken from the directories. `<owner dir>` is the deepest level the scope names: the product directory when it has a product, the domain directory when
 it has only a domain, otherwise the tenant directory. `<kinds>` is `traits`, `enums`, `scalars`, `unions`, `services`,
 `interfaces`, `models`, `decorators`, `entities` or `events`.
 
@@ -312,17 +314,17 @@ it has only a domain, otherwise the tenant directory. `<kinds>` is `traits`, `en
 Code: `src/services/gitops/sync.ts` and `validateRepository` in `src/lib/gitops/canonical.ts`.
 
 1. **Select files.** Read the full Git tree at the commit and keep only paths under `basePath` that match
-   `.superschema/**/<slug>.superschema.yaml`. Level files, payloads, `generated/`, `.tsp` files, `*.manifest.json`,
-   `*.reference.json`, `*.provenance.json` and environment manifests are never read. When nothing matches, the binding is
+   `.superschema/**/<slug>.superschema.yaml`, a level file (`<slug>.<level>.yaml`), a schema file (`<schema>/<schema>.yaml`) or `<level dir>/.config/*.yaml`. Payloads, `generated/`, `.tsp` files, `*.manifest.json`,
+   `*.reference.json`, `*.provenance.json` and environment manifests are never read; the retired `.superschema/<level>.superschema.yaml` files and `<root>/environments/` are reported as index errors. When nothing matches, the binding is
    marked **bootstrap required**: initialize or export it, then merge the bootstrap PR.
-2. **Validate each document** against the `superschema.io/v1` schema (allowed record properties per kind, paired scope ids
+2. **Validate each document** (level files need an `id`; configuration files are validated by kind, secrets are rejected and cross-references checked, then projected after the content) against the `superschema.io/v1` schema (allowed record properties per kind, paired scope ids
    and slugs, record `tenantId`/`domainId`/`productId` equal to the scope).
 3. **Check its location.** Compute the expected path from the document and compare it with the real one. Any difference is
    an error. The only exception is a released Entity or Event laid out the same way under its previous slug (a renamed
    released object keeps its bytes).
 4. **Check uniqueness.** One document per `kind:id:version`, and at most one snapshot per object.
-5. **Resolve the hierarchy by id.** A Tenant document with the scope's `tenantId` must exist; a `domainId` needs the Domain
-   document with that `id`, a `productId` the Product document with that `id`. Parents are found by id, never by directory.
+5. **Resolve the hierarchy by id.** A Tenant level file with the scope's `tenantId` must exist; a `domainId` needs the Domain
+   level file with that `id`, a `productId` the Product level file with that `id`. Parents are found by id, never by directory.
    A parent in another tenant, or a product in another domain, is refused. Documents of the tenant's other bindings count
    when resolving parents and references.
 6. **Resolve references and pins.** Every reference and every event pin must point at an existing, non-deleted version; a
@@ -330,7 +332,7 @@ Code: `src/services/gitops/sync.ts` and `validateRepository` in `src/lib/gitops/
 7. **Check versions.** A snapshot must exceed every release of its object and meet the semantic bump its changes require.
    A released document indexed before must still be present with identical bytes.
 8. **Check the binding.** Every document's tenant id and slug must be the binding's tenant; a product binding owns only its
-   product. The tree must contain a Tenant document.
+   product. The tree must contain a Tenant level file.
 9. **All or nothing.** Any error is recorded as an index error (shown in the GitOps workspace with its path) and the whole
    synchronization stops; the previous projection stays readable. Otherwise the read projection is rebuilt for the objects
    whose files changed.
@@ -339,9 +341,11 @@ Code: `src/services/gitops/sync.ts` and `validateRepository` in `src/lib/gitops/
 
 | You do in Git | Result |
 |---|---|
-| Create `acme/payments/loans/` by hand, or add a `loans.product.yaml` | Nothing appears. A product exists only once `loans/.superschema/loans.superschema.yaml` with `kind: Product` exists. |
+| Create `acme/payments/loans/` by hand | Nothing appears. A product exists only once `loans/loans.product.yaml` with an `id` exists. |
+| Keep `cards/.superschema/cards.superschema.yaml` or `<root>/environments/` | `Retired layout file; remove it`. |
+| Put a password under a connection's `config`, or a PEM key anywhere in a `.config/` file | `Config files must not contain secret values`; use `credentialRef` / `secretRef`. |
 | Move `card/1.1.0_snapshot/.superschema/card.superschema.yaml` under `loans/` without editing it | `Canonical file path does not match its scope, kind, slug and version`. The scope inside still says `cards`. |
-| Delete `cards/.superschema/cards.superschema.yaml` but keep its entities | `Canonical hierarchy manifest is missing` on every document scoped to `p_cards`. |
+| Delete `cards/cards.product.yaml` but keep its entities | `Canonical hierarchy manifest is missing` on every document scoped to `p_cards`. |
 | Edit or delete a released `1.0.0/.superschema/card.superschema.yaml` | `Released content is immutable; only byte-identical moves are allowed`. |
 | Commit `cards/card/1.0.0/card.schema.avsc` by hand | Ignored by synchronization. Payloads are outputs of delivery; author the canonical document instead. |
 | Add a product manifest JSON or other index file | Ignored. The set of canonical documents under `basePath` is the repository's content. |
@@ -398,7 +402,7 @@ A product can also list the IAM roles a person needs to change it (`<product>/.c
 
 ## Recovery and operations
 
-Use **Rebuild projection from Git** to reapply validated canonical content without creating duplicate versions or changing stable version IDs. The database is still required for users, bindings, private drafts, encrypted credentials and delivery/job receipts; back it up. Rebuilding content is not a substitute for restoring those operational records.
+Use **Rebuild projection from Git** to reapply validated canonical content without creating duplicate versions or changing stable version IDs. It also re-projects the `.config/` files. The database is still required for users, bindings, secret values, private drafts, runtime history and delivery/job receipts; back it up. Restoring a Git tenant needs the binding, secret values, users and roles, and runtime history; its configuration comes back from Git. Rebuilding is not a substitute for restoring those operational records.
 
 Use the freshness/error banner and failed-job retry controls to recover from invalid YAML, revoked installation access, expired user authorization or transient GitHub failures. App credential changes require authors to reconnect. Never share a live PGlite directory between web and maintenance processes; the worker calls the web endpoint and does not open that directory itself.
 

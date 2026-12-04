@@ -9,12 +9,15 @@ Code: `src/lib/repository-layout/`.
 ```text
 <root>/                                        # workflow gitRoot / GitOps basePath (default "schemas")
   <tenant>/
-    <tenant>.tenant.yaml                       # tenant-level configuration (only when configured, see below)
+    <tenant>.tenant.yaml                       # tenant-level configuration (GitOps storage: always, with the tenant id)
+    .config/<file>.yaml                        # tenant configuration (GitOps storage only, see below)
     <domain>/
       <domain>.domain.yaml                     # domain-level configuration (only when configured)
       <product>/
         <product>.product.yaml                 # product-level configuration (only when configured)
         .config/access.yaml                    # roles a person needs to change the product (only when configured)
+        .config/workflow.yaml                  # the product's workflow (GitOps storage only)
+        .superschema/environments/<env>.json   # deployed state written by promotion PRs (GitOps storage only)
         <schema>/
           <schema>.yaml                        # schema-level overrides (only when configured)
           <version>[_snapshot]/
@@ -25,7 +28,7 @@ Code: `src/lib/repository-layout/`.
               java/…                           # generated code, one directory per language
             .superschema/                      # Super Schema logical artefacts only
               <schema>.tsp                     # logical schema: TypeSpec with metadata decorators (entity; event payload)
-              <schema>.superschema.yaml        # GitOps canonical document (GitOps storage only)
+              <schema>.superschema.yaml        # GitOps canonical document (entities and events; GitOps storage only)
               <format>.manifest.json           # entities: delivery bookkeeping, pinned references, spec version
               codegen.manifest.json            # events: the generators and options behind generated/
 ```
@@ -83,9 +86,9 @@ override is left; every other key — hand edits, other tools — is kept), and 
 
 | File | Keys Super Schema manages | Configuration (creates the file) |
 |---|---|---|
-| `<tenant>.tenant.yaml` | `name`, `description` | none: never created, only kept in sync |
-| `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` | `policyTemplate` |
-| `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` | `owners`, `tier` |
+| `<tenant>.tenant.yaml` | `name`, `description`; GitOps storage adds `id`, `codeowners` | none: never created by deployment PRs, only kept in sync; GitOps storage always writes it |
+| `<domain>.domain.yaml` | `name`, `description`, `policyTemplate`; GitOps storage adds `id`, `codeowners` | `policyTemplate` (GitOps storage: always) |
+| `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier`; GitOps storage adds `id`, `codeowners`, `teamEmails`, `compatibilityMode` | `owners`, `tier` (GitOps storage: always) |
 | `<schema>/<schema>.yaml` | `codegen.packages` | `codegen.packages`; for an entity always (`kind: Entity`) |
 
 `<product>/.config/access.yaml` is not a level file: it is the product's required IAM roles (`apiVersion: superschema.io/v1`,
@@ -101,7 +104,7 @@ Code generation is not a level setting: an event's Git PR selects the enabled (p
 deployer can pick other languages or untick any for that PR; Publish, which does not ask, always uses the default; a promotion
 reuses the previous environment's selection), and the choice is recorded in the
 version's `.superschema/codegen.manifest.json`. When no generator is enabled or installed, the PR says so in its validation
-notes. Operational settings (environments, target methods, connections) never appear in these files.
+notes. Operational settings (environments, target methods, connections) never appear in these files; under GitOps storage they live in the `.config/` files below.
 
 ## Events
 
@@ -133,17 +136,20 @@ never written to metadata. `<event>.metadata.yaml` lists CloudEvents extensions 
 
 ## GitOps storage
 
-Canonical documents are logical artefacts, so they always live in a `.superschema/` directory:
+Canonical documents of entities, events and shared definitions are logical artefacts, so they live in a `.superschema/` directory. The hierarchy is carried by the level files, and a Git tenant's configuration by `.config/` files:
 
 | Kind | Path |
 |---|---|
-| Tenant / Domain / Product | `<level dir>/.superschema/<slug>.superschema.yaml` |
+| Tenant / Domain / Product (id, `codeowners`; product also `teamEmails`, `compatibilityMode`) | `<level dir>/<slug>.<level>.yaml` |
+| Tenant configuration: environments, connections, workflows, governance, attributes, dictionary, webhooks | `<tenant dir>/.config/<name>.yaml` |
+| Product workflow | `<product dir>/.config/workflow.yaml` |
+| Deployed state per environment (written by promotion PRs) | `<product dir>/.superschema/environments/<environment>.json` |
 | Entity, Event (with a product) | `<product dir>/<slug>/<version>/.superschema/<slug>.superschema.yaml` |
 | Trait, Enum, Scalar, Union, Service, Interface, Model, Decorator, and entities/events without a product | `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml` |
 
-Only `.superschema/**/<slug>.superschema.yaml` files are read as canonical documents, so level files and generated
-contracts in the same tree never are. There is no manifest or index of the repository's content: each document carries its
-own kind, id and scope, and its path is checked against them. Worked example and the synchronization rules:
+Only `.superschema/**/<slug>.superschema.yaml` files are read as canonical documents, so generated contracts in the same
+tree never are; level files and `.config/` files are read by their own rules. Domains have no `.config/`. The old `.superschema/<level>.superschema.yaml` files and `<root>/environments/` are index errors. Secrets never appear in config files (`credentialRef` / `secretRef` name an entry in Admin → Tenant → Secrets). There is no manifest or index of the repository's content: each document carries its
+own kind, id and scope, and its path is checked against them. Configuration semantics: [Configuration in Git](gitops-storage.md#configuration-in-git). Worked example and the synchronization rules:
 [How synchronization reads the repository](gitops-storage.md#how-synchronization-reads-the-repository). Artifact targets default to `{tenant}/{domain}/{product}/{object}/{version}`
 with the layout's file names; their provenance is `.superschema/<target>.provenance.json`.
 
