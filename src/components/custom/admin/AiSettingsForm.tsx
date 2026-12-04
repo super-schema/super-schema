@@ -13,7 +13,7 @@ const SOURCE_LABEL: Record<AiConfigSource | "default", string> = {
   db: "Saved on this page", env: "Server environment (AI_PROVIDER, AI_BASE_URL)",
   legacy: "Server environment (OLLAMA_HOST / OPENAI_BASE_URL)", none: "Not configured", default: "Default",
 };
-const PROVIDER_LABEL = { builtin: "Built-in (on-device)", ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
+const PROVIDER_LABEL = { builtin: "Built-in (no setup)", ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
 const BUILTIN_EFFECTIVE: AiSettingsView["effective"] = { provider: "builtin", baseUrl: null, model: null, source: "default" };
 type Draft = { provider: string; baseUrl: string; model: string; apiKey: string; headers: string; clearCredentials: boolean };
 const EMPTY: Draft = { provider: "", baseUrl: "", model: "", apiKey: "", headers: "", clearCredentials: false };
@@ -96,6 +96,7 @@ export function AiSettingsForm() {
   const hasOverride = Boolean(stored && (stored.provider || stored.baseUrl || stored.model || view?.credentialsConfigured));
   const dirty = stored !== undefined && (draft.provider !== (stored.provider ?? "") || draft.baseUrl !== (stored.baseUrl ?? "") || draft.model !== (stored.model ?? "") || !!draft.apiKey.trim() || !!draft.headers.trim() || draft.clearCredentials);
   const custom = draft.provider === "custom";
+  const builtin = draft.provider === "builtin";
 
   return (
     <div className="flex max-w-3xl flex-col gap-space-4" data-testid="ai-settings">
@@ -114,12 +115,14 @@ export function AiSettingsForm() {
             <Field>
               <FieldLabel htmlFor="ai-provider">Provider</FieldLabel>
               <NativeSelect id="ai-provider" data-testid="ai-settings-provider" value={draft.provider} onChange={(e) => change("provider", e.target.value)}>
+                <option value="builtin">Built-in (no setup)</option>
                 <option value="">Not set (use the server environment)</option>
                 <option value="ollama">Ollama</option>
                 <option value="vllm">vLLM / OpenAI-compatible</option>
                 <option value="custom">Custom provider (OpenAI-compatible chat)</option>
               </NativeSelect>
             </Field>
+            {builtin ? <FieldDescription>Runs Gemini Nano on-device in each person's Chrome. Nothing is sent to a server.</FieldDescription> : <>
             <Field>
               <FieldLabel htmlFor="ai-base-url">{custom ? "Chat completions endpoint" : "Base URL"}</FieldLabel>
               <input id="ai-base-url" data-testid="ai-settings-base-url" type="url" autoComplete="off" spellCheck={false}
@@ -136,6 +139,7 @@ export function AiSettingsForm() {
                 required={custom} value={draft.model} onChange={(e) => change("model", e.target.value)} className={FIELD_CLASS} />
               <FieldDescription>{custom ? "Use the exact model identifier accepted by your endpoint." : "Empty uses " + (view?.envHint.modelEnv ?? "llama3") + "."}</FieldDescription>
             </Field>
+            </>}
             {custom && (
               <fieldset className="flex min-w-0 flex-col gap-space-4 rounded-lg border border-border p-space-4">
                 <legend className="px-1 text-body-small font-medium">Authentication & integration</legend>
@@ -161,7 +165,7 @@ export function AiSettingsForm() {
                 <FieldDescription>Changing the endpoint or provider discards its saved credentials. Enter credentials again for the new endpoint.</FieldDescription>
               </fieldset>
             )}
-            {!custom && <FieldDescription data-testid="ai-settings-api-key">{view?.apiKeyConfigured ? "An API key is configured on the server." : "Set AI_API_KEY on the server if this provider requires a bearer token."}</FieldDescription>}
+            {!custom && !builtin && <FieldDescription data-testid="ai-settings-api-key">{view?.apiKeyConfigured ? "An API key is configured on the server." : "Set AI_API_KEY on the server if this provider requires a bearer token."}</FieldDescription>}
             {custom && <FieldDescription>Testing sends a short chat request and may consume tokens from the selected model.</FieldDescription>}
             <div className="flex flex-wrap items-center gap-space-2">
               <Button type="submit" data-testid="ai-settings-save" disabled={busy !== null || !dirty}>

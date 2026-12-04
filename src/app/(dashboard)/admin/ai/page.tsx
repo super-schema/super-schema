@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { NanoStatusPanel } from "@/components/custom/admin/NanoStatusPanel";
 import { AiSettingsForm } from "@/components/custom/admin/AiSettingsForm";
 
 /**
@@ -14,6 +16,8 @@ export default function AdminAiPage() {
           server environment.
         </p>
       </div>
+      <NanoStatusPanel />
+      <p className="text-body-small"><Link href="/admin/ai/bench" className="text-foreground underline">Run the on-device AI benchmark</Link></p>
       <AiSettingsForm />
     </div>
   );

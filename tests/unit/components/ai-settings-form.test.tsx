@@ -61,3 +61,22 @@ it("recovers from a rejected action", async () => {
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
 });
+it("lists the built-in provider first and hides server fields when it is chosen", async () => {
+  render(<AiSettingsForm />);
+  await screen.findByTestId("ai-settings-provider");
+  const options = Array.from(screen.getByLabelText("Provider").querySelectorAll("option"));
+  expect(options[0]).toHaveValue("builtin");
+  expect(options[0]).toHaveTextContent("Built-in (no setup)");
+  expect(screen.getByLabelText("Base URL")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "builtin" } });
+  expect(screen.getByText("Runs Gemini Nano on-device in each person's Chrome. Nothing is sent to a server.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Base URL")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Model")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("API key (optional bearer token)")).not.toBeInTheDocument();
+});
+it("shows the built-in default as in use, not an unconfigured provider", async () => {
+  render(<AiSettingsForm />);
+  expect(await screen.findByTestId("ai-settings-effective-provider")).toHaveTextContent("Built-in (no setup)");
+  expect(screen.getByTestId("ai-settings-source")).toHaveTextContent(/default/i);
+  expect(screen.queryByText(/No AI provider is configured/)).not.toBeInTheDocument();
+});
