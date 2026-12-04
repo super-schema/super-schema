@@ -25,7 +25,7 @@ vi.mock("@/services/deployments/environment-deployments", async (original) => {
     return actual.recordEnvironmentDeployment(...args);
   } };
 });
-import { discardDeploymentPreview, previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
+import { discardDeploymentPreview, previewDeployment, processDeploymentRun, queueDeployment, refreshDeploymentReceipt, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
 import { confirmPullRequest, confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
 import { insertVersion } from "@/services/schema-versions.store";
 
@@ -91,6 +91,20 @@ describe("deliveries record the version on the environment", () => {
     expect(h.prHealth).toHaveBeenCalledWith(42);
     // The receipt keeps GitHub's last word on the checks and merge commit, which the board's status chips read.
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).receipt).toMatchObject({ state: "merged", checks: { passed: 1, failed: 0, pending: 0, overall: "passed" }, headSha: "head1", mergeCommitSha: "merge1" });
+  });
+
+  it("a manual refresh of a run nobody waits on never writes merged or closed into its receipt", async () => {
+    h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 48, url: "https://github.com/acme/contracts/pull/48" });
+    const run = await deliver("git");
+    await h.db.deploymentRun.update({ where: { id: run.id }, data: { prState: "superseded", receipt: { outcome: "pr-opened", prNumber: 48, state: "open" } } });
+    for (const state of ["merged", "closed"]) {
+      h.prHealth.mockResolvedValue(health(state));
+      const view = await refreshDeploymentReceipt("root", run.id, ctx());
+      expect(view.receipt).toMatchObject({ state: "open", prNumber: 48 });
+    }
+    // Recording a merge is pr-confirmation's job, so a run it does not watch leaves no environment record behind.
+    expect(await records()).toEqual([]);
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("superseded");
   });
 
   it("records nothing when a PR into a custom base branch merges: that branch is not the environment's", async () => {

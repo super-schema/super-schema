@@ -789,7 +789,10 @@ export async function refreshDeploymentReceipt(subject: DeploymentSubject, id: s
       return runView(checked);
     }
     const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsOf(run.connection, ctx.userId)).prHealth(receipt.prNumber);
-    return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json(receiptWithHealth(receipt, result)) } }));
+    // Only pr-confirmation turns a PR into merged or closed, because it also sets prState and records the environment; a receipt that says
+    // "merged" without those would show a version live that no environment record backs. This path refreshes checks and mergeability only.
+    const health = result.state === "merged" || result.state === "closed" ? { ...result, state: receipt.state ?? "open" } : result;
+    return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json(receiptWithHealth(receipt, health)) } }));
   }
   return runView(run);
 }
