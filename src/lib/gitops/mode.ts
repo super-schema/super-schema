@@ -38,18 +38,7 @@ export const CONTENT_MODELS = new Set([
   "ModelFieldDefinition",
   "DecoratorDefinition",
   "SchemaReference",
-  // Configuration in Git: these rows are projected from `.config/*.yaml`; the application only writes them while projecting.
-  "DeploymentConnection",
-  "DeploymentWorkflow",
-  "ProductGitSettings",
-  "WebhookEndpoint",
-  "MetadataAttributeDefinition",
-  "FieldDictionaryEntry",
-  "ProductTier",
-  "ClassificationLevel",
 ]);
-/** The Tenant columns a Git-mode tenant keeps in files; the tenant's name, slug, description, isActive and storage mode stay database writes. */
-const TENANT_CONFIG_COLUMNS = ["deploymentEnvironments", "deploymentEnvironmentDetails", "deploymentTargetMethods", "schemaPolicy", "eventAuthoring"];
 export function assertContentWrite(
   model: string,
   operation: string,
@@ -71,16 +60,21 @@ export function assertContentWrite(
     (operation === "create" ||
       operation === "createMany" ||
       (operation === "upsert" && !Object.keys(data?.update ?? {}).length));
-  const writtenColumns = Object.keys(data?.data ?? data?.update ?? {});
-  const tenantOperational =
+  const metadataOnly =
     model === "Tenant" &&
-    /^(update|upsert)/.test(operation) &&
-    !writtenColumns.some((key) => TENANT_CONFIG_COLUMNS.includes(key));
-  // Built-in tiers and classification levels (no tenant) belong to the platform in both modes; a write must say so to be let through.
-  const builtIn =
-    (model === "ProductTier" || model === "ClassificationLevel") &&
-    [data?.data, (data as { create?: Record<string, unknown> })?.create, (data as { where?: Record<string, unknown> })?.where].some(
-      (part) => part?.tenantId === null,
+    operation.startsWith("update") &&
+    Object.keys(data?.data ?? {}).every((key) =>
+      [
+        "deploymentEnvironments",
+        "contentStorage",
+        "storageRevision",
+        "deploymentEnvironmentDetails",
+        "deploymentTargetMethods",
+        // The tenant default schema policy is a governance setting the application database keeps in both storage modes (its DB guard
+        // allows it too: migration 20261121100000_compatibility_policy).
+        "schemaPolicy",
+        "updatedAt",
+      ].includes(key),
     );
   function nested(current: string, value: unknown): boolean {
     if (Array.isArray(value)) return value.some((v) => nested(current, v));
@@ -123,7 +117,7 @@ export function assertContentWrite(
     });
   }
   if (
-    (CONTENT_MODELS.has(model) && !provision && !tenantOperational && !builtIn) ||
+    (CONTENT_MODELS.has(model) && !provision && !metadataOnly) ||
     nested(model, args)
   ) {
     throw new GitOpsError(

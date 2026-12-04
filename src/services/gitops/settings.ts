@@ -18,6 +18,7 @@ import {
 import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
 import { GitHubProvider, type GitProvider } from "@/lib/gitops/provider";
+import { projectionTransaction } from "@/lib/gitops/projection-transaction";
 import { readConfigBody, saveConfigDraft, saveLevelDraft } from "./config-drafts";
 
 export const json = (v: unknown) =>
@@ -435,17 +436,20 @@ export async function saveBinding(
       ctx.userId,
       stages,
     );
-    await prisma.productGitSettings.upsert({
-      where: { productId: product.id },
-      create: {
-        productId: product.id,
-        tenantId,
-        bindingId: binding.id,
-        stages: json(stages),
-        workflowId,
-      },
-      update: { workflowId },
-    });
+    // Binding bookkeeping (which binding and default workflow a product uses) before any file exists to draft into: not a user edit.
+    await projectionTransaction(prisma, (tx) =>
+      tx.productGitSettings.upsert({
+        where: { productId: product.id },
+        create: {
+          productId: product.id,
+          tenantId,
+          bindingId: binding.id,
+          stages: json(stages),
+          workflowId,
+        },
+        update: { workflowId },
+      }),
+    );
   }
   return binding;
 }
@@ -597,26 +601,30 @@ export async function saveProductSettings(
     ctx.userId,
     data.stages,
   );
-  return prisma.productGitSettings.upsert({
-    where: { productId },
-    create: {
-      productId,
-      tenantId: root.tenantId,
-      bindingId: binding.id,
-      ...data,
-      stages: json(data.stages),
-      targets: json(data.targets),
-      workflowId,
-    },
-    update: {
-      ...data,
-      bindingId: binding.id,
-      stages: json(data.stages),
-      targets: json(data.targets),
-      workflowId,
-      revision: { increment: 1 },
-    },
-  });
+  // Reached only before the product has indexed Git files (database mode, or a Git tenant's initial configuration, when there is no
+  // file to draft into yet); once files exist the Git branch above drafts instead. Allowed through the guard for that reason alone.
+  return projectionTransaction(prisma, (tx) =>
+    tx.productGitSettings.upsert({
+      where: { productId },
+      create: {
+        productId,
+        tenantId: root.tenantId,
+        bindingId: binding.id,
+        ...data,
+        stages: json(data.stages),
+        targets: json(data.targets),
+        workflowId,
+      },
+      update: {
+        ...data,
+        bindingId: binding.id,
+        stages: json(data.stages),
+        targets: json(data.targets),
+        workflowId,
+        revision: { increment: 1 },
+      },
+    }),
+  );
 }
 interface OAuthToken {
   access_token: string;

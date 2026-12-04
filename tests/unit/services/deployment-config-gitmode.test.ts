@@ -5,7 +5,6 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPGlite } from "@/lib/pglite-adapter";
 import { applyPgliteMigrations } from "@/lib/pglite-migrate";
 import type { ServiceContext } from "@/types/service-context";
-import { assertContentWrite } from "@/lib/gitops/mode";
 
 const h = vi.hoisted(() => ({
   db: null as unknown as PrismaClient,
@@ -54,10 +53,17 @@ beforeEach(async () => {
     // Content rows are created while the tenant is still database-backed; the trigger refuses them once it is Git.
     await h.db.tenant.update({ where: { id }, data: { contentStorage } });
   }
+  await h.db.tenant.update({ where: { id: "git" }, data: { contentStorage: "database" } });
   const connection = await h.db.deploymentConnection.create({ data: { tenantId: "git", name: "Receiver", method: "http", config: { url: "https://receiver.example/x" }, credentialRef: "receiver", createdBy: "actor" } });
   connectionId = connection.id;
   workflowId = (await h.db.deploymentWorkflow.create({ data: { tenantId: "git", name: "Old", connectionId, format: "avro", supportedTargets: ["avro"], environment: "staging", settings: {}, createdBy: "actor" } })).id;
+  await h.db.tenant.update({ where: { id: "git" }, data: { contentStorage: "git" } });
 });
+/** Seeds configuration rows (as a projection would have) while the tenant is database-backed; the guard refuses them in Git mode. */
+async function seed<T>(run: () => Promise<T>): Promise<T> {
+  await h.db.tenant.update({ where: { id: "git" }, data: { contentStorage: "database" } });
+  try { return await run(); } finally { await h.db.tenant.update({ where: { id: "git" }, data: { contentStorage: "git" } }); }
+}
 
 const workflow = (over: Record<string, unknown> = {}) => ({ name: "Publish", connectionId, supportedTargets: ["avro"], environment: "staging", settings: {}, ...over });
 const lastDraft = () => h.save.mock.calls.at(-1)![0];
@@ -68,6 +74,15 @@ describe("settings save as Git drafts in a Git-mode tenant", () => {
     expect(r).toEqual({ draft: DRAFT });
     expect(lastDraft()).toMatchObject({ tenantId: "git", kind: "Environments", body: { environments: [{ name: "staging", details: { description: "Pre" } }, { name: "qa" }] } });
     expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "git" } })).deploymentEnvironments).toEqual(["staging", "production"]);
+  });
+
+  it("refuses environment renames and reassignments (done in Git); add and reorder still draft", async () => {
+    const message = "Renaming or removing an environment that workflows use is done in Git: edit environments.yaml and the workflow files in one pull request";
+    await expect(saveDeploymentEnvironments("git", { environments: [{ name: "pre" }, { name: "production" }], renames: { staging: "pre" } }, ctx())).rejects.toThrow(message);
+    await expect(saveDeploymentEnvironments("git", { environments: [{ name: "production" }], reassign: { staging: "production" } }, ctx())).rejects.toThrow(message);
+    expect(h.save).not.toHaveBeenCalled();
+    await saveDeploymentEnvironments("git", { environments: [{ name: "production" }, { name: "staging" }, { name: "qa" }] }, ctx());
+    expect(lastDraft().body.environments.map((e: { name: string }) => e.name)).toEqual(["production", "staging", "qa"]);
   });
 
   it("a tenant connection stores the credential as a secret and drafts a credentialRef", async () => {
@@ -123,7 +138,7 @@ describe("settings save as Git drafts in a Git-mode tenant", () => {
 
   async function productSettings() {
     const binding = await h.db.tenantGitBinding.create({ data: { id: "b1", tenantId: "git", repositoryUrl: GIT_URL, installationId: "1", branch: "main", basePath: "schemas", indexedSha: "sha", createdBy: "actor" } });
-    await h.db.productGitSettings.create({ data: { productId: "git-product", tenantId: "git", bindingId: binding.id, stages, targets: [] } });
+    await seed(() => h.db.productGitSettings.create({ data: { productId: "git-product", tenantId: "git", bindingId: binding.id, stages, targets: [] } }));
     return binding;
   }
 
@@ -148,8 +163,8 @@ describe("settings save as Git drafts in a Git-mode tenant", () => {
 
   it("never copies a system workflow into the file and refuses to edit one", async () => {
     await productSettings();
-    const own = await h.db.deploymentWorkflow.create({ data: { tenantId: "git", productId: "git-product", name: "GitOps · same repository", connectionId, format: "avro", supportedTargets: ["avro"], environment: "staging", settings: {}, system: true, createdBy: "actor" } });
-    await h.db.productGitSettings.update({ where: { productId: "git-product" }, data: { workflowId: own.id } });
+    const own = await seed(() => h.db.deploymentWorkflow.create({ data: { tenantId: "git", productId: "git-product", name: "GitOps · same repository", connectionId, format: "avro", supportedTargets: ["avro"], environment: "staging", settings: {}, system: true, createdBy: "actor" } }));
+    await seed(() => h.db.productGitSettings.update({ where: { productId: "git-product" }, data: { workflowId: own.id } }));
     await saveProductDeploymentWorkflow("git-product", workflow(), ctx());
     expect(JSON.stringify(lastDraft().body)).not.toContain("same repository");
     expect(lastDraft().body.workflow).toBeUndefined();
@@ -173,26 +188,5 @@ describe("database-mode tenants", () => {
     expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "db" } })).deploymentEnvironments).toEqual(["staging", "qa"]);
     expect(h.save).not.toHaveBeenCalled();
     expect(await saveDeploymentConnection("db-entity", { name: "Entity-level", method: "http", config: { url: "https://e.example" }, credentials: { authType: "none" } }, ctx("db"))).toMatchObject({ name: "Entity-level" });
-  });
-});
-
-describe("assertContentWrite for configuration models", () => {
-  const git = "git" as const;
-  it("direct prisma write to DeploymentConnection in Git mode throws", () => {
-    for (const model of ["DeploymentConnection", "DeploymentWorkflow", "ProductGitSettings", "WebhookEndpoint", "MetadataAttributeDefinition", "FieldDictionaryEntry"])
-      expect(() => assertContentWrite(model, "create", { data: {} }, git), model).toThrow("source of truth");
-    expect(() => assertContentWrite("DeploymentConnection", "update", { data: {} }, "database")).not.toThrow();
-  });
-  it("tenant-scoped tiers and classifications are guarded; built-ins are not", () => {
-    for (const model of ["ProductTier", "ClassificationLevel"]) {
-      expect(() => assertContentWrite(model, "update", { where: { id: "x" }, data: { tenantId: "git", name: "n" } }, git), model).toThrow();
-      expect(() => assertContentWrite(model, "create", { data: { tenantId: null, name: "n" } }, git), model).not.toThrow();
-    }
-  });
-  it("guards the tenant's configuration columns but not its name or description", () => {
-    for (const column of ["deploymentEnvironments", "deploymentEnvironmentDetails", "deploymentTargetMethods", "schemaPolicy", "eventAuthoring"])
-      expect(() => assertContentWrite("Tenant", "update", { data: { [column]: {} } }, git), column).toThrow();
-    for (const column of ["name", "slug", "description", "isActive", "contentStorage"])
-      expect(() => assertContentWrite("Tenant", "update", { data: { [column]: "x" } }, git), column).not.toThrow();
   });
 });

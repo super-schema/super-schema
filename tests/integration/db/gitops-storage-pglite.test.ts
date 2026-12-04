@@ -460,10 +460,19 @@ describe("GitOps on actual migrated PGlite tables", () => {
       h.db.domain.delete({ where: { id: "domain" } }),
     ).rejects.toThrow("GITOPS_AUTHORING_REQUIRED");
     expect(await h.db.entity.count({ where: { id: "account" } })).toBe(1);
-    await h.db.tenant.update({
-      where: { id: "tenant" },
-      data: { deploymentEnvironments: ["development", "production"] },
-    });
+    // Environments are a configuration file in Git mode: a direct write is refused, the projection's is not.
+    await expect(
+      h.db.tenant.update({
+        where: { id: "tenant" },
+        data: { deploymentEnvironments: ["development", "production"] },
+      }),
+    ).rejects.toThrow("GITOPS_AUTHORING_REQUIRED");
+    await projectionTransaction(h.db, (tx) =>
+      tx.tenant.update({
+        where: { id: "tenant" },
+        data: { deploymentEnvironments: ["development", "production"] },
+      }),
+    );
   });
 
   it("limits projection permission to its transaction and clears it after commit and rollback", async () => {

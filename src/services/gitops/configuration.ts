@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { setTenantContentStorage } from "@/services/tenant-storage.service";
 import { ctxCan } from "@/lib/access";
+import { projectionTransaction } from "@/lib/gitops/projection-transaction";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
 import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
 import {
@@ -249,11 +250,14 @@ export async function applyGitOpsConfiguration(
   ];
   const environmentsChanged =
     JSON.stringify(environments) !== JSON.stringify(knownEnvironments);
+  // Before the tenant's files are indexed there is no environments file to draft into; the rows are the only copy.
   if (environmentsChanged && !gitMode)
-    await prisma.tenant.update({
-      where: { id: tenantId },
-      data: { deploymentEnvironments: environments },
-    });
+    await projectionTransaction(prisma, (tx) =>
+      tx.tenant.update({
+        where: { id: tenantId },
+        data: { deploymentEnvironments: environments },
+      }),
+    );
   const savedBinding = await saveBinding(tenantId, binding, ctx, provider);
   if (gitMode) {
     if (environmentsChanged)

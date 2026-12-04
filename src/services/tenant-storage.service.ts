@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { projectionTransaction } from "@/lib/gitops/projection-transaction";
 import { ctxCan, scopeKey } from "@/lib/access";
 import { getDbProvider } from "@/lib/db-provider";
 import { generateSlug } from "@/lib/slug";
@@ -294,10 +295,13 @@ export async function saveTenantGitProfile(
       ...input.stages.map((s) => s.name),
     ]),
   ];
-  await prisma.tenant.update({
-    where: { id: tenantId },
-    data: { deploymentEnvironments: environments },
-  });
+  // The Git profile of a tenant being set up, before any environments file is indexed: the rows are the only copy, not a user edit.
+  await projectionTransaction(prisma, (tx) =>
+    tx.tenant.update({
+      where: { id: tenantId },
+      data: { deploymentEnvironments: environments },
+    }),
+  );
   const binding = await saveBinding(tenantId, input.binding, ctx, provider);
   await prisma.tenantGitBinding.update({
     where: { id: binding.id },

@@ -2,6 +2,7 @@
 // A Git-mode tenant keeps environments, connections and workflows in `.config/*.yaml`. These helpers apply one settings edit to the
 // file's current body (the author's open draft, else the indexed file) and stage the result with `saveConfigDraft`. Rows are the
 // read model only: nothing here writes them, and the app's own rows (`system`) are never copied into a body.
+import { createHash } from "node:crypto";
 import type { ChangeSet } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
@@ -41,6 +42,17 @@ export async function draftEnvironments(tenantId: string, names: readonly string
   return { draft: await saveConfigDraft({ tenantId, kind: "Environments", body: { environments } }, ctx) };
 }
 
+/** A tenant secret name (lowercase letters, digits, hyphens) for a connection called `name`, unused by any other connection. */
+export function secretNameFor(name: string, taken: ReadonlySet<string> = new Set()): string {
+  let base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100).replace(/-+$/, "");
+  if (!base) base = `connection-${createHash("sha256").update(name).digest("hex").slice(0, 8)}`;
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base.slice(0, 100 - String(n).length - 1)}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
 export async function draftConnection(
   args: { tenantId: string; name: string; method: string; config: ConnectionConfig; credentials?: Credentials; active: boolean; previous: { name: string; system: boolean } | null },
   ctx: ServiceContext,
@@ -54,9 +66,16 @@ export async function draftConnection(
   if (previous && previous.name !== name) delete connections[previous.name];
   let credentialRef = existing?.credentialRef;
   if (args.credentials) {
+    if (!credentialRef) {
+      // Names other connections' credentials (this file's entries and the rows) are not reused.
+      const taken = new Set<string>([
+        ...Object.entries(connections).filter(([n]) => n !== (previous?.name ?? name)).map(([, c]) => c.credentialRef),
+        ...(await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, NOT: { name: previous?.name ?? name } }, select: { credentialRef: true } })).flatMap((r) => (r.credentialRef ? [r.credentialRef] : [])),
+      ]);
+      credentialRef = secretNameFor(name, taken);
+    }
     // The value is stored now (secrets never go through Git); the file only names it.
-    await setTenantSecret(tenantId, name, JSON.stringify(args.credentials), ctx);
-    credentialRef = name;
+    await setTenantSecret(tenantId, credentialRef, JSON.stringify(args.credentials), ctx);
   }
   if (!credentialRef) throw new GitOpsError("Connection credentials are required");
   // A disabled connection is simply not in the file.

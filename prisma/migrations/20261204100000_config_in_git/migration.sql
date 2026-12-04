@@ -65,3 +65,103 @@ ALTER TABLE "deployment_connections" ADD COLUMN "system" BOOLEAN NOT NULL DEFAUL
 ALTER TABLE "deployment_workflows" ADD COLUMN "system" BOOLEAN NOT NULL DEFAULT false;
 UPDATE "deployment_connections" SET "system" = true WHERE "name" LIKE 'GitOps repository %';
 UPDATE "deployment_workflows" SET "system" = true WHERE "name" = 'GitOps · same repository';
+
+
+-- Configuration in Git: the Git-mode write guard now covers the configuration tables and the tenant columns the files own.
+-- Latest definitions: content_tenant from 20261123100000_schema_versions_table, guard from 20261121100000_compatibility_policy.
+CREATE OR REPLACE FUNCTION superschema_content_tenant(table_name TEXT, row_data JSONB) RETURNS TEXT
+LANGUAGE plpgsql AS $$
+DECLARE tenant_id TEXT;
+BEGIN
+  CASE table_name
+    WHEN 'tenants' THEN RETURN row_data->>'id';
+    WHEN 'domains', 'entities', 'event_specs', 'traits', 'shared_enums', 'custom_scalars', 'union_types', 'service_definitions',
+      'deployment_connections', 'deployment_workflows', 'product_git_settings', 'webhook_endpoints', 'metadata_attribute_definitions',
+      'field_dictionary_entries', 'codegen_package_overrides', 'product_tiers', 'classification_levels'
+      THEN RETURN row_data->>'tenantId'; -- NULL for a built-in tier or classification level: the platform's, never guarded
+    WHEN 'products', 'model_definitions', 'decorator_definitions', 'interface_definitions'
+      THEN SELECT "tenantId" INTO tenant_id FROM "domains" WHERE id = row_data->>'domainId';
+    WHEN 'fields', 'entity_versions', 'schema_versions'
+      THEN SELECT "tenantId" INTO tenant_id FROM "entities" WHERE id = row_data->>'entityId';
+    WHEN 'event_spec_versions'
+      THEN SELECT "tenantId" INTO tenant_id FROM "event_specs" WHERE id = row_data->>'eventSpecId';
+    WHEN 'model_field_definitions'
+      THEN SELECT d."tenantId" INTO tenant_id FROM "model_definitions" m JOIN "domains" d ON d.id=m."domainId" WHERE m.id=row_data->>'modelId';
+    WHEN 'operations'
+      THEN SELECT "tenantId" INTO tenant_id FROM "service_definitions" WHERE id=row_data->>'serviceId';
+    WHEN 'operation_parameters', 'operation_responses'
+      THEN SELECT s."tenantId" INTO tenant_id FROM "operations" o JOIN "service_definitions" s ON s.id=o."serviceId" WHERE o.id=row_data->>'operationId';
+    WHEN 'schema_references' THEN
+      CASE row_data->>'fromKind'
+        WHEN 'ENTITY_VERSION' THEN SELECT e."tenantId" INTO tenant_id FROM "entity_versions" v JOIN "entities" e ON e.id=v."entityId" WHERE v.id=row_data->>'fromId';
+        WHEN 'EVENT_SPEC_VERSION' THEN SELECT e."tenantId" INTO tenant_id FROM "event_spec_versions" v JOIN "event_specs" e ON e.id=v."eventSpecId" WHERE v.id=row_data->>'fromId';
+        WHEN 'EVENT_SPEC' THEN SELECT "tenantId" INTO tenant_id FROM "event_specs" WHERE id=row_data->>'fromId';
+        WHEN 'TRAIT' THEN SELECT "tenantId" INTO tenant_id FROM "traits" WHERE id=row_data->>'fromId';
+        ELSE tenant_id := NULL; -- legacy/orphan reference-cache records have no live content owner
+      END CASE;
+    ELSE tenant_id := NULL;
+  END CASE;
+  RETURN tenant_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION superschema_guard_tenant_content() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  before_document JSONB;
+  after_document JSONB;
+  owner_id TEXT;
+  storage TEXT;
+BEGIN
+  IF current_setting('superschema.gitops_projection_write', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+  END IF;
+  IF TG_TABLE_NAME = 'tenants' THEN
+    IF TG_OP <> 'DELETE' THEN
+      IF NEW."contentStorage" IS NULL THEN NEW."contentStorage" := 'database'; END IF;
+    END IF;
+  END IF;
+  IF TG_OP <> 'INSERT' THEN before_document := to_jsonb(OLD); END IF;
+  IF TG_OP <> 'DELETE' THEN after_document := to_jsonb(NEW); END IF;
+
+  -- Hierarchy inserts are provisioning; a nested content insert still fires its own guard.
+  IF TG_OP = 'INSERT' AND TG_TABLE_NAME IN ('tenants','domains','products') THEN RETURN NEW; END IF;
+  -- Operational tenant settings stay in the application database in both content modes (environments, target methods, schema policy and event authoring are configuration files in Git mode).
+  IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'tenants' AND
+    (before_document - ARRAY['updatedAt','contentStorage','storageRevision','deploymentCodeGenerators']) =
+    (after_document - ARRAY['updatedAt','contentStorage','storageRevision','deploymentCodeGenerators'])
+    THEN RETURN NEW;
+  END IF;
+
+  -- Rows the app makes itself (a binding's repository connection and workflow) are derived state, not configuration files.
+  IF TG_TABLE_NAME IN ('deployment_connections','deployment_workflows') AND
+    (before_document IS NULL OR before_document->>'system' = 'true') AND (after_document IS NULL OR after_document->>'system' = 'true')
+    THEN IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+  END IF;
+
+  FOREACH owner_id IN ARRAY ARRAY[
+    superschema_content_tenant(TG_TABLE_NAME, before_document),
+    superschema_content_tenant(TG_TABLE_NAME, after_document)
+  ] LOOP
+    IF owner_id IS NULL THEN CONTINUE; END IF;
+    -- The shared row lock lasts until the content write commits, serializing a storage cutover
+    -- against in-flight writes while allowing concurrent database-tenant authoring.
+    SELECT "contentStorage" INTO storage FROM "tenants" WHERE id=owner_id FOR SHARE;
+    IF storage = 'git' THEN
+      RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='GITOPS_AUTHORING_REQUIRED: This tenant stores contracts in Git. Use GitOps authoring and a pull request.';
+    END IF;
+  END LOOP;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END;
+$$;
+
+DO $$
+DECLARE table_name TEXT;
+BEGIN
+  FOREACH table_name IN ARRAY ARRAY[
+    'deployment_connections','deployment_workflows','product_git_settings','webhook_endpoints','metadata_attribute_definitions',
+    'field_dictionary_entries','codegen_package_overrides','product_tiers','classification_levels'
+  ] LOOP
+    EXECUTE format('CREATE TRIGGER tenant_content_storage_guard BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION superschema_guard_tenant_content()',table_name);
+  END LOOP;
+END;
+$$;

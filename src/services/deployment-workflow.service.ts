@@ -347,7 +347,9 @@ export async function saveDeploymentEnvironments(tenantId: string, raw: unknown,
   }
   const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true, deploymentEnvironmentDetails: true } });
   if (isGitStorage(tenant)) {
-    // Workflows live in their own files: a rename or reassignment is edited there, and a workflow left on a removed environment fails the pull request's validation.
+    // Workflows live in their own files, so moving them with an environment cannot be done from this save.
+    if (Object.keys(renames).length || Object.keys(reassign).length)
+      throw new GitOpsError("Renaming or removing an environment that workflows use is done in Git: edit environments.yaml and the workflow files in one pull request");
     const details: EnvironmentDetails = definitions
       ? Object.fromEntries(definitions.map((e) => [e.name, { ...(e.description ? { description: e.description } : {}), ...(e.branch ? { branch: e.branch } : {}), ...(e.production !== undefined ? { production: e.production } : {}) }]))
       : Object.fromEntries(Object.entries(await currentEnvironmentDetails(tenantId, ctx, environmentDetails(tenant.deploymentEnvironmentDetails))).filter(([name]) => environments.includes(name)));
