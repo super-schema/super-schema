@@ -46,7 +46,7 @@ export function BoardCardItem({ card, onPromote, onOpen }: { card: BoardCard; on
   const url = card.run.receipt?.url;
   return <div ref={(node) => { setNodeRef(node); setActivatorNodeRef(node); }} {...(draggable ? { ...attributes, ...listeners } : { "aria-disabled": true })}
     onClick={onOpen} data-testid={`board-card-${card.sequence}-${card.environment}`} title={card.promotable.ok ? undefined : card.promotable.reason}
-    className={cn("flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    className={cn("flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-sm shadow-sm outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring",
       draggable && "cursor-grab", !draggable && card.deadEnd && "opacity-70", isDragging && "opacity-50")}>
     <div className="flex min-w-0 items-center justify-between gap-2">
       <span className="min-w-0 truncate font-mono font-medium">{card.label}</span>

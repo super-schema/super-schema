@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import ChevronRight from "lucide-react/icons/chevron-right";
 import Loader2 from "lucide-react/icons/loader-circle";
@@ -118,8 +118,8 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
     {!workflow || !board ? <NoWorkflow data={data} /> : <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex min-w-0 items-start gap-2 overflow-x-auto pb-2">
         {board.columns.map((column, index) => <Fragment key={column.environment}>
-          {index > 0 && <ChevronRight className="mt-3 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-          <Column column={column} dragging={dragging !== null} droppable={draggedNext === column.environment}
+          {index > 0 && <ChevronRight className="mt-4 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          <Column column={column} tone={laneTone(index, board.columns.length)} dragging={dragging !== null} droppable={draggedNext === column.environment}
             // dnd-kit swallows the click that ends a drag, so a drag never opens the drawer.
             onOpen={(card) => setOpenCard(card.key)}
             onPromote={(card) => { const next = board.columns[index + 1]; if (next) setPromoting({ card, target: next.environment }); }} />
@@ -134,16 +134,34 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
 }
 
 /** A column is a drop target only while the dragged card could be promoted into it; the others dim so the one legal target stands out. */
-function Column({ column, dragging, droppable, onPromote, onOpen }: { column: BoardColumn; dragging: boolean; droppable: boolean; onPromote: (card: BoardCard) => void; onOpen: (card: BoardCard) => void }) {
+export type LaneTone = "blue" | "amber" | "purple" | "green";
+/** Each environment's lane colour, by its place on the path: the first is blue, the last green, the ones between amber (then purple). */
+export function laneTone(index: number, count: number): LaneTone {
+  if (index === 0) return "blue";
+  if (index === count - 1) return "green";
+  return index % 2 === 1 ? "amber" : "purple";
+}
+// Chart tokens, not the status colours' success/warning: a lane's colour says WHERE a card is, its chip says HOW its delivery is doing.
+const LANE_COLOR: Record<LaneTone, string> = { blue: "var(--chart-5)", amber: "var(--chart-4)", purple: "var(--chart-1)", green: "var(--chart-3)" };
+
+function Column({ column, tone, dragging, droppable, onPromote, onOpen }: { column: BoardColumn; tone: LaneTone; dragging: boolean; droppable: boolean; onPromote: (card: BoardCard) => void; onOpen: (card: BoardCard) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: columnId(column.environment), disabled: !droppable });
   const count = column.cards.length;
-  return <section ref={setNodeRef} aria-label={column.environment} data-testid={`board-column-${column.environment}`} data-droppable={droppable ? "true" : "false"}
-    className={cn("flex min-w-56 flex-1 basis-0 flex-col gap-2 rounded-lg border border-transparent p-2 transition-opacity",
-      dragging && !droppable && "opacity-40", droppable && "border-primary bg-primary/5", droppable && isOver && "bg-primary/10")}>
-    <div className="flex min-w-0 flex-col">
-      <h3 className="text-sm font-semibold">{column.environment}</h3>
-      <p className="truncate text-xs text-muted-foreground">{column.branch ? <><span className="font-mono">{column.branch}</span> · </> : null}<span>{count} {count === 1 ? "version" : "versions"}</span></p>
-    </div>
+  // A lane, like a board column: tinted with its environment's colour, a coloured top edge, and the cards on it as raised tiles.
+  return <section ref={setNodeRef} aria-label={column.environment} data-testid={`board-column-${column.environment}`} data-droppable={droppable ? "true" : "false"} data-lane-tone={tone}
+    style={{ "--lane": LANE_COLOR[tone] } as CSSProperties}
+    className={cn("flex min-h-56 min-w-64 flex-1 basis-0 flex-col gap-2 rounded-xl border border-t-4 border-border border-t-[var(--lane)] bg-[color-mix(in_oklab,var(--lane)_7%,var(--muted))] p-2 transition-[opacity,box-shadow,background-color]",
+      dragging && !droppable && "opacity-40", droppable && "ring-2 ring-[var(--lane)] ring-offset-2 ring-offset-background", droppable && isOver && "bg-[color-mix(in_oklab,var(--lane)_18%,var(--muted))]")}>
+    <header className="flex min-w-0 flex-col gap-0.5 px-1 pb-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="size-2.5 shrink-0 rounded-full bg-[var(--lane)]" aria-hidden="true" />
+        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{column.environment}</h3>
+        <span className="rounded-full bg-background/80 px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground" aria-label={`${count} ${count === 1 ? "version" : "versions"}`}>{count}</span>
+      </div>
+      {column.branch && <p className="truncate pl-4.5 font-mono text-xs text-muted-foreground">{column.branch}</p>}
+    </header>
     {column.cards.map((card) => <BoardCardItem key={card.key} card={card} onPromote={() => onPromote(card)} onOpen={() => onOpen(card)} />)}
+    {count === 0 && <p className={cn("flex flex-1 items-center justify-center rounded-lg border-2 border-dashed p-4 text-center text-xs text-muted-foreground",
+      droppable ? "border-[var(--lane)] text-foreground" : "border-border/70")}>{droppable ? `Drop here to promote to ${column.environment}` : "No versions yet"}</p>}
   </section>;
 }

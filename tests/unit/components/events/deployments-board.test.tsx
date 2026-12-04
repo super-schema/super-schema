@@ -16,7 +16,7 @@ vi.mock("@/features/events/event-page/deployments-board/PromotionDialog", () => 
   ),
 }));
 
-import { collisionDetection, DeploymentsBoard, dropTarget } from "@/features/events/event-page/deployments-board/DeploymentsBoard";
+import { collisionDetection, DeploymentsBoard, dropTarget, laneTone } from "@/features/events/event-page/deployments-board/DeploymentsBoard";
 import { buildPromotionBoard } from "@/lib/deployments/promotion-board";
 
 const run = (over: Record<string, unknown>) => ({
@@ -52,8 +52,8 @@ it("renders one column per environment with its cards and chips", async () => {
   renderBoard();
   const dev = await screen.findByTestId("board-column-dev");
   expect(within(dev).getByText("main")).toBeTruthy();
-  expect(within(dev).getByText("2 versions")).toBeTruthy();
-  expect(within(screen.getByTestId("board-column-staging")).getByText("0 versions")).toBeTruthy();
+  expect(within(dev).getByLabelText("2 versions").textContent).toBe("2");
+  expect(within(screen.getByTestId("board-column-staging")).getByLabelText("0 versions").textContent).toBe("0");
   const card = within(dev).getByTestId("board-card-1-dev");
   expect(card.textContent).toContain("1.0.0_snapshot");
   expect(within(card).getByTestId("status-chip").textContent).toBe("Live");
@@ -62,6 +62,23 @@ it("renders one column per environment with its cards and chips", async () => {
   const openCard = within(dev).getByTestId("board-card-2-dev");
   expect(openCard.textContent).toContain("2/3 checks");
   expect(within(openCard).getByRole("link", { name: "#9" }).getAttribute("href")).toBe("https://example.com/pr/9");
+});
+
+it("each environment is a colour-coded lane: blue first, green last, amber between", async () => {
+  expect([0, 1, 2].map((i) => laneTone(i, 3))).toEqual(["blue", "amber", "green"]);
+  expect([0, 1, 2, 3].map((i) => laneTone(i, 4))).toEqual(["blue", "amber", "purple", "green"]);
+  expect([0, 1].map((i) => laneTone(i, 2))).toEqual(["blue", "green"]);
+  load([merged]);
+  renderBoard();
+  expect((await screen.findByTestId("board-column-dev")).getAttribute("data-lane-tone")).toBe("blue");
+  // The fixture's path is dev → staging, so staging is the last lane.
+  expect(screen.getByTestId("board-column-staging").getAttribute("data-lane-tone")).toBe("green");
+});
+
+it("an empty lane says it has no versions", async () => {
+  load([merged]);
+  renderBoard();
+  expect(within(await screen.findByTestId("board-column-staging")).getByText("No versions yet")).toBeTruthy();
 });
 
 it("Promote → on a merged dev card opens the dialog targeting staging", async () => {
