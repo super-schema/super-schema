@@ -33,7 +33,7 @@ vi.mock("@/lib/deployments/github", async (original) => ({
   },
 }));
 vi.mock("@/services/events/event-publish.service", async (original) => ({ ...(await original<typeof import("@/services/events/event-publish.service")>()), promoteEvent: h.promote }));
-import { confirmPromotion, listPromotionSources, previewPromotion } from "@/services/deployments/promotion.service";
+import { compareEnvironments, confirmPromotion, getRunPromotion, listPromotionSources, previewPromotion } from "@/services/deployments/promotion.service";
 import { saveDeploymentConnection } from "@/services/deployment-workflow.service";
 
 let pg: PGlite;
@@ -298,5 +298,32 @@ describe("staging to production", () => {
     expect(plan.promotion!.releasedFrom).toBeUndefined();
     await expect(confirmPromotion(subject, { runId: run.id, planHash: run.planHash }, ctx())).resolves.toMatchObject({ status: "QUEUED" });
     expect(h.promote).not.toHaveBeenCalled();
+  });
+});
+
+describe("comparing environments", () => {
+  const record = (environment: string, versionRowId: string, runId: string) => h.db.environmentDeployment.create({ data: { tenantId: "tenant", eventSpecId: "event", environment, eventSpecVersionId: versionRowId, source: "RUN", runId, recordedBy: "actor" } });
+  const withFiles = (environment: string, label: string, files: Record<string, string>) =>
+    ({ ...planOf(environment, label, []), files: Object.entries(files).map(([path, content]) => ({ path, content })) }) as PreparedPlan;
+
+  it("returns only differing paths of the newest recorded runs", async () => {
+    const newer = await addVersion(1, 3, "RELEASED", 5);
+    const stagingOld = await addRun("staging", "1.2.0", withFiles("staging", "1.2.0", { "old.txt": "never compared" }));
+    const stagingNew = await addRun("staging", "1.3.0", withFiles("staging", "1.3.0", { "a.txt": "two", "same.txt": "s", "only-a.txt": "x" }), { version: newer.id });
+    const production = await addRun("production", "1.2.0", withFiles("production", "1.2.0", { "a.txt": "one", "same.txt": "s", "only-b.txt": "y" }));
+    await record("staging", versionId, stagingOld.id); await record("staging", newer.id, stagingNew.id); await record("production", versionId, production.id);
+    await expect(compareEnvironments(subject, { workflowId, a: "staging", b: "production" }, ctx())).resolves.toEqual({
+      a: "1.3.0", b: "1.2.0",
+      files: [{ path: "a.txt", a: "two", b: "one" }, { path: "only-a.txt", a: "x", b: null }, { path: "only-b.txt", a: null, b: "y" }],
+    });
+    await expect(compareEnvironments(subject, { workflowId, a: "staging", b: "development" }, ctx())).resolves.toMatchObject({ a: "1.3.0", b: null, files: expect.arrayContaining([{ path: "same.txt", a: "s", b: null }]) });
+  });
+
+  it("reads a run's promotion for a promotion run and null for any other", async () => {
+    const promotion = { sourceEnvironment: "development", sourceRunIds: [], selectedCommits: ["c1"], skippedPaths: [], hotPatches: [] };
+    const promoted = await addRun("staging", "1.2.0", { ...planOf("staging", "1.2.0", []), promotion } as PreparedPlan);
+    const plain = await addRun("development", "1.2.0_snapshot", planOf("development", "1.2.0_snapshot", []));
+    await expect(getRunPromotion(subject, promoted.id, ctx())).resolves.toEqual(promotion);
+    await expect(getRunPromotion(subject, plain.id, ctx())).resolves.toBeNull();
   });
 });

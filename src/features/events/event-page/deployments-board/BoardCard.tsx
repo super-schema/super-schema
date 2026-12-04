@@ -7,7 +7,7 @@ import { DeliveryStatusChip } from "@/components/custom/deployments/DeliveryStat
 import type { BoardCard } from "@/lib/deployments/promotion-board";
 
 /** "2d ago" style age; coarse on purpose, the full timestamp is on the PR. */
-function relativeTime(iso: string, now = Date.now()): string {
+export function relativeTime(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes}m ago`;
@@ -38,14 +38,14 @@ function detailLine(card: BoardCard): string | null {
  * One version on one environment. Only a promotable card can be dragged (pointer or keyboard); every other card says why it cannot move
  * in its tooltip. The Promote button does what dropping does, for touch and for people who would rather not drag.
  */
-export function BoardCardItem({ card, onPromote }: { card: BoardCard; onPromote: () => void }) {
+export function BoardCardItem({ card, onPromote, onOpen }: { card: BoardCard; onPromote: () => void; onOpen: () => void }) {
   const draggable = card.promotable.ok;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: card.key, disabled: !draggable });
   const detail = detailLine(card);
   const prNumber = card.run.receipt?.prNumber;
   const url = card.run.receipt?.url;
   return <div ref={(node) => { setNodeRef(node); setActivatorNodeRef(node); }} {...(draggable ? { ...attributes, ...listeners } : { "aria-disabled": true })}
-    data-testid={`board-card-${card.sequence}-${card.environment}`} title={card.promotable.ok ? undefined : card.promotable.reason}
+    onClick={onOpen} data-testid={`board-card-${card.sequence}-${card.environment}`} title={card.promotable.ok ? undefined : card.promotable.reason}
     className={cn("flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
       draggable && "cursor-grab", !draggable && card.deadEnd && "opacity-70", isDragging && "opacity-50")}>
     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -54,13 +54,16 @@ export function BoardCardItem({ card, onPromote }: { card: BoardCard; onPromote:
     </div>
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
       {prNumber && (url?.startsWith("https://")
-        ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline" onPointerDown={(e) => e.stopPropagation()}>#{prNumber}</a>
+        ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>#{prNumber}</a>
         : <span>#{prNumber}</span>)}
       {prNumber && detail && <span aria-hidden="true">·</span>}
       {detail && <span>{detail}</span>}
     </p>
     {card.next && <p className="text-xs text-muted-foreground">{card.next.state === "merged" ? `promoted to ${card.next.environment}` : `PR open on ${card.next.environment}`}</p>}
     {draggable && <Button type="button" size="sm" variant="outline" className="self-start" data-testid={`promote-${card.sequence}-${card.environment}`}
-      onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={onPromote}>Promote →</Button>}
+      onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPromote(); }}>Promote →</Button>}
+    {/* A draggable card uses Enter and Space to start a drag, so keyboard users open the details from here. */}
+    <Button type="button" size="sm" variant="ghost" className="self-start" aria-label={`Details of ${card.label}`}
+      onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onOpen(); }}>Details</Button>
   </div>;
 }

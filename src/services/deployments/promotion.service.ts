@@ -224,3 +224,36 @@ export async function confirmPromotion(subject: DeploymentSubject, input: unknow
   }
   return queueDeployment(subject, parsed, ctx);
 }
+
+/** The promotion a run carries (its plan's `promotion`), or null for a run that is not a promotion; the board drawer lists its commits. */
+export async function getRunPromotion(subject: DeploymentSubject, runId: string, ctx: ServiceContext): Promise<PreparedPlan["promotion"] | null> {
+  if (typeof subject === "string") return refuse("Only events are promoted");
+  const entity = await subjectFor(subject, ctx, "deploy.read");
+  const run = await prisma.deploymentRun.findFirst({ where: { id: runId, tenantId: entity.tenantId, ...subjectWhere(entity) }, select: { snapshot: true } });
+  if (!run) return refuse("Run not found");
+  return (run.snapshot as unknown as PreparedPlan).promotion ?? null;
+}
+
+/**
+ * What differs between the newest versions recorded on two environments: the label each has and, per path, both contents (null where
+ * a side lacks the file). "Newest" is the highest version sequence with a recorded row, and its files are the plan of the run that
+ * delivered it, so the comparison is of what was written to each environment, never of the draft.
+ */
+export async function compareEnvironments(subject: DeploymentSubject, input: { workflowId: string; a: string; b: string }, ctx: ServiceContext): Promise<{ a: string | null; b: string | null; files: { path: string; a: string | null; b: string | null }[] }> {
+  if (typeof subject === "string") return refuse("Only events are compared");
+  const entity = await subjectFor(subject, ctx, "deploy.read");
+  if (!await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, ...workflowWhere(entity) }, select: { id: true } })) return refuse("Workflow not found");
+  const newest = async (environment: string) => {
+    const row = await prisma.environmentDeployment.findFirst({
+      where: { tenantId: entity.tenantId, eventSpecId: entity.id, environment, runId: { not: null } },
+      orderBy: { eventSpecVersion: { sequence: "desc" } }, select: { run: { select: { artifactVersionLabel: true, snapshot: true } } },
+    });
+    const plan = row?.run?.snapshot as unknown as PreparedPlan | undefined;
+    return { label: row?.run?.artifactVersionLabel ?? null, files: new Map((plan?.files ?? []).map((f) => [f.path, f.content])) };
+  };
+  const [a, b] = await Promise.all([newest(input.a), newest(input.b)]);
+  const files = [...new Set([...a.files.keys(), ...b.files.keys()])].sort()
+    .map((path) => ({ path, a: a.files.get(path) ?? null, b: b.files.get(path) ?? null }))
+    .filter((f) => f.a !== f.b);
+  return { a: a.label, b: b.label, files };
+}

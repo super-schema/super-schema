@@ -3,7 +3,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const getWorkspace = vi.hoisted(() => vi.fn());
-vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions", () => ({ getEventDeploymentWorkspaceAction: getWorkspace }));
+const getPromotion = vi.hoisted(() => vi.fn());
+const compare = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions", () => ({
+  getEventDeploymentWorkspaceAction: getWorkspace, getEventRunPromotionAction: getPromotion, compareEventEnvironmentsAction: compare,
+  refreshEventDeploymentReceiptAction: vi.fn(async () => ({ success: true, data: {} })),
+}));
+vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({ stopWaitingEventDeliveryAction: vi.fn(async () => ({ success: true })) }));
 vi.mock("@/features/events/event-page/deployments-board/PromotionDialog", () => ({
   PromotionDialog: (p: { card: { key: string }; target: string; targetLiveLabel?: string; onPromoted: () => void; onClose: () => void }) => (
     <div data-testid="promotion-dialog">{p.card.key} → {p.target} (live {p.targetLiveLabel ?? "none"})<button onClick={p.onPromoted}>done</button></div>
@@ -37,8 +43,9 @@ const deadEnd = run({ id: "d", artifactVersion: 3, artifactVersionLabel: "1.2.0_
 const load = (runs: unknown[]) => getWorkspace.mockResolvedValue({ success: true, data: workspace(runs) });
 const renderBoard = () => render(<DeploymentsBoard eventId="e1" productId="p1" eventName="OrderPlaced" />);
 
-beforeEach(() => { getWorkspace.mockReset(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+beforeEach(() => { getWorkspace.mockReset(); getPromotion.mockReset(); getPromotion.mockResolvedValue({ success: true, data: null }); compare.mockReset(); });
+// dnd-kit swallows clicks on document for 50 ms after a drag ends; a test that ends mid-window would eat the next test's first click.
+afterEach(async () => { cleanup(); vi.useRealTimers(); await new Promise((resolve) => setTimeout(resolve, 60)); });
 
 it("renders one column per environment with its cards and chips", async () => {
   load([merged, open]);
@@ -152,4 +159,44 @@ it("polls while a card is yellow and stops when none is", async () => {
   const calls = getWorkspace.mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
   expect(getWorkspace).toHaveBeenCalledTimes(calls);
+});
+
+it("clicking a card opens its drawer with every run", async () => {
+  const older = run({ id: "o1", artifactVersion: 1, artifactVersionLabel: "1.0.0_snapshot", environment: "dev", createdAt: "2026-11-30T10:00:00Z", prState: "closed", receipt: { state: "closed", prNumber: 4, url: "https://example.com/pr/4" } });
+  getPromotion.mockImplementation(async (_e: string, _p: string, runId: string) => ({ success: true, data: runId === "m" ? { sourceEnvironment: "dev", sourceRunIds: [], selectedCommits: ["abcdef1234567"], skippedPaths: [], hotPatches: [] } : null }));
+  load([older, merged]);
+  renderBoard();
+  fireEvent.click(await screen.findByTestId("board-card-1-dev"));
+  const drawer = await screen.findByTestId("card-drawer");
+  const rows = within(drawer).getAllByTestId(/^drawer-run-/).map((r) => r.getAttribute("data-testid"));
+  expect(rows).toEqual(["drawer-run-m", "drawer-run-o1"]);
+  expect(within(drawer).getByRole("link", { name: "#4" }).getAttribute("href")).toBe("https://example.com/pr/4");
+  await waitFor(() => expect(within(drawer).getByText("abcdef1")).toBeTruthy());
+});
+
+it("compare lists staging versions prod lacks", async () => {
+  const onStaging = run({ id: "s", artifactVersion: 1, artifactVersionLabel: "1.0.0", environment: "staging" });
+  const onDev = run({ id: "d1", artifactVersion: 1, artifactVersionLabel: "1.0.0", environment: "dev" });
+  const onlyDev = run({ id: "d2", artifactVersion: 2, artifactVersionLabel: "1.1.0", environment: "dev" });
+  compare.mockResolvedValue({ success: true, data: { a: "1.0.0", b: "1.0.0", files: [] } });
+  load([onStaging, onDev, onlyDev]);
+  renderBoard();
+  fireEvent.click(await screen.findByRole("button", { name: "Compare environments" }));
+  const dialog = await screen.findByTestId("compare-environments");
+  // Defaults to the last two columns: dev (A) against staging (B).
+  expect(within(dialog).getByTestId("compare-only-a").textContent).toContain("1.1.0");
+  expect(within(dialog).getByTestId("compare-only-b").textContent).not.toContain("1.0.0");
+  expect(compare).toHaveBeenCalledWith("e1", "p1", { workflowId: "w1", a: "dev", b: "staging" });
+});
+
+it("compare shows the file diff between the newest versions", async () => {
+  compare.mockResolvedValue({ success: true, data: { a: "1.1.0", b: "1.0.0", files: [{ path: "payload.avsc", a: "alpha-new\n", b: "alpha-old\n" }, { path: "gone.txt", a: null, b: "bye\n" }] } });
+  load([merged]);
+  renderBoard();
+  fireEvent.click(await screen.findByRole("button", { name: "Compare environments" }));
+  const dialog = await screen.findByTestId("compare-environments");
+  await waitFor(() => expect(within(dialog).getByText("payload.avsc")).toBeTruthy());
+  expect(within(dialog).getByText("gone.txt")).toBeTruthy();
+  await waitFor(() => expect(dialog.textContent).toContain("alpha-new"));
+  expect(dialog.textContent).toContain("alpha-old");
 });

@@ -62,6 +62,15 @@ export async function confirmEventPromotionAction(eventId: string, productId: st
     return result;
   });
 }
+/** The promotion a run carries (its selected commits), or null when the run is not a promotion. */
+export async function getEventRunPromotionAction(eventId: string, productId: string, runId: string) {
+  return call(productId, "deploy.read", (ctx) => promotions.getRunPromotion({ kind: "event", id: eventId, productId }, z.string().min(1).max(100).parse(runId), ctx));
+}
+const CompareInput = z.object({ workflowId: z.string().min(1).max(100), a: z.string().min(1).max(100), b: z.string().min(1).max(100) }).strict();
+/** The files that differ between the newest versions recorded on two environments. */
+export async function compareEventEnvironmentsAction(eventId: string, productId: string, input: unknown) {
+  return call(productId, "deploy.read", (ctx) => promotions.compareEnvironments({ kind: "event", id: eventId, productId }, CompareInput.parse(input), ctx));
+}
 export async function refreshEventDeploymentReceiptAction(eventId: string, productId: string, runId: string) {
   return call(productId, "deploy.read", (ctx) => workflows.refreshDeploymentReceipt({ kind: "event", id: eventId, productId }, runId, ctx));
 }

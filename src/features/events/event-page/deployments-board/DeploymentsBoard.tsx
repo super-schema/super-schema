@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import ChevronRight from "lucide-react/icons/chevron-right";
 import Loader2 from "lucide-react/icons/loader-circle";
+import GitCompare from "lucide-react/icons/git-compare";
 import RefreshCw from "lucide-react/icons/refresh-cw";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,8 @@ import type { DeploymentWorkspace } from "@/lib/deployments/contracts";
 import { getEventDeploymentWorkspaceAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions";
 import { defaultWorkflow, deliverableWorkflows, NoWorkflow, WorkflowMenu } from "../EventDeployments";
 import { BoardCardItem } from "./BoardCard";
+import { CardDrawer } from "./CardDrawer";
+import { CompareEnvironments } from "./CompareEnvironments";
 import { PromotionDialog } from "./PromotionDialog";
 
 /**
@@ -52,6 +55,8 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
   const [chosenWorkflow, setWorkflow] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<{ card: BoardCard; target: string } | null>(null);
+  const [openCard, setOpenCard] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
 
   // The number of the latest load: an answer overtaken by a newer load (poll, refresh, promotion) is dropped, never shown over it.
@@ -93,6 +98,10 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
     setDragging(null);
     if (board) setPromoting(dropTarget(board, String(e.active.id), e.over ? String(e.over.id) : undefined));
   };
+  const drawerCard = board?.columns.flatMap((c) => c.cards).find((c) => c.key === openCard);
+  // Every run behind the card except previews, newest first; recomputed from the workspace so a refresh shows in the open drawer.
+  const drawerRuns = drawerCard ? data.runs.filter((r) => r.workflowId === workflow?.id && r.status !== "PREVIEWED" && r.artifactVersion === drawerCard.sequence && r.environment === drawerCard.environment)
+    .sort((x, y) => y.createdAt.localeCompare(x.createdAt)) : [];
   const targetLive = (target: string) => board?.columns.find((c) => c.environment === target)?.cards.find((c) => c.live)?.label;
 
   return <div className="flex min-w-0 flex-col gap-4" data-testid="deployments-board">
@@ -101,6 +110,7 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
       <div className="flex min-w-0 items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Workflow</span>
         <WorkflowMenu workflows={workflows} workflow={workflow} data={data} onChange={setWorkflow} />
+        <Button size="sm" variant="outline" aria-label="Compare environments" disabled={!board || board.columns.length < 2} onClick={() => setComparing(true)}><GitCompare data-icon="inline-start" />Compare</Button>
         <Button size="icon-sm" variant="ghost" aria-label="Refresh deployments" title="Refresh" disabled={refreshing} onClick={refresh}><RefreshCw className={refreshing ? "animate-spin" : undefined} /></Button>
       </div>
     </header>
@@ -110,17 +120,21 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
         {board.columns.map((column, index) => <Fragment key={column.environment}>
           {index > 0 && <ChevronRight className="mt-3 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
           <Column column={column} dragging={dragging !== null} droppable={draggedNext === column.environment}
+            // dnd-kit swallows the click that ends a drag, so a drag never opens the drawer.
+            onOpen={(card) => setOpenCard(card.key)}
             onPromote={(card) => { const next = board.columns[index + 1]; if (next) setPromoting({ card, target: next.environment }); }} />
         </Fragment>)}
       </div>
     </DndContext>}
+    {drawerCard && <CardDrawer eventId={eventId} productId={productId} card={drawerCard} runs={drawerRuns} onClose={() => setOpenCard(null)} onChanged={() => { void load().catch((e: Error) => setError(e.message)); }} />}
+    {comparing && board && <CompareEnvironments eventId={eventId} productId={productId} board={board} onClose={() => setComparing(false)} />}
     {promoting && workflow && <PromotionDialog eventId={eventId} productId={productId} card={promoting.card} target={promoting.target} workflow={workflow}
       targetLiveLabel={targetLive(promoting.target)} onClose={() => setPromoting(null)} onPromoted={() => { void load().catch((e: Error) => setError(e.message)); }} />}
   </div>;
 }
 
 /** A column is a drop target only while the dragged card could be promoted into it; the others dim so the one legal target stands out. */
-function Column({ column, dragging, droppable, onPromote }: { column: BoardColumn; dragging: boolean; droppable: boolean; onPromote: (card: BoardCard) => void }) {
+function Column({ column, dragging, droppable, onPromote, onOpen }: { column: BoardColumn; dragging: boolean; droppable: boolean; onPromote: (card: BoardCard) => void; onOpen: (card: BoardCard) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: columnId(column.environment), disabled: !droppable });
   const count = column.cards.length;
   return <section ref={setNodeRef} aria-label={column.environment} data-testid={`board-column-${column.environment}`} data-droppable={droppable ? "true" : "false"}
@@ -130,6 +144,6 @@ function Column({ column, dragging, droppable, onPromote }: { column: BoardColum
       <h3 className="text-sm font-semibold">{column.environment}</h3>
       <p className="truncate text-xs text-muted-foreground">{column.branch ? <><span className="font-mono">{column.branch}</span> · </> : null}<span>{count} {count === 1 ? "version" : "versions"}</span></p>
     </div>
-    {column.cards.map((card) => <BoardCardItem key={card.key} card={card} onPromote={() => onPromote(card)} />)}
+    {column.cards.map((card) => <BoardCardItem key={card.key} card={card} onPromote={() => onPromote(card)} onOpen={() => onOpen(card)} />)}
   </section>;
 }
