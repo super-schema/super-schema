@@ -30,6 +30,7 @@ import {
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
 import { mergeDocuments } from "@/lib/gitops/merge";
 import { exportProduct, VERSION_FIELDS } from "@/lib/gitops/projection";
+import { bootstrapConfigurationItems, carriesConfiguration } from "./config-bootstrap";
 import {
   bindingFor,
   json,
@@ -399,8 +400,11 @@ export class GitContentStore implements ContentStore {
         this.provider,
       );
     }
-    const cs = await openSet({ tenantId: p.domain.tenantId, productId }, ctx, "BOOTSTRAP"),
-      docs = await exportProduct(prisma, productId);
+    // The first bootstrap of a tenant also carries its configuration, so it is a tenant-scope change set on the root binding.
+    const withConfig = await carriesConfiguration(binding),
+      cs = await openSet({ tenantId: p.domain.tenantId, productId: withConfig ? undefined : productId }, ctx, "BOOTSTRAP"),
+      docs = await exportProduct(prisma, productId),
+      configItems = withConfig ? await bootstrapConfigurationItems(binding, docs, ctx) : [];
     const remote = await this.provider(binding, ctx.userId),
       sha = await remote.base(binding.branch);
     await prisma.$transaction(async (tx) => {
@@ -430,6 +434,19 @@ export class GitContentStore implements ContentStore {
           },
         });
       }
+      for (const item of configItems)
+        await tx.changeSetItem.create({
+          data: {
+            changeSetId: cs.id,
+            objectKey: item.objectKey,
+            objectKind: item.objectKind,
+            objectId: item.objectId,
+            operation: "CREATE",
+            path: item.path,
+            document: json(item.document),
+            contentOverride: item.content,
+          },
+        });
       await tx.changeSet.update({
         where: { id: cs.id },
         data: {

@@ -1105,6 +1105,42 @@ describe("GitOps on actual migrated PGlite tables", () => {
       (await h.db.changeSet.findUniqueOrThrow({ where: { id: cs.id } })).state,
     ).toBe("MERGED");
   });
+  it("the first bootstrap is tenant scoped and carries the configuration; its secrets are stored before the PR and the rows are replaced after merge", async () => {
+    vi.stubEnv("SECRETS_ENCRYPTION_KEY", Buffer.alloc(32, 1).toString("base64"));
+    await h.db.tenant.update({ where: { id: "tenant" }, data: { contentStorage: "git" } });
+    await projectionTransaction(h.db, (tx) =>
+      tx.deploymentConnection.create({
+        data: {
+          id: "conn",
+          tenantId: "tenant",
+          name: "Kafka Prod",
+          method: "kafka",
+          config: { bootstrap: "k:9092" },
+          credentials: sealSecret(JSON.stringify({ authType: "bearer", token: "tok-9" }), "DeploymentConnection.credentials"),
+          createdBy: "author",
+        },
+      }),
+    );
+    const cs = await store.bootstrap("product", ctx());
+    expect(cs.scope).toBe("TENANT");
+    expect(cs.productId).toBeNull();
+    const items = await h.db.changeSetItem.findMany({ where: { changeSetId: cs.id } });
+    expect(items.map((i) => i.objectKind).filter((k) => k.startsWith("Config:")).sort()).toEqual(["Config:Connections", "Config:Environments", "Config:ProductWorkflow"]);
+    expect(items.find((i) => i.objectKind === "Product")).toBeTruthy();
+    // The secret is in the store before any PR exists; the row keeps working with its sealed credentials.
+    expect(await h.db.tenantSecret.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } })).toBeTruthy();
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: "conn" } })).toMatchObject({ credentialRef: null });
+    const submitted = await store.submit(cs.id, "Bootstrap", "", ctx());
+    const files = repo.commits.get(submitted.headSha!)!;
+    expect(files.get("storage/contracts/tenant/.config/connections.yaml")).toContain("credentialRef: kafka-prod");
+    expect([...files.values()].join("\n")).not.toContain("tok-9");
+    repo.merge(submitted.prNumber!);
+    await synchronizeBinding("binding", async () => repo);
+    expect(await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: "conn" } })).toMatchObject({ credentialRef: "kafka-prod", credentials: null });
+    expect((await h.db.changeSet.findUniqueOrThrow({ where: { id: cs.id } })).state).toBe("MERGED");
+    // Once the configuration is indexed, a later bootstrap is product scoped again.
+    expect(await h.db.gitConfigDocument.count({ where: { bindingId: "binding" } })).toBeGreaterThan(0);
+  });
   it("keeps private drafts outside the published projection and other authors' workspace", async () => {
     await bootstrap();
     const row = await entityDoc(),

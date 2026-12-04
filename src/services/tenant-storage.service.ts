@@ -543,14 +543,22 @@ export async function startTenantBootstrap(
       })
     )
       continue;
-    const existing = await prisma.changeSet.findFirst({
+    const open = {
+      tenantId,
+      kind: "BOOTSTRAP",
+      prNumber: { not: null },
+      state: { notIn: ["MERGED", "CLOSED"] },
+    };
+    // The first bootstrap is tenant-scope (it carries the configuration) and lists the product among its items.
+    const carrier = await prisma.changeSetItem.findFirst({
       where: {
-        tenantId,
-        productId: product.id,
-        kind: "BOOTSTRAP",
-        prNumber: { not: null },
-        state: { notIn: ["MERGED", "CLOSED"] },
+        objectKind: "Product",
+        objectId: product.id,
+        changeSetId: { in: (await prisma.changeSet.findMany({ where: { ...open, scope: "TENANT" }, select: { id: true } })).map((c) => c.id) },
       },
+    });
+    const existing = await prisma.changeSet.findFirst({
+      where: carrier ? { id: carrier.changeSetId } : { ...open, productId: product.id },
     });
     if (existing) {
       result.push({ url: existing.prUrl, number: existing.prNumber });

@@ -478,7 +478,11 @@ async function synchronizePullRequests(
   const remote = await provider(binding);
   for (const cs of await prisma.changeSet.findMany({
     where: {
-      productId: { in: productIds },
+      // Tenant-scope change sets (configuration, the first bootstrap) belong to the tenant's root binding.
+      OR: [
+        { productId: { in: productIds } },
+        ...(binding.productId === null ? [{ scope: "TENANT", tenantId: binding.tenantId, productId: null }] : []),
+      ],
       prNumber: { not: null },
       state: { notIn: ["MERGED", "CLOSED"] },
     },
