@@ -151,6 +151,29 @@ describe("EventPage: the Publish button", () => {
     expect(h.status).toHaveBeenCalledTimes(2); // asked again after the save
   });
 
+  it("keeps the newest publish state when an older request answers last", async () => {
+    // Seen end to end: the refresh asked right after "Review delivery" answered after the one asked once the delivery was confirmed, the
+    // header went back to "Publish 1.0.1 · development has 1.0.0" and, with nothing pending, never asked again.
+    const STALE = { ...STATUS, nextLabel: "1.0.1", hasChanges: false, latestOnFirst: false, firstLabel: "1.0.0" };
+    const FRESH = { ...STATUS, nextLabel: "1.0.2", hasChanges: false, latestOnFirst: true, firstLabel: "1.0.1" };
+    renderPage();
+    await enabled();
+    const older = deferred<unknown>();
+    const newer = deferred<unknown>();
+    h.status.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    type(field("metadata-title"), "Orders v2");
+    fireEvent.click(button("builder-save"));
+    await waitFor(() => expect(h.status).toHaveBeenCalledTimes(2));
+    type(field("metadata-title"), "Orders v3");
+    fireEvent.click(button("builder-save"));
+    await waitFor(() => expect(h.status).toHaveBeenCalledTimes(3));
+    await act(async () => { newer.resolve({ success: true, data: FRESH }); });
+    await waitFor(() => expect(publishButton().textContent).toContain("development has 1.0.1"));
+    await act(async () => { older.resolve({ success: true, data: STALE }); });
+    expect(publishButton().textContent).toContain("Up to date");
+    expect(publishButton().textContent).toContain("development has 1.0.1");
+  });
+
   it("is disabled while a save is in flight, and says it is saving (not to save)", async () => {
     const saving = deferred<unknown>();
     h.update.mockReturnValue(saving.promise);

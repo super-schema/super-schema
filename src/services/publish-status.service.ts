@@ -45,6 +45,21 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
   const latest: VersionRow | null = subject.kind === "event"
     ? await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: subject.id }, orderBy: { sequence: "desc" }, ...VERSION })
     : await prisma.entityVersion.findFirst({ where: { entityId: subject.id }, orderBy: { sequence: "desc" }, ...VERSION });
+  // The pending run is read BEFORE the environments: a delivery that commits between the two reads then shows as still pending (the
+  // header keeps asking and sees it land), never as "nothing pending, not on the first environment", which would stop the header asking.
+  let pending: PendingDelivery | null = null;
+  if (workflow) {
+    // The same runs Publish waits for (event-publish-deploy `inFlight`): queued or running, or a Git PR not merged yet.
+    const open = await prisma.deploymentRun.findFirst({
+      where: { ...bySubject, environment: workflow.environment, OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { method: "git", status: "SUCCEEDED", prState: "open" }] },
+      orderBy: { createdAt: "desc" },
+    });
+    if (open) {
+      const stage = open.status === "QUEUED" ? "queued" as const : open.status === "RUNNING" ? "running" as const : "pr" as const;
+      pending = { runId: open.id, stage, label: displayLabel(open.artifactVersionLabel ?? String(open.artifactVersion)), ...prOf(open.receipt), checkedAt: open.prCheckedAt?.toISOString() ?? null, checkError: open.prCheckError };
+    }
+  }
+
   const rows = await prisma.environmentDeployment.findMany({
     where: bySubject,
     // Newest version first: `rowOf` takes the first row, the version at the head of the environment.
@@ -68,19 +83,6 @@ export async function getPublishStatus(subject: PublishSubject): Promise<Publish
       production: isProductionEnvironment(environment, details.success ? details.data : undefined),
     };
   });
-
-  let pending: PendingDelivery | null = null;
-  if (workflow) {
-    // The same runs Publish waits for (event-publish-deploy `inFlight`): queued or running, or a Git PR not merged yet.
-    const open = await prisma.deploymentRun.findFirst({
-      where: { ...bySubject, environment: workflow.environment, OR: [{ status: { in: ["QUEUED", "RUNNING"] } }, { method: "git", status: "SUCCEEDED", prState: "open" }] },
-      orderBy: { createdAt: "desc" },
-    });
-    if (open) {
-      const stage = open.status === "QUEUED" ? "queued" as const : open.status === "RUNNING" ? "running" as const : "pr" as const;
-      pending = { runId: open.id, stage, label: displayLabel(open.artifactVersionLabel ?? String(open.artifactVersion)), ...prOf(open.receipt), checkedAt: open.prCheckedAt?.toISOString() ?? null, checkError: open.prCheckError };
-    }
-  }
 
   const hasChanges = planned?.success ? planned.data.hasChanges : false;
   // A snapshot rewritten (or released) after its delivery is not on the first environment any more: Publish delivers it again.

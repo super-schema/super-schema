@@ -78,16 +78,21 @@ function EventPageBody({ data }: { data: EventPageData }) {
   // Publishing while a PR is open: a commit on it by default, or a new PR.
   const [prChoice, setPrChoice] = useState<PullRequestChoice>("append");
   const [redelivering, setRedelivering] = useState(false);
+  // Asked from several places at once (save, review, delivery, polling): only the newest request's answer is kept. An older one that
+  // answers last would put back the state from before the delivery and, with nothing pending, nothing would ask again.
+  const latestStatusRequest = useRef(0);
   const refreshPublishStatus = useCallback(async () => {
+    const request = ++latestStatusRequest.current;
     try {
       const result = await getEventPublishStatusAction(event.id, productId);
+      if (request !== latestStatusRequest.current) return;
       if (result.success) {
         setPublishStatus(result.data);
         setStatusFailed(false);
       } else setStatusFailed(true);
     } catch {
       // The button offers a retry until the state loads (it keeps the last state it had, if any).
-      setStatusFailed(true);
+      if (request === latestStatusRequest.current) setStatusFailed(true);
     }
   }, [event.id, productId]);
   useEffect(() => {
