@@ -182,7 +182,7 @@ const SECURITY_SCHEME_FIELDS: FieldTemplate[] = [
 // --- Document parts -------------------------------------------------------------------------------------------
 
 const INFO_FIELDS: FieldTemplate[] = [
-  f("title", "Title", "text", "basics", "", { required: true, placeholder: "Orders events" }),
+  f("title", "Title", "text", "basics", "What people read: the page header, lists and the generated docs.", { required: true, placeholder: "Account activation decision" }),
   f("description", "Description", "markdown", "basics", ""),
   f("termsOfService", "Terms of service", "url", "more", "", { placeholder: "https://example.com/terms" }),
   f("contact", "Contact", "object", "more", "", { fields: CONTACT_FIELDS }),
@@ -279,7 +279,10 @@ const MESSAGE_FIELDS: FieldTemplate[] = (() => {
   const common = messageCommonFields();
   const pick = (key: string) => common.find((c) => c.key === key)!;
   return [
-    pick("name"), pick("title"), pick("summary"), pick("description"), pick("contentType"),
+    // Title is what people read; Identifier (`name`) is the machine name, generated from the title while it follows it.
+    pick("title"),
+    f("name", "Identifier", "text", "basics", "Generated from the title (lowercase words, kebab-case by default): the message's machine name.", { placeholder: "account-activation-decision" }),
+    pick("summary"), pick("description"), pick("contentType"),
     f("payload", "Payload", "entityPin", "basics", "The entity (and version) that describes the message body.", { required: true }),
     f("headers", "Headers", "entityPin", "more", "An entity (and version) that describes the message's application headers."),
     f("keyPin", "Message key", "entityPin", "more", "An entity (and version) that describes the message key; it is emitted into the Kafka message binding."),

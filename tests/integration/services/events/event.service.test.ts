@@ -100,7 +100,17 @@ describe("event.service", () => {
     expect(failureCode(await createEvent(scope.product.id, null as never, ctx))).toBe("VALIDATION_ERROR");
     expect(failureCode(await createEvent("", { name: `p-${scope.s}` }, ctx))).toBe("VALIDATION_ERROR");
     expect(failureCode(await createEvent("no-such-product", { name: `p-${scope.s}` }, ctx))).toBe("NOT_FOUND");
-    expect(failureCode(await createEvent(scope.product.id, { name: titled.name.toUpperCase() }, ctx))).toBe("NAME_CONFLICT");
+    expect(failureCode(await createEvent(scope.product.id, { name: titled.name }, ctx))).toBe("NAME_CONFLICT");
+    // Identifiers are lowercase: capitals are refused, not folded.
+    expect(failureCode(await createEvent(scope.product.id, { name: titled.name.toUpperCase() }, ctx))).toBe("VALIDATION_ERROR");
+  });
+
+  it("generates the identifier from the title when no name is given", async () => {
+    const { ctx, scope } = await setup();
+    const created = unwrap(await createEvent(scope.product.id, { title: `Account Activation ${scope.s}` }, ctx));
+    expect(created.name).toBe(`account-activation-${scope.s}`);
+    expect(created.document.info.title).toBe(`Account Activation ${scope.s}`);
+    expect(failureCode(await createEvent(scope.product.id, { title: "!!!" }, ctx))).toBe("VALIDATION_ERROR");
   });
 
   it("reports unknown and malformed ids from getEvent as failures", async () => {
@@ -371,7 +381,7 @@ describe("event.service", () => {
     const b = unwrap(await createEvent(scope.product.id, { name: `beta-${scope.s}` }, ctx));
     const taken = await renameEvent(a.id, b.name, owner, ctx);
     expect(failureCode(taken)).toBe("NAME_CONFLICT");
-    expect(failureCode(await renameEvent(a.id, b.name.toUpperCase(), owner, ctx))).toBe("NAME_CONFLICT");
+    expect(failureCode(await renameEvent(a.id, b.name.toUpperCase(), owner, ctx))).toBe("VALIDATION_ERROR");
     expect(unwrap(await renameEvent(a.id, `gamma-${scope.s}`, owner, ctx)).name).toBe(`gamma-${scope.s}`);
     // Renaming to its own current name is not a conflict with itself.
     expect(unwrap(await renameEvent(a.id, `gamma-${scope.s}`, owner, ctx)).name).toBe(`gamma-${scope.s}`);

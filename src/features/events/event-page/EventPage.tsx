@@ -1,7 +1,7 @@
 "use client";
 
 // src/features/events/event-page/EventPage.tsx
-// The self-contained Event page: header (name, badges, Publish, rename, delete) and the Design | Docs | Versions | Publish | Deployments | Used by tabs. The
+// The self-contained Event page: header (name, badges, Publish, rename, delete) and the Design | Alerts | Docs | Versions | Publish | Deployments | Used by tabs. The
 // builder stays mounted while another tab shows, so an unsaved edit survives a trip there; ?tab= / ?section= / ?item= / ?version=
 // follow the state.
 // Leaving with unsaved edits asks first (`useLeaveGuard` + `UnsavedChangesDialog`); tab and section switches never do.
@@ -16,19 +16,21 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   confirmEventPublishAction, deleteEventAction, getEventPublishStatusAction, prepareEventPublishAction, previewEventPublishAction, publishAndDeployEventAction,
   renameEventAction, stopWaitingEventDeliveryAction, updateEventDocumentAction,
 } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
+import { cn } from "@/lib/utils";
 import { useRightPanelContent } from "@/hooks/useRightPanelContent";
 import type { PublishInput } from "@/lib/entity-versioning/types";
 import { assetHref, EVENT_TABS, type BuilderSection, type EventTab } from "@/lib/navigation/asset-href";
 import { instantLibraryTraits } from "@/lib/events/document/instant-asyncapi";
 import { eventPublishPreview } from "@/features/events/shared/event-publish-preview";
+import { collectEventAlerts, countAlerts } from "@/features/events/builder/alerts";
 import { EventBuilder } from "@/features/events/builder/EventBuilder";
+import { uniqueProblems } from "@/features/events/builder/problems";
 import { UnsavedChangesDialog } from "@/features/events/builder/UnsavedChangesDialog";
 import { useEventDraft } from "@/features/events/builder/use-event-draft";
 import { useLeaveGuard } from "@/features/events/builder/use-leave-guard";
@@ -40,17 +42,19 @@ import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButt
 import { publishButtonState, type ButtonState, type PublishStatus, type PullRequestChoice } from "@/lib/publish/status";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
+import { AlertsTab } from "./AlertsTab";
 import { ConnectedEventCodePanel } from "./EventCodePanel";
 import { createEventCodeSourceStore, EventCodeSourceProvider, type EventCodeSource } from "./event-code-source";
 import { EventPreview } from "./EventPreview";
 import type { EventPageData } from "./load-event-page";
 import { useEventPreview } from "./use-event-preview";
 import { VersionsTab } from "./VersionsTab";
-import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
+import { eventIdentifierProblem, eventTitle, identifierStyleOf, toIdentifier } from "@/lib/events/identifier";
+import { EVENT_IDENTIFIER_HINT, IdentifierInput, identifierFor, type IdentifierState } from "@/features/events/shared/IdentifierInput";
 
 const EventDeployments = lazy(() => import("./EventDeployments").then((m) => ({ default: m.EventDeployments })));
 const DeploymentsBoard = lazy(() => import("./deployments-board/DeploymentsBoard").then((m) => ({ default: m.DeploymentsBoard })));
-const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", publish: "Publish", deployments: "Deployments", "used-by": "Used by" };
+const TAB_LABELS: Record<EventTab, string> = { design: "Design", alerts: "Alerts", docs: "Docs", versions: "Versions", publish: "Publish", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
 const specLabel = eventSpecLabel;
@@ -123,6 +127,21 @@ function EventPageBody({ data }: { data: EventPageData }) {
       scope: { tenant: tenantSlug, domain: domainSlug, product: productSlug, eventName: event.name },
     },
   }), [entityOptions, libraryTraits, metadataAttributes, data.eventAuthoring, data.eventPlatform, tenantSlug, domainId, domainSlug, productId, productSlug, event.name]);
+
+  // ----- alerts -----
+  // Everything open about the draft (problems, Git delivery warnings, suggestions): the Alerts tab and its count follow every edit.
+  const alerts = useMemo(
+    () => collectEventAlerts(draft.doc, uniqueProblems(draft.problems.concat(draft.serverProblems)), {
+      eventName: event.name, libraryTraits, channelNaming: builderOptions.channelNaming,
+    }),
+    [draft.doc, draft.problems, draft.serverProblems, event.name, libraryTraits, builderOptions.channelNaming]
+  );
+  const alertCounts = countAlerts(alerts);
+  const goToDesign = useCallback((target: BuilderSection, targetItem: string | null) => {
+    setSection(target);
+    setItem(targetItem);
+    setTab("design");
+  }, []);
 
   // ----- leaving with unsaved edits -----
   // Stops guarding once the event is deleted: the page pushes `listHref` itself, and what is unsaved belongs to an event that is gone.
@@ -201,7 +220,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
     onPrepared: () => { void refreshPublishStatus(); },
     onDelivered: (run, label) => {
       setDeliveryTitle("");
-      toast.success(run.method === "git" ? `Publishing ${name} v${label}: the PR is on its way` : `Publishing ${name} v${label} to ${run.environment}`);
+      toast.success(run.method === "git" ? `Publishing ${title} v${label}: the PR is on its way` : `Publishing ${title} v${label} to ${run.environment}`);
       void refreshPublishStatus();
     },
   };
@@ -245,18 +264,18 @@ function EventPageBody({ data }: { data: EventPageData }) {
   // The name last confirmed by the server for THIS stored name: after `router.refresh()` the prop catches up and this stops mattering.
   const [renamed, setRenamed] = useState<{ from: string; to: string } | null>(null);
   const name = renamed !== null && renamed.from === event.name ? renamed.to : event.name;
+  // The title people read (the draft's `info.title`, live while typing) and the identifier it would generate.
+  const title = eventTitle(draft.doc.info.title, name);
   const [editing, setEditing] = useState(false);
-  const [nameText, setNameText] = useState(name);
+  const [identifier, setIdentifier] = useState<IdentifierState>(() => ({ typed: name, style: identifierStyleOf(name) }));
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const renameInFlight = useRef(false);
-  // The catalog's name rule while typing (the service refuses it too), and what Git delivery would refuse (advice only).
-  const typedNameProblem = editing ? catalogNameProblem(nameText) : null;
-  const shownRenameError = renameError ?? typedNameProblem;
-  const renameAdvice = editing && !shownRenameError ? eventNameGitAdvice(nameText) : null;
+  const typedIdentifier = identifierFor(draft.doc.info.title ?? "", identifier.typed, identifier.style).trim();
 
-  function startRename() {
-    setNameText(name);
+  /** Opens the identifier editor; `fromTitle` starts it on the identifier the title generates. */
+  function startRename(fromTitle = false) {
+    setIdentifier({ typed: fromTitle ? null : name, style: identifierStyleOf(name) });
     setRenameError(null);
     setEditing(true);
   }
@@ -266,13 +285,13 @@ function EventPageBody({ data }: { data: EventPageData }) {
   }
   async function submitRename() {
     if (renameInFlight.current) return;
-    const next = nameText.trim();
+    const next = typedIdentifier;
     if (next === "") {
-      setRenameError("A name is required.");
+      setRenameError("An identifier is required.");
       return;
     }
     if (next === name) return cancelRename();
-    if (catalogNameProblem(next)) return; // shown under the field while typing
+    if (eventIdentifierProblem(next)) return; // shown under the field while typing
     renameInFlight.current = true;
     setRenaming(true);
     setRenameError(null);
@@ -284,8 +303,8 @@ function EventPageBody({ data }: { data: EventPageData }) {
       }
       setRenamed({ from: event.name, to: result.data.name });
       setEditing(false);
-      toast.success("Event renamed");
-      // The URL name follows the name: reload the event at its new address (a refresh of the old one would not find it).
+      toast.success("Identifier changed");
+      // The URL follows the identifier: reload the event at its new address (a refresh of the old one would not find it).
       if (result.data.slug === event.slug) router.refresh();
       else router.replace(`${assetHref({ kind: "event", slug: result.data.slug, domainSlug, productSlug })}${window.location.search}`, { scroll: false });
     } catch {
@@ -296,7 +315,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
       setRenaming(false);
     }
   }
-  function onNameKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+  function onIdentifierKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -305,6 +324,44 @@ function EventPageBody({ data }: { data: EventPageData }) {
       cancelRename();
     }
   }
+  // The Identifier row of the Design tab's Metadata, under the title: shown, edited (renames the event at once), or offered from the title.
+  const suggestedIdentifier = toIdentifier(draft.doc.info.title ?? "", identifierStyleOf(name));
+  const identifierRow = editing ? (
+    <IdentifierInput
+      id="event-name-input" layout="row" title={draft.doc.info.title ?? ""} state={identifier} error={renameError} disabled={renaming} autoFocus
+      hint={EVENT_IDENTIFIER_HINT} onKeyDown={onIdentifierKeyDown}
+      onChange={(next) => { setIdentifier(next); setRenameError(null); }}
+      extra={(
+        <>
+          <Button type="button" size="icon-sm" onClick={() => { void submitRename(); }} disabled={renaming} aria-label="Save identifier" data-testid="event-rename-save">
+            {renaming ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+          </Button>
+          <Button type="button" size="icon-sm" variant="ghost" onClick={cancelRename} disabled={renaming} aria-label="Cancel" data-testid="event-rename-cancel">
+            <X className="size-4" />
+          </Button>
+        </>
+      )}
+    />
+  ) : (
+    <div data-testid="event-identifier-row" className="space-y-space-1 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-start sm:gap-x-space-3 sm:space-y-0">
+      <span className="block text-caption text-muted-foreground sm:flex sm:min-h-8 sm:items-center">Identifier</span>
+      <div className="min-w-0 space-y-space-1">
+        <div className="flex min-h-8 items-center gap-space-1">
+          <code data-testid="event-identifier-value" className="min-w-0 break-all font-mono text-body-small text-foreground">{name}</code>
+          <Button type="button" size="icon-sm" variant="ghost" onClick={() => startRename()} aria-label="Change identifier" data-testid="event-rename">
+            <Pencil className="size-4" />
+          </Button>
+        </div>
+        {suggestedIdentifier !== "" && suggestedIdentifier !== name && (
+          <p data-testid="event-identifier-suggestion" className="flex flex-wrap items-center gap-space-1 text-caption text-muted-foreground">
+            The title gives <code className="font-mono text-foreground">{suggestedIdentifier}</code>
+            <Button type="button" variant="ghost" size="xs" data-testid="event-identifier-use-title" onClick={() => startRename(true)}>Use it…</Button>
+          </p>
+        )}
+        <p className="text-caption text-muted-foreground">{EVENT_IDENTIFIER_HINT}</p>
+      </div>
+    </div>
+  );
 
   // ----- delete -----
   const [deleting, setDeleting] = useState(false);
@@ -322,7 +379,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
     if (deleteInFlight.current) return;
     const removed = event.latestVersionLabel ? "Its draft and its published versions are" : "Its draft is";
     const ok = await confirm({
-      title: `Delete event "${name}"?`,
+      title: `Delete event "${title}"?`,
       description: `${removed} removed with it.`,
       confirmLabel: "Delete",
       destructive: true,
@@ -360,32 +417,17 @@ function EventPageBody({ data }: { data: EventPageData }) {
         <div className="min-w-0 flex-1 space-y-space-2">
           <div className="flex min-w-0 flex-wrap items-center gap-space-2">
             <FileCode2 className="size-6 shrink-0" aria-hidden="true" />
-            {editing ? (
-              <div className="flex items-center gap-space-1">
-                <Input
-                  id="event-name-input" data-testid="event-name-input" aria-label="Event name" value={nameText} autoComplete="off" spellCheck={false}
-                  autoFocus disabled={renaming} className="w-64" maxLength={CATALOG_NAME_MAX}
-                  aria-invalid={shownRenameError ? true : undefined}
-                  aria-describedby={shownRenameError ? "event-rename-error" : renameAdvice ? "event-rename-warning" : undefined}
-                  onChange={(e) => setNameText(e.target.value)} onKeyDown={onNameKeyDown}
-                />
-                <Button type="button" size="icon-sm" onClick={() => { void submitRename(); }} disabled={renaming} aria-label="Save name" data-testid="event-rename-save">
-                  {renaming ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                </Button>
-                <Button type="button" size="icon-sm" variant="ghost" onClick={cancelRename} disabled={renaming} aria-label="Cancel rename" data-testid="event-rename-cancel">
-                  <X className="size-4" />
-                </Button>
-              </div>
-            ) : (
-              <>
-                <h1 className="min-w-0 break-words text-display text-foreground">{name}</h1>
-                <Button type="button" size="icon-sm" variant="ghost" onClick={startRename} aria-label="Rename event" data-testid="event-rename">
-                  <Pencil className="size-4" />
-                </Button>
-              </>
-            )}
+            <h1 data-testid="event-title" className="min-w-0 break-words text-display text-foreground">{title}</h1>
           </div>
           <div data-testid="event-badges" className="flex flex-wrap items-center gap-space-2">
+            <button
+              type="button" data-testid="event-identifier" title="Identifier: used in the URL, the Git folder and the topic name. Click to change it."
+              onClick={() => { goToDesign("metadata", null); startRename(); }}
+              className="inline-flex max-w-full items-center gap-space-1 rounded-md border border-border px-space-2 py-0.5 font-mono text-caption text-muted-foreground outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <span className="sr-only">Identifier: </span><span className="truncate">{name}</span>
+              <Pencil aria-hidden="true" className="size-3 shrink-0" />
+            </button>
             <Badge variant="secondary" data-testid="event-spec-badge">{specLabel(event.specType)}</Badge>
             {unpublished && (
               <span data-testid="event-unpublished" className="inline-flex items-center gap-1 text-caption text-warning">
@@ -393,12 +435,6 @@ function EventPageBody({ data }: { data: EventPageData }) {
               </span>
             )}
           </div>
-          {renameError ? (
-            <p id="event-rename-error" data-testid="event-rename-error" role="alert" className="text-body-small text-destructive">{renameError}</p>
-          ) : typedNameProblem && (
-            <p id="event-rename-error" data-testid="event-rename-error" className="text-body-small text-destructive">{typedNameProblem}</p>
-          )}
-          {renameAdvice && <p id="event-rename-warning" data-testid="event-rename-warning" className="text-caption text-warning">{renameAdvice}</p>}
         </div>
         <div data-testid="event-header-actions" className="ml-auto flex shrink-0 items-center gap-space-2">
           {/* Deprecate and Delete are away from Publish: one stray click next to the primary action must not be able to remove the event. */}
@@ -422,7 +458,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
             </DropdownMenuContent>
           </DropdownMenu>
           <PublishVersionButton
-            subjectName={name} description="Publishing freezes the saved draft as an immutable version and delivers it, so producers and consumers can use it."
+            subjectName={title} description="Publishing freezes the saved draft as an immutable version and delivers it, so producers and consumers can use it."
             loadPreview={loadPublishPreview} publish={publishDraft} testId="event-publish" openRef={openPublish} review={publishStatus?.workflow ? publishReview : undefined}
             deliversTo={publishStatus?.workflow ? { workflow: publishStatus.workflow.name, environment: publishStatus.workflow.environment } : undefined}
             deliveryTitle={{ value: deliveryTitle, onChange: setDeliveryTitle }}
@@ -455,17 +491,33 @@ function EventPageBody({ data }: { data: EventPageData }) {
       <EventLifecycleBanner status={event.status} deprecation={event.deprecation} replacement={data.replacementEvent ?? null} />
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as EventTab)} className="gap-4">
-        <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${name} sections`}>
+        <div className="min-w-0 overflow-x-auto"><TabsList variant="line" activateOnFocus aria-label={`${title} sections`}>
           {EVENT_TABS.map((id) => (
             <TabsTrigger key={id} value={id} id={tabDomId(id)} data-testid={tabDomId(id)} className="flex-none">
               {TAB_LABELS[id]}
+              {id === "alerts" && alerts.length > 0 && (
+                <span
+                  data-testid="event-alerts-count"
+                  data-tone={alertCounts.error > 0 ? "error" : alertCounts.warning > 0 ? "warning" : "suggestion"}
+                  className={cn(
+                    "ml-1 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-caption tabular-nums",
+                    alertCounts.error > 0 ? "bg-destructive/10 text-destructive" : alertCounts.warning > 0 ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  <span aria-hidden="true">{alerts.length}</span>
+                  <span className="sr-only">{alerts.length === 1 ? "1 alert" : `${alerts.length} alerts`}</span>
+                </span>
+              )}
             </TabsTrigger>
           ))}
         </TabsList></div>
 
         {/* Every panel exists so every tab's aria-controls resolves. Design is never unmounted (unsaved edits live in its draft); the other tabs' content is. */}
         <TabsContent value="design" keepMounted data-testid="event-panel-design" className="flex-none text-[length:inherit]">
-          <EventBuilder draft={draft} options={builderOptions} section={section} onSectionChange={setSection} item={item} onItemChange={setItem} active={tab === "design"} />
+          <EventBuilder draft={draft} options={{ ...builderOptions, identifierRow, eventIdentity: { title, identifier: name } }} section={section} onSectionChange={setSection} item={item} onItemChange={setItem} active={tab === "design"} />
+        </TabsContent>
+        <TabsContent value="alerts" keepMounted data-testid="event-panel-alerts" className="flex-none text-[length:inherit]">
+          {tab === "alerts" && <AlertsTab alerts={alerts} dirty={draft.dirty} onGoTo={goToDesign} />}
         </TabsContent>
         <TabsContent value="docs" keepMounted data-testid="event-panel-docs" className="flex-none text-[length:inherit]">
           {tab === "docs" && (
@@ -475,7 +527,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
                   These docs show your unsaved changes. Go back to Design to save them.
                 </p>
               )}
-              <EventPreview title={name} state={docs} blocked={draft.problems.length > 0} onBackToDesign={() => setTab("design")} />
+              <EventPreview title={title} state={docs} blocked={draft.problems.length > 0} onBackToDesign={() => setTab("design")} />
             </div>
           )}
         </TabsContent>
@@ -486,7 +538,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="publish" keepMounted data-testid="event-panel-publish" className="min-w-0 flex-none text-[length:inherit]">
           {tab === "publish" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading publish workflows…</p>}>
-            <EventDeployments eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined}
+            <EventDeployments eventId={event.id} productId={productId} eventName={title} initialVersion={version ?? undefined}
               candidate={publishStatus?.hasChanges ? publishStatus.nextLabel : null}
               onOpenDeployments={() => setTab("deployments")}
               onPublish={() => { if (buttonState.kind === "redeliver") void redeliver(); else openPublish.current?.(); }} />
@@ -494,7 +546,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
           {tab === "deployments" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading deployments…</p>}>
-            <DeploymentsBoard eventId={event.id} productId={productId} eventName={name} />
+            <DeploymentsBoard eventId={event.id} productId={productId} eventName={title} />
           </Suspense>}
         </TabsContent>
         <TabsContent value="used-by" keepMounted data-testid="event-panel-used-by" className="flex-none text-[length:inherit]">

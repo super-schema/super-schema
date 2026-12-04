@@ -13,7 +13,8 @@ import { parseEventDocument } from "@/lib/events/document/parse";
 import { emptyEventDocument, isLibraryTrait, type DocumentProblem, type EventDocument } from "@/lib/events/document/types";
 import { propertiesNoun, propertiesSet } from "@/lib/events/document/wording";
 import { referenceableItems } from "@/lib/events/external-refs";
-import { normalizeCatalogName } from "@/lib/events/inputs";
+import { toIdentifier } from "@/lib/events/identifier";
+import { normalizeEventIdentifier } from "@/lib/events/inputs";
 import { parseDeprecation, type EventDeprecation, type EventLifecycleStatus } from "@/lib/events/lifecycle";
 import type { LevelScope } from "@/lib/levels";
 import { eventSlug } from "@/lib/slug";
@@ -46,7 +47,9 @@ export interface EventDetail {
 }
 
 export interface CreateEventInput {
-  name: string;
+  /** The identifier; generated from `title` when absent or blank. */
+  name?: string;
+  /** What people read; the identifier when absent. Written to the document's `info.title`. */
   title?: string;
   description?: string;
 }
@@ -187,10 +190,12 @@ export async function createEvent(productId: string, input: CreateEventInput, ct
     return err({ code: "VALIDATION_ERROR", message: "Event input must be an object" });
   }
   const raw = input as unknown as Record<string, unknown>;
-  const name = normalizeCatalogName(raw.name, "Event");
-  if (!name.success) return name;
   const title = optionalString(raw.title, "Title");
   if (!title.success) return title;
+  // The identifier is the name given, or (none given) the one the title generates.
+  const given = raw.name === undefined || raw.name === null || (typeof raw.name === "string" && raw.name.trim() === "") ? toIdentifier(title.data ?? "") : raw.name;
+  const name = normalizeEventIdentifier(given);
+  if (!name.success) return name;
   const description = optionalString(raw.description, "Description");
   if (!description.success) return description;
   const document = emptyEventDocument(title.data?.trim() || name.data, description.data?.trim() || undefined);
@@ -258,7 +263,7 @@ export async function updateEventDocument(id: string, document: unknown, owner: 
 }
 
 export async function renameEvent(id: string, rawName: unknown, owner: ScopeTarget, ctx: ServiceContext): Promise<Result<EventDetail>> {
-  const name = normalizeCatalogName(rawName, "Event");
+  const name = normalizeEventIdentifier(rawName);
   if (!name.success) return name;
   const owned = await loadOwned(ctx, id, owner);
   if (!owned.success) return owned;

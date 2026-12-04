@@ -50,7 +50,7 @@ const onProduct = (productId: unknown) => ({ kind: "product" as const, id: produ
 const mutation = <T>(label: string, action: ActionId, productId: string, run: (ctx: ServiceContext) => Promise<Result<T>>): Promise<ActionResult<T>> =>
   runMutation({ action, resource: onProduct(productId), notFound: missingProduct(productId) }, run, label);
 
-export async function createEventAction(productId: string, input: { name: string; description?: string }): Promise<ActionResult<EventDetail>> {
+export async function createEventAction(productId: string, input: { name?: string; title?: string; description?: string }): Promise<ActionResult<EventDetail>> {
   return mutation("createEventAction", "event.write", productId, (ctx) => createEvent(productId, input, ctx));
 }
 

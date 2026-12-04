@@ -120,7 +120,7 @@ const objectPayload = (...properties: string[]) => ({ type: "object", properties
 const stampedFixture = (name: string, s: string, words: string[]) => words.reduce((text, word) => text.replace(new RegExp(`\\b${word}\\b`, "g"), `${word}${s}`), fixture(name));
 function lights(s: string) {
   const content = stampedFixture("streetlights-kafka.yaml", s, ["lightMeasured", "turnOnOff", "dimLight"]).replace("title: Streetlights Kafka API", `title: Streetlights Kafka API ${s}`);
-  return { content, light: `LightMeasured${s}`, onOff: `TurnOnOff${s}`, dim: `DimLight${s}`, event: `Streetlights-Kafka-API-${s}` };
+  return { content, light: `LightMeasured${s}`, onOff: `TurnOnOff${s}`, dim: `DimLight${s}`, event: `streetlights-kafka-api-${s}` };
 }
 /** The preview's entity as the file asked for it, whatever it finally got called. */
 const requested = (preview: { entities: Array<{ requestedName: string; name: string }> }) => new Map(preview.entities.map((e) => [e.requestedName, e]));
@@ -305,21 +305,22 @@ describe("importAsyncApi: the happy path", () => {
     ]);
   }, 120_000);
 
-  it("an Avro record NAMED hasOwnProperty, and an event named so, get the allocator's next free name, with ENTITY_RENAMED warnings that say it is reserved", async () => {
+  it("an Avro record NAMED hasOwnProperty gets the allocator's next free name, with an ENTITY_RENAMED warning that says it is reserved; an event cannot be named so", async () => {
     const { ctx, s, productId } = await setup();
     const avro = { type: "record", name: "hasOwnProperty", fields: [{ name: "id", type: "string" }] };
-    const content = smallDocument("Probe", { [`probe${s}`]: { payload: { schemaFormat: "application/vnd.apache.avro;version=1.9.0", schema: avro } } });
+    const content = smallDocument(`Probe ${s}`, { [`probe${s}`]: { payload: { schemaFormat: "application/vnd.apache.avro;version=1.9.0", schema: avro } } });
 
-    const { preview, eventId } = unwrap(await importAsyncApi(productId, { content, eventName: "hasOwnProperty" }, ctx));
+    // An event identifier is lowercase words: a parser-unsafe key is refused before anything is read.
+    expect((await importAsyncApi(productId, { content, eventName: "hasOwnProperty" }, ctx)).success).toBe(false);
+    const { preview, eventId } = unwrap(await importAsyncApi(productId, { content }, ctx));
 
     expect(preview.entities).toEqual([{ requestedName: "hasOwnProperty", name: "hasOwnProperty2", renamed: true, fields: 1, format: "avro" }]);
-    expect(preview.eventName).toBe("hasOwnProperty3"); // 2 is the entity's: they share one name line
-    expect(preview.warnings.filter((w) => w.code === "ENTITY_RENAMED").map((w) => w.message).sort()).toEqual([
+    expect(preview.eventName).toBe(`probe-${s}`); // generated from the title
+    expect(preview.warnings.filter((w) => w.code === "ENTITY_RENAMED").map((w) => w.message)).toEqual([
       'The name "hasOwnProperty" is already used in this product (or is reserved), so the entity is named "hasOwnProperty2".',
-      'The name "hasOwnProperty" is already used in this product (or is reserved), so the event is named "hasOwnProperty3".',
     ]);
     expect((await entitiesOf(productId)).map((e) => e.name)).toEqual(["hasOwnProperty2"]);
-    expect(unwrap(await getEvent(eventId, ctx)).name).toBe("hasOwnProperty3");
+    expect(unwrap(await getEvent(eventId, ctx)).name).toBe(`probe-${s}`);
   }, 120_000);
 });
 

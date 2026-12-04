@@ -12,7 +12,9 @@ import type { DocMessage, DocumentProblem, EventDocument } from "@/lib/events/do
 import { TEMPLATES, type ObjectTemplate } from "@/lib/events/templates";
 import type { EntityPin } from "@/lib/events/types";
 import type { EntityOption, PickerScope } from "@/features/events/shared/EntityPinPicker";
-import { autoRenameKey, leftForm, newKey } from "../auto-key";
+import { autoRenameKey, leftForm, newKey, takenKeys } from "../auto-key";
+import { suggestKey } from "@/lib/events/templates/keys";
+import { identifierStyleOf, toIdentifier } from "@/lib/events/identifier";
 import { withDefaultMessageTraits } from "../traits";
 import type { SectionProps } from "../EventBuilder";
 import { AttributesSection } from "@/components/custom/metadata/AttributesSection";
@@ -51,10 +53,10 @@ const NO_PAYLOAD: EntityPin = { entityId: "", entityVersionId: null };
  * Message properties card). The entity pins (`payload`, `headers`, `keyPin`) and `bindings` are drawn by hand: the pins need the entity picker
  * and its version badges, the bindings have a form of their own. `representation` is not an AsyncAPI property: it has its own select.
  */
-const FORM_KEYS = ["name", "title", "summary", "description", "contentType", "correlationId", "examples", "tags", "externalDocs", "deprecated"] as const;
+const FORM_KEYS = ["title", "name", "summary", "description", "contentType", "correlationId", "examples", "tags", "externalDocs", "deprecated"] as const;
 
 /** The template fields each card draws (the cards that are not just a template form are not listed). */
-const DETAILS_KEYS = ["name", "title", "summary", "description", "contentType"] as const;
+const DETAILS_KEYS = ["title", "name", "summary", "description", "contentType"] as const;
 const EXAMPLES_KEYS = ["examples"] as const;
 const DOCS_KEYS = ["tags", "externalDocs"] as const;
 const CORRELATION_KEYS = ["correlationId"] as const;
@@ -88,6 +90,22 @@ function toFormValue(m: DocMessage): Record<string, unknown> {
   for (const k of FORM_KEYS) if (k in source) value[k] = source[k];
   if (m.traitKeys.length > 0) value.traits = m.traitKeys;
   return value;
+}
+
+/**
+ * A message's identifier (`name`) follows its title while it is empty or still the one the old title generated: a title edit then
+ * rewrites it in the same style. Once the user types an identifier of their own it is left alone.
+ */
+export function followTitle(before: DocMessage, after: DocMessage): DocMessage {
+  if (after.title === before.title || after.name !== before.name) return after;
+  const style = identifierStyleOf(before.name ?? "");
+  const following = !before.name || before.name === toIdentifier(before.title ?? "", style);
+  if (!following) return after;
+  const name = toIdentifier(after.title ?? "", style);
+  const out = { ...after } as Record<string, unknown>;
+  if (name) out.name = name;
+  else delete out.name;
+  return out as unknown as DocMessage;
 }
 
 function applyFormValue(m: DocMessage, next: Record<string, unknown>): DocMessage {
@@ -144,9 +162,12 @@ export function MessagesSection({ draft, options, selectedItem, onSelectItem, on
   const [stripFocus, setStripFocus] = useState(0);
   function addMessage() {
     // A placeholder key, named from the name or title once the user leaves the form.
-    const key = newKey(doc, "message");
+    // The event's first message mirrors the event: its title and identifier, and a key named after them. Later ones start blank.
+    const identity = doc.messages.length === 0 ? options.eventIdentity : undefined;
+    const named = identity ? { title: identity.title, name: identity.identifier } : {};
+    const key = identity ? suggestKey("message", named, takenKeys(doc, "message")) : newKey(doc, "message");
     // Every new message carries the CloudEvents envelope by default (removable like any other set).
-    update((d) => withDefaultMessageTraits({ ...d, messages: [...d.messages, { key, payload: NO_PAYLOAD, traitKeys: [] }] }, key, options.libraryTraits));
+    update((d) => withDefaultMessageTraits({ ...d, messages: [...d.messages, { key, ...named, payload: NO_PAYLOAD, traitKeys: [] }] }, key, options.libraryTraits));
     setAddedKey(key);
     pane.select("payload");
     onSelectItem(key);
@@ -354,7 +375,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
     <TemplateForm
       template={cardTemplate(template, keys)} value={pickValue(formValue, keys)} idPrefix="message" errors={problems} errorPrefix={prefix}
       context={formContext} compactHelp
-      onChange={(next) => patch((m) => applyFormValue(m, mergeValue(toFormValue(m), keys, next)))}
+      onChange={(next) => patch((m) => followTitle(m, applyFormValue(m, mergeValue(toFormValue(m), keys, next))))}
     />
   );
 

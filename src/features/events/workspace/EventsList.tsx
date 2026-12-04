@@ -96,7 +96,10 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                 <li key={item.id} data-testid={`event-row-${item.id}`} className="surface-glass flex min-w-0 flex-col gap-space-3 rounded-xl border border-border p-space-4 transition-colors hover:bg-accent/30">
                   {/* The full name first (wrapping, never cut off), the status badges on their own line under it. */}
                   <div className="flex min-w-0 flex-col gap-space-2">
-                    <Link href={item.href} className="min-w-0 break-words text-heading-2 font-medium text-foreground hover:text-primary hover:underline">{item.name}</Link>
+                    <div className="min-w-0">
+                      <Link href={item.href} className="min-w-0 break-words text-heading-2 font-medium text-foreground hover:text-primary hover:underline">{item.title}</Link>
+                      {item.title !== item.name && <p data-testid={`event-row-${item.id}-identifier`} className="break-all font-mono text-caption text-muted-foreground">{item.name}</p>}
+                    </div>
                     <Badges item={item} />
                   </div>
                   <p data-testid={`event-row-${item.id}-description`} className="line-clamp-2 min-h-[2.5em] text-body-small text-muted-foreground">{item.description || "No description"}</p>
@@ -113,7 +116,8 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
               {items.map((item) => (
                 <li key={item.id} data-testid={`event-row-${item.id}`} className="grid min-w-0 items-start gap-space-3 px-space-4 py-space-3 transition-colors hover:bg-accent/30 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:gap-x-space-4">
                   <div className="min-w-0 space-y-space-1">
-                    <Link href={item.href} className="block min-w-0 [overflow-wrap:anywhere] font-medium text-foreground hover:text-primary hover:underline">{item.name}</Link>
+                    <Link href={item.href} className="block min-w-0 [overflow-wrap:anywhere] font-medium text-foreground hover:text-primary hover:underline">{item.title}</Link>
+                    {item.title !== item.name && <p data-testid={`event-row-${item.id}-identifier`} className="break-all font-mono text-caption text-muted-foreground">{item.name}</p>}
                     <p data-testid={`event-row-${item.id}-description`} className="break-words text-body-small text-muted-foreground">{item.description}</p>
                   </div>
                   <Topic item={item} />

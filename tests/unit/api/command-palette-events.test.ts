@@ -4,11 +4,12 @@ import { assign, principalOf, roleless, signInAs, signedOut, tenantMember } from
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  queryRaw: vi.fn(),
   getActiveTenantId: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { eventSpec: { findMany: mocks.findMany } } }));
+vi.mock("@/lib/db", () => ({ prisma: { eventSpec: { findMany: mocks.findMany }, $queryRaw: mocks.queryRaw } }));
 vi.mock("@/lib/access/principal", async () => (await import("../../helpers/access-mocks")).principalModule);
 vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: mocks.getActiveTenantId }));
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   signInAs(tenantMember("VIEWER", "tenant-a"));
   mocks.getActiveTenantId.mockResolvedValue("tenant-a");
+  mocks.queryRaw.mockResolvedValue([]);
 });
 
 describe("GET /api/command-palette-events", () => {
@@ -28,21 +30,24 @@ describe("GET /api/command-palette-events", () => {
     mocks.findMany.mockResolvedValue([
       {
         id: "ev1",
-        name: "AccountActivationDecisionEvent",
-        slug: "AccountActivationDecisionEvent",
+        name: "account-activation-decision",
+        slug: "account-activation-decision",
         status: "ACTIVE",
         domain: { name: "Identity", slug: "identity" },
         product: { slug: "accounts" },
       },
     ]);
+    // The title people read comes from the document's info.title, read alone in SQL.
+    mocks.queryRaw.mockResolvedValue([{ id: "ev1", title: "Account activation decision" }]);
 
     const body = await (await call()).json();
 
     expect(body).toEqual([
       {
         id: "ev1",
-        name: "AccountActivationDecisionEvent",
-        slug: "AccountActivationDecisionEvent",
+        name: "account-activation-decision",
+        title: "Account activation decision",
+        slug: "account-activation-decision",
         status: "ACTIVE",
         domainName: "Identity",
         domainSlug: "identity",

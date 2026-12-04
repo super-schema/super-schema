@@ -5,8 +5,8 @@ const at = { domainSlug: "d", productSlug: "p" };
 const ref = { kind: "event", slug: "id", ...at } as const;
 
 describe("event page tabs: Versions and Used by", () => {
-  it("has six tabs, in the order the page shows them", () => {
-    expect([...EVENT_TABS]).toEqual(["design", "docs", "versions", "publish", "deployments", "used-by"]);
+  it("has seven tabs, in the order the page shows them", () => {
+    expect([...EVENT_TABS]).toEqual(["design", "alerts", "docs", "versions", "publish", "deployments", "used-by"]);
   });
 
   it("reads ?tab=versions and ?tab=used-by", () => {

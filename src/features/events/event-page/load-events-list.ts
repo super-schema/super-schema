@@ -1,10 +1,14 @@
 import { prisma } from "@/lib/db";
+import { eventTitle } from "@/lib/events/identifier";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { EVENT_SELECT, toEventDetail } from "@/services/events/event.service";
 
 export interface EventListItem {
   id: string;
+  /** The identifier (catalog name). */
   name: string;
+  /** What people read: the document's `info.title`, else the identifier. */
+  title: string;
   /** URL name of the event page. */
   slug: string;
   specType: string;
@@ -48,6 +52,7 @@ export async function loadEventsList(args: { tenantId: string; productId: string
     items.push({
       id: row.id,
       name: row.name,
+      title: eventTitle(document.info.title, row.name),
       slug: row.slug,
       specType: row.specType,
       versionLabel: data.latestVersionLabel,

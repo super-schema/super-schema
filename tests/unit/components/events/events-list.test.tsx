@@ -16,7 +16,7 @@ const eventHref = (slug: string) => assetHref({ kind: "event", slug, ...at });
 
 function item(over: Partial<EventListItem> & { id: string; name: string }): EventListItem {
   return {
-    slug: over.id, specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
+    title: over.name, slug: over.id, specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
     channels: 0, messages: 0, operations: 0, href: eventHref(over.id), description: "", topics: [], payloads: [], ...over,
   };
 }
@@ -136,10 +136,10 @@ describe("EventsList: create", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByTestId("events-empty-create"));
     expect(screen.getByRole("dialog")).toBeDefined();
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "order-events" } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "Order Events" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
     await waitFor(() => expect(h.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev9"));
-    expect(h.createEventAction).toHaveBeenCalledWith("p1", { name: "order-events", description: undefined });
+    expect(h.createEventAction).toHaveBeenCalledWith("p1", { name: "order-events", title: "Order Events", description: undefined });
     expect(h.invalidate).toHaveBeenCalledTimes(1);
   });
 

@@ -754,7 +754,7 @@ describe("MessagesSection: AsyncAPI message properties", () => {
     showOptionalPins();
     const keys = TEMPLATES.message.fields.map((f) => f.key);
     expect(keys).toEqual([
-      "name", "title", "summary", "description", "contentType", "payload", "headers", "keyPin", "correlationId", "examples", "tags", "externalDocs",
+      "title", "name", "summary", "description", "contentType", "payload", "headers", "keyPin", "correlationId", "examples", "tags", "externalDocs",
       "deprecated", "bindings", "traits",
     ]);
     // The entity pins, the bindings and the traits are drawn by hand; everything else comes from the template form.
@@ -967,12 +967,30 @@ describe("MessagesSection: generated key", () => {
     expect(probe.draft.problems.filter((p) => p.pointer === "/messages/1/key")).toEqual([]);
   });
 
-  it("falls back to the title when there is no name", async () => {
+  it("the event's first message mirrors the event: its title, its identifier as name, and a key named after it", async () => {
+    const { probe } = renderSection(MessagesSection, {
+      doc: { ...sampleDocument(), messages: [], operations: [], channels: sampleDocument().channels.map((c) => ({ ...c, messageKeys: [] })) },
+      options: { entityOptions: ENTITY_OPTIONS, libraryTraits: [], eventIdentity: { title: "Account activation decision", identifier: "account-activation-decision" } },
+    });
+    click("message-empty-add");
+    expect(probe.draft.doc.messages[0]).toMatchObject({ key: "account-activation-decision", title: "Account activation decision", name: "account-activation-decision" });
+  });
+
+  it("generates the identifier (name) from the title, and the key from it", async () => {
     const { probe } = await renderMessages();
     click("message-add");
     type(box("message-title"), "Order refunded");
+    expect(probe.draft.doc.messages[1].name).toBe("order-refunded");
     fireEvent.blur(box("message-title"));
-    expect(probe.draft.doc.messages[1].key).toBe("Order-refunded");
+    expect(probe.draft.doc.messages[1].key).toBe("order-refunded");
+  });
+
+  it("leaves an identifier the user typed alone when the title changes", async () => {
+    const { probe } = await renderMessages();
+    click("message-add");
+    type(box("message-name"), "refund.v2");
+    type(box("message-title"), "Order refunded");
+    expect(probe.draft.doc.messages[1].name).toBe("refund.v2");
   });
 
   it("the name wins over the title whichever was typed first, because the key waits while focus moves inside the form", async () => {
@@ -1315,7 +1333,8 @@ describe("MessagesSection: nothing is lost, nothing empty is added", () => {
     await screen.findByLabelText("Payload entity");
     expect(probe.draft.problems).toEqual([]);
     type(box("message-title"), "Order was created");
-    expect(probe.draft.doc.messages[0]).toEqual({ ...before, title: "Order was created" });
+    // The identifier was the one the old title generated (dot.case), so it follows the new title in the same style.
+    expect(probe.draft.doc.messages[0]).toEqual({ ...before, title: "Order was created", name: "order.was.created" });
     expect(probe.draft.problems).toEqual([]);
   });
 

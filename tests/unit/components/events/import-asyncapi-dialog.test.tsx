@@ -1349,7 +1349,7 @@ describe("NewEventDialog: Import existing…", () => {
   it("is off while an event is being created", async () => {
     h.createEventAction.mockReturnValue(new Promise(() => {}));
     render(<Host />);
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "orders" } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "Orders" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
     await waitFor(() => expect((screen.getByTestId("new-event-import-existing") as HTMLButtonElement).disabled).toBe(true));
   });

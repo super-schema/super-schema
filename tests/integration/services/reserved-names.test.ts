@@ -63,11 +63,12 @@ describe("entities", { concurrent: false }, () => {
 
 describe("events and traits", { concurrent: false }, () => {
   it("creating an event named like a parser-unsafe key is refused; renaming one to it too", async () => {
-    expect(failure(await createEvent(scope.product.id, { name: UNSAFE }, ctx))).toEqual({ code: "VALIDATION_ERROR", message: MESSAGE });
+    // An event identifier is lowercase words, so no parser-unsafe key (`hasOwnProperty`, `__proto__`) can be one: the identifier rule refuses it first.
+    for (const unsafe of PARSER_UNSAFE_KEYS) expect(failure(await createEvent(scope.product.id, { name: unsafe }, ctx))?.code).toBe("VALIDATION_ERROR");
     const created = await createEvent(scope.product.id, { name: `evt-${stamp()}` }, ctx);
     if (!created.success) throw new Error(created.error.message);
     const renamed = await renameEvent(created.data.id, UNSAFE, { level: "PRODUCT", productId: scope.product.id }, ctx);
-    expect(failure(renamed)).toEqual({ code: "VALIDATION_ERROR", message: MESSAGE });
+    expect(failure(renamed)?.code).toBe("VALIDATION_ERROR");
   }, 60_000);
 
   it("creating a trait named like a parser-unsafe key is refused", async () => {

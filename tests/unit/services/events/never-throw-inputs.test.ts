@@ -34,14 +34,14 @@ const OWNER = { level: "PRODUCT", productId: "p1" } as const;
 
 describe("createEvent never throws on a malformed product scope", () => {
   it("an unknown product id is NOT_FOUND", async () => {
-    const r = await createEvent("nope", { name: "Orders" }, ctxOf({ product: NO_PRODUCT }));
+    const r = await createEvent("nope", { name: "orders" }, ctxOf({ product: NO_PRODUCT }));
     expect(code(r)).toBe("NOT_FOUND");
   });
 
   it("a database throw while resolving the scope is a generic DB_ERROR (no driver text)", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const product = { findUnique: vi.fn().mockRejectedValue(new Error("Invalid `prisma.product.findUnique()` invocation: relation \"products\" does not exist")) };
-    const r = await createEvent("p1", { name: "Orders" }, ctxOf({ product }));
+    const r = await createEvent("p1", { name: "orders" }, ctxOf({ product }));
     expect(code(r)).toBe("DB_ERROR");
     expect(message(r)).toBe(GENERIC_ACTION_ERROR);
     expect(spy).toHaveBeenCalled();
@@ -60,13 +60,13 @@ describe("createEvent never throws on malformed input", () => {
   });
 
   it("a non-string title / description -> VALIDATION_ERROR", async () => {
-    expect(code(await createEvent("p1", asAny({ name: "Orders", title: 5 }), ctxOf()))).toBe("VALIDATION_ERROR");
-    expect(code(await createEvent("p1", asAny({ name: "Orders", description: {} }), ctxOf()))).toBe("VALIDATION_ERROR");
+    expect(code(await createEvent("p1", asAny({ name: "orders", title: 5 }), ctxOf()))).toBe("VALIDATION_ERROR");
+    expect(code(await createEvent("p1", asAny({ name: "orders", description: {} }), ctxOf()))).toBe("VALIDATION_ERROR");
   });
 
   it.each(BAD_IDS.map((v) => [JSON.stringify(v) ?? String(v), v] as const))("productId %s -> VALIDATION_ERROR (not a mislabelled, logged DB_ERROR)", async (_label, bad) => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const r = await createEvent(asAny(bad), { name: "Orders" }, ctxOf());
+    const r = await createEvent(asAny(bad), { name: "orders" }, ctxOf());
     expect(code(r)).toBe("VALIDATION_ERROR");
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
@@ -74,7 +74,7 @@ describe("createEvent never throws on malformed input", () => {
 
   it("an unknown product id is NOT_FOUND, not DB_ERROR", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const r = await createEvent("nope", { name: "Orders" }, ctxOf({ product: NO_PRODUCT }));
+    const r = await createEvent("nope", { name: "orders" }, ctxOf({ product: NO_PRODUCT }));
     expect(code(r)).toBe("NOT_FOUND");
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();

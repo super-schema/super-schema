@@ -1,7 +1,8 @@
 "use client";
 
 // src/features/events/workspace/NewEventDialog.tsx
-// The product's "New Event" dialog (spec §3): a name, an optional description and the spec format. AsyncAPI 3.0 is the only format
+// The product's "New Event" dialog (spec §3): a title people read, the identifier generated from it (editable, kebab-case by default),
+// an optional description and the spec format. AsyncAPI 3.0 is the only format
 // today, so its radio card is selected and cannot be unselected. The form is its own component inside the dialog content, so every
 // opening starts empty (the dialog content is unmounted while closed). Under the form, "Import existing…" swaps this dialog for the
 // AsyncAPI importer (`ImportAsyncApiDialog`); an imported event is reported through the same `onCreated` as a created one.
@@ -14,13 +15,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { createEventAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { Field } from "@/features/events/builder/controls";
-import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
+import { DEFAULT_IDENTIFIER_STYLE, eventIdentifierProblem } from "@/lib/events/identifier";
+import { EVENT_IDENTIFIER_HINT, IdentifierInput, identifierFor, type IdentifierState } from "@/features/events/shared/IdentifierInput";
 import { useCreateForm } from "./create-form";
 import { ImportAsyncApiDialog } from "./ImportAsyncApiDialog";
 import { IMPORT_EXISTING_LABEL, IMPORT_EXISTING_PROMPT } from "./import-labels";
-
-/** Longest name the catalog accepts (`CATALOG_NAME_PATTERN`). */
-const NAME_MAX_LENGTH = CATALOG_NAME_MAX;
 
 export function NewEventDialog({ productId, open, onOpenChange, onCreated }: {
   productId: string;
@@ -53,9 +52,12 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
 }) {
   const invalidateDomainsTree = useInvalidateDomainsTree();
   const formatId = useId();
-  const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
+  const [identifier, setIdentifier] = useState<IdentifierState>({ typed: null, style: DEFAULT_IDENTIFIER_STYLE });
   const [description, setDescription] = useState("");
-  const [nameError, setNameError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [identifierError, setIdentifierError] = useState<string | null>(null);
+  const name = identifierFor(title, identifier.typed, identifier.style).trim();
   // `useCreateForm` is single-flight and stays busy after a success; a failure or a thrown action makes the form editable again.
   const form = useCreateForm<{ slug: string }>((event) => {
     void invalidateDomainsTree();
@@ -64,14 +66,18 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
 
   function submit() {
     if (form.busy) return;
-    const trimmed = name.trim();
-    if (trimmed === "") {
-      setNameError("Name is required.");
+    const trimmedTitle = title.trim();
+    if (trimmedTitle === "") {
+      setTitleError("Title is required.");
       return;
     }
-    if (catalogNameProblem(trimmed)) return; // shown under the field while typing; the service would refuse it too
+    if (name === "") {
+      setIdentifierError("An identifier is required: give the title a letter or digit, or type one.");
+      return;
+    }
+    if (eventIdentifierProblem(name)) return; // shown under the field while typing; the service would refuse it too
     const trimmedDescription = description.trim();
-    void form.run(() => createEventAction(productId, { name: trimmed, description: trimmedDescription === "" ? undefined : trimmedDescription }));
+    void form.run(() => createEventAction(productId, { name, title: trimmedTitle, description: trimmedDescription === "" ? undefined : trimmedDescription }));
   }
 
   return (
@@ -89,19 +95,25 @@ function NewEventForm({ productId, onCancel, onCreated, onImport }: {
         <DialogDescription>An event holds the whole AsyncAPI document of what this product sends and receives.</DialogDescription>
       </DialogHeader>
 
-      <Field
-        label="Name" htmlFor="new-event-name" error={nameError ?? catalogNameProblem(name) ?? undefined} warning={eventNameGitAdvice(name) ?? undefined}
-        hint={`Letters, digits, ".", "_" and "-" (up to ${NAME_MAX_LENGTH}). The name cannot be reused within this product.`}
-      >
+      <Field label="Title" htmlFor="new-event-title" error={titleError ?? undefined} hint="What people read: the page header, lists and the generated docs.">
         <Input
-          id="new-event-name" data-testid="new-event-name" aria-required="true" autoFocus autoComplete="off" spellCheck={false}
-          maxLength={NAME_MAX_LENGTH} placeholder="checkout-events" value={name}
+          id="new-event-title" data-testid="new-event-title" aria-required="true" autoFocus autoComplete="off"
+          maxLength={200} placeholder="Account activation decision" value={title}
           onChange={(e) => {
-            setName(e.target.value);
-            setNameError(null);
+            setTitle(e.target.value);
+            setTitleError(null);
+            setIdentifierError(null);
           }}
         />
       </Field>
+
+      <IdentifierInput
+        id="new-event-name" title={title} state={identifier} error={identifierError} disabled={form.busy} hint={EVENT_IDENTIFIER_HINT}
+        onChange={(next) => {
+          setIdentifier(next);
+          setIdentifierError(null);
+        }}
+      />
 
       <Field label="Description" htmlFor="new-event-description" hint="Optional. Shown at the top of the AsyncAPI document.">
         <Textarea

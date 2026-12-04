@@ -28,10 +28,15 @@ export interface TemplateFormProps {
   defaultOpenMore?: boolean;
   /** Optional-field help as a compact info tooltip (accessible); required-field help stays inline. */
   compactHelp?: boolean;
+  /** Each field as a key/value row: the label on the left, control, help and errors on the right (from the small breakpoint up). */
+  keyValueRows?: boolean;
 }
 
-export function TemplateForm({ template, value, onChange, idPrefix, errors, errorPrefix = "", context, disabled, hideKeys, defaultOpenMore, compactHelp }: TemplateFormProps) {
-  const env = useMemo<FormEnv>(() => ({ context, errors, disabled, defaultOpenMore, compactHelp }), [context, errors, disabled, defaultOpenMore, compactHelp]);
+export function TemplateForm({ template, value, onChange, idPrefix, errors, errorPrefix = "", context, disabled, hideKeys, defaultOpenMore, compactHelp, keyValueRows }: TemplateFormProps) {
+  const env = useMemo<FormEnv>(
+    () => ({ context, errors, disabled, defaultOpenMore, compactHelp, keyValueRows }),
+    [context, errors, disabled, defaultOpenMore, compactHelp, keyValueRows]
+  );
   const safe = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
   return (
     <FieldGroups fields={template.fields} value={safe} onChange={onChange} idPrefix={idPrefix} errorPrefix={errorPrefix} env={env} hideKeys={hideKeys} />

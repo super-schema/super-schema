@@ -10,7 +10,7 @@ export const TRAITS_SEGMENT = "traits";
 export const EVENT_PAGE_SEGMENT = "events";
 
 /** Tabs of the Event page, in the order the page shows them. */
-export const EVENT_TABS = ["design", "docs", "versions", "publish", "deployments", "used-by"] as const;
+export const EVENT_TABS = ["design", "alerts", "docs", "versions", "publish", "deployments", "used-by"] as const;
 export type EventTab = (typeof EVENT_TABS)[number];
 const DEFAULT_EVENT_TAB: EventTab = "design";
 /**

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { eventTitle } from "@/lib/events/identifier";
 import { NextResponse } from "next/server";
 import { APP_ERRORS, withApiAuth } from "@/lib/access/api";
 
@@ -30,10 +31,15 @@ export const GET = withApiAuth(
         orderBy: { name: "asc" },
       });
 
+      // The title people read is the document's `info.title`: read alone in SQL, not with the whole document of every event.
+      const ids = events.map((e) => e.id);
+      const titled = ids.length === 0 ? [] : await prisma.$queryRaw<{ id: string; title: string | null }[]>`
+        SELECT "id", "document" #>> '{info,title}' AS "title" FROM "event_specs" WHERE "id" = ANY(${ids})`;
+      const titleOf = new Map(titled.map((t) => [t.id, t.title]));
       return NextResponse.json(
         events.flatMap((e) =>
           e.domain && e.product
-            ? [{ id: e.id, name: e.name, slug: e.slug, status: e.status, domainName: e.domain.name, domainSlug: e.domain.slug, productSlug: e.product.slug }]
+            ? [{ id: e.id, name: e.name, title: eventTitle(titleOf.get(e.id), e.name), slug: e.slug, status: e.status, domainName: e.domain.name, domainSlug: e.domain.slug, productSlug: e.product.slug }]
             : []
         )
       );

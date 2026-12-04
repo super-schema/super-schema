@@ -316,12 +316,13 @@ export function CommandPalette({
                 {events.map((event) => (
                   <CommandItem
                     key={`event-${event.id}`}
-                    value={`event ${event.name} ${event.domainName} ${event.id}`}
+                    value={`event ${event.title ?? ""} ${event.name} ${event.domainName} ${event.id}`}
                     onSelect={() => navigateToEvent(event)}
                     className="gap-2 cursor-pointer"
                   >
                     <EventIcon className="w-4 h-4 text-muted-foreground shrink-0" />
-                    <span className="font-mono text-body-small">{event.name}</span>
+                    <span className="min-w-0 truncate text-body-small">{event.title ?? event.name}</span>
+                    {event.title && event.title !== event.name && <span className="min-w-0 truncate font-mono text-caption text-muted-foreground">{event.name}</span>}
                     <div className="flex items-center gap-1.5 ml-auto">
                       {event.status && (
                         <span className={`w-2 h-2 rounded-full ${getStatusColor(event.status)}`} />

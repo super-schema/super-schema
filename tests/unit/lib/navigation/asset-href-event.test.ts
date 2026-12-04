@@ -80,7 +80,7 @@ describe("assetHref — existing kinds are untouched by the event kind", () => {
 
 describe("event tabs and builder sections", () => {
   it("exposes the six tabs and the seven builder sections", () => {
-    expect([...EVENT_TABS]).toEqual(["design", "docs", "versions", "publish", "deployments", "used-by"]);
+    expect([...EVENT_TABS]).toEqual(["design", "alerts", "docs", "versions", "publish", "deployments", "used-by"]);
     expect([...BUILDER_SECTIONS]).toEqual(["metadata", "servers", "channels", "messages", "operations", "traits", "advanced"]);
   });
 

@@ -28,7 +28,10 @@ export interface CommandPaletteField {
 /** An event, from /api/command-palette-events. Events live under a product, so every slug is set. */
 export interface CommandPaletteEvent {
   id: string;
+  /** The identifier (catalog name). */
   name: string;
+  /** What people read (`info.title`); the identifier when the event has none. */
+  title?: string;
   slug: string;
   status?: string;
   domainName: string;

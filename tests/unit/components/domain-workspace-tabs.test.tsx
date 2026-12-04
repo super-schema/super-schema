@@ -519,12 +519,12 @@ describe("DomainWorkspace — ?tab= and the URL stay in sync", () => {
 describe("DomainWorkspace — Events tab and New Event", () => {
   const EVENTS: EventListItem[] = [
     {
-      id: "ev1", name: "orders", slug: "ev1", specType: "asyncapi@3.0", versionLabel: "1.2", hasUnpublishedChanges: true,
+      id: "ev1", name: "orders", title: "orders", slug: "ev1", specType: "asyncapi@3.0", versionLabel: "1.2", hasUnpublishedChanges: true,
       channels: 2, messages: 3, operations: 1, href: assetHref({ kind: "event", slug: "ev1", domainSlug: "payments", productSlug: "checkout" }),
       description: "", topics: [], payloads: [],
     },
     {
-      id: "ev2", name: "refunds", slug: "ev2", specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
+      id: "ev2", name: "refunds", title: "refunds", slug: "ev2", specType: "asyncapi@3.0", versionLabel: null, hasUnpublishedChanges: true,
       channels: 0, messages: 0, operations: 0, href: assetHref({ kind: "event", slug: "ev2", domainSlug: "payments", productSlug: "checkout" }),
       description: "", topics: [], payloads: [],
     },
@@ -605,12 +605,12 @@ describe("DomainWorkspace — Events tab and New Event", () => {
     eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev9", slug: "orders-ev9" } });
     renderWorkspace();
     createEventFromMenu();
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "  order-events " } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "  Order Events " } });
     fireEvent.change(screen.getByTestId("new-event-description"), { target: { value: "What checkout emits" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev9"));
     expect(nav.push).toHaveBeenCalledTimes(1);
-    expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "order-events", description: "What checkout emits" });
+    expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "order-events", title: "Order Events", description: "What checkout emits" });
   });
 
   it("shows a failed create inline in the dialog and never navigates", async () => {
@@ -618,7 +618,7 @@ describe("DomainWorkspace — Events tab and New Event", () => {
     eventActions.createEventAction.mockResolvedValue({ success: false, code: "NAME_CONFLICT", error: '"orders" is already used.', suggestedFix: "Pick another name." });
     renderWorkspace();
     createEventFromMenu();
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "orders" } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "Orders" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
     expect((await screen.findByTestId("new-event-error")).textContent).toBe('"orders" is already used. Pick another name.');
     expect(nav.push).not.toHaveBeenCalled();
@@ -629,13 +629,13 @@ describe("DomainWorkspace — Events tab and New Event", () => {
     nav.search = "";
     renderWorkspace();
     createEventFromMenu();
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "orders" } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "Orders" } });
     fireEvent.click(screen.getByTestId("new-event-cancel"));
     await waitFor(() => expect(dialogs()).toHaveLength(0));
     expect(eventActions.createEventAction).not.toHaveBeenCalled();
     createEventFromMenu();
     expect(screen.getByRole("dialog")).toBeDefined();
-    expect((screen.getByTestId("new-event-name") as HTMLInputElement).value).toBe("");
+    expect((screen.getByTestId("new-event-title") as HTMLInputElement).value).toBe("");
   });
 
   it("the empty state's New Event button and the list's New Event button open the same single dialog", () => {
@@ -655,10 +655,10 @@ describe("DomainWorkspace — Events tab and New Event", () => {
     eventActions.createEventAction.mockResolvedValue({ success: true, data: { id: "ev7", slug: "orders-ev7" } });
     renderWorkspace();
     fireEvent.click(screen.getByTestId("events-empty-create"));
-    fireEvent.change(screen.getByTestId("new-event-name"), { target: { value: "first-event" } });
+    fireEvent.change(screen.getByTestId("new-event-title"), { target: { value: "First Event" } });
     fireEvent.click(screen.getByTestId("new-event-submit"));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/schemas/payments/checkout/events/orders-ev7"));
-    expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "first-event", description: undefined });
+    expect(eventActions.createEventAction).toHaveBeenCalledWith("prod-1", { name: "first-event", title: "First Event", description: undefined });
     expect(eventActions.createEventAction).toHaveBeenCalledTimes(1);
   });
 });

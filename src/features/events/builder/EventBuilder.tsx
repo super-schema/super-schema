@@ -4,7 +4,7 @@
 // The builder shell: outline (left), the selected section's form (middle) and a sticky Save / Discard bar. Sections read and write the
 // document only through `draft` (`draft.update(fn)`), and show their own field errors from `draft.problems` + `draft.serverProblems`.
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { Info, Loader2, MessageSquare, Network, PanelLeftClose, PanelLeftOpen, Save, Search, Server, Settings2, Tags, Workflow, type LucideIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,6 +95,10 @@ export interface BuilderOptions {
   metadataAttributes?: MetadataAttributeDefinition[];
   /** The tenant's naming convention, the domain's platform and the event's scope: how a channel's address is suggested. Absent = no suggestion. */
   channelNaming?: ChannelNamingContext;
+  /** The event's Identifier row (its catalog name; editing it renames the event), shown under the title in Metadata. Absent = not shown. */
+  identifierRow?: ReactNode;
+  /** The event's title and identifier: what a new message's title and name start as. */
+  eventIdentity?: { title: string; identifier: string };
 }
 
 export interface SectionProps {

@@ -32,6 +32,7 @@ import { EventPage } from "@/features/events/event-page/EventPage";
 import type { EventPageData } from "@/features/events/event-page/load-event-page";
 import { assetHref, normalizeEventTab } from "@/lib/navigation/asset-href";
 import { emptyEventDocument } from "@/lib/events/document/types";
+import { EVENT_IDENTIFIER_RULE } from "@/lib/events/identifier";
 import { ENTITY_OPTIONS, makeEvent } from "./builder-harness";
 import { answerConfirm, findConfirm } from "../../../helpers/confirm-dialog";
 
@@ -74,6 +75,7 @@ const confirmDelete = async (confirmed = true) => {
 };
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const openTab = (name: "Design" | "Docs") => fireEvent.click(screen.getByRole("tab", { name }));
+const text = (testId: string) => screen.getByTestId(testId).textContent;
 const isHidden = (testId: string) => screen.getByTestId(testId).hasAttribute("hidden");
 const search = () => window.location.search;
 
@@ -113,9 +115,10 @@ describe("EventPage: Mod+S", () => {
 });
 
 describe("EventPage: header", () => {
-  it("shows the event name as the page heading, with the breadcrumb", () => {
+  it("shows the title as the page heading, the identifier beside the badges, and the breadcrumb", () => {
     renderPage();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("orders");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Orders");
+    expect(screen.getByTestId("event-identifier").textContent).toContain("orders");
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(crumbs.textContent).toContain("Payments");
     expect(crumbs.textContent).toContain("Events");
@@ -141,10 +144,11 @@ describe("EventPage: header", () => {
     expect(screen.getByTestId("event-spec-badge").textContent).toBe("openapi@3.1");
   });
 
-  it("has the Design, Docs, Versions, Publish, Deployments and Used by tabs", () => {
+  it("has the Design, Alerts, Docs, Versions, Publish, Deployments and Used by tabs", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
-    expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("orders sections");
+    // The Alerts tab carries its count after the label.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.replace(/\d.*$/, ""))).toEqual(["Design", "Alerts", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
+    expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("Orders sections");
   });
 
   it("does not show another event's edits when the page is reused for a different event", () => {
@@ -248,21 +252,21 @@ describe("EventPage: tabs", () => {
   it("moves between tabs with ArrowRight / ArrowLeft / Home / End (roving tabindex)", async () => {
     renderPage();
     const design = screen.getByRole("tab", { name: "Design" });
-    const docs = screen.getByRole("tab", { name: "Docs" });
+    const alerts = screen.getByRole("tab", { name: /^Alerts/ });
     const usedBy = () => screen.getByRole("tab", { name: "Used by" });
     // Focuses the tab and presses the key; the tabs list moves focus and selection once the key press has been handled.
     const press = (from: HTMLElement, key: string) => { act(() => from.focus()); fireEvent.keyDown(from, { key }); };
     expect(design.getAttribute("tabindex")).toBe("0");
-    expect(docs.getAttribute("tabindex")).toBe("-1");
+    expect(alerts.getAttribute("tabindex")).toBe("-1");
 
     press(design, "ArrowRight");
-    await waitFor(() => expect(docs.getAttribute("aria-selected")).toBe("true"));
-    expect(docs.getAttribute("tabindex")).toBe("0");
+    await waitFor(() => expect(alerts.getAttribute("aria-selected")).toBe("true"));
+    expect(alerts.getAttribute("tabindex")).toBe("0");
     expect(design.getAttribute("tabindex")).toBe("-1");
-    expect(document.activeElement).toBe(docs);
+    expect(document.activeElement).toBe(alerts);
 
-    // The six tabs cycle in full (see event-page-publish.test.tsx); from the last one the arrow wraps to Design.
-    press(docs, "Home");
+    // The seven tabs cycle in full (see event-page-publish.test.tsx); from the last one the arrow wraps to Design.
+    press(alerts, "Home");
     await waitFor(() => expect(design.getAttribute("aria-selected")).toBe("true"));
     press(design, "ArrowLeft");
     await waitFor(() => expect(usedBy().getAttribute("aria-selected")).toBe("true"));
@@ -272,6 +276,24 @@ describe("EventPage: tabs", () => {
     await waitFor(() => expect(usedBy().getAttribute("aria-selected")).toBe("true"));
     press(usedBy(), "a");
     expect(usedBy().getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("lists the draft's alerts, follows edits, and opens the section that fixes one", async () => {
+    // A document whose only alert is its missing description: one suggestion, counted on the tab.
+    renderPage({ event: makeEvent(emptyEventDocument("Orders", "")) });
+    expect(screen.getByTestId("event-alerts-count").textContent).toContain("1");
+    fireEvent.click(screen.getByRole("tab", { name: /^Alerts/ }));
+    expect(search()).toBe("?tab=alerts");
+    const rows = within(screen.getByTestId("event-panel-alerts")).getAllByTestId("alert-row");
+    expect(rows.map((r) => r.getAttribute("data-severity"))).toEqual(["suggestion"]);
+    fireEvent.click(within(rows[0]).getByTestId("alert-go"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Design" }).getAttribute("aria-selected")).toBe("true"));
+    expect(screen.getByTestId("outline-metadata").getAttribute("aria-current")).toBe("true");
+    // Addressed in the draft (unsaved): the alert is gone.
+    type(field("metadata-description"), "Orders placed in the shop.");
+    expect(screen.queryByTestId("event-alerts-count")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Alerts" }));
+    expect(screen.getByTestId("alerts-empty")).toBeTruthy();
   });
 
   it("links every tab to its panel", () => {
@@ -427,7 +449,7 @@ describe("EventPage: Docs", () => {
     expect(h.update).not.toHaveBeenCalled();
 
     expect(screen.getByTestId("asyncapi-preview").textContent).toBe(JSON.stringify(EMISSION.document));
-    expect(screen.getByTestId("asyncapi-preview").getAttribute("data-title")).toBe("orders");
+    expect(screen.getByTestId("asyncapi-preview").getAttribute("data-title")).toBe("Orders v2"); // the title people read, from the unsaved draft
     expect(screen.getByTestId("preview-status").textContent).toBe("");
     await flush(5000);
     expect(h.preview).toHaveBeenCalledTimes(1);
@@ -797,13 +819,20 @@ describe("EventPage: live code in the shell's right Detail Panel", () => {
   });
 });
 
-describe("EventPage: rename", () => {
+describe("EventPage: identifier", () => {
   const openRename = () => {
     fireEvent.click(screen.getByTestId("event-rename"));
     return field("event-name-input");
   };
+  const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 
-  it("renames inline: Enter saves the trimmed name, toasts, refreshes and shows the new name", async () => {
+  it("shows the identifier under the title in Metadata, with what it is used for", () => {
+    renderPage();
+    expect(text("event-identifier-value")).toBe("orders");
+    expect(screen.getByTestId("event-identifier-row").textContent).toContain("the URL, the Git folder and the topic name");
+  });
+
+  it("changes inline: Enter saves the trimmed identifier, toasts, refreshes; the heading stays the title", async () => {
     renderPage();
     const input = openRename();
     expect(input.value).toBe("orders");
@@ -812,46 +841,52 @@ describe("EventPage: rename", () => {
     await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
     expect(h.rename).toHaveBeenCalledTimes(1);
     expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "payments-events");
-    expect(h.toastSuccess).toHaveBeenCalledWith("Event renamed");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("payments-events");
+    expect(h.toastSuccess).toHaveBeenCalledWith("Identifier changed");
+    expect(text("event-identifier-value")).toBe("payments-events");
+    expect(heading()).toBe("Orders");
     expect(screen.queryByTestId("event-name-input")).toBeNull();
   });
 
-  it("says while typing why the catalog refuses a name and does not send it; warns, without blocking, about a name Git delivery refuses", async () => {
+  it("says while typing why an identifier is refused (capitals, spaces) and does not send it", () => {
     renderPage();
     const input = openRename();
-    type(input, "payments events");
-    expect(screen.getByTestId("event-rename-error").textContent).toBe('Use only letters, digits, ".", "_" and "-" (no spaces), up to 128 characters.');
-    expect(screen.getByTestId("event-rename-error").getAttribute("role")).toBeNull();
+    type(input, "Payments Events");
+    expect(text("event-name-input-error")).toBe(EVENT_IDENTIFIER_RULE);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(h.rename).not.toHaveBeenCalled();
-    type(input, "...");
-    expect(screen.queryByTestId("event-rename-error")).toBeNull();
-    expect(screen.getByTestId("event-rename-warning").textContent).toMatch(/^Git delivery names the event's folder after it\. Use letters/);
-    expect(input.getAttribute("aria-describedby")).toBe("event-rename-warning");
-    fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "..."));
   });
 
-  it("saves with the Save button as well", async () => {
+  it("rewrites the identifier in another style, and offers the one the title generates", async () => {
     renderPage();
-    type(openRename(), "payments-events");
+    type(field("metadata-title"), "Order Events");
+    // The title gives another identifier than the current one: offered, never applied by itself.
+    expect(screen.getByTestId("event-identifier-suggestion").textContent).toContain("order-events");
+    fireEvent.click(button("event-identifier-use-title"));
+    expect(field("event-name-input").value).toBe("order-events");
+    fireEvent.change(screen.getByTestId("event-name-input-style"), { target: { value: "snake" } });
+    expect(field("event-name-input").value).toBe("order_events");
     fireEvent.click(button("event-rename-save"));
-    await waitFor(() => expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "payments-events"));
+    await waitFor(() => expect(h.rename).toHaveBeenCalledWith("ev1", "p1", "order_events"));
   });
 
-  it("shows the service's message inline and keeps the field open with the typed name when the rename fails", async () => {
+  it("the header's identifier opens the editor in Design › Metadata", () => {
+    renderPage({ initialTab: "docs" });
+    fireEvent.click(screen.getByTestId("event-identifier"));
+    expect(screen.getByRole("tab", { name: "Design" }).getAttribute("aria-selected")).toBe("true");
+    expect(field("event-name-input").value).toBe("orders");
+  });
+
+  it("shows the service's message inline and keeps the field open with the typed identifier when the change fails", async () => {
     h.rename.mockResolvedValue({ success: false, error: 'An event named "taken" already exists in this product', code: "CONFLICT" });
     renderPage();
     const input = openRename();
     type(input, "taken");
     fireEvent.keyDown(input, { key: "Enter" });
-    const error = await screen.findByTestId("event-rename-error");
+    const error = await screen.findByTestId("event-name-input-error");
     expect(error.textContent).toContain('An event named "taken" already exists');
-    expect(error.getAttribute("role")).toBe("alert");
     expect(field("event-name-input").value).toBe("taken");
-    expect(field("event-name-input").getAttribute("aria-describedby")).toBe(error.id);
+    expect(field("event-name-input").getAttribute("aria-describedby")).toContain(error.id);
     expect(screen.getByTestId("event-name-input").getAttribute("aria-invalid")).toBe("true");
     expect(h.refresh).not.toHaveBeenCalled();
     expect(h.toastSuccess).not.toHaveBeenCalled();
@@ -863,50 +898,49 @@ describe("EventPage: rename", () => {
     const input = openRename();
     type(input, "new-name");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect((await screen.findByTestId("event-rename-error")).textContent).toContain("Something went wrong");
+    expect((await screen.findByTestId("event-name-input-error")).textContent).toContain("Something went wrong");
 
     h.rename.mockResolvedValueOnce({ success: false, error: 'relation "event_specs" does not exist', code: "DB_ERROR" });
     fireEvent.keyDown(field("event-name-input"), { key: "Enter" });
     await waitFor(() => expect(h.rename).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId("event-rename-error").textContent).not.toContain("ECONNREFUSED"));
-    expect(screen.getByTestId("event-rename-error").textContent).not.toContain("event_specs");
+    await waitFor(() => expect(screen.getByTestId("event-name-input-error").textContent).not.toContain("ECONNREFUSED"));
+    expect(screen.getByTestId("event-name-input-error").textContent).not.toContain("event_specs");
   });
 
-  it("does not call the action for an unchanged name, and closes the field", () => {
+  it("does not call the action for an unchanged identifier, and closes the field", () => {
     renderPage();
     const input = openRename();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(h.rename).not.toHaveBeenCalled();
     expect(screen.queryByTestId("event-name-input")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("orders");
   });
 
-  it("refuses a blank name on the client without calling the action", () => {
+  it("refuses a blank identifier on the client without calling the action", () => {
     renderPage();
     const input = openRename();
     type(input, "   ");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(h.rename).not.toHaveBeenCalled();
-    expect(screen.getByTestId("event-rename-error").textContent).toContain("A name is required");
+    expect(text("event-name-input-error")).toContain("An identifier is required");
     expect(screen.getByTestId("event-name-input")).toBeDefined();
   });
 
-  it("Escape and Cancel put the old name back without calling the action", () => {
+  it("Escape and Cancel put the old identifier back without calling the action", () => {
     renderPage();
     const input = openRename();
-    type(input, "something else");
+    type(input, "something-else");
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByTestId("event-name-input")).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("orders");
+    expect(text("event-identifier-value")).toBe("orders");
 
-    type(openRename(), "something else");
+    type(openRename(), "something-else");
     fireEvent.click(button("event-rename-cancel"));
     expect(screen.queryByTestId("event-name-input")).toBeNull();
     expect(openRename().value).toBe("orders");
     expect(h.rename).not.toHaveBeenCalled();
   });
 
-  it("is single-flight: a second Enter while the rename is running does not send it again", async () => {
+  it("is single-flight: a second Enter while the change is running does not send it again", async () => {
     const pending = deferred<unknown>();
     h.rename.mockReturnValue(pending.promise);
     renderPage();
@@ -920,9 +954,10 @@ describe("EventPage: rename", () => {
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("does not touch the builder's draft: a rename leaves unsaved document edits alone", async () => {
+  it("does not touch the builder's draft: a change leaves unsaved document edits alone", async () => {
     renderPage();
     type(field("metadata-title"), "Orders v2");
+    expect(heading()).toBe("Orders v2"); // the heading follows the unsaved title
     type(openRename(), "payments-events");
     fireEvent.click(button("event-rename-save"));
     await waitFor(() => expect(h.refresh).toHaveBeenCalled());
@@ -979,7 +1014,7 @@ describe("EventPage: delete", () => {
   it("does nothing when the confirmation is declined", async () => {
     renderPage();
     deleteEvent();
-    expect((await findConfirm()).title).toContain('"orders"');
+    expect((await findConfirm()).title).toContain('"Orders"');
     await answerConfirm(false);
     expect(h.remove).not.toHaveBeenCalled();
     expect(h.push).not.toHaveBeenCalled();

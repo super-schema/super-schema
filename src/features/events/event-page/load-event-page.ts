@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { eventTitle } from "@/lib/events/identifier";
 import type { EventAuthoringConfiguration } from "@/lib/events/authoring";
 import { loadEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { listMetadataAttributes } from "@/services/metadata-attribute.service";
@@ -153,7 +154,7 @@ export async function loadEventPage(params: {
     entityOptions,
     libraryTraits,
     metadataAttributes,
-    crumbs: productCrumbs(route, { label: "Events", href: listHref }, row.name),
+    crumbs: productCrumbs(route, { label: "Events", href: listHref }, eventTitle(detail.data.document.info.title, row.name)),
     listHref,
     initialTab: normalizeEventTab(params.tab),
     initialSection: normalizeBuilderSection(params.section),

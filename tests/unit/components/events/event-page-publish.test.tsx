@@ -249,7 +249,7 @@ describe("EventPage: the Publish dialog", () => {
     await within(dialog).findByTestId("confirm-publish");
     expect(h.previewPublish).toHaveBeenCalledTimes(1);
     expect(h.previewPublish).toHaveBeenCalledWith("ev1", "p1");
-    expect(within(dialog).getByRole("heading", { name: "Publish orders" })).toBeDefined();
+    expect(within(dialog).getByRole("heading", { name: "Publish Orders" })).toBeDefined();
     expect(within(dialog).getByText(/First publish of/).textContent).toContain("v1.0");
     expect(button("confirm-publish").textContent).toContain("Review delivery · v1.0");
     expect(button("confirm-publish").disabled).toBe(false);
@@ -342,7 +342,7 @@ describe("EventPage: the Publish dialog", () => {
     expect(h.toastSuccess).not.toHaveBeenCalled();
     fireEvent.click(button("publish-deliver"));
     await waitFor(() => expect(h.confirm).toHaveBeenCalledWith("ev1", "p1", { runId: "run-1", planHash: RUN.planHash }));
-    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Publishing orders v1.1 to development"));
+    await waitFor(() => expect(h.toastSuccess).toHaveBeenCalledWith("Publishing Orders v1.1 to development"));
     expect(h.refresh).toHaveBeenCalledTimes(2); // the version was cut (step 1), then delivered (step 2)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -439,7 +439,7 @@ describe("EventPage: the Publish dialog reviews the delivery before it goes out"
     fireEvent.click(button("confirm-publish"));
     await within(dialog).findByTestId("git-pr-preview");
     expect(dialog.dataset.step).toBe("review");
-    expect(within(dialog).getByRole("heading").textContent).toBe("Review PR · orders v1.0");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Review PR · Orders v1.0");
     expect(within(dialog).getByTestId("git-preview-new")).toBeDefined();
     expect(button("publish-deliver").textContent).toContain("Open PR");
   });
@@ -520,14 +520,14 @@ describe("EventPage: delete confirmation", () => {
   it("says only the draft goes for an event that was never published", async () => {
     renderPage();
     deleteEvent();
-    expect(await findConfirm()).toEqual({ title: 'Delete event "orders"?', description: "Its draft is removed with it." });
+    expect(await findConfirm()).toEqual({ title: 'Delete event "Orders"?', description: "Its draft is removed with it." });
     await answerConfirm(false);
   });
 
   it("says the published versions go too once the event has one", async () => {
     renderPage({ event: published("1.0") });
     deleteEvent();
-    expect(await findConfirm()).toEqual({ title: 'Delete event "orders"?', description: "Its draft and its published versions are removed with it." });
+    expect(await findConfirm()).toEqual({ title: 'Delete event "Orders"?', description: "Its draft and its published versions are removed with it." });
     await answerConfirm(false);
   });
 
@@ -541,15 +541,16 @@ describe("EventPage: delete confirmation", () => {
   });
 });
 
-describe("EventPage: the six tabs", () => {
-  it("has Design, Docs, Versions, Publish, Deployments and Used by, in that order", () => {
+describe("EventPage: the seven tabs", () => {
+  it("has Design, Alerts, Docs, Versions, Publish, Deployments and Used by, in that order", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
+    // The Alerts tab carries its count after the label.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.replace(/\d.*$/, ""))).toEqual(["Design", "Alerts", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
   });
 
   it("links every tab to its panel", () => {
     renderPage();
-    for (const [name, panel] of [["Design", "event-panel-design"], ["Docs", "event-panel-docs"], ["Versions", "event-panel-versions"], ["Publish", "event-panel-publish"], ["Deployments", "event-panel-deployments"], ["Used by", "event-panel-used-by"]] as const) {
+    for (const [name, panel] of [["Design", "event-panel-design"], [/^Alerts/, "event-panel-alerts"], ["Docs", "event-panel-docs"], ["Versions", "event-panel-versions"], ["Publish", "event-panel-publish"], ["Deployments", "event-panel-deployments"], ["Used by", "event-panel-used-by"]] as const) {
       const tab = screen.getByRole("tab", { name });
       const el = screen.getByTestId(panel);
       expect(tab.getAttribute("aria-controls")).toBe(el.id);
@@ -558,17 +559,18 @@ describe("EventPage: the six tabs", () => {
     }
   });
 
-  it("cycles through all six with the arrow keys, wraps, and jumps with Home and End", async () => {
+  it("cycles through all seven with the arrow keys, wraps, and jumps with Home and End", async () => {
     renderPage();
-    const tab = (name: string) => screen.getByRole("tab", { name });
-    const selected = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
+    const tab = (name: string) => screen.getByRole("tab", { name: name === "Alerts" ? /^Alerts/ : name });
+    const selected = () => within(screen.getByRole("tablist", { name: /sections$/ })).getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent?.replace(/\d.*$/, ""));
     // Focuses the tab and presses the key; the tabs list moves focus and selection once the key press has been handled.
     const press = async (from: string, key: string, expected: string) => {
       act(() => tab(from).focus());
       fireEvent.keyDown(tab(from), { key });
       await waitFor(() => expect(selected()).toEqual([expected]));
     };
-    await press("Design", "ArrowRight", "Docs");
+    await press("Design", "ArrowRight", "Alerts");
+    await press("Alerts", "ArrowRight", "Docs");
     await press("Docs", "ArrowRight", "Versions");
     expect(document.activeElement).toBe(tab("Versions"));
     await press("Versions", "ArrowRight", "Publish");

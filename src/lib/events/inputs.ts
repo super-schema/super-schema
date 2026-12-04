@@ -1,6 +1,7 @@
 // src/lib/events/inputs.ts
 import { ok, err, type Result } from "@/types/result";
 import type { JsonObject, JsonSchemaDialect, JsonValue, PayloadFormat } from "@/lib/event-specs/types";
+import { eventIdentifierProblem, toIdentifier } from "./identifier";
 
 /** AsyncAPI component keys (`^[a-zA-Z0-9.\-_]+$`) — catalog names become component keys. */
 export const CATALOG_NAME_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
@@ -35,6 +36,22 @@ export function normalizeCatalogName(raw: unknown, kindLabel: string): Result<st
     );
   }
   return ok(name);
+}
+
+/**
+ * An event's identifier (its catalog name): lowercase words joined by "-", "_" or "." (`eventIdentifierProblem`). Not a string, blank,
+ * or breaking the rule: a VALIDATION_ERROR naming the rule, with the identifier the text would give as the fix when there is one.
+ */
+export function normalizeEventIdentifier(raw: unknown): Result<string> {
+  if (typeof raw !== "string") return invalid("Event identifier must be a string");
+  const identifier = raw.trim();
+  if (identifier === "") return invalid("An event identifier is required");
+  const problem = eventIdentifierProblem(identifier);
+  if (problem) {
+    const fix = toIdentifier(identifier);
+    return invalid(`Event identifier "${raw}" is invalid: ${problem}`, fix && fix !== identifier ? `Use "${fix}".` : undefined);
+  }
+  return ok(identifier);
 }
 
 export function normalizeProtocol(raw: unknown): Result<string> {

@@ -66,11 +66,14 @@ export async function openNewEventDialog(page: Page, productUrl: string): Promis
   return dialog;
 }
 
-/** Header New menu → New Event → name → Create; lands on the Event page and returns the new event's URL name (slug). */
+/**
+ * Header New menu → New Event → title → Create; lands on the Event page and returns the new event's URL name (slug). `name` is typed as
+ * the title; the identifier generated from it is the same text for a kebab-case name (`checkout-events-1a2b`).
+ */
 export async function createEventFromMenu(page: Page, productUrl: string, name: string): Promise<string> {
   const main = centerPanel(page);
   const dialog = await openNewEventDialog(page, productUrl);
-  await dialog.getByRole("textbox", { name: /name/i }).fill(name);
+  await dialog.getByRole("textbox", { name: "Title" }).fill(name);
   await dialog.getByRole("button", { name: /^create/i }).click();
 
   await expect(page).toHaveURL(/\/events\/[^/?]+/, { timeout: 60_000 });

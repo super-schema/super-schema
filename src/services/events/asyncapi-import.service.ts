@@ -24,14 +24,14 @@ import { isParserCrashDiagnostic, mapParserDiagnostic } from "@/lib/event-specs/
 import { runParserJob, timeoutOf, tooComplexLead } from "@/lib/event-specs/validation/parser-runner";
 import { normalizeDiagnostics } from "@/lib/event-specs/diagnostics";
 import { BUNDLED_TRAITS, bundledMarker } from "@/lib/events/bundled-traits";
-import { slugKey } from "@/lib/events/document/keys";
 import { isLibraryTrait, type EventDocument } from "@/lib/events/document/types";
 import {
   builtInKindOfMarker, extractPayloads, mapAsyncApiToEventDocument,
   type BuiltInTraitKind, type ImportWarning, type MapContext, type RawAsyncApi3,
 } from "@/lib/events/import";
 import { omittedWarningsMessage } from "@/lib/events/import/bound";
-import { normalizeCatalogName } from "@/lib/events/inputs";
+import { normalizeEventIdentifier } from "@/lib/events/inputs";
+import { toIdentifier } from "@/lib/events/identifier";
 import type { EntityPin } from "@/lib/events/types";
 import { upgradeAsyncApiSource } from "@/services/events/asyncapi-upgrade";
 import { MAX_EXTERNAL_FILES } from "@/lib/events/import/external-refs";
@@ -108,7 +108,7 @@ function readInput(input: unknown): Result<{ content: string; fileName?: string;
   if (eventName !== undefined && eventName !== null && typeof eventName !== "string") return invalid("The event name must be a string");
   let name: string | undefined;
   if (typeof eventName === "string" && eventName.trim() !== "") {
-    const normalized = normalizeCatalogName(eventName, "Event");
+    const normalized = normalizeEventIdentifier(eventName);
     if (!normalized.success) return normalized;
     name = normalized.data;
   }
@@ -293,7 +293,7 @@ async function prepare(productId: string, input: unknown, ctx: ServiceContext, i
   const named = await resolveEntityNames(planned.plans, allocator.data);
   if (!named.success) return named;
   // a title with no letter or digit in it (only symbols, or another script) has no slug to speak of
-  const requestedEventName = eventName ?? (/[A-Za-z0-9]/.test(document.info.title) ? slugKey(document.info.title) : "imported-event");
+  const requestedEventName = eventName ?? (toIdentifier(document.info.title) || "imported-event");
   const finalEventName = await allocator.data.allocate(requestedEventName, "event");
   if (!finalEventName.success) return finalEventName;
   const eventWarnings: ImportWarning[] = finalEventName.data === requestedEventName ? [] : [{
