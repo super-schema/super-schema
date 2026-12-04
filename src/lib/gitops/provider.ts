@@ -5,6 +5,7 @@ import {
   type GitRepository,
 } from "@/lib/deployments/github";
 import { externalJson } from "@/lib/deployments/http";
+import { commitMessage } from "@/lib/gitops/actor-trailers";
 import {
   branch as branchSchema,
   GitOpsError,
@@ -278,7 +279,7 @@ export class GitHubProvider implements GitProvider {
         "POST",
         "/git/commits",
         {
-          message: `${input.title}\n\n${input.marker}${input.trailers ?? ""}`,
+          message: commitMessage(input.title, input.marker, input.trailers),
           tree: tree?.sha,
           parents: [parent],
         },

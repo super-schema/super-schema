@@ -133,7 +133,7 @@ describe("buildAccessContext people", () => {
       commits: [
         commit("c1", {
           author: id("super-schema[bot]"),
-          message: "m\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com",
+          message: "m\n\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com",
         }),
       ],
     });
@@ -149,7 +149,7 @@ describe("buildAccessContext people", () => {
         commit("c1", {
           author: id("mallory"),
           verified: false,
-          message: "m\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com",
+          message: "m\n\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com",
         }),
       ],
     });
@@ -157,7 +157,7 @@ describe("buildAccessContext people", () => {
     expect(ctx.people.map((p) => p.login)).toEqual(["mallory"]);
   });
 
-  const TRAILERS = "m\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com";
+  const TRAILERS = "m\n\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com";
   const noPr = { number: 1, baseSha: "b", headSha: "h", author: null };
 
   it.each([false, null])("bot author with verified %s is untrusted", (verified) => {
@@ -186,7 +186,7 @@ describe("buildAccessContext people", () => {
       commits: [
         commit("c1", {
           author: id("super-schema[bot]"),
-          message: "m\nSuperSchema-Actor: jdoe",
+          message: "m\n\nSuperSchema-Actor: jdoe",
         }),
       ],
     });
@@ -214,5 +214,59 @@ describe("buildAccessContext people", () => {
     expect(ctx.warnings).toEqual(["w"]);
     expect(ctx.pullRequest.author).toBeNull();
     expect(ctx.people).toEqual([]);
+  });
+});
+
+describe("buildAccessContext bot-authored PRs", () => {
+  const BOT = "super-schema[bot]";
+  const botPr = { number: 1, baseSha: "b", headSha: "h", author: { login: BOT, id: 9, type: "Bot" } };
+  const trailered = (sha: string, login: string) =>
+    commit(sha, { author: id(BOT), message: `m\n\nSuperSchema-Actor: ${login}` });
+
+  it("omits the bot when every commit has a trusted actor", () => {
+    const ctx = build({
+      appBotLogin: BOT,
+      pullRequest: botPr,
+      commits: [trailered("c1", "jdoe"), trailered("c2", "asmith")],
+    });
+    expect(ctx.people.map((p) => p.login)).toEqual(["asmith", "jdoe"]);
+    expect(ctx.commits.every((c) => c.actor?.trusted)).toBe(true);
+  });
+
+  it("keeps the bot when one commit has no trailers", () => {
+    const ctx = build({
+      appBotLogin: BOT,
+      pullRequest: botPr,
+      commits: [trailered("c1", "jdoe"), commit("c2", { author: id(BOT), message: "m" })],
+    });
+    const bot = ctx.people.find((p) => p.login === BOT);
+    expect(bot?.sources).toContain("pr-author");
+    expect(ctx.people.map((p) => p.login)).toContain("jdoe");
+  });
+
+  it("keeps the bot when there are no commits", () => {
+    const ctx = build({ appBotLogin: BOT, pullRequest: botPr, commits: [] });
+    expect(ctx.people.map((p) => p.login)).toEqual([BOT]);
+  });
+
+  it("keeps the bot without appBotLogin", () => {
+    const ctx = build({ pullRequest: botPr, commits: [trailered("c1", "jdoe")] });
+    expect(ctx.people.map((p) => p.login)).toContain(BOT);
+  });
+});
+
+describe("buildAccessContext people without login or email", () => {
+  it("keeps each such person separate, keyed by commit", () => {
+    const ctx = build({
+      pullRequest: { number: 1, baseSha: "b", headSha: "h", author: null },
+      commits: [
+        commit("c1", { author: id(null, null, "Ann") }),
+        commit("c2", { author: id(null, null, "Bob") }),
+      ],
+    });
+    expect(ctx.people).toEqual([
+      { login: null, email: null, sources: ["commit:c1"] },
+      { login: null, email: null, sources: ["commit:c2"] },
+    ]);
   });
 });

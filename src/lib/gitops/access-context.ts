@@ -123,7 +123,7 @@ export function buildAccessContext(input: AccessContextInput): AccessContext {
 
   const people = new Map<string, AccessContextPerson>();
   const addPerson = (login: string | null, email: string | null, source: string) => {
-    const key = login ?? `email:${email}`;
+    const key = login ?? (email !== null ? `email:${email}` : source);
     const existing = people.get(key);
     if (existing) {
       existing.email ??= email;
@@ -132,8 +132,6 @@ export function buildAccessContext(input: AccessContextInput): AccessContext {
       people.set(key, { login, email, sources: [source] });
     }
   };
-
-  if (input.pullRequest.author) addPerson(input.pullRequest.author.login, null, "pr-author");
 
   const commits: AccessContextCommit[] = input.commits.map((c) => {
     const trailers = parseActorTrailers(c.message);
@@ -145,9 +143,24 @@ export function buildAccessContext(input: AccessContextInput): AccessContext {
     const actor = trailers
       ? { login: trailers.login ?? null, email: trailers.email ?? null, trusted }
       : null;
-    if (actor && trusted) addPerson(actor.login, actor.email, `commit:${c.sha}`);
-    else addPerson(c.author.login, c.author.email, `commit:${c.sha}`);
     return { sha: c.sha, author: c.author, committer: c.committer, verified: c.verified, actor };
+  });
+
+  // A PR the Super Schema bot opened for people is not about the bot: when every commit names a trusted actor, those
+  // actors are the people. Otherwise the bot stays listed and the script decides.
+  const author = input.pullRequest.author;
+  const botOpenedForPeople =
+    !!author &&
+    !!input.appBotLogin &&
+    author.login === input.appBotLogin &&
+    commits.length > 0 &&
+    commits.every((c) => c.actor?.trusted === true);
+  if (author && !botOpenedForPeople) addPerson(author.login, null, "pr-author");
+
+  input.commits.forEach((c, i) => {
+    const actor = commits[i].actor;
+    if (actor?.trusted) addPerson(actor.login, actor.email, `commit:${c.sha}`);
+    else addPerson(c.author.login, c.author.email, `commit:${c.sha}`);
   });
 
   const sorted = [...people.values()].sort((a, b) => {

@@ -27210,10 +27210,15 @@ var GitOpsError = class extends Error {
 
 // src/lib/gitops/actor-trailers.ts
 var LOGIN_KEY = "SuperSchema-Actor";
+var TRAILER_LINE = /^[A-Za-z0-9-]+: /;
 function parseActorTrailers(message) {
   let login;
   let email3;
-  for (const line of message.split(/\r?\n/)) {
+  const paragraphs = message.replace(/\r\n/g, "\n").trimEnd().split("\n\n");
+  if (paragraphs.length < 2) return null;
+  const lines = paragraphs[paragraphs.length - 1].split("\n").filter((l) => l.trim() !== "");
+  if (lines.length === 0 || !lines.every((l) => TRAILER_LINE.test(l))) return null;
+  for (const line of lines) {
     const m = /^(SuperSchema-Actor(?:-Email)?):[ \t]*(.*?)[ \t]*$/.exec(line);
     if (!m || !m[2]) continue;
     if (m[1] === LOGIN_KEY) login = m[2];
@@ -27317,7 +27322,7 @@ function buildAccessContext(input2) {
   const requiredRoles = [...new Set(products.flatMap((p) => p.requiredRoles))].sort();
   const people = /* @__PURE__ */ new Map();
   const addPerson = (login, email3, source) => {
-    const key = login ?? `email:${email3}`;
+    const key = login ?? (email3 !== null ? `email:${email3}` : source);
     const existing = people.get(key);
     if (existing) {
       existing.email ??= email3;
@@ -27326,14 +27331,19 @@ function buildAccessContext(input2) {
       people.set(key, { login, email: email3, sources: [source] });
     }
   };
-  if (input2.pullRequest.author) addPerson(input2.pullRequest.author.login, null, "pr-author");
   const commits = input2.commits.map((c) => {
     const trailers = parseActorTrailers(c.message);
     const trusted = !!trailers && c.verified === true && !!input2.appBotLogin && c.author.login === input2.appBotLogin;
     const actor = trailers ? { login: trailers.login ?? null, email: trailers.email ?? null, trusted } : null;
-    if (actor && trusted) addPerson(actor.login, actor.email, `commit:${c.sha}`);
-    else addPerson(c.author.login, c.author.email, `commit:${c.sha}`);
     return { sha: c.sha, author: c.author, committer: c.committer, verified: c.verified, actor };
+  });
+  const author = input2.pullRequest.author;
+  const botOpenedForPeople = !!author && !!input2.appBotLogin && author.login === input2.appBotLogin && commits.length > 0 && commits.every((c) => c.actor?.trusted === true);
+  if (author && !botOpenedForPeople) addPerson(author.login, null, "pr-author");
+  input2.commits.forEach((c, i) => {
+    const actor = commits[i].actor;
+    if (actor?.trusted) addPerson(actor.login, actor.email, `commit:${c.sha}`);
+    else addPerson(c.author.login, c.author.email, `commit:${c.sha}`);
   });
   const sorted = [...people.values()].sort((a, b) => {
     if (a.login !== null && b.login !== null) return a.login.localeCompare(b.login);

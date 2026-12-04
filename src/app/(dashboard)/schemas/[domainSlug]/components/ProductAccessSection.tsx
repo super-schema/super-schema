@@ -13,7 +13,7 @@ import { updateProductAction } from "../product-actions";
 
 export const NO_RESTRICTION_TEXT =
   "No restriction. Add IAM roles to require them on every pull request that changes this product. Your organization's PR check enforces them.";
-export const GIT_MODE_TEXT = "In a Git-mode tenant, edit .config/access.yaml through a change set.";
+export const GIT_MODE_TEXT = "In a Git-mode tenant, edit .config/access.yaml in the repository by pull request. Super Schema does not show it here yet.";
 
 export function ProductAccessSection({ productId, roles: stored, gitMode }: { productId: string; roles: string[]; gitMode: boolean }) {
   const router = useRouter();

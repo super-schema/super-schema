@@ -27,8 +27,8 @@ the list is not empty. No file means the product is unrestricted.
 
 | Tenant storage | Source of truth | How the file reaches the repository |
 |---|---|---|
-| Database mode | The product's required roles setting in Super Schema | Every deployment PR for the product writes the file when the list is not empty and deletes it when the list is emptied |
-| Git mode | `.config/access.yaml` in the bound repository | Edit it through a change set or by hand (the in-app editor is not available for Git-mode tenants yet); synchronization reads it |
+| Database mode | The product's required roles setting in Super Schema | Every deployment PR for the product writes the file when the list is not empty and deletes it when the list is emptied. Super Schema owns the file: it overwrites hand edits on the next deployment PR |
+| Git mode | `.config/access.yaml` in the bound repository | You edit it by hand in the repository, by pull request. Super Schema does not read or show it for Git-mode tenants yet, and its deployment PRs never write or delete it |
 
 **An action that describes the PR.** The bundled action `.github/actions/gitops-access-context` reads Git objects (and,
 with a token, the list of the PR's commits from GitHub) and writes a JSON **access context**: which products the PR touches,
@@ -160,7 +160,7 @@ Fields:
 | `products[].rolesFrom` | `base` (the product exists in the base branch: its file applies), `head` (the PR creates the product: the PR's file applies) or `none` (no file: unrestricted, `requiredRoles` empty) |
 | `products[].requiredRoles` | The roles from that file |
 | `products[].changedPaths` | Changed paths inside the product, sorted |
-| `people` | Everyone to check: the PR author plus the author of every commit in `base..head`, deduplicated by login (by e-mail when there is no login). Sorted by login; people without a login come last, sorted by e-mail |
+| `people` | Everyone to check: the PR author plus the author of every commit in `base..head`, deduplicated by login (by e-mail when there is no login; a person with neither stays listed once per commit). The Super Schema bot is left out when it opened the PR for people (see below). Sorted by login; people without a login come last, sorted by e-mail |
 | `people[].login` | GitHub username, or `null` when unknown: no token, or the commit e-mail is not linked to a GitHub account |
 | `people[].email` | Commit e-mail; `null` for the PR author unless a commit also names them |
 | `people[].sources` | `pr-author` and/or `commit:<sha>` entries |
@@ -203,8 +203,15 @@ Anyone can type a trailer into their own commit, so the context trusts one only 
 trailers instead of the bot, and `commits[].actor.trusted` is `true`. An untrusted trailer still shows up in
 `commits[].actor` with `trusted: false` and does not change `people`.
 
-Some Super Schema commits carry no trailers because no user acted: artifact deliveries after a source merge and owners
-sync. Those commits appear in `people` as the bot login. Your script decides whether to allow the bot (see the examples).
+Only the final paragraph of a commit message counts as trailers, and only when every line of it is a `Key: value` line, so
+text in a title or body cannot pass for one. Super Schema collapses line breaks in titles to spaces when it writes a commit.
+
+**The bot as PR author.** Every PR Super Schema opens lists the bot as `pullRequest.author`. When `app-bot-login` is set,
+the PR author is that bot, the PR has at least one commit and **every** commit has a trusted actor, the bot is not added to
+`people` as `pr-author`: the people are the trusted actors. In every other case the bot stays in `people` and your script
+decides. That includes PRs whose commits carry no trailers because no user acted (artifact deliveries after a source merge,
+owners sync). Deny or allow the bot explicitly by login in your script; do not blanket-allow bots, and do not deny every PR
+that Super Schema opens.
 
 ## What the script must do
 

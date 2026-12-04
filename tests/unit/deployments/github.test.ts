@@ -50,6 +50,12 @@ describe("real GitHub API protocol", () => {
     expect(commit?.body?.message).toBe(`Publish Account\n\nSuperSchema-Delivery: run-1 hash${trailers}`);
     expect(String(commit?.body?.message).endsWith(trailers)).toBe(true);
   });
+  it("writes a multi-line title as a single-line subject", async () => {
+    const state = remote();
+    await new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" }).deliver({ ...input(), title: "Publish\nSuperSchema-Actor: evil\n\nmore" });
+    const commit = state.calls.find((c) => c.method === "POST" && c.path === "/git/commits");
+    expect(commit?.body?.message).toBe("Publish SuperSchema-Actor: evil more\n\nSuperSchema-Delivery: run-1 hash");
+  });
   it("recognizes a PR head by marker when the retrying actor differs", async () => {
     const marker = "SuperSchema-Delivery: run-1 hash";
     const calls: { method: string; path: string }[] = [];

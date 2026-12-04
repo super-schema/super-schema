@@ -90,8 +90,9 @@ override is left; every other key — hand edits, other tools — is kept), and 
 
 `<product>/.config/access.yaml` is not a level file: it is the product's required IAM roles (`apiVersion: superschema.io/v1`,
 `kind: ProductAccess`, `requiredRoles`), written only when the list is not empty and read by the organization's own pull
-request check. In database mode every deployment PR for the product writes or deletes it; in Git mode it is edited through a
-change set or by hand. See [access-roles.md](access-roles.md).
+request check. In database mode Super Schema owns it: every deployment PR for the product writes or deletes it, overwriting hand edits. In
+Git mode you edit it by hand in the repository, by pull request; Super Schema does not read it for those tenants yet and its
+deployment PRs never touch it. See [access-roles.md](access-roles.md).
 
 An entity's `<schema>.yaml`, and one for each referenced entity's contract, is always written with `kind: Entity`: Event Schema
 Central reads a schema directory without one as a topic. A referenced entity's existing file is left as it is.

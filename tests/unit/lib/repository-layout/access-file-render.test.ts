@@ -32,10 +32,14 @@ describe("access file in the layout", () => {
   });
 
   it("writes nothing and reports null content when no roles are required", () => {
-    for (const roles of [[], undefined]) {
-      const out = renderSchemaLayout(bundle({ levels: levels(roles) }), "1.0.0", "schemas");
-      expect(out.files.some((f) => f.path === PATH)).toBe(false);
-      expect(out.accessFile).toEqual({ path: PATH, content: null });
-    }
+    const out = renderSchemaLayout(bundle({ levels: levels([]) }), "1.0.0", "schemas");
+    expect(out.files.some((f) => f.path === PATH)).toBe(false);
+    expect(out.accessFile).toEqual({ path: PATH, content: null });
+  });
+
+  it("reports no access file when the roles are unknown", () => {
+    const out = renderSchemaLayout(bundle({ levels: levels(undefined) }), "1.0.0", "schemas");
+    expect(out.files.some((f) => f.path === PATH)).toBe(false);
+    expect(out.accessFile).toBeUndefined();
   });
 });

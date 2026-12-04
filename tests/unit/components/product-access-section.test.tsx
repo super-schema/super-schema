@@ -35,7 +35,7 @@ describe("ProductAccessSection", () => {
 
   it("is read-only in a Git-mode tenant", () => {
     render(<ProductAccessSection productId="p1" roles={["roles/a"]} gitMode />);
-    expect(screen.getByTestId("product-access-git-note").textContent).toBe("In a Git-mode tenant, edit .config/access.yaml through a change set.");
+    expect(screen.getByTestId("product-access-git-note").textContent).toBe("In a Git-mode tenant, edit .config/access.yaml in the repository by pull request. Super Schema does not show it here yet.");
     expect(screen.queryByTestId("product-access-save")).toBeNull();
     expect(screen.queryByTestId("product-access-input")).toBeNull();
   });

@@ -390,6 +390,23 @@ describe("source-of-truth guard and webhook authentication", () => {
     await p.commit({ baseBranch: "main", baseSha: "base", branch: "feat", files: [{ path: "a.yaml", content: "x" }], title: "T", body: "", marker: "M", trailers: "\nSuperSchema-Actor: jdoe" });
     expect(posts.find((c) => c.path === "/git/commits")?.data.message).toBe("T\n\nM\nSuperSchema-Actor: jdoe");
   });
+  it("writes a multi-line title as a single-line subject", async () => {
+    const p = new GitHubProvider("https://github.com/o/r", "t");
+    const posts: { path: string; data: Record<string, unknown> }[] = [];
+    vi.spyOn(p, "request").mockImplementation((async (method: string, path: string, data?: Record<string, unknown>) => {
+      if (method === "POST") posts.push({ path, data: data ?? {} });
+      if (path.startsWith("/git/ref/heads/")) return null;
+      if (path === "/git/commits/base") return { tree: { sha: "bt" } };
+      if (path === "/git/trees") return { sha: "nt" };
+      if (path === "/git/commits") return { sha: "nc" };
+      if (path.startsWith("/pulls?")) return [];
+      if (path === "/pulls") return { number: 1, html_url: "u" };
+      return {};
+    }) as never);
+    vi.spyOn(p, "base").mockResolvedValue("base");
+    await p.commit({ baseBranch: "main", baseSha: "base", branch: "feat", files: [{ path: "a.yaml", content: "x" }], title: "x\nSuperSchema-Actor: evil\n\nmore", body: "", marker: "M", trailers: "\nSuperSchema-Actor: jdoe" });
+    expect(posts.find((c) => c.path === "/git/commits")?.data.message).toBe("x SuperSchema-Actor: evil more\n\nM\nSuperSchema-Actor: jdoe");
+  });
   it("rejects a provider write outside its root before making a network call", async () => {
     const p = new GitHubProvider("https://github.com/o/r", "not-sent");
     await expect(

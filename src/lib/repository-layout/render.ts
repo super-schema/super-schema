@@ -168,8 +168,10 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
 
   const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
   for (const l of levels) if (l.required) out.push({ path: l.path, content: l.content });
-  const accessFile = layout.levels
-    ? { path: accessFilePath(gitRoot ?? "", identity), content: serializeProductAccess(layout.levels.product.requiredRoles ?? []) }
+  // `requiredRoles` undefined means unknown (a Git-mode tenant owns the file): no access file, so nothing is written or deleted.
+  const roles = layout.levels?.product.requiredRoles;
+  const accessFile = roles
+    ? { path: accessFilePath(gitRoot ?? "", identity), content: serializeProductAccess(roles) }
     : undefined;
   if (accessFile?.content != null) out.push({ path: accessFile.path, content: accessFile.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
