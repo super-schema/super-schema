@@ -130,6 +130,13 @@ describe("buildPromotionBoard", () => {
     expect(card(workspace([merged(1, "dev"), stopped]), "dev", 1).promotable).toEqual({ ok: true });
   });
 
+  it("a failed or superseded run on staging does not block promoting again", () => {
+    const failed = run({ sequence: 1, environment: "staging", status: "FAILED" });
+    expect(card(workspace([merged(1, "dev"), failed]), "dev", 1).promotable).toEqual({ ok: true });
+    const superseded = run({ sequence: 1, environment: "staging", prState: "superseded" });
+    expect(card(workspace([merged(1, "dev"), superseded]), "dev", 1).promotable).toEqual({ ok: true });
+  });
+
   it("Checks failed on staging: PR open on staging", () => {
     const failing = run({ sequence: 1, environment: "staging", receipt: receipt({ state: "open", checks: { passed: 0, failed: 1, pending: 0, overall: "failed" } }) });
     const c = card(workspace([merged(1, "dev"), failing]), "dev", 1);

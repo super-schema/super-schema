@@ -30,6 +30,8 @@ const cases: [string, RunView, boolean, string, string][] = [
   ["abandoned but merged later", run({ prState: "abandoned" }, { state: "merged" }), false, "green", "Merged"],
   ["abandoned but merged later, live", run({ prState: "abandoned" }, { state: "merged" }), true, "green", "Live"],
   ["abandoned then closed", run({ prState: "abandoned" }, { state: "closed" }), false, "red", "Closed"],
+  ["superseded by a newer PR", run({ prState: "superseded" }), false, "grey", "Superseded"],
+  ["superseded but merged", run({ prState: "superseded" }, { state: "merged" }), false, "green", "Merged"],
   ["failed beats merged receipt", run({ status: "FAILED" }, { state: "merged" }), false, "red", "Failed"],
   ["queued beats stale open receipt", run({ status: "QUEUED" }, { state: "open", checks: passed, mergeableState: "clean" }), false, "yellow", "Delivering"],
   ["checks failed beats conflict", run({}, { mergeable: false, checks: { ...passed, failed: 1, overall: "failed" } }), false, "red", "Checks failed"],

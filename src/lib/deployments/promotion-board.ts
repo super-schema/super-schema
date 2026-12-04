@@ -59,7 +59,7 @@ export function buildPromotionBoard(data: DeploymentWorkspace, workflowId: strin
   // must not start. Closed PRs, failed runs, dead ends and stopped-waiting PRs free the version to be promoted again.
   const openAt = (sequence: number, environment: string) => {
     const run = newest.get(keyOf(sequence, environment));
-    if (!run || mergedAt(sequence, environment) || run.receipt?.customBaseBranch || run.prState === "abandoned") return false;
+    if (!run || mergedAt(sequence, environment) || run.receipt?.customBaseBranch || run.prState === "abandoned" || run.prState === "superseded" || run.status === "FAILED") return false;
     if (run.status === "QUEUED" || run.status === "RUNNING") return true;
     return run.method === "git" && (run.receipt?.state === "open" || run.receipt?.state === "draft");
   };
