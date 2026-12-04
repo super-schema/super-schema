@@ -12,6 +12,7 @@ vi.mock("@/lib/db", () => ({
   prisma: new Proxy({}, { get(_t, key) { const v = Reflect.get(h.db, key); return typeof v === "function" ? v.bind(h.db) : v; } }),
 }));
 import { saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
+import { resolveTenantSecret, setTenantSecret } from "@/services/tenant-secret.service";
 import { secretNameFor } from "@/services/deployments/config-in-git";
 import { parseConfigFile } from "@/lib/gitops/config-files";
 
@@ -33,7 +34,7 @@ beforeAll(async () => {
 afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); vi.unstubAllEnvs(); });
 beforeEach(async () => {
   await projectionTransaction(h.db, async (tx) => {
-    for (const remove of [() => tx.changeSetItem.deleteMany(), () => tx.changeSet.deleteMany(), () => tx.tenantSecret.deleteMany(), () => tx.gitConfigDocument.deleteMany(), () => tx.deploymentConnection.deleteMany(), () => tx.tenantGitBinding.deleteMany(), () => tx.tenant.deleteMany()]) await remove();
+    for (const remove of [() => tx.changeSetItem.deleteMany(), () => tx.changeSet.deleteMany(), () => tx.webhookEndpoint.deleteMany(), () => tx.tenantSecret.deleteMany(), () => tx.gitConfigDocument.deleteMany(), () => tx.deploymentConnection.deleteMany(), () => tx.tenantGitBinding.deleteMany(), () => tx.tenant.deleteMany()]) await remove();
   });
   await h.db.user.upsert({ where: { id: "author" }, create: { id: "author", email: "author@example.test" }, update: {} });
   await h.db.tenant.create({ data: { id: "tenant", name: "Tenant", slug: "tenant", contentStorage: "git" } });
@@ -64,6 +65,14 @@ describe("connection credentials get a valid secret name", () => {
     await save("prod-api");
     const refs = Object.values((await draftBody()).connections).map((c) => c.credentialRef);
     expect(refs.sort()).toEqual(["prod-api", "prod-api-2"]);
+  });
+
+  it("never overwrites an unrelated secret that a webhook uses", async () => {
+    await setTenantSecret("tenant", "production-api", "webhook-signing-value", ctx());
+    await projectionTransaction(h.db, (tx) => tx.webhookEndpoint.create({ data: { tenantId: "tenant", name: "hook", url: "https://h.example", events: [], active: true, secret: null, secretRef: "production-api" } }));
+    await save("Production API", "new-token");
+    expect((await draftBody()).connections["Production API"].credentialRef).toBe("production-api-2");
+    expect(await resolveTenantSecret("tenant", "production-api")).toBe("webhook-signing-value");
   });
 
   it("falls back to a hash for a name with no usable characters", () => {

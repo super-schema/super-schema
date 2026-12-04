@@ -548,6 +548,29 @@ describe("GitOps on actual migrated PGlite tables", () => {
     ).resolves.toHaveProperty("bindingId");
   });
 
+  it("an indexed Git tenant's profile save drafts new environments instead of writing the rows", async () => {
+    await configurationApp();
+    await bootstrap();
+    const binding = await h.db.tenantGitBinding.findFirstOrThrow({ where: { tenantId: "tenant", productId: null } });
+    const before = (await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentEnvironments;
+    await saveTenantGitProfile(
+      "tenant",
+      {
+        binding: { repositoryUrl: binding.repositoryUrl, installationId: binding.installationId, branch: binding.branch, basePath: binding.basePath, enabled: true },
+        owners: [],
+        stages: [
+          { name: before[0], branch: binding.branch, path: "environments" },
+          { name: "qa", branch: "qa", path: "environments" },
+        ],
+      },
+      ctx(),
+      async () => repo,
+    );
+    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentEnvironments).toEqual(before);
+    const draft = await h.db.changeSetItem.findFirstOrThrow({ where: { objectKind: "Config:Environments" } });
+    expect((draft.document as { environments: { name: string }[] }).environments.map((e) => e.name)).toContain("qa");
+  });
+
   it("inherits the tenant workflow defaults when bootstrapping a newly added product", async () => {
     await configurationApp();
     await saveTenantGitProfile(

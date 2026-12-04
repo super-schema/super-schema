@@ -10,6 +10,13 @@ import {
   TenantStorageSchema,
   type TenantGitProfile,
 } from "@/lib/gitops/tenant-storage-contracts";
+import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
+import {
+  currentEnvironmentDetails,
+  currentEnvironmentNames,
+  draftEnvironments,
+  draftGitDefaults,
+} from "./deployments/config-in-git";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
 import { DEFAULT_GITOPS_STAGES, getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { GitHubProvider } from "@/lib/gitops/provider";
@@ -289,32 +296,44 @@ export async function saveTenantGitProfile(
   const tenant = await prisma.tenant.findUniqueOrThrow({
     where: { id: tenantId },
   });
+  // A Git tenant whose files are indexed keeps environments and workflow defaults in them: those saves become drafts.
+  const gitMode =
+    resolveTenantStorage(tenant.contentStorage) === "git" &&
+    Boolean((await rootBinding(tenantId))?.indexedSha);
+  const known = gitMode
+    ? await currentEnvironmentNames(tenantId, ctx, tenant.deploymentEnvironments)
+    : tenant.deploymentEnvironments;
   const environments = [
-    ...new Set([
-      ...tenant.deploymentEnvironments,
-      ...input.stages.map((s) => s.name),
-    ]),
+    ...new Set([...known, ...input.stages.map((s) => s.name)]),
   ];
-  // The Git profile of a tenant being set up, before any environments file is indexed: the rows are the only copy, not a user edit.
-  await projectionTransaction(prisma, (tx) =>
-    tx.tenant.update({
-      where: { id: tenantId },
-      data: { deploymentEnvironments: environments },
-    }),
-  );
+  if (gitMode) {
+    if (JSON.stringify(environments) !== JSON.stringify(known))
+      await draftEnvironments(
+        tenantId,
+        environments,
+        await currentEnvironmentDetails(
+          tenantId,
+          ctx,
+          EnvironmentDetailsSchema.parse(tenant.deploymentEnvironmentDetails),
+        ),
+        ctx,
+      );
+  } else
+    // Before any environments file is indexed the rows are the only copy of a tenant's Git profile, not a user edit of a file.
+    await projectionTransaction(prisma, (tx) =>
+      tx.tenant.update({
+        where: { id: tenantId },
+        data: { deploymentEnvironments: environments },
+      }),
+    );
   const binding = await saveBinding(tenantId, input.binding, ctx, provider);
-  await prisma.tenantGitBinding.update({
-    where: { id: binding.id },
-    data: {
-      workflowDefaults: JSON.parse(
-        JSON.stringify({
-          owners: input.owners,
-          stages: input.stages,
-          targets: [],
-        }),
-      ),
-    },
-  });
+  const defaults = { owners: input.owners, stages: input.stages, targets: [] };
+  if (gitMode) await draftGitDefaults(tenantId, defaults, ctx);
+  else
+    await prisma.tenantGitBinding.update({
+      where: { id: binding.id },
+      data: { workflowDefaults: JSON.parse(JSON.stringify(defaults)) },
+    });
   const products = await prisma.product.findMany({
     where: { domain: { tenantId } },
   });

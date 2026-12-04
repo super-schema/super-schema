@@ -67,10 +67,13 @@ export async function draftConnection(
   let credentialRef = existing?.credentialRef;
   if (args.credentials) {
     if (!credentialRef) {
-      // Names other connections' credentials (this file's entries and the rows) are not reused.
+      // Never reuse a name that is already a secret in this tenant, or that another connection or webhook refers to (this file's entries and the rows).
+      const own = previous?.name ?? name;
       const taken = new Set<string>([
-        ...Object.entries(connections).filter(([n]) => n !== (previous?.name ?? name)).map(([, c]) => c.credentialRef),
-        ...(await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, NOT: { name: previous?.name ?? name } }, select: { credentialRef: true } })).flatMap((r) => (r.credentialRef ? [r.credentialRef] : [])),
+        ...(await prisma.tenantSecret.findMany({ where: { tenantId }, select: { name: true } })).map((s) => s.name),
+        ...Object.entries(connections).filter(([n]) => n !== own).map(([, c]) => c.credentialRef),
+        ...(await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, NOT: { name: own } }, select: { credentialRef: true } })).flatMap((r) => (r.credentialRef ? [r.credentialRef] : [])),
+        ...(await prisma.webhookEndpoint.findMany({ where: { tenantId, secretRef: { not: null } }, select: { secretRef: true } })).flatMap((r) => (r.secretRef ? [r.secretRef] : [])),
       ]);
       credentialRef = secretNameFor(name, taken);
     }
