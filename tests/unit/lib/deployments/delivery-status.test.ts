@@ -27,6 +27,13 @@ const cases: [string, RunView, boolean, string, string][] = [
   ["failed", run({ status: "FAILED" }, null), false, "red", "Failed"],
   ["dead end beats merged", run({}, { state: "merged", customBaseBranch: "main" }), false, "grey", "Dead end"],
   ["stopped waiting", run({ prState: "abandoned" }), false, "grey", "Stopped waiting"],
+  ["abandoned but merged later", run({ prState: "abandoned" }, { state: "merged" }), false, "green", "Merged"],
+  ["abandoned but merged later, live", run({ prState: "abandoned" }, { state: "merged" }), true, "green", "Live"],
+  ["abandoned then closed", run({ prState: "abandoned" }, { state: "closed" }), false, "red", "Closed"],
+  ["failed beats merged receipt", run({ status: "FAILED" }, { state: "merged" }), false, "red", "Failed"],
+  ["queued beats stale open receipt", run({ status: "QUEUED" }, { state: "open", checks: passed, mergeableState: "clean" }), false, "yellow", "Delivering"],
+  ["checks failed beats conflict", run({}, { mergeable: false, checks: { ...passed, failed: 1, overall: "failed" } }), false, "red", "Checks failed"],
+  ["registry queued", run({ method: "registry", status: "QUEUED" }, null), false, "yellow", "Delivering"],
   ["registry delivered", run({ method: "registry" }, { outcome: "registered" }), false, "green", "Delivered"],
   ["http live", run({ method: "http" }, { outcome: "delivered" }), true, "green", "Live"],
 ];

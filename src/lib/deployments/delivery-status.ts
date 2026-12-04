@@ -18,9 +18,10 @@ export function deliveryStatus(run: RunView, opts: { live?: boolean } = {}): Del
   if (run.status === "FAILED") return red("Failed");
   if (run.status === "QUEUED" || run.status === "RUNNING") return yellow("Delivering");
   if (receipt?.state === "closed") return red("Closed");
-  if (run.prState === "abandoned") return { tone: "grey", word: "Stopped waiting", icon: "minus" };
   if (run.method !== "git") return run.status === "SUCCEEDED" ? green(opts.live ? "Live" : "Delivered") : yellow("Delivering");
   if (receipt?.state === "merged") return green(opts.live ? "Live" : "Merged");
+  // Only while unmerged: pr-confirmation still checks abandoned PRs, so one that merges later is a real delivery.
+  if (run.prState === "abandoned") return { tone: "grey", word: "Stopped waiting", icon: "minus" };
 
   const overall = receipt?.checks?.overall;
   if (overall === "failed") return red("Checks failed");
