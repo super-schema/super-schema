@@ -179,7 +179,7 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
   return plan;
 }
 
-export async function deliverPrepared(id: string, method: DeploymentMethod, plan: PreparedPlan, credentials: Credentials, idempotencyKey: string) {
+export async function deliverPrepared(id: string, method: DeploymentMethod, plan: PreparedPlan, credentials: Credentials, idempotencyKey: string, trailers?: string) {
   if (method === "git") {
     if (!plan.baseSha || !plan.branch || !plan.files) throw new DeliveryError("The Git preview is incomplete");
     if (plan.fileChanges?.every((file) => file.status === "unchanged")) throw new DeliveryError("The preview contains no file changes");
@@ -195,9 +195,9 @@ export async function deliverPrepared(id: string, method: DeploymentMethod, plan
     const custom = (receipt: DeliveryReceipt): DeliveryReceipt => plan.customBaseBranch ? { ...receipt, customBaseBranch: plan.customBaseBranch } : receipt;
     if (plan.createBaseBranch) await client.ensureBranch(plan.connectionConfig.baseBranch, plan.baseSha);
     if (plan.pullRequest) {
-      return custom(await client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, deletions, ...message }));
+      return custom(await client.appendToPullRequest({ prNumber: plan.pullRequest.number, branch: plan.branch, baseBranch: plan.connectionConfig.baseBranch, mergeBase: plan.baseSha, expectedHead: plan.pullRequest.headSha, files: plan.files, deletions, ...message, trailers }));
     }
-    return custom(await client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, deletions, ...message }));
+    return custom(await client.deliver({ baseBranch: plan.connectionConfig.baseBranch, baseSha: plan.baseSha, branch: plan.branch, files: plan.files, deletions, ...message, trailers }));
   }
   if (method === "registry") return new RegistryClient(plan.connectionConfig.url, credentials).deliver(plan.bundle, plan.settings);
   const body = JSON.stringify({ payloadVersion: "1", event: "schema.deployment.requested", runId: id, idempotencyKey, ...(plan.bundle.subjectKind === "event" ? { subjectKind: "event", eventContract: plan.bundle.entity } : { entity: plan.bundle.entity }), environment: plan.environment,

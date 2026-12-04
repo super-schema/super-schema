@@ -42,6 +42,7 @@ export interface CommitInput {
   title: string;
   body: string;
   marker: string;
+  trailers?: string;
 }
 export class GitHubProvider implements GitProvider {
   readonly repository: GitRepository;
@@ -277,7 +278,7 @@ export class GitHubProvider implements GitProvider {
         "POST",
         "/git/commits",
         {
-          message: `${input.title}\n\n${input.marker}`,
+          message: `${input.title}\n\n${input.marker}${input.trailers ?? ""}`,
           tree: tree?.sha,
           parents: [parent],
         },

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateKeyPairSync, verify } from "node:crypto";
 const h = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@/lib/deployments/http", () => ({ externalJson: h.call }));
+import { actorTrailers } from "@/lib/gitops/actor-trailers";
 import { appJwt, GitHubClient, parseRepository, pullRequestState } from "@/lib/deployments/github";
 
 beforeEach(() => { h.call.mockReset(); });
@@ -40,6 +41,32 @@ describe("real GitHub API protocol", () => {
     expect(writes[0].body).toMatchObject({ base_tree: "base-tree", tree: [{ path: "schemas/acme/account.json", content: '{"title":"Account"}' }] });
     expect(writes[1].body?.parents).toEqual(["base"]);
     expect(writes[2].body?.ref).toBe("refs/heads/superschema/account-123");
+  });
+  it("ends the commit message with the actor trailers, after the marker", async () => {
+    const state = remote();
+    const trailers = actorTrailers({ login: "jdoe", email: "jdoe@acme.com" });
+    await new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" }).deliver({ ...input(), trailers });
+    const commit = state.calls.find((c) => c.method === "POST" && c.path === "/git/commits");
+    expect(commit?.body?.message).toBe(`Publish Account\n\nSuperSchema-Delivery: run-1 hash${trailers}`);
+    expect(String(commit?.body?.message).endsWith(trailers)).toBe(true);
+  });
+  it("recognizes a PR head by marker when the retrying actor differs", async () => {
+    const marker = "SuperSchema-Delivery: run-1 hash";
+    const calls: { method: string; path: string }[] = [];
+    h.call.mockImplementation(async (url: string, method: string) => {
+      const p = decodeURIComponent(new URL(url).pathname.replace("/repos/acme/contracts", ""));
+      calls.push({ method, path: p });
+      if (p === "" && method === "GET") return { permissions: { push: true } };
+      if (p.startsWith("/git/ref/heads/")) return { object: { sha: "head" } };
+      if (p === "/git/commits/head") return { message: `Publish\n\n${marker}${actorTrailers({ login: "alice" })}`, tree: { sha: "t" } };
+      if (p === "/pulls/5" && method === "PATCH") return { number: 5, html_url: "https://github.com/acme/contracts/pull/5", state: "open" };
+      throw new Error(`Unexpected API request ${method} ${p}`);
+    });
+    const receipt = await new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" }).appendToPullRequest({
+      prNumber: 5, branch: "b", baseBranch: "main", mergeBase: "mb", expectedHead: "other", files: [{ path: "a.json", content: "{}" }], title: "Publish", body: "x", marker, trailers: actorTrailers({ login: "bob" }),
+    });
+    expect(receipt).toMatchObject({ outcome: "pr-updated", commitSha: "head", prNumber: 5 });
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
   it("deletes the files a replaced snapshot folder no longer has, in the same commit", async () => {
     const state = remote();

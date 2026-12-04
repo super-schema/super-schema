@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { actorTrailers } from "@/lib/gitops/actor-trailers";
+import { resolveCommitActor } from "@/services/commit-actor.service";
 import { prisma } from "@/lib/db";
 import { ctxCan, type ActionId } from "@/lib/access";
 import type { ChangeSet } from "@/generated/prisma/client";
@@ -613,6 +615,7 @@ export class GitContentStore implements ContentStore {
         title: title.trim(),
         body: `${description}\n\nSuper Schema ${cs.kind.toLowerCase()} change set ${id}.\n${cs.productId ? `Product: ${cs.productId}` : `Tenant: ${tenant.slug}`}\nAuthor: ${ctx.userId}\n\nOverlapping drafts: ${new Set(overlaps.map((o) => o.changeSetId)).size}.\n\nAll canonical documents and pinned references validated. GitHub review and merge are the approval gates.`,
         marker: `SuperSchema-ChangeSet: ${id}`,
+        trailers: actorTrailers(await resolveCommitActor(prisma, cs.authorId)),
       });
       return await prisma.$transaction(async (tx) => {
         for (const item of items)

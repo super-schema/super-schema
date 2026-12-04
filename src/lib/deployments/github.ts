@@ -163,7 +163,7 @@ export class GitHubClient {
    * is this run's commit (a retry) is returned as it is. The PR's title and body follow the new delivery. `deletions`: merge-base files the
    * change removes (a replaced event snapshot folder's files it no longer has), deleted in the same commit.
    */
-  async appendToPullRequest(input: { prNumber: number; branch: string; baseBranch: string; mergeBase: string; expectedHead: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
+  async appendToPullRequest(input: { prNumber: number; branch: string; baseBranch: string; mergeBase: string; expectedHead: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string; trailers?: string }): Promise<DeliveryReceipt> {
     validateFiles(input.files);
     const deletions = input.deletions ?? [];
     const ref = await this.request<{ object: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(input.branch)}`, undefined, true);
@@ -177,7 +177,7 @@ export class GitHubClient {
       const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: [...input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })), ...deletions.map((path) => ({ path, mode: "100644", type: "blob", sha: null }))] });
       if (!tree?.sha) throw new DeliveryError("GitHub did not return a tree");
       if (tree.sha === head?.tree.sha) throw new DeliveryError(`PR #${input.prNumber} already has exactly these files`);
-      const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}`, tree: tree.sha, parents: [commitSha] });
+      const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}${input.trailers ?? ""}`, tree: tree.sha, parents: [commitSha] });
       if (!commit?.sha) throw new DeliveryError("GitHub did not return a commit");
       // Not forced: a push to the branch after the check above makes this fail instead of being overwritten.
       await this.request("PATCH", `/git/refs/heads/${encodeURIComponent(input.branch)}`, { sha: commit.sha, force: false });
@@ -188,7 +188,7 @@ export class GitHubClient {
     return { outcome: "pr-updated", url: pr.html_url, prNumber: pr.number, branch: input.branch, commitSha, state: pullRequestState(pr) };
   }
   /** `deletions`: base-commit files the change removes (a replaced event snapshot folder's files it no longer has). */
-  async deliver(input: { baseBranch: string; baseSha: string; branch: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string }): Promise<DeliveryReceipt> {
+  async deliver(input: { baseBranch: string; baseSha: string; branch: string; files: ArtifactFile[]; deletions?: string[]; title: string; body: string; marker: string; trailers?: string }): Promise<DeliveryReceipt> {
     validateFiles(input.files);
     const deletions = input.deletions ?? [];
     const branchPath = `/git/ref/heads/${encodeURIComponent(input.branch)}`;
@@ -219,7 +219,7 @@ export class GitHubClient {
       const base = await this.request<{ tree: { sha: string } }>("GET", `/git/commits/${input.baseSha}`);
       if (!base) throw new DeliveryError("Base commit not found");
       const tree = await this.request<{ sha: string }>("POST", "/git/trees", { base_tree: base.tree.sha, tree: [...input.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", content: f.content })), ...deletions.map((path) => ({ path, mode: "100644", type: "blob", sha: null }))] });
-      const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}`, tree: tree?.sha, parents: [input.baseSha] });
+      const commit = await this.request<{ sha: string }>("POST", "/git/commits", { message: `${input.title}\n\n${input.marker}${input.trailers ?? ""}`, tree: tree?.sha, parents: [input.baseSha] });
       if (!commit?.sha) throw new DeliveryError("GitHub did not return a commit");
       commitSha = commit.sha;
       await this.request("POST", "/git/refs", { ref: `refs/heads/${input.branch}`, sha: commitSha });

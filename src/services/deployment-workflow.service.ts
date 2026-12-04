@@ -11,6 +11,8 @@ import { gitBranchForEnvironment } from "@/lib/deployments/git-branch";
 import { randomUUID } from "node:crypto";
 import { Prisma, type DeploymentConnection } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { actorTrailers } from "@/lib/gitops/actor-trailers";
+import { resolveCommitActor } from "@/services/commit-actor.service";
 import { withAudit } from "@/lib/audit";
 import { ctxCan } from "@/lib/access/context";
 import { can } from "@/lib/access";
@@ -783,7 +785,7 @@ export async function processDeploymentRun(id: string): Promise<void> {
     const plan = run.snapshot as unknown as PreparedPlan;
     if (digest(plan) !== run.planHash || run.connection.revision !== run.connectionRevision || run.workflow.revision !== plan.workflowRevision) asError("Workflow or connection changed; create a new preview");
     await readableBundle(plan.bundle, principal!, run.tenantId);
-    receipt = await deliverPrepared(id, methodOf(run), plan, await credentialsOf(run.connection, run.createdBy), run.idempotencyKey);
+    receipt = await deliverPrepared(id, methodOf(run), plan, await credentialsOf(run.connection, run.createdBy), run.idempotencyKey, actorTrailers(await resolveCommitActor(prisma, run.createdBy)));
   } catch (e) {
     const failure = e instanceof DeliveryError ? e : new DeliveryError("Deployment could not be completed; verify configuration and create a new preview");
     error = failure.message;

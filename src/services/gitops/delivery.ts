@@ -2,6 +2,8 @@ import { cacheGitArtifact } from "./artifact-cache";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path/posix";
 import { prisma } from "@/lib/db";
+import { actorTrailers } from "@/lib/gitops/actor-trailers";
+import { resolveCommitActor } from "@/services/commit-actor.service";
 import type { ServiceContext } from "@/types/service-context";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
 import {
@@ -450,6 +452,7 @@ export async function promoteEnvironment(
     title: `${product.name}: promote to ${name}`,
     body: `Promote canonical commit ${sourceSha} from ${previous.name} to ${name}. This records schema readiness; application deployment remains owned by the repository.`,
     marker: `SuperSchema-Environment: ${key}`,
+    trailers: actorTrailers(await resolveCommitActor(prisma, ctx.userId)),
   });
   return prisma.deliveryPullRequest.create({
     data: {
