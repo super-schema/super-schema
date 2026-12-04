@@ -376,10 +376,14 @@ export async function rebuildProjection(
           ROW_FIELDS[d.kind],
         );
         if (d.kind === "Product") {
-          // A level file names its tier; the row keeps the id. An unknown name leaves the product untiered.
+          // A level file names its tier; the row keeps the id. No tier is no tier; a name that matches none is an error.
           const tierName = data.tierName;
           delete data.tierName;
-          data.tierId = typeof tierName === "string" ? ((await tx.productTier.findUnique({ where: { name: tierName }, select: { id: true } }))?.id ?? null) : null;
+          if (typeof tierName === "string") {
+            const tier = await tx.productTier.findUnique({ where: { name: tierName }, select: { id: true } });
+            if (!tier) throw new GitOpsError(`Unknown tier ${tierName}`);
+            data.tierId = tier.id;
+          } else data.tierId = null;
         }
         if (d.kind === "Tenant" && data.id !== d.scope.tenantId)
           throw new GitOpsError(

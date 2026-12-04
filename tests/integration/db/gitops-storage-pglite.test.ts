@@ -728,6 +728,20 @@ describe("GitOps on actual migrated PGlite tables", () => {
     expect(stored.path).toBe(paths.product);
   });
 
+  it("fails the sync visibly for an unknown tier name and keeps the product's tier", async () => {
+    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, create: { name: "TIER_1" }, update: {} });
+    await h.db.product.update({ where: { id: "product" }, data: { tierId: tier.id } });
+    await bootstrap();
+    const path = "storage/contracts/tenant/identity/accounts/accounts.product.yaml";
+    const level = repo.commits.get(repo.heads.get("main")!)!.get(path)!;
+    repo.handEdit(path, /^tier:/m.test(level) ? level.replace(/^tier:.*$/m, "tier: TIER_I") : `${level.trimEnd()}\ntier: TIER_I\n`);
+    await synchronizeBinding("binding", async () => repo).catch(() => undefined);
+    const binding = await h.db.tenantGitBinding.findUniqueOrThrow({ where: { id: "binding" } });
+    expect(binding.lastSyncStatus).toBe("ERROR");
+    expect(binding.lastError).toContain("Unknown tier TIER_I");
+    expect((await h.db.product.findUniqueOrThrow({ where: { id: "product" } })).tierId).toBe(tier.id);
+  });
+
   it("does not create tenants when repository verification fails or the caller lacks platform access", async () => {
     await expect(onboardTenant({ name: "Forbidden" }, ctx())).rejects.toThrow(
       "Platform administrator",
