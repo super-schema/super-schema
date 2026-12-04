@@ -5,9 +5,14 @@ import type { VersionNumber, VersionStage } from "./types";
 export interface DraftVersionState {
   latestVersionLabel: string | null;
   hasUnpublishedChanges: boolean;
+  /** The version the saved draft would publish as (from the publish check); absent until it is known. */
+  nextVersionLabel?: string | null;
 }
 
 export function describeDraftState(state: DraftVersionState): string {
+  if (state.hasUnpublishedChanges && state.nextVersionLabel) {
+    return `Draft v${state.nextVersionLabel} · ${state.latestVersionLabel ? `latest v${state.latestVersionLabel}` : "never published"}`;
+  }
   if (!state.latestVersionLabel) return "Never published";
   if (state.hasUnpublishedChanges) return `Draft · unpublished changes · latest v${state.latestVersionLabel}`;
   return `Published · v${state.latestVersionLabel}`;

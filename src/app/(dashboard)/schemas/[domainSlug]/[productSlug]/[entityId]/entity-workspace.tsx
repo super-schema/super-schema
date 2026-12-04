@@ -30,6 +30,7 @@ import {
 import { deleteEntityAction } from "../../actions";
 import { SchemasTab } from "./components/SchemasTab";
 import { DeploymentWorkflowsTab } from "./components/DeploymentWorkflowsTab";
+import { DeploymentsWorkInProgress } from "@/components/custom/deployments/DeploymentsWorkInProgress";
 import { TypeSpecSourceTab } from "./components/TypeSpecSourceTab";
 import { DiffViewer } from "@/components/custom/DiffViewer";
 import type { VersionSnapshot, DiffResult } from "@/services/version-history/version.types";
@@ -89,12 +90,12 @@ import type { PickableEntity } from "@/lib/references/entity-reference";
 import type { DraftVersionState } from "@/lib/entity-versioning/draft-label";
 import { pluralize } from "@/lib/pluralize";
 type EntityStatus = "DRAFT" | "ACTIVE" | "DEPRECATED" | "RETIRED";
-type ViewTab = "editor" | "versions" | "governance" | "alerts" | "schemas" | "api" | "deployments" | "typespec";
+type ViewTab = "editor" | "versions" | "governance" | "alerts" | "schemas" | "api" | "publish" | "deployments" | "typespec";
 type RightPanelTab = "field-edit" | "typespec-preview";
 
 const VIEW_GROUPS = [
   { label: "Author", tabs: [["editor", "SuperSchema"]] },
-  { label: "Deliver", tabs: [["schemas", "Schemas"], ["api", "API"], ["deployments", "Deployments"]] },
+  { label: "Deliver", tabs: [["schemas", "Schemas"], ["api", "API"], ["publish", "Publish"], ["deployments", "Deployments"]] },
   { label: "Govern", tabs: [["governance", "Governance"], ["alerts", "Alerts"]] },
   { label: "History", tabs: [["versions", "Versions"]] },
 ] satisfies Array<{ label: string; tabs: Array<[ViewTab, string]> }>;
@@ -353,6 +354,23 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
     : eligibility.checking ? "Checking whether this entity can be published…"
     : eligibility.error ?? eligibility.blockers[0]?.message ?? null;
   const blockedPublishReference = needsReferenceOf(eligibility.blockers);
+  // Why Publish is disabled, with the fixes the check offers; shown under the header, beside the Publish button.
+  const publishStatusBlock = !readOnly_ && publishDisabledReason && (
+    <div className="flex flex-wrap items-center gap-space-2">
+      <p id="entity-publish-status" role="status" data-testid="publish-status" className="text-caption text-muted-foreground">{publishDisabledReason}</p>
+      {eligibility.error && capabilities.publish && (
+        <Button type="button" size="sm" variant="outline" onClick={eligibility.retry}>Retry publish check</Button>
+      )}
+      {blockedPublishReference && capabilities.publish && !isFieldDirty && !fieldBusy && (
+        <Button type="button" size="sm" variant="outline" onClick={async () => {
+          if (await pickReference(blockedPublishReference)) { eligibility.retry(); router.refresh(); }
+        }}>Choose referenced entity</Button>
+      )}
+      {eligibility.blockers.length > 0 && !blockedPublishReference && capabilities.publish && (
+        <Button type="button" size="sm" variant="outline" onClick={eligibility.retry}>Check again</Button>
+      )}
+    </div>
+  );
   const handlePanelSavingChange = useCallback((saving: boolean) => {
     panelSavingRef.current = saving;
     setPanelSaving(saving);
@@ -919,7 +937,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
         isPending={isPending}
         statusError={statusError}
         showSaved={showSaved}
-        versionState={versionState}
+        versionState={{ ...versionState, nextVersionLabel: eligibility.nextLabel }}
         onPublish={readOnly_ ? undefined : handleOpenPublish}
         publishDisabledReason={publishDisabledReason}
         replacementEntity={replacementEntity}
@@ -934,22 +952,7 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
         }
       />
 
-      {!readOnly_ && publishDisabledReason && (
-        <div className="mb-space-4 flex flex-wrap items-center gap-space-2">
-          <p id="entity-publish-status" role="status" data-testid="publish-status" className="text-caption text-muted-foreground">{publishDisabledReason}</p>
-          {eligibility.error && capabilities.publish && (
-            <Button type="button" size="sm" variant="outline" onClick={eligibility.retry}>Retry publish check</Button>
-          )}
-          {blockedPublishReference && capabilities.publish && !isFieldDirty && !fieldBusy && (
-            <Button type="button" size="sm" variant="outline" onClick={async () => {
-              if (await pickReference(blockedPublishReference)) { eligibility.retry(); router.refresh(); }
-            }}>Choose referenced entity</Button>
-          )}
-          {eligibility.blockers.length > 0 && !blockedPublishReference && capabilities.publish && (
-            <Button type="button" size="sm" variant="outline" onClick={eligibility.retry}>Check again</Button>
-          )}
-        </div>
-      )}
+      {publishStatusBlock && <div className="mb-space-4">{publishStatusBlock}</div>}
 
       {/* Field panel edits: the unsaved state with Save and Discard (the panel itself shows only a save error). */}
       <div className={fieldBusy || isFieldDirty ? "mb-space-4 flex items-center gap-space-2" : "sr-only"}>
@@ -1127,11 +1130,11 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
           <SchemasTab
             onDeploy={(format, version) => requestAction(() => {
               const url = new URL(window.location.href);
-              url.searchParams.set("tab", "deployments");
+              url.searchParams.set("tab", "publish");
               url.searchParams.set("schemaFormat", format);
               url.searchParams.set("schemaVersion", String(version));
               window.history.pushState(null, "", url);
-              applyView("deployments", "none");
+              applyView("publish", "none");
             })}
             entityId={entity.id}
             entityName={entity.name}
@@ -1147,9 +1150,13 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
           />
         )}
 
-        {activeTab === "deployments" && (
-              <DeploymentWorkflowsTab key={`${entity.id}:${searchParams.get("schemaFormat")}:${searchParams.get("schemaVersion")}`} entityId={entity.id} entityName={entity.name} initialFormat={searchParams.get("schemaFormat") ?? ""} initialVersion={searchParams.get("schemaVersion") ?? ""} />
+        {activeTab === "publish" && (
+          <div className="space-y-space-6" data-testid="publish-tab">
+            <DeploymentWorkflowsTab key={`${entity.id}:${searchParams.get("schemaFormat")}:${searchParams.get("schemaVersion")}`} entityId={entity.id} entityName={entity.name} initialFormat={searchParams.get("schemaFormat") ?? ""} initialVersion={searchParams.get("schemaVersion") ?? ""} />
+          </div>
         )}
+
+        {activeTab === "deployments" && <DeploymentsWorkInProgress subjectName={entity.name} />}
 
         {activeTab === "versions" && (
           <div className="space-y-space-6" data-testid="versions-tab">

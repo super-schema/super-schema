@@ -55,7 +55,7 @@ export function DeployedVersionsMenu({ status, onStopWaiting, onOpenDeployments 
         {status.workflow?.note && <p data-testid="publish-workflow-note" className="max-w-80 px-2 py-1.5 text-caption text-muted-foreground">{status.workflow.note}</p>}
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={onOpenDeployments}>Promote from the Deployments tab →</DropdownMenuItem>
+      <DropdownMenuItem onClick={onOpenDeployments}>Promote from the Publish tab →</DropdownMenuItem>
     </>
   );
 }

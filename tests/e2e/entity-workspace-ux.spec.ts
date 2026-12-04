@@ -132,7 +132,7 @@ test.describe("Entity workspace UX", () => {
     const tabs = page.getByRole("tablist", { name: "Entity workspace views" });
     await tabs.getByRole("tab", { name: "SuperSchema", exact: true }).focus();
     await expect(tabs.getByRole("tab", { name: "Source", exact: true })).toHaveCount(0);
-    for (const name of ["Schemas", "API", "Deployments", "Governance", "Alerts", "Versions", "SuperSchema"]) {
+    for (const name of ["Schemas", "API", "Publish", "Deployments", "Governance", "Alerts", "Versions", "SuperSchema"]) {
       await page.keyboard.press("ArrowRight");
       const tab = tabs.getByRole("tab", { name: name === "Alerts" ? /^Alerts(?: \(\d+\))?$/ : name, exact: true });
       await expect(tab).toBeFocused();

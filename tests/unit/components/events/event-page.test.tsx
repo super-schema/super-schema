@@ -126,7 +126,7 @@ describe("EventPage: header", () => {
     renderPage();
     expect(screen.getByTestId("event-spec-badge").textContent).toBe("AsyncAPI 3.1.0");
     expect(screen.getByTestId("event-unpublished").textContent).toContain("Unpublished changes");
-    // The version moved onto the Publish button (publish = deploy): no separate version or Draft badge.
+    // The version moved onto the Publish button (Publish tab): no separate version or Draft badge.
     expect(screen.queryByTestId("event-version-badge")).toBeNull();
     expect(screen.queryByTestId("event-draft-badge")).toBeNull();
   });
@@ -141,9 +141,9 @@ describe("EventPage: header", () => {
     expect(screen.getByTestId("event-spec-badge").textContent).toBe("openapi@3.1");
   });
 
-  it("has the Design, Docs, Versions, Deployments and Used by tabs", () => {
+  it("has the Design, Docs, Versions, Publish, Deployments and Used by tabs", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Deployments", "Used by"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
     expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("orders sections");
   });
 
@@ -261,7 +261,7 @@ describe("EventPage: tabs", () => {
     expect(design.getAttribute("tabindex")).toBe("-1");
     expect(document.activeElement).toBe(docs);
 
-    // The four tabs cycle in full (see event-page-publish.test.tsx); from the last one the arrow wraps to Design.
+    // The six tabs cycle in full (see event-page-publish.test.tsx); from the last one the arrow wraps to Design.
     press(docs, "Home");
     await waitFor(() => expect(design.getAttribute("aria-selected")).toBe("true"));
     press(design, "ArrowLeft");

@@ -90,7 +90,7 @@ describe("entity workspace UX", () => {
     mount(); fireEvent.click(screen.getByRole("button", { name: "Deploy selected Avro" }));
     await waitFor(() => expect(screen.getByTestId("pinned-deployment")).toHaveTextContent("avro:1"));
     const query = new URLSearchParams(window.location.search);
-    expect(query.get("tab")).toBe("deployments"); expect(query.get("schemaFormat")).toBe("avro"); expect(query.get("schemaVersion")).toBe("1");
+    expect(query.get("tab")).toBe("publish"); expect(query.get("schemaFormat")).toBe("avro"); expect(query.get("schemaVersion")).toBe("1");
     cleanup(); mount();
     expect(screen.getByTestId("pinned-deployment")).toHaveTextContent("avro:1");
     expect(mocks.emit).not.toHaveBeenCalled();
@@ -176,6 +176,12 @@ describe("entity workspace UX", () => {
     expect(actions.getByRole("button", { name: "Delete entity" }).textContent).toBe("");
     expect(actions.queryByRole("button", { name: "Generate schemas" })).not.toBeInTheDocument();
   });
+  it("shows the Deployments tab as a work-in-progress placeholder", () => {
+    mount();
+    fireEvent.click(tab("deployments"));
+    expect(screen.getByTestId("deployments-wip")).toBeInTheDocument();
+    expect(screen.queryByTestId("deployment-workflows-tab")).not.toBeInTheDocument();
+  });
   it("does not discard dirty edits when Escape is pressed", () => {
     mount(); dirty(); fireEvent.keyDown(window, { key: "Escape" });
     expect(mocks.discard).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
@@ -248,7 +254,7 @@ describe("entity workspace UX", () => {
     expect(tab("editor")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("textbox", { name: "Entity source" })).toHaveAttribute("readonly");
     expect(new URLSearchParams(window.location.search).get("keep")).toBe("1");
-    expect(screen.getByTestId("entity-version-state")).toHaveTextContent(/draft.*unpublished/i);
+    expect(screen.getByTestId("entity-version-state")).toHaveTextContent("Draft v1.1 · latest v1.0");
     expect(screen.getByTestId("workspace-draft-status")).toBeEmptyDOMElement(); dirty(); expect(screen.getByTestId("workspace-draft-status")).toHaveTextContent(/unsaved changes/i);
   });
 });

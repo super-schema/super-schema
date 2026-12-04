@@ -69,7 +69,7 @@ describe("PublishSplitButton", () => {
       expect.stringMatching(/^staging.*1\.0\.0.*recorded.*1d$/),
       expect.stringMatching(/^production.*—/),
     ]);
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Promote from the Deployments tab/ }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Promote from the Publish tab/ }));
     expect(h.onOpenDeployments).toHaveBeenCalledOnce();
   });
 });

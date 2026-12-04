@@ -57,7 +57,7 @@ export function VersionsTab({ eventId, productId, latestLabel, version, onVersio
         <h2 className="text-heading-2 text-foreground">Published versions</h2>
         {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && releaseOnPromotion && (
           <p data-testid="event-release-on-promotion" className="text-body-small text-muted-foreground">
-            {`Promoting from ${releaseOnPromotion.from} to ${releaseOnPromotion.to} releases v${versions[0].label}: promote it from the Deployments tab.`}
+            {`Promoting from ${releaseOnPromotion.from} to ${releaseOnPromotion.to} releases v${versions[0].label}: promote it from the Publish tab.`}
           </p>
         )}
         {versions !== null && error === null && versions[0]?.stage === "SNAPSHOT" && !releaseOnPromotion && (
@@ -90,7 +90,7 @@ export function VersionsTab({ eventId, productId, latestLabel, version, onVersio
         )}
       </section>
       {version !== null && <>
-        {onDeploy && versions?.some((v) => v.label === version && v.stage === "RELEASED") && <div className="flex justify-end"><Button variant="outline" onClick={() => onDeploy(version)}>Deploy this version…</Button></div>}
+        {onDeploy && versions?.some((v) => v.label === version && v.stage === "RELEASED") && <div className="flex justify-end"><Button variant="outline" onClick={() => onDeploy(version)}>Publish this version…</Button></div>}
         <VersionCode eventId={eventId} productId={productId} label={version} />
       </>}
     </div>

@@ -55,11 +55,11 @@ describe("VersionsTab: the list", () => {
   it("offers deployment for the exact selected release and never for a snapshot", async () => {
     const deploy = vi.fn();
     const { rerender } = render(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.1" version="1.0" onVersionChange={() => undefined} onDeploy={deploy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Deploy this version…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish this version…" }));
     expect(deploy).toHaveBeenCalledWith("1.0");
     h.list.mockResolvedValue({ success: true, data: [summary("1.2_snapshot", 3, { stage: "SNAPSHOT" }), V11, V10] });
     rerender(<VersionsTab eventId="ev1" productId="p1" latestLabel="1.2_snapshot" version="1.2_snapshot" onVersionChange={() => undefined} onDeploy={deploy} />);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Deploy this version…" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Publish this version…" })).toBeNull());
   });
   it("shows a loading state first, then asks for the event's versions once", async () => {
     const pending = deferred<unknown>();

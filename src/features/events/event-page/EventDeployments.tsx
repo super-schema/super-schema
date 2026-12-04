@@ -40,7 +40,7 @@ import { getEventDeploymentWorkspaceAction, previewEventDeploymentAction, execut
 import { promoteEventAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 
 /**
- * An event's Deployments tab, environments first (spec docs/superpowers/specs/2026-11-30-event-deployments-page-design.md). The workflow
+ * An event's Publish tab, environments first (spec docs/superpowers/specs/2026-11-30-event-deployments-page-design.md). The workflow
  * (top left) and the version (top right) frame the page; one tab per environment of the workflow's path, in order. The first environment
  * delivers (PR, generated code, Publish); every later one promotes a version already on the environment before it.
  */
@@ -54,7 +54,7 @@ export type EventDeploymentsProps = {
   initialVersion?: string;
   /** The version the next Publish would create, when the draft has changes (without the snapshot suffix). */
   candidate?: string | null;
-  /** Opens the header's Publish dialog: the candidate is delivered to the first environment by publishing it. */
+  /** Opens the Publish dialog: the candidate is delivered to the first environment by publishing it. */
   onPublish?: () => void;
 };
 
@@ -117,7 +117,7 @@ function EventDeploymentsPage({ eventId, productId, eventName, initialVersion, c
   return <div className="flex min-w-0 flex-col gap-4" data-testid="event-deployments">
     <header className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h2 className="text-sm font-semibold">Deploy {data.subjectName ?? eventName}</h2>
+        <h2 className="text-sm font-semibold">Publish {data.subjectName ?? eventName}</h2>
         <p className="text-xs text-muted-foreground">{pipeline.length > 1 ? `Publish to ${pipeline[0]}, then promote one environment at a time.` : pipeline[0] ? `Publish to ${pipeline[0]}.` : "Choose a workflow that delivers AsyncAPI."}</p>
       </div>
       {/* Everything the deployment is configured by, together: keys in one column, values in the next. */}

@@ -1,7 +1,7 @@
 "use client";
 
 // src/features/events/event-page/EventPage.tsx
-// The self-contained Event page: header (name, badges, Publish, rename, delete) and the Design | Docs | Versions | Used by tabs. The
+// The self-contained Event page: header (name, badges, Publish, rename, delete) and the Design | Docs | Versions | Publish | Deployments | Used by tabs. The
 // builder stays mounted while another tab shows, so an unsaved edit survives a trip there; ?tab= / ?section= / ?item= / ?version=
 // follow the state.
 // Leaving with unsaved edits asks first (`useLeaveGuard` + `UnsavedChangesDialog`); tab and section switches never do.
@@ -38,6 +38,7 @@ import { IconAction } from "@/components/custom/IconAction";
 import { PublishSplitButton } from "@/components/custom/publish/PublishSplitButton";
 import { publishButtonState, type ButtonState, type PublishStatus, type PullRequestChoice } from "@/lib/publish/status";
 import { UsedByPanel } from "@/features/events/shared/UsedByPanel";
+import { DeploymentsWorkInProgress } from "@/components/custom/deployments/DeploymentsWorkInProgress";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
 import { ConnectedEventCodePanel } from "./EventCodePanel";
 import { createEventCodeSourceStore, EventCodeSourceProvider, type EventCodeSource } from "./event-code-source";
@@ -48,7 +49,7 @@ import { VersionsTab } from "./VersionsTab";
 import { CATALOG_NAME_MAX, catalogNameProblem, eventNameGitAdvice } from "@/lib/events/name-rules";
 
 const EventDeployments = lazy(() => import("./EventDeployments").then((m) => ({ default: m.EventDeployments })));
-const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", deployments: "Deployments", "used-by": "Used by" };
+const TAB_LABELS: Record<EventTab, string> = { design: "Design", docs: "Docs", versions: "Versions", publish: "Publish", deployments: "Deployments", "used-by": "Used by" };
 const tabDomId = (tab: EventTab) => `event-tab-${tab}`;
 
 const specLabel = eventSpecLabel;
@@ -157,7 +158,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
   useEffect(() => {
     const href = assetHref(
       { kind: "event", slug: event.slug, domainSlug, productSlug },
-      { tab, section, item: item ?? undefined, version: (tab === "versions" || tab === "deployments") && version !== null ? version : undefined }
+      { tab, section, item: item ?? undefined, version: (tab === "versions" || tab === "publish") && version !== null ? version : undefined }
     );
     if (`${window.location.pathname}${window.location.search}` !== href) window.history.replaceState(null, "", href);
   }, [tab, section, item, version, event.slug, domainSlug, productSlug]);
@@ -279,7 +280,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleteInFlight = useRef(false);
-  // Opens the header's Publish dialog from the Deployments tab (the unpublished candidate is delivered by publishing it).
+  // Opens the header's Publish dialog from the Publish tab (the unpublished candidate is delivered by publishing it).
   const openPublish = useRef<(() => void) | null>(null);
   const { confirm, confirmDialog } = useConfirm();
 
@@ -391,7 +392,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
               <PublishSplitButton
                 state={buttonState} status={publishStatus} testId="event-publish" busy={redelivering}
                 onPublish={buttonState.kind === "redeliver" ? () => { void redeliver(); } : open}
-                onStopWaiting={(runId) => { void stopWaiting(runId); }} onOpenDeployments={() => setTab("deployments")}
+                onStopWaiting={(runId) => { void stopWaiting(runId); }} onOpenDeployments={() => setTab("publish")}
               />
             ) : statusFailed ? (
               <Button variant="outline" data-testid="event-publish-retry" onClick={() => { void refreshPublishStatus(); }} className="h-auto flex-col items-start gap-0 py-1 leading-tight">
@@ -441,15 +442,18 @@ function EventPageBody({ data }: { data: EventPageData }) {
         </TabsContent>
         <TabsContent value="versions" keepMounted data-testid="event-panel-versions" className="flex-none text-[length:inherit]">
           {tab === "versions" && (
-            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("deployments"); }} compatibility={data.compatibility} onReleased={() => router.refresh()} releaseOnPromotion={promotionPath?.to ? { from: promotionPath.from, to: promotionPath.to } : undefined} />
+            <VersionsTab eventId={event.id} productId={productId} latestLabel={event.latestVersionLabel} version={version} onVersionChange={setVersion} onDeploy={(label) => { setVersion(label); setTab("publish"); }} compatibility={data.compatibility} onReleased={() => router.refresh()} releaseOnPromotion={promotionPath?.to ? { from: promotionPath.from, to: promotionPath.to } : undefined} />
           )}
         </TabsContent>
-        <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
-          {tab === "deployments" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading deployments…</p>}>
+        <TabsContent value="publish" keepMounted data-testid="event-panel-publish" className="min-w-0 flex-none text-[length:inherit]">
+          {tab === "publish" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading publish workflows…</p>}>
             <EventDeployments eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined}
               candidate={publishStatus?.hasChanges ? publishStatus.nextLabel : null}
               onPublish={() => { if (buttonState.kind === "redeliver") void redeliver(); else openPublish.current?.(); }} />
           </Suspense>}
+        </TabsContent>
+        <TabsContent value="deployments" keepMounted data-testid="event-panel-deployments" className="min-w-0 flex-none text-[length:inherit]">
+          {tab === "deployments" && <DeploymentsWorkInProgress subjectName={name} />}
         </TabsContent>
         <TabsContent value="used-by" keepMounted data-testid="event-panel-used-by" className="flex-none text-[length:inherit]">
           {tab === "used-by" && <UsedByPanel subject={{ kind: "event", eventId: event.id }} title="Used by" emptyText="No other event references this one." />}

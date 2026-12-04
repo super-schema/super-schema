@@ -243,7 +243,7 @@ export function EntityHeader({
           {onPublish && (
             <Button size="sm" onClick={onPublish} disabled={Boolean(publishDisabledReason) || isPending} title={publishDisabledReason ?? undefined} aria-describedby={publishDisabledReason ? "entity-publish-status" : undefined} className="gap-1.5" data-testid="publish-entity-button">
               <Upload className="w-3.5 h-3.5" />
-              Publish
+              {versionState.hasUnpublishedChanges && versionState.nextVersionLabel ? `Publish ${versionState.nextVersionLabel.replace(/_snapshot$/, "")}` : "Publish"}
             </Button>
           )}
           {toolbar}

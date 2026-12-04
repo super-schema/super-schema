@@ -104,7 +104,7 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                     <Topic item={item} />
                     <Payloads item={item} />
                   </div>
-                  <Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "deployments" })} className="mt-auto self-end text-body-small text-primary hover:underline">Deployments</Link>
+                  <Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "publish" })} className="mt-auto self-end text-body-small text-primary hover:underline">Publish</Link>
                 </li>
               ))}
             </ul>
@@ -118,7 +118,7 @@ export function EventsList({ productId, domainSlug, productSlug, items, viewMode
                   </div>
                   <Topic item={item} />
                   <Payloads item={item} />
-                  <div className="flex flex-col items-start gap-space-2 lg:items-end"><Badges item={item} /><Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "deployments" })} className="text-body-small text-primary hover:underline">Deployments</Link></div>
+                  <div className="flex flex-col items-start gap-space-2 lg:items-end"><Badges item={item} /><Link href={assetHref({ kind: "event", slug: item.slug, domainSlug, productSlug }, { tab: "publish" })} className="text-body-small text-primary hover:underline">Publish</Link></div>
                 </li>
               ))}
             </ul>

@@ -762,18 +762,18 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                         size="sm"
                         className="ml-auto shrink-0 gap-1.5"
                         disabled={displayVersion.status === "draft" || isPublishing}
-                        title={displayVersion.status === "draft" ? "Publish this version before deploying" : "Choose a delivery workflow for this exact version"}
+                        title={displayVersion.status === "draft" ? "Publish this version before opening a PR for it" : "Choose a delivery workflow for this exact version"}
                         data-testid="schema-deploy"
                         onClick={() => {
                           if (onDeploy) { onDeploy(selected.key, displayVersion.version); return; }
                           const url = new URL(window.location.href);
-                          url.searchParams.set("tab", "deployments");
+                          url.searchParams.set("tab", "publish");
                           url.searchParams.set("schemaFormat", selected.key);
                           url.searchParams.set("schemaVersion", String(displayVersion.version));
                           window.location.assign(url);
                         }}
                       >
-                        <Send data-icon="inline-start" />Deploy…
+                        <Send data-icon="inline-start" />Publish…
                       </Button>
                     </div>
                     {selectedVersions.map((version) => (

@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   update: vi.fn(), rename: vi.fn(), remove: vi.fn(), preview: vi.fn(),
   previewPublish: vi.fn(), publish: vi.fn(), listVersions: vi.fn(), readVersion: vi.fn(), listUsages: vi.fn(), status: vi.fn(), stopWaiting: vi.fn(),
 }));
+// The Publish tab lazy-loads EventDeployments, whose server actions pull in next-auth (unresolvable here); it has its own tests.
+vi.mock("@/features/events/event-page/EventDeployments", () => ({ EventDeployments: () => <div data-testid="event-deployments" /> }));
 vi.mock("@/features/events/preview-requests", () => ({ requestEventPreview: h.preview }));
 vi.mock("next/navigation", () => {
   const router = { refresh: h.refresh, push: h.push };
@@ -435,15 +437,15 @@ describe("EventPage: delete confirmation", () => {
   });
 });
 
-describe("EventPage: the five tabs", () => {
-  it("has Design, Docs, Versions, Deployments and Used by, in that order", () => {
+describe("EventPage: the six tabs", () => {
+  it("has Design, Docs, Versions, Publish, Deployments and Used by, in that order", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Deployments", "Used by"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Design", "Docs", "Versions", "Publish", "Deployments", "Used by"]);
   });
 
   it("links every tab to its panel", () => {
     renderPage();
-    for (const [name, panel] of [["Design", "event-panel-design"], ["Docs", "event-panel-docs"], ["Versions", "event-panel-versions"], ["Used by", "event-panel-used-by"]] as const) {
+    for (const [name, panel] of [["Design", "event-panel-design"], ["Docs", "event-panel-docs"], ["Versions", "event-panel-versions"], ["Publish", "event-panel-publish"], ["Deployments", "event-panel-deployments"], ["Used by", "event-panel-used-by"]] as const) {
       const tab = screen.getByRole("tab", { name });
       const el = screen.getByTestId(panel);
       expect(tab.getAttribute("aria-controls")).toBe(el.id);
@@ -452,7 +454,7 @@ describe("EventPage: the five tabs", () => {
     }
   });
 
-  it("cycles through all five with the arrow keys, wraps, and jumps with Home and End", async () => {
+  it("cycles through all six with the arrow keys, wraps, and jumps with Home and End", async () => {
     renderPage();
     const tab = (name: string) => screen.getByRole("tab", { name });
     const selected = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent);
@@ -465,7 +467,8 @@ describe("EventPage: the five tabs", () => {
     await press("Design", "ArrowRight", "Docs");
     await press("Docs", "ArrowRight", "Versions");
     expect(document.activeElement).toBe(tab("Versions"));
-    await press("Versions", "ArrowRight", "Deployments");
+    await press("Versions", "ArrowRight", "Publish");
+    await press("Publish", "ArrowRight", "Deployments");
     await press("Deployments", "ArrowRight", "Used by");
     await press("Used by", "ArrowRight", "Design");
     await press("Design", "ArrowLeft", "Used by");
@@ -473,6 +476,18 @@ describe("EventPage: the five tabs", () => {
     await press("Design", "End", "Used by");
     fireEvent.keyDown(tab("Used by"), { key: "a" });
     expect(selected()).toEqual(["Used by"]);
+  });
+
+  it("shows only a work-in-progress placeholder under Deployments, and the publish workflows under Publish", async () => {
+    renderPage();
+    openTab("Deployments");
+    expect(search()).toBe("?tab=deployments");
+    const panel = within(screen.getByTestId("event-panel-deployments"));
+    expect(panel.getByTestId("deployments-wip")).toBeDefined();
+    expect(panel.queryByTestId("event-deployments")).toBeNull();
+    openTab("Publish");
+    expect(await within(screen.getByTestId("event-panel-publish")).findByTestId("event-deployments")).toBeDefined();
+    expect(within(screen.getByTestId("event-panel-deployments")).queryByTestId("deployments-wip")).toBeNull();
   });
 
   it("keeps the builder mounted behind Versions and Used by: an unsaved edit survives the trip", async () => {

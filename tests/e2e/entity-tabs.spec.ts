@@ -1,6 +1,6 @@
 /**
  * The tabs and panels of the entity page that the publish spec does not touch, through the real UI on the release run's throwaway
- * database: Governance (the retention policy), Alerts, API, Deployments, TypeSpec, the field studio page, the right panel, the
+ * database: Governance (the retention policy), Alerts, API, Publish (environment deployments), TypeSpec, the field studio page, the right panel, the
  * primary-key dialog, the per-target type override and the staged emit dialog.
  *
  * The workspace (a domain, a product and the entities named by `workspaceEntities`, each with one key field `id`) is made in the
@@ -13,7 +13,7 @@
  *     type override test below says so);
  *   - KD-004 / KD-005: `TypeMappingOverrideDialog`, `SchemaTargetChooser` and `TechnologyCard` can never be reached;
  *   - the right panel has the Field Edit and TypeSpec tabs only: there are no annotations or drift tabs. Change history is the
- *     Versions tab's Change Log (no diff between versions: KD-003), drift is the Deployments tab's "Check Drift".
+ *     Versions tab's Change Log (no diff between versions: KD-003), drift is the Publish tab's "Check Drift".
  */
 import { test, expect, unique } from "./helpers/fixtures";
 import { centerPanel } from "./helpers/event-builder";
@@ -32,7 +32,7 @@ import {
 import { generateTarget, openEditor, openSchemasTab, readPreview, readTypeSpecSource, renameField, errorToast } from "./helpers/lifecycle";
 
 const ID = {
-  tab: (name: "editor" | "versions" | "governance" | "alerts" | "api" | "deployments" | "typespec" | "schemas") => `tab-${name}`,
+  tab: (name: "editor" | "versions" | "governance" | "alerts" | "api" | "publish" | "deployments" | "typespec" | "schemas") => `tab-${name}`,
   governanceTab: "governance-tab",
   retentionEditor: "retention-policy-editor",
   retentionStrategy: (name: string) => `retention-strategy-${name}`,
@@ -431,7 +431,7 @@ test.describe("API, Deployments and TypeSpec", () => {
     await expect(api).toContainText("/v1");
   });
 
-  test("Deployments: an empty state, then a generated target to mark as deployed in an environment and to check for drift", { tag: ["@regression"] }, async ({
+  test("Publish: an empty state, then a generated target to mark as deployed in an environment and to check for drift", { tag: ["@regression"] }, async ({
     authedPage: page,
     workspace,
   }) => {
@@ -440,7 +440,7 @@ test.describe("API, Deployments and TypeSpec", () => {
     const main = centerPanel(page);
     await openEntityPage(page, invoice.url, invoice.name);
 
-    await main.getByTestId(ID.tab("deployments")).click();
+    await main.getByTestId(ID.tab("publish")).click();
     await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
     const deployments = main.getByTestId(ID.deploymentsTab);
     await expect(deployments).toBeVisible();
@@ -458,7 +458,7 @@ test.describe("API, Deployments and TypeSpec", () => {
     await expect(main.getByRole("tab", { name: /^v\d+ — Published$/ })).toBeVisible();
     await expect(version).toHaveAttribute("data-status", "published");
 
-    await main.getByTestId(ID.tab("deployments")).click();
+    await main.getByTestId(ID.tab("publish")).click();
     await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
     const target = deployments.getByTestId(ID.deploymentTarget);
     await expect(target).toHaveCount(1);
@@ -484,9 +484,19 @@ test.describe("API, Deployments and TypeSpec", () => {
 
     // Persisted.
     await openEntityPage(page, invoice.url, invoice.name);
-    await main.getByTestId(ID.tab("deployments")).click();
+    await main.getByTestId(ID.tab("publish")).click();
     await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
     await expect(main.locator('[data-testid="deployment-environment"][data-environment="staging"]')).toBeVisible();
+  });
+
+  test("Deployments is a work-in-progress placeholder; its former content lives under Publish", { tag: ["@regression"] }, async ({ authedPage: page, workspace }) => {
+    const [invoice] = workspace.entities;
+    const main = centerPanel(page);
+    await openEntityPage(page, invoice.url, invoice.name);
+
+    await main.getByTestId(ID.tab("deployments")).click();
+    await expect(main.getByTestId("deployments-wip")).toBeVisible();
+    await expect(main.getByTestId(ID.deploymentsTab)).toHaveCount(0);
   });
 
   test("Source is read-only, can be exported, and reflects SuperSchema edits", { tag: ["@regression"] }, async ({ authedPage: page, workspace }) => {
@@ -856,6 +866,7 @@ test.describe("an Enterprise entity", () => {
       await openEntityPage(page, `/schemas/enterprise/entities/${fx.tenantEntity.slug}`, fx.tenantEntity.name);
       const main = centerPanel(page);
       await expect(main.getByTestId(ID.tab("schemas"))).toBeVisible();
+      await expect(main.getByTestId(ID.tab("publish"))).toBeVisible();
       await expect(main.getByTestId(ID.tab("deployments"))).toBeVisible();
     await expect(main.getByRole("button", { name: "View source", exact: true })).toBeVisible();
       await expect(main.getByTestId(ID.tab("api"))).toHaveCount(0);
