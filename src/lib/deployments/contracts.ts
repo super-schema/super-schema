@@ -207,6 +207,8 @@ export interface RunView {
   id: string; workflowId: string; method: DeploymentMethod; format: string; artifactVersion: number;
   environment: string; status: string; createdAt: string; attemptCount: number; error: string | null;
   receipt: DeliveryReceipt | null; planHash: string; expiresAt: string;
+  /** The run's PR bookkeeping column: "open", "superseded", "abandoned" (publisher stopped waiting), etc. */
+  prState?: string | null;
 }
 export interface DeploymentConfiguration {
   targetMethods: TargetMethodMappings;
