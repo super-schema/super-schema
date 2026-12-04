@@ -97,7 +97,7 @@ const SUPER_SCHEMA_ONLY_KEYS: ReadonlySet<string> = new Set(["codegen"]);
  * is removed only when Super Schema alone writes it ({@link SUPER_SCHEMA_ONLY_KEYS}). Unmanaged keys, comments and order are
  * kept. Returns `existing` byte-for-byte when nothing changes.
  */
-export function mergeLevelFile(existing: string | undefined, rendered: string, kind: LevelFileKind, path: string): string {
+export function mergeLevelFile(existing: string | undefined, rendered: string, kind: LevelFileKind, path: string, authoritative = false): string {
   if (existing === undefined) return rendered;
   const doc = parseDocument(existing);
   const current = doc.errors.length ? undefined : doc.toJS();
@@ -105,7 +105,7 @@ export function mergeLevelFile(existing: string | undefined, rendered: string, k
   const next = parseDocument(rendered).toJS() as Record<string, unknown>;
   for (const key of ["version", "kind", ...MANAGED_KEYS[kind]]) {
     if (key in next) { if (!isDeepStrictEqual(current[key], next[key])) doc.set(key, doc.createNode(next[key])); }
-    else if (key in current && SUPER_SCHEMA_ONLY_KEYS.has(key)) doc.delete(key);
+    else if (key in current && (authoritative || SUPER_SCHEMA_ONLY_KEYS.has(key))) doc.delete(key);
   }
   if (isDeepStrictEqual(doc.toJS(), current)) return existing;
   return doc.toString({ lineWidth: 0 });

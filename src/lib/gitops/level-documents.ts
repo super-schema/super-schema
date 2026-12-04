@@ -95,8 +95,11 @@ export function parseLevelFiles(base: string, files: { path: string; content: st
   return { documents, errors };
 }
 
-/** Render a level document as its level file, merged into `existing` so unknown keys, comments and order survive. */
-export function renderLevelDocument(d: CanonicalDocument, existing?: string): string {
+/**
+ * Render a level document as its level file, merged into `existing` so unknown keys, comments and order survive. With
+ * `authoritative` (GitOps writes) a managed key the document no longer sets is removed from the file; deployment PRs leave it.
+ */
+export function renderLevelDocument(d: CanonicalDocument, existing?: string, options: { authoritative?: boolean } = {}): string {
   const kind = d.kind as LevelFileKind;
   const r = d.spec.record;
   const body: Raw = { id: d.id, name: r.name, description: r.description, codeowners: d.owners };
@@ -113,5 +116,5 @@ export function renderLevelDocument(d: CanonicalDocument, existing?: string): st
     domain: kind === "Tenant" ? undefined : s.domainSlug,
     product: kind === "Product" ? s.productSlug : undefined,
   });
-  return mergeLevelFile(existing, renderLevelFile(kind, body), kind, path);
+  return mergeLevelFile(existing, renderLevelFile(kind, body), kind, path, options.authoritative);
 }

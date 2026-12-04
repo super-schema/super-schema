@@ -1,0 +1,204 @@
+import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { PrismaClient } from "@/generated/prisma/client";
+import { PrismaPGlite } from "@/lib/pglite-adapter";
+import { applyPgliteMigrations } from "@/lib/pglite-migrate";
+import { blobHash, validateDocument } from "@/lib/gitops/canonical";
+import { serializeConfigFile } from "@/lib/gitops/config-files";
+import type { GitProvider, CommitInput } from "@/lib/gitops/provider";
+import type { ServiceContext } from "@/types/service-context";
+
+const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient }));
+vi.mock("@/lib/db", () => ({
+  prisma: new Proxy(
+    {},
+    {
+      get(_t, key) {
+        const v = Reflect.get(h.db, key);
+        return typeof v === "function" ? v.bind(h.db) : v;
+      },
+    },
+  ),
+}));
+import { projectionTransaction } from "@/lib/gitops/projection-transaction";
+import { GitContentStore, openSet } from "@/services/gitops/content-store";
+import { saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
+import { synchronizeBinding } from "@/services/gitops/sync";
+import { getGitOpsWorkspace } from "@/services/gitops/workspace";
+
+const BASE = "storage/contracts";
+const ROOT = `${BASE}/tenant`;
+const PRODUCT_FILE = `${ROOT}/identity/accounts/accounts.product.yaml`;
+const CONNECTIONS = `${ROOT}/.config/connections.yaml`;
+const level = (kind: string, id: string) => `version: 1.0.0\nkind: ${kind}\nid: ${id}\n`;
+const connections = (name = "kafka-prod") =>
+  serializeConfigFile({ kind: "Connections", body: { connections: { [name]: { method: "kafka", config: { bootstrap: "kafka:9092" }, credentialRef: name } } } });
+
+class Repository {
+  heads = new Map([["main", "c0"]]);
+  commits = new Map<string, Map<string, string>>([["c0", new Map()]]);
+  prs = new Map<number, { branch: string; base: string; sha: string }>();
+  last?: CommitInput;
+  seed(files: Record<string, string>) {
+    const tree = new Map(this.commits.get(this.heads.get("main")!)!);
+    for (const [p, c] of Object.entries(files)) tree.set(p, c);
+    const sha = `seed-${this.commits.size}`;
+    this.commits.set(sha, tree);
+    this.heads.set("main", sha);
+  }
+  async base(branch: string) {
+    return this.heads.get(branch)!;
+  }
+  async readFiles(sha: string, select: (p: string) => boolean) {
+    return [...this.commits.get(sha)!].filter(([p]) => select(p)).map(([path, content]) => ({ path, content, sha: blobHash(content) }));
+  }
+  async commit(input: CommitInput) {
+    this.last = input;
+    const files = new Map(this.commits.get(input.expectedHead ?? input.baseSha)!);
+    for (const f of input.files) if (f.content === null) files.delete(f.path); else files.set(f.path, f.content);
+    const sha = `commit-${this.commits.size}`;
+    const number = this.prs.size + 1;
+    this.commits.set(sha, files);
+    this.prs.set(number, { branch: input.branch, base: input.baseBranch, sha });
+    return { sha, prNumber: number, prUrl: `https://github.com/owner/repo/pull/${number}` };
+  }
+  merge(number: number) {
+    this.heads.set("main", this.prs.get(number)!.sha);
+  }
+  async pullRequest(number: number) {
+    return { number, headSha: this.prs.get(number)!.sha };
+  }
+}
+let pg: PGlite, repo: Repository, store: GitContentStore;
+const ctx = (role = "ADMIN"): ServiceContext => ({
+  userId: "author",
+  userRole: "VIEWER",
+  tenantId: "tenant",
+  prisma: h.db,
+  assignments: [{ role: role as "ADMIN", scope: { kind: "TENANT", tenantId: "tenant" } }],
+});
+const sync = () => synchronizeBinding("binding", async () => repo as unknown as GitProvider, true);
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await applyPgliteMigrations(pg);
+  h.db = new PrismaClient({ adapter: new PrismaPGlite(pg) });
+}, 120000);
+afterAll(async () => {
+  await h.db?.$disconnect();
+  await pg?.close();
+});
+beforeEach(async () => {
+  await projectionTransaction(h.db, async (tx) => {
+    for (const remove of [
+      () => tx.gitOpsJob.deleteMany(),
+      () => tx.indexError.deleteMany(),
+      () => tx.gitConfigDocument.deleteMany(),
+      () => tx.gitCanonicalDocument.deleteMany(),
+      () => tx.changeSetItem.deleteMany(),
+      () => tx.changeSet.deleteMany(),
+      () => tx.productGitSettings.deleteMany(),
+      () => tx.deploymentWorkflow.deleteMany(),
+      () => tx.deploymentConnection.deleteMany(),
+      () => tx.tenantGitBinding.deleteMany(),
+      () => tx.product.deleteMany(),
+      () => tx.domain.deleteMany(),
+      () => tx.tenant.deleteMany(),
+    ])
+      await remove();
+  });
+  await h.db.user.upsert({ where: { id: "author" }, create: { id: "author", email: "author@example.test" }, update: {} });
+  await h.db.tenant.create({ data: { id: "tenant", name: "Tenant", slug: "tenant", contentStorage: "git" } });
+  await h.db.domain.create({ data: { id: "domain", tenantId: "tenant", name: "Identity", slug: "identity" } });
+  await h.db.product.create({ data: { id: "product", domainId: "domain", name: "Accounts", slug: "accounts" } });
+  await h.db.tenantGitBinding.create({
+    data: { id: "binding", tenantId: "tenant", repositoryUrl: "https://github.com/owner/repo", installationId: "1", branch: "main", basePath: BASE, createdBy: "author", nextSyncAt: new Date(Date.now() + 3600000) },
+  });
+  repo = new Repository();
+  repo.seed({
+    [`${ROOT}/tenant.tenant.yaml`]: level("Tenant", "tenant"),
+    [`${ROOT}/identity/identity.domain.yaml`]: level("Domain", "domain"),
+    [PRODUCT_FILE]: level("Product", "product"),
+    [CONNECTIONS]: connections(),
+  });
+  await sync();
+  store = new GitContentStore(async () => repo as unknown as GitProvider);
+}, 30000);
+
+describe("tenant-scoped configuration drafts", () => {
+  it("saving a connection opens a tenant draft", async () => {
+    const body = { connections: { "kafka-prod": { method: "kafka", config: { bootstrap: "kafka:9093" }, credentialRef: "kafka-prod" } } };
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body }, ctx());
+    expect(cs.scope).toBe("TENANT");
+    expect(cs.productId).toBeNull();
+    const [item] = await h.db.changeSetItem.findMany({ where: { changeSetId: cs.id } });
+    const row = await h.db.gitConfigDocument.findFirstOrThrow({ where: { path: CONNECTIONS } });
+    expect(item).toMatchObject({ path: CONNECTIONS, objectKind: "Config:Connections", objectId: "tenant", baseBlobSha: row.blobSha });
+    expect(item.contentOverride).toBe(serializeConfigFile({ kind: "Connections", body: body as never }));
+    const again = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body }, ctx());
+    expect(again.id).toBe(cs.id);
+  });
+
+  it("rejects an invalid config body when saving", async () => {
+    await expect(saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: { connections: { x: { method: "kafka" } } } }, ctx())).rejects.toThrow();
+  });
+
+  it("submit opens a PR containing the config file", async () => {
+    const body = { connections: { "kafka-prod": { method: "kafka", config: { bootstrap: "kafka:9093" }, credentialRef: "kafka-prod" } } };
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body }, ctx());
+    const done = await store.submit(cs.id, "Configuration: Tenant", "", ctx());
+    expect(done.state).toBe("IN_REVIEW");
+    expect(repo.last!.branch).toBe(`ss/tenant-tenant/${cs.id}`);
+    expect(repo.last!.files).toEqual([{ path: CONNECTIONS, content: serializeConfigFile({ kind: "Connections", body: body as never }) }]);
+  });
+
+  it("a null body deletes the file", async () => {
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: null }, ctx());
+    await store.submit(cs.id, "Remove connections", "", ctx());
+    expect(repo.last!.files).toEqual([{ path: CONNECTIONS, content: null }]);
+  });
+
+  it("submit rejects an invalid cross-reference", async () => {
+    const cs = await saveConfigDraft(
+      { tenantId: "tenant", kind: "Workflows", body: { workflows: { publish: { connection: "missing", environment: "production", targets: ["asyncapi"], settings: {} } } } },
+      ctx(),
+    );
+    await expect(store.submit(cs.id, "Workflows", "", ctx())).rejects.toMatchObject({ code: "VALIDATION_ERROR", message: expect.stringContaining("uses unknown connection") });
+    expect(repo.prs.size).toBe(0);
+  });
+
+  it("a product workflow draft is a product change set", async () => {
+    const cs = await saveConfigDraft(
+      { tenantId: "tenant", productId: "product", kind: "ProductWorkflow", body: { stages: [{ name: "development", branch: "main", path: "environments" }], targets: [], workflows: {} } },
+      ctx(),
+    );
+    expect(cs).toMatchObject({ scope: "PRODUCT", productId: "product" });
+    const [item] = await h.db.changeSetItem.findMany({ where: { changeSetId: cs.id } });
+    expect(item.path).toBe(`${ROOT}/identity/accounts/.config/workflow.yaml`);
+    expect(item.baseBlobSha).toBeNull();
+  });
+
+  it("tenant and product drafts on the same file conflict", async () => {
+    const row = await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind: "Product" } });
+    const doc = validateDocument(row.document);
+    const edited = (description: string) => ({ ...doc, spec: { ...doc.spec, record: { ...doc.spec.record, description } } });
+    const productDraft = await saveLevelDraft(edited("from product") as never, ctx());
+    const tenantDraft = await openSet({ tenantId: "tenant" }, ctx());
+    await h.db.changeSetItem.create({
+      data: { changeSetId: tenantDraft.id, objectKey: "Product:product", objectKind: "Product", objectId: "product", operation: "UPDATE", path: PRODUCT_FILE, baseBlobSha: row.blobSha, baseDocument: row.document as never, document: edited("from tenant") as never },
+    });
+    const first = await store.submit(productDraft.id, "Product edit", "", ctx());
+    repo.merge(first.prNumber!);
+    await expect(store.submit(tenantDraft.id, "Tenant edit", "", ctx())).rejects.toMatchObject({ code: "OUT_OF_DATE" });
+  });
+
+  it("a non-admin cannot open a tenant draft", async () => {
+    await expect(saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: null }, ctx("EDITOR"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("the workspace lists the user's open tenant change set", async () => {
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: null }, ctx());
+    const ws = await getGitOpsWorkspace("tenant", "product", ctx());
+    expect(ws.changeSets.map((c) => c.id)).toContain(cs.id);
+  });
+});

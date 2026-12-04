@@ -61,6 +61,15 @@ describe("level documents", () => {
     expect(out).toContain("name: New");
     expect(out).toContain("id:");
   });
+  it("authoritative rendering removes managed keys the document no longer sets and keeps unknown keys", () => {
+    const { documents } = parseLevelFiles("schemas", [tenant]);
+    const d = { ...documents[0].document, owners: [] };
+    const existing = 'id: t_acme\nname: Acme\ncodeowners: ["@a"]\nx-note: keep\n';
+    expect(parse(renderLevelDocument(d, existing)).codeowners).toEqual(["@a"]);
+    const out = parse(renderLevelDocument(d, existing, { authoritative: true }));
+    expect(out).not.toHaveProperty("codeowners");
+    expect(out["x-note"]).toBe("keep");
+  });
   it("round-trips a product", () => {
     const { documents } = parseLevelFiles("schemas", [tenant, domain, product]);
     const p = documents.find((d) => d.document.kind === "Product")!.document;

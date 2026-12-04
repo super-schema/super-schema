@@ -48,8 +48,11 @@ export async function getGitOpsWorkspace(
     ? await prisma.changeSet.findMany({
         where: {
           tenantId,
-          productId: selected.id,
-          OR: [{ authorId: ctx.userId }, { prNumber: { not: null } }],
+          OR: [
+            { productId: selected.id, OR: [{ authorId: ctx.userId }, { prNumber: { not: null } }] },
+            // The user's own tenant-scope (configuration) change sets travel with every product.
+            { scope: "TENANT", authorId: ctx.userId },
+          ],
         },
         orderBy: { updatedAt: "desc" },
         take: 100,

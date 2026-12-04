@@ -36,6 +36,7 @@ import {
   productFor as readProduct,
   providerFor,
   requireAccess,
+  rootBinding,
   saveProductSettings,
   type ProviderFactory,
 } from "./settings";
@@ -73,31 +74,62 @@ function mayEdit(doc: CanonicalDocument, ctx: ServiceContext): void {
     productId: doc.scope.productId,
   });
 }
-/** The product of a change set that must have one (Task 8 generalizes tenant-scope change sets). */
-function productIdOf(cs: ChangeSet): string {
-  if (!cs.productId) throw new GitOpsError("This change set is not a product change set");
-  return cs.productId;
+const isConfigItem = (item: { objectKind: string }) => item.objectKind.startsWith("Config:");
+/** A tenant-scope change set is authorized and bound at the tenant; a product one at its product. */
+async function tenantScope(tenantId: string, ctx: ServiceContext) {
+  requireAccess(ctx, "tenant.admin", { tenantId });
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  if (!tenant) throw new GitOpsError("Tenant not found", "NOT_FOUND");
+  if (resolveTenantStorage(tenant.contentStorage) !== "git")
+    throw new GitOpsError(
+      "Choose Git storage in tenant Settings before authoring source PRs",
+      "GIT_STORAGE_REQUIRED",
+    );
+  return { tenant, binding: await tenantBinding(tenantId) };
+}
+export async function tenantBinding(tenantId: string) {
+  const binding = await rootBinding(tenantId);
+  if (!binding?.enabled)
+    throw new GitOpsError("Configure an enabled Git binding for this tenant", "BINDING_REQUIRED");
+  return binding;
+}
+/** The binding a change set writes to. */
+async function bindingOf(cs: ChangeSet) {
+  return cs.productId ? (await bindingFor(cs.productId)).binding : tenantBinding(cs.tenantId);
 }
 async function ownedSet(id: string, ctx: ServiceContext): Promise<ChangeSet> {
   const cs = await prisma.changeSet.findUnique({ where: { id } });
   if (!cs || cs.authorId !== ctx.userId)
     throw new GitOpsError("Change set not found", "NOT_FOUND");
-  await productFor(productIdOf(cs), ctx, "entity.write");
+  if (cs.productId) await productFor(cs.productId, ctx, "entity.write");
+  else await tenantScope(cs.tenantId, ctx);
   return cs;
 }
-async function openSet(productId: string, ctx: ServiceContext, kind = "EDIT") {
-  const p = await productFor(productId, ctx, "entity.write"),
-    { binding } = await bindingFor(productId),
-    openKey = `${ctx.userId}:${productId}:${kind}`;
+export async function openSet(
+  scope: { tenantId: string; productId?: string },
+  ctx: ServiceContext,
+  kind = "EDIT",
+) {
+  const productId = scope.productId;
+  let tenantId = scope.tenantId,
+    indexedSha: string | null;
+  if (productId) {
+    const p = await productFor(productId, ctx, "entity.write");
+    if (p.domain.tenantId !== scope.tenantId) throw new GitOpsError("Product not found", "NOT_FOUND");
+    tenantId = p.domain.tenantId;
+    indexedSha = (await bindingFor(productId)).binding.indexedSha;
+  } else indexedSha = (await tenantScope(scope.tenantId, ctx)).binding.indexedSha;
+  const openKey = `${ctx.userId}:${productId ?? `tenant:${tenantId}`}:${kind}`;
   return prisma.changeSet.upsert({
     where: { openKey },
     create: {
-      tenantId: p.domain.tenantId,
+      tenantId,
+      scope: productId ? "PRODUCT" : "TENANT",
       productId,
       authorId: ctx.userId,
       kind,
       openKey,
-      baseSha: binding.indexedSha,
+      baseSha: indexedSha,
     },
     update: {},
   });
@@ -172,7 +204,7 @@ export class GitContentStore implements ContentStore {
       throw new GitOpsError(
         "Edit a snapshot; use Promote to create a released version",
       );
-    const cs = await openSet(p.id, ctx);
+    const cs = await openSet({ tenantId: p.domain.tenantId, productId: p.id }, ctx);
     if (["MERGED", "CLOSED"].includes(cs.state))
       throw new GitOpsError("This change set is closed");
     const key = objectKey(doc),
@@ -350,7 +382,7 @@ export class GitContentStore implements ContentStore {
         this.provider,
       );
     }
-    const cs = await openSet(productId, ctx, "BOOTSTRAP"),
+    const cs = await openSet({ tenantId: p.domain.tenantId, productId }, ctx, "BOOTSTRAP"),
       docs = await exportProduct(prisma, productId);
     const remote = await this.provider(binding, ctx.userId),
       sha = await remote.base(binding.branch);
@@ -399,7 +431,9 @@ export class GitContentStore implements ContentStore {
     ctx: ServiceContext,
   ): Promise<ChangeSet> {
     const cs = await ownedSet(id, ctx),
-      { binding } = await bindingFor(productIdOf(cs));
+      binding = await bindingOf(cs),
+      tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: cs.tenantId } });
+    if (!title.trim() && !cs.productId) title = `Configuration: ${tenant.name}`;
     if (!title.trim() || title.length > 250 || description.length > 20000)
       throw new GitOpsError(
         "Supply a PR title of at most 250 characters and a bounded description",
@@ -447,10 +481,27 @@ export class GitContentStore implements ContentStore {
       );
       const files: FileChange[] = [];
       for (const item of items) {
+        const old = base.find((f) => f.path === (item.oldPath ?? item.path));
+        if (isConfigItem(item)) {
+          // Configuration files carry no canonical document: the stored content (or its absence) is the change.
+          if ((old?.sha ?? null) !== item.baseBlobSha)
+            throw new GitOpsError(
+              `Draft ${item.path} is out of date; refresh before submitting`,
+              "OUT_OF_DATE",
+            );
+          if (item.contentOverride === null) {
+            if (!old) continue;
+            candidate.delete(item.path);
+            files.push({ path: item.path, content: null });
+          } else {
+            candidate.set(item.path, { path: item.path, content: item.contentOverride });
+            files.push({ path: item.path, content: item.contentOverride });
+          }
+          continue;
+        }
         if (!item.document) throw new GitOpsError("Draft document is missing");
         const d = validateDocument(item.document);
         mayEdit(d, ctx);
-        const old = base.find((f) => f.path === (item.oldPath ?? item.path));
         if (cs.kind !== "BOOTSTRAP" && (old?.sha ?? null) !== item.baseBlobSha)
           throw new GitOpsError(
             `Draft ${item.objectId} is out of date; refresh before submitting`,
@@ -470,7 +521,7 @@ export class GitContentStore implements ContentStore {
           candidate.delete(item.oldPath);
           files.push({ path: item.oldPath, content: null });
         }
-        const content = item.contentOverride ?? (LEVELS.has(d.kind) ? renderLevelDocument(d, old?.content) : serializeDocument(d));
+        const content = item.contentOverride ?? (LEVELS.has(d.kind) ? renderLevelDocument(d, old?.content, { authoritative: true }) : serializeDocument(d));
         candidate.set(item.path, { path: item.path, content });
         files.push({ path: item.path, content });
       }
@@ -487,11 +538,16 @@ export class GitContentStore implements ContentStore {
             productId: d.scope.productId,
           }),
         );
+      const known = {
+        tiers: (await prisma.productTier.findMany({ where: { tenantId: null } })).map((t) => t.name),
+        classifications: (await prisma.classificationLevel.findMany({ where: { tenantId: null } })).map((c) => c.name),
+      };
       const validation = readSourceFiles(
         binding.basePath,
         [...candidate.values()],
         base,
         external,
+        known,
       );
       if (validation.errors.length)
         throw new GitOpsError(
@@ -501,7 +557,7 @@ export class GitContentStore implements ContentStore {
             .slice(0, 12000),
           "VALIDATION_ERROR",
         );
-      const branch = cs.branch ?? `ss/${cs.productId}/${cs.id}`;
+      const branch = cs.branch ?? `ss/${cs.productId ?? `tenant-${tenant.slug}`}/${cs.id}`;
       await prisma.changeSet.update({
         where: { id },
         data: { branch, baseSha: sha, title: title.trim(), description },
@@ -520,7 +576,7 @@ export class GitContentStore implements ContentStore {
         expectedHead: cs.headSha ?? undefined,
         files,
         title: title.trim(),
-        body: `${description}\n\nSuper Schema ${cs.kind.toLowerCase()} change set ${id}.\nProduct: ${cs.productId}\nAuthor: ${ctx.userId}\n\nOverlapping drafts: ${new Set(overlaps.map((o) => o.changeSetId)).size}.\n\nAll canonical documents and pinned references validated. GitHub review and merge are the approval gates.`,
+        body: `${description}\n\nSuper Schema ${cs.kind.toLowerCase()} change set ${id}.\n${cs.productId ? `Product: ${cs.productId}` : `Tenant: ${tenant.slug}`}\nAuthor: ${ctx.userId}\n\nOverlapping drafts: ${new Set(overlaps.map((o) => o.changeSetId)).size}.\n\nAll canonical documents and pinned references validated. GitHub review and merge are the approval gates.`,
         marker: `SuperSchema-ChangeSet: ${id}`,
       });
       return await prisma.$transaction(async (tx) => {
@@ -557,7 +613,7 @@ export class GitContentStore implements ContentStore {
     ctx: ServiceContext,
   ): Promise<{ conflicts: number }> {
     const cs = await ownedSet(id, ctx),
-      { binding } = await bindingFor(productIdOf(cs)),
+      binding = await bindingOf(cs),
       remote = await this.provider(binding),
       sha = await remote.base(binding.branch);
     const files = await remote.readFiles(
@@ -596,8 +652,21 @@ export class GitContentStore implements ContentStore {
       for (const item of await tx.changeSetItem.findMany({
         where: { changeSetId: id },
       })) {
-        const file = files.find((f) => f.path === (item.oldPath ?? item.path)),
-          theirs = file ? parseCanonical(file.content) : null;
+        const file = files.find((f) => f.path === (item.oldPath ?? item.path));
+        if (isConfigItem(item)) {
+          // A configuration file has no field-level merge: a change in Git since the draft began makes it stale until re-saved.
+          const stale = (file?.sha ?? null) !== item.baseBlobSha;
+          conflicts += stale ? 1 : 0;
+          await tx.changeSetItem.update({
+            where: { id: item.id },
+            data: {
+              outOfDate: stale,
+              conflicts: json(stale ? [{ path: item.path, message: "The file changed in Git; save the draft again to rebase it" }] : []),
+            },
+          });
+          continue;
+        }
+        const theirs = file ? parseCanonical(file.content) : null;
         let value: unknown = item.document;
         const issues: unknown[] = [];
         if ((file?.sha ?? null) !== item.baseBlobSha) {
@@ -682,7 +751,7 @@ export class GitContentStore implements ContentStore {
         original.spec.versionRecord = pickRecord(version, VERSION_FIELDS);
     }
     const doc = promoteDocument(original),
-      cs = await openSet(productId, ctx, "PROMOTION");
+      cs = await openSet({ tenantId: p.domain.tenantId, productId }, ctx, "PROMOTION");
     await prisma.changeSetItem.upsert({
       where: {
         changeSetId_objectKey: {
@@ -711,7 +780,7 @@ export class GitContentStore implements ContentStore {
     if (cs.state === "MERGED")
       throw new GitOpsError("A merged change set cannot be discarded");
     if (cs.prNumber) {
-      const { binding } = await bindingFor(productIdOf(cs));
+      const binding = await bindingOf(cs);
       await (await this.provider(binding, ctx.userId)).close(cs.prNumber);
     }
     await prisma.$transaction(async (tx) => {
