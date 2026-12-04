@@ -5,6 +5,7 @@
 import { isCanonicalPath, isRetiredHierarchyPath, validateRepository } from "./canonical";
 import type { CanonicalDocument } from "./contracts";
 import { isConfigPath, parseConfigFile, type ConfigFile } from "./config-files";
+import { validateConfiguration, type KnownNames } from "./config-validate";
 import { isLevelFilePath, parseLevelFiles } from "./level-documents";
 
 type File = { path: string; content: string };
@@ -22,6 +23,7 @@ export function readSourceFiles(
   files: File[],
   previous: File[] = [],
   external: CanonicalDocument[] = [],
+  known?: KnownNames,
 ): { documents: { path: string; content: string; document: CanonicalDocument }[]; configs: ConfigFile[]; errors: Problem[] } {
   const errors: Problem[] = [];
   const levels: File[] = [];
@@ -41,5 +43,12 @@ export function readSourceFiles(
     previous.filter((f) => isCanonicalPath(f.path)),
     [...external, ...parsed.documents.map((d) => d.document)],
   );
-  return { documents: [...parsed.documents, ...result.documents], configs, errors: [...parsed.errors, ...errors, ...result.errors] };
+  const documents = [...parsed.documents, ...result.documents];
+  const baseConfigs: ConfigFile[] = [];
+  for (const f of previous) {
+    if (!isConfigPath(base, f.path)) continue;
+    try { baseConfigs.push(parseConfigFile(base, f.path, f.content)); } catch { /* a broken base file defines no numbers to protect */ }
+  }
+  const crossFile = validateConfiguration(configs, documents.map((d) => d.document), baseConfigs, known, base);
+  return { documents, configs, errors: [...parsed.errors, ...errors, ...result.errors, ...crossFile] };
 }

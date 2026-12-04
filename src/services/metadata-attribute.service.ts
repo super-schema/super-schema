@@ -16,6 +16,7 @@ import {
 } from "@/types/schemas/metadata-attribute";
 import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
+import { PROTOBUF_OPTION_RANGE } from "@/lib/gitops/config-validate";
 
 type Row = Awaited<ReturnType<typeof prisma.metadataAttributeDefinition.findFirstOrThrow>>;
 
@@ -76,8 +77,8 @@ export async function listMetadataAttributes(
 }
 
 /** The Protobuf option numbers metadata attributes get: in the range protobuf reserves for an organization's own extensions. */
-export const PROTOBUF_OPTION_NUMBER_MIN = 50000;
-export const PROTOBUF_OPTION_NUMBER_MAX = 99999;
+export const PROTOBUF_OPTION_NUMBER_MIN = PROTOBUF_OPTION_RANGE.min;
+export const PROTOBUF_OPTION_NUMBER_MAX = PROTOBUF_OPTION_RANGE.max;
 
 /** Thrown inside the insert's transaction (rolling it back) when the tenant has handed out every option number. */
 export class ProtobufOptionNumbersExhausted extends Error {

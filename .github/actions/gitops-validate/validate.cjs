@@ -30508,10 +30508,10 @@ function hasNestedQuantifier(pattern) {
       continue;
     }
     if (c === ")") {
-      const group = stack.length > 1 ? stack.pop() : { quantified: false, alternation: false };
+      const group2 = stack.length > 1 ? stack.pop() : { quantified: false, alternation: false };
       const repeat = repeatAt(i + 1);
-      if (repeat > 0 && (group.quantified || group.alternation)) return true;
-      if (group.quantified) top().quantified = true;
+      if (repeat > 0 && (group2.quantified || group2.alternation)) return true;
+      if (group2.quantified) top().quantified = true;
       continue;
     }
     if (repeatAt(i) > 0 || c === "?") top().quantified = true;
@@ -32665,6 +32665,11 @@ var BODIES = {
     repository: external_exports.object({ url: external_exports.string().url(), installationId: external_exports.string().regex(/^\d+$/), branch, basePath }).strict().optional()
   }).strict()
 };
+function configPath(base, owner, kind) {
+  const root2 = base || void 0;
+  const dir = owner.product ? productDir(root2, { tenant: owner.tenant, domain: owner.domain ?? "", product: owner.product }) : owner.domain ? domainDir(root2, { tenant: owner.tenant, domain: owner.domain }) : tenantDir(root2, owner);
+  return `${dir}/${CONFIG_DIR}/${CONFIG_FILE_NAMES[kind]}`;
+}
 function locate(base, path) {
   const prefix = base ? `${base}/` : "";
   if (prefix && !path.startsWith(prefix)) return void 0;
@@ -33312,11 +33317,84 @@ function validateRepository(files, base, previous2 = [], external = []) {
   return { documents, errors };
 }
 
+// src/lib/gitops/config-validate.ts
+var DEFAULT_ENVIRONMENTS = ["development", "staging", "production"];
+var PROTOBUF_OPTION_RANGE = { min: 5e4, max: 99999 };
+var group = (items, tenant) => {
+  const out = /* @__PURE__ */ new Map();
+  for (const item of items) out.set(tenant(item), [...out.get(tenant(item)) ?? [], item]);
+  return out;
+};
+function protobufNumbers(file2) {
+  if (!file2) return [];
+  const assigned = Object.values(file2.body.attributes).flatMap((a) => a.protobufOptionNumber === void 0 ? [] : [a.protobufOptionNumber]);
+  return [...assigned, ...file2.body.reserved];
+}
+function validateTenant(tenant, configs, base, documents, known, root2) {
+  const problems = [];
+  const report = (path, message) => problems.push({ path, message });
+  const one = (kind, from = configs) => from.find((c) => c.kind === kind && !c.owner.product);
+  const connections = one("Connections");
+  const workflows2 = one("Workflows");
+  const governance = one("Governance");
+  const environments = new Set(one("Environments")?.body.environments.map((e) => e.name) ?? DEFAULT_ENVIRONMENTS);
+  const productFiles = configs.filter((c) => c.kind === "ProductWorkflow");
+  const checkWorkflows = (path, defined) => {
+    for (const [name2, w] of Object.entries(defined)) {
+      if (!connections?.body.connections[w.connection]) report(path, `Workflow ${name2} uses unknown connection ${w.connection}`);
+      if (!environments.has(w.environment)) report(path, `Unknown environment ${w.environment}`);
+    }
+  };
+  if (workflows2) {
+    checkWorkflows(workflows2.path, workflows2.body.workflows);
+    const fallback = workflows2.body.default;
+    if (fallback !== void 0 && !workflows2.body.workflows[fallback]) report(workflows2.path, `Unknown workflow ${fallback}`);
+  }
+  for (const file2 of productFiles) {
+    for (const stage of file2.body.stages) if (!environments.has(stage.name)) report(file2.path, `Unknown environment ${stage.name}`);
+    const own2 = file2.body.workflows ?? {};
+    checkWorkflows(file2.path, own2);
+    const chosen = file2.body.workflow;
+    if (chosen !== void 0 && !own2[chosen] && !workflows2?.body.workflows[chosen]) report(file2.path, `Unknown workflow ${chosen}`);
+  }
+  const nameCheck = (defined, builtin) => builtin === void 0 && defined.length === 0 ? void 0 : /* @__PURE__ */ new Set([...builtin ?? [], ...defined]);
+  const classifications = nameCheck(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
+  const tiers = nameCheck(Object.keys(governance?.body.tiers ?? {}), known?.tiers);
+  const dictionary = one("Dictionary");
+  if (dictionary && classifications) {
+    for (const entry of Object.values(dictionary.body.entries))
+      if (entry.classification !== void 0 && !classifications.has(entry.classification)) report(dictionary.path, `Unknown classification ${entry.classification}`);
+  }
+  if (tiers)
+    for (const doc of documents) {
+      const tier = doc.kind === "Product" ? doc.spec.record.tierName : void 0;
+      if (typeof tier === "string" && !tiers.has(tier)) report(canonicalPath(root2, doc), `Unknown tier ${tier}`);
+    }
+  const attributes = one("Attributes");
+  const baseAttributes = one("Attributes", base);
+  const numbers = protobufNumbers(attributes);
+  const seen = /* @__PURE__ */ new Set();
+  const duplicated = /* @__PURE__ */ new Set();
+  for (const n of numbers) (seen.has(n) ? duplicated : seen).add(n);
+  const where = attributes?.path ?? baseAttributes?.path ?? configPath(root2, { tenant }, "Attributes");
+  for (const n of numbers) if (n < PROTOBUF_OPTION_RANGE.min || n > PROTOBUF_OPTION_RANGE.max) report(where, `Protobuf option number ${n} must be within ${PROTOBUF_OPTION_RANGE.min}-${PROTOBUF_OPTION_RANGE.max}`);
+  for (const n of duplicated) report(where, `Protobuf option number ${n} is used twice`);
+  for (const n of new Set(protobufNumbers(baseAttributes))) if (!seen.has(n)) report(where, `Protobuf option number ${n} was released; move it to reserved`);
+  return problems;
+}
+function validateConfiguration(configs, documents, base = [], known, root2 = "") {
+  const current2 = group(configs, (c) => c.owner.tenant);
+  const previous2 = group(base, (c) => c.owner.tenant);
+  const docs = group(documents, (d) => d.scope.tenantSlug);
+  const tenants = /* @__PURE__ */ new Set([...current2.keys(), ...previous2.keys(), ...docs.keys()]);
+  return [...tenants].flatMap((t) => validateTenant(t, current2.get(t) ?? [], previous2.get(t) ?? [], docs.get(t) ?? [], known, root2));
+}
+
 // src/lib/gitops/source-files.ts
 var RETIRED = "Retired layout file; remove it (hierarchy identity lives in the level file)";
 var retiredEnvironments = (base, path) => path.startsWith(base ? `${base}/environments/` : "environments/");
 var isSourcePath = (base, path) => isCanonicalPath(path) || isLevelFilePath(base, path) || isConfigPath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
-function readSourceFiles(base, files, previous2 = [], external = []) {
+function readSourceFiles(base, files, previous2 = [], external = [], known) {
   const errors = [];
   const levels = [];
   const canonical2 = [];
@@ -33339,7 +33417,17 @@ function readSourceFiles(base, files, previous2 = [], external = []) {
     previous2.filter((f) => isCanonicalPath(f.path)),
     [...external, ...parsed.documents.map((d) => d.document)]
   );
-  return { documents: [...parsed.documents, ...result2.documents], configs, errors: [...parsed.errors, ...errors, ...result2.errors] };
+  const documents = [...parsed.documents, ...result2.documents];
+  const baseConfigs = [];
+  for (const f of previous2) {
+    if (!isConfigPath(base, f.path)) continue;
+    try {
+      baseConfigs.push(parseConfigFile(base, f.path, f.content));
+    } catch {
+    }
+  }
+  const crossFile = validateConfiguration(configs, documents.map((d) => d.document), baseConfigs, known, base);
+  return { documents, configs, errors: [...parsed.errors, ...errors, ...result2.errors, ...crossFile] };
 }
 
 // src/lib/repository-layout/event-validate.ts
