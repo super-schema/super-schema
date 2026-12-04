@@ -122,7 +122,7 @@ export function AiSettingsForm() {
                 <option value="custom">Custom provider (OpenAI-compatible chat)</option>
               </NativeSelect>
             </Field>
-            {builtin ? <FieldDescription>Runs Gemini Nano on-device in each person's Chrome. Nothing is sent to a server.</FieldDescription> : <>
+            {builtin ? <FieldDescription>Runs Gemini Nano on-device in each person&apos;s Chrome. Nothing is sent to a server.</FieldDescription> : <>
             <Field>
               <FieldLabel htmlFor="ai-base-url">{custom ? "Chat completions endpoint" : "Base URL"}</FieldLabel>
               <input id="ai-base-url" data-testid="ai-settings-base-url" type="url" autoComplete="off" spellCheck={false}
