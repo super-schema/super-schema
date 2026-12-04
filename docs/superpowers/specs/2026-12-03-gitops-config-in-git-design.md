@@ -1,6 +1,9 @@
 # Configuration in Git
 
-Status: design, approved approach (2026-12-03)
+Status: implemented (2026-12-04). Plan: `docs/superpowers/plans/2026-12-03-gitops-config-in-git.md`. Where implementation
+departed from the original text, the sections below were updated and the reasons are listed under
+[Decisions made during implementation](#decisions-made-during-implementation). User guide: `docs/gitops-storage.md`
+("Configuration in Git").
 
 ## Intent
 
@@ -172,25 +175,37 @@ kind: Connections
   `isCanonicalPath` (`src/lib/gitops/canonical.ts:342-356`) and `levelLogicalPath`
   (`src/lib/repository-layout/paths.ts:113`) change accordingly.
 - The hierarchy manifest's `spec.children` is dropped: children are the level's subdirectories (positional layout).
-- The product manifest's `owners` become the product level file's `owners`; its `configuration` block moves to
-  `.config/workflow.yaml`.
+- The hierarchy manifest's `owners` (GitHub handles for CODEOWNERS) become the level file's `codeowners` key — the
+  product level file's `owners` already means team / engineering lead / manager. Product level files also carry
+  `teamEmails` and `compatibilityMode`; the tier is stored by name (`tier`) and resolved tenant-first. The product
+  manifest's `configuration` block moves to `.config/workflow.yaml`.
 - **One writer, one merge rule.** GitOps and deployment PRs now write the same level files. Both use
   `mergeLevelFile` (`src/lib/repository-layout/level-files.ts:100`): managed keys are replaced, unknown keys kept.
-  `id` is managed by GitOps only; a deployment PR keeps an existing `id` and never invents one.
+  `id` is managed by GitOps only; a deployment PR keeps an existing `id` and never invents one. GitOps writes are
+  authoritative for managed keys: a key the document no longer sets (a cleared `codeowners` or `tier`) is removed.
 - In Git mode the tenant level file is always created (it carries `id`), reversing today's "never created" rule for
   tenants.
 
 ## Secrets
 
-- Config files carry only references: `credentialRef` on connections, `secretRef` on webhooks.
+- Config files carry only references: `credentialRef` on connections, `secretRef` on webhooks. Both are optional: a
+  connection that needs no credential, or a webhook without a signing secret, has none.
+- A config file is rejected if it holds a PEM private key anywhere, or a string under a secret-like key (`password`,
+  `token`, `secret`, `apiKey`, `credential`, …) inside the free-form parts where a credential could be pasted
+  (connection `config`, webhook bodies, workflow `settings`, `targetMethods`, `gitDefaults`, environment `details`).
+  Entry names (e.g. a classification called `SECRET`) are user vocabulary and not checked. URLs with `user:pass@` are
+  rejected.
 - Values are entered in the UI under the tenant (**Admin → Tenant → Secrets**, new) and stored encrypted with the
   existing `SECRETS_ENCRYPTION_KEY` in a new tenant-scoped secret store (name → ciphertext). They are runtime data and
   never projected from Git.
 - A secret's value is the same structured object today's encrypted `DeploymentConnection.credentials` /
   `WebhookEndpoint.secret` holds (a single string for webhooks), so the deployment code reads it unchanged. Names are
   unique per tenant and may be shared by several connections or webhooks.
-- Bootstrap moves each existing connection's and webhook's encrypted value into the store under the connection's or
-  endpoint's name and writes that name as the reference, so no deployment loses its credential.
+- Secret names are derived from the connection's name (lowercase, other characters → `-`; a hash when nothing is left;
+  `-2`, `-3` on collision with any existing secret) or `webhook-<name>`; a row that already has a reference keeps it.
+- Bootstrap moves each existing connection's and webhook's encrypted value into the store under that derived name and
+  writes it as the reference, so no deployment loses its credential. Unnamed webhooks get a unique name from their URL
+  host.
 - A reference with no stored value is allowed to merge (a reviewer may add the value after); synchronization reports it
   as a warning on the tenant status and a deployment using that connection fails with a clear "secret `<name>` is not
   set" error.
@@ -206,7 +221,12 @@ kind: Connections
 | install-wide defaults (built-in tiers, classification levels, emitters, `CodegenConfig`, `AiConfig`) | |
 | runtime state: change sets, jobs, runs, attempts, receipts, notifications, governance requests, audit log | |
 
-Resolution order for any configurable value: product `.config` → domain `.config` → tenant `.config` → install default.
+Resolution order for any configurable value: product `.config` → tenant `.config` → install default (domains have no
+`.config/`).
+
+Rows the application creates itself — the `GitOps repository <binding>` connection and the `GitOps · same repository`
+workflow made by `ensureDefaultWorkflow` — carry `system = true`. They are derived from the binding, never written to
+files, never changed or removed by the projection, and a file entry reusing their name is an index error.
 
 ## Editing flow
 
@@ -217,11 +237,22 @@ Resolution order for any configurable value: product `.config` → domain `.conf
   It follows the existing rules: one open draft per author per scope (`openKey`), items keyed by path, conflicts detected
   per file by blob SHA, so a tenant draft and a product draft touching the same file conflict and resolve exactly as two
   product drafts do today. Branch names and PR titles use the tenant slug where they now use the product.
-- Config models are added to the Git-mode write guard (`CONTENT_MODELS` in `src/lib/gitops/mode.ts`) so only
-  projection writes touch them. No other writer is exempt: API routes, `gitops:config apply` and seeds of tenant data go
-  through the same services and therefore through change sets. Protobuf option numbers are picked when the draft is
+- Only projection writes touch the config tables in a Git tenant. Enforcement is the PostgreSQL trigger
+  `superschema_guard_tenant_content` (extended in migration `20261204100000_config_in_git` to the config tables and the
+  tenant columns the files own; `system` rows and built-in tiers/classifications are exempt); projection writes pass
+  through `projectionTransaction`. No other writer is exempt: API routes, `gitops:config apply` and seeds of tenant data
+  go through the same services and therefore through change sets. Protobuf option numbers are picked when the draft is
   saved, not by a background writer. Runtime models (`EnvironmentDeployment`, runs, receipts) are not config and keep
   writing directly.
+- Config saves need an indexed repository: in a Git tenant whose root binding has not been indexed yet, they are
+  refused ("Complete the initial import first"); only the setup paths (`saveTenantGitProfile`,
+  `applyGitOpsConfiguration`, `saveProductSettings`) write rows before the first index.
+- A draft never silently overwrites a newer file: saving onto a pending item whose base blob no longer matches Git is
+  refused (`OUT_OF_DATE`); **Refresh** three-way merges the draft onto the new file and keeps it only when the merge is
+  clean.
+- Refused in Git mode, each with a message pointing to a pull request: environment renames/reassignment (edit
+  `environments.yaml` and the workflow files together), tenant slug changes (move the folder), enterprise import, and
+  connections or workflows scoped to a single entity.
 - `saveProductSettings` (`src/services/gitops/settings.ts:447`) already turns product workflow edits into a change set;
   it writes `.config/workflow.yaml` instead of the Product document's `configuration` block.
 - Validation before merge (GitOps check / PR check) covers config files: schema of each kind, references resolve
@@ -232,11 +263,19 @@ Resolution order for any configurable value: product `.config` → domain `.conf
   present in the base may disappear from both. The second of two PRs that picked the same number fails and must re-pick.
   The UI picks the next free number (above every assigned and reserved number) when drafting.
   `MetadataAttributeCounter` is no longer used for Git tenants.
+- Tier and classification existence needs the install's built-ins, which only the application knows: the app's PR
+  submit and synchronization check them; the offline CI check (`npm run gitops:validate`) skips them.
 
 ## Bootstrap and rebuild
 
 - The initial import PR (bootstrap) exports the tenant's current configuration into `.config/` files and level files,
-  alongside content. After it merges, the database rows for those models are owned by the projection.
+  alongside content, and is tenant-scoped when it carries tenant files. Every product with settings gets a
+  `.config/workflow.yaml`, and every non-system row is exported (without a reference when it has no stored value), so
+  nothing is retired at merge. The export is validated with the same reader as synchronization before the PR opens.
+  After it merges, the database rows for those models are owned by the projection.
+- Until a binding has indexed any config file, synchronization leaves the tenant's configuration rows untouched and
+  notes "Configuration has not been exported to Git yet"; from the first indexed config file on, a missing file means
+  the default.
 - **Rebuild projection from Git** re-projects configuration as well as content. After this change, restoring a Git tenant
   needs only: the binding, secret values, users/roles, and runtime history.
 - `gitops.config.yaml` keeps its role (binding, App, worker settings). Its per-product owners, stages and targets become
@@ -248,11 +287,28 @@ Resolution order for any configurable value: product `.config` → domain `.conf
 "How synchronization reads the repository", recovery section), and the Event Schema Central layout notes if they mention
 `<root>/environments/`.
 
-## Left to the builder
+## Resolved by the builder
 
-- Exact YAML schema per config file (field names follow the current DB/JSON shapes unless a cleaner name is obvious).
-- How tenant-scoped tiers/classification levels are modelled (nullable `tenantId` on the existing tables, or override
-  tables).
-- Projection mechanics: extending `rebuildProjection`/`validateRepository` versus a parallel config projector.
-- UI treatment of draft/PR state on each settings screen, reusing the GitOps workspace components where possible.
-- Ordering of implementation work.
+- YAML schema per config file: `src/lib/gitops/config-files.ts` (strict; field names follow the DB/JSON shapes).
+- Tenant tiers/classification levels: nullable `tenantId` on `ProductTier`/`ClassificationLevel`, unique per
+  `(tenantId, name)` plus a partial unique index on built-in names; readers return built-ins plus the tenant's rows,
+  tenant winning by name.
+- Projection: a parallel config projector (`src/lib/gitops/config-projection.ts`) run inside `rebuildProjection`'s
+  transaction (tiers before documents); files are read by `readSourceFiles` (`src/lib/gitops/source-files.ts`) and stored
+  in `GitConfigDocument`.
+- UI: `ConfigDraftNotice` on every config screen; forms show their author's draft values.
+
+## Decisions made during implementation
+
+| Decision | Why |
+|---|---|
+| Git-mode enforcement extends the PostgreSQL trigger, not `CONTENT_MODELS` | the JS guard was never called; the trigger is the real enforcement point |
+| `system` flag on app-made connections/workflows | an explicit owner marker instead of inferring ownership from `credentialRef` |
+| Secret key-name check limited to free-form parts; PEM check everywhere | entry names are user vocabulary (`SECRET` is a common classification) |
+| `credentialRef` / `secretRef` optional; export all non-system rows | skipping credential-less rows would retire them at merge |
+| Product `workflow.yaml` without `workflow:` uses the system workflow; reset to tenant defaults only when the file existed before | keeps bootstrapped products deployable |
+| Environment renames, tenant slug changes, enterprise import refused in Git mode | a draft has one scope; these span files or folders |
+| Config saves refused before the first index; config left untouched until a config file is indexed | no orphan drafts, no wiped settings for tenants indexed before this feature |
+| Stale drafts refused; refresh three-way merges | a draft must not revert a merged change |
+| Offline CI skips tier/classification existence | built-ins live in the application database |
+| Deployed-state manifest moved to `<product>/.superschema/environments/<env>.json`; stage `path` removed | the spec's layout; per-stage output paths no longer apply |
