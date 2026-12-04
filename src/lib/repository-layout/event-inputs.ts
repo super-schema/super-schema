@@ -89,16 +89,17 @@ type DeliveryEntry = { name: string; message: JsonObject; resolvedMessage: Resol
 const traitHeaders = (trait: ResolvedTrait) => (isObject(trait.headers?.schema) ? trait.headers.schema : isObject(trait.spec.headers) ? trait.spec.headers : undefined);
 
 /**
- * Every Git delivery rule the event breaks, together: D2 one topic (one channel, one protocol), D4 one payload format (Avro or JSON
- * Schema 2020-12), D3 unique file segments, the ce_ prefix, and the CloudEvents extension rules of its message traits (spec: trait
- * header mapping). Also the messages and the extensions the event delivers, for `buildEventInputs`.
+ * Every Git delivery rule the event breaks, together: D2 one topic (one channel, which may list several protocols), D4 one payload
+ * format (Avro or JSON Schema 2020-12), D3 unique file segments, the ce_ prefix, and the CloudEvents extension rules of its message
+ * traits (spec: trait header mapping). Also the messages and the extensions the event delivers, for `buildEventInputs`.
  */
 function deliveryAnalysis(published: PublishedDocument, resolved: ResolvedEventSpec) {
   const issues: string[] = [];
-  const channelCount = Math.max(Object.keys(published.channels ?? {}).length, resolved.channels.length);
-  if (channelCount > 1) issues.push(`This event declares ${channelCount} channels; an event delivered to Git is one topic. Keep one channel and republish`);
-  const protocols = new Set(resolved.channels.map((c) => c.protocol));
-  if (protocols.size > 1) issues.push(`This event uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event delivered to Git uses one`);
+  // D2: the protocol boxes of one channel are published as several channels sharing a `group`; together they are one topic. A
+  // published channel the resolved spec does not have is a topic of its own.
+  const topics = new Set(resolved.channels.map((c) => c.group ?? c.id)).size
+    + Math.max(0, Object.keys(published.channels ?? {}).length - resolved.channels.length);
+  if (topics > 1) issues.push(`This event declares ${topics} channels; an event delivered to Git is one topic. Keep one channel (it may list several protocols) and republish`);
 
   const components = Object.entries(published.components?.messages ?? {});
   if (!components.length) issues.push("This event version has no messages");

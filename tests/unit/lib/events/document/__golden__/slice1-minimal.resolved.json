@@ -32,6 +32,7 @@
       "profile": {
         "format": "avro"
       },
+      "group": "orders",
       "bindings": {
         "kafka": {
           "bindingVersion": "0.5.0"

@@ -130,9 +130,15 @@ describe("validateEventVersions", () => {
     ]);
   });
 
-  it("reports two channels (rule 4)", () => {
-    expect(messages(validateEventVersions(version("1.0.0", [{ key: "AccountOpened", example: example() }], { channels: 2 })))).toEqual([
-      "account-lifecycle/1.0.0/generated/asyncapi/account-lifecycle.event.yaml: declares 2 channels; an event is one topic with at most one channel",
+  it("accepts one topic on several protocols: a channel per protocol, each carrying the event's messages (rule 4)", () => {
+    expect(messages(validateEventVersions(version("1.0.0", [{ key: "AccountOpened", example: example() }], { channels: 2 })))).toEqual([]);
+  });
+
+  it("reports a channel that does not carry the event's messages (rule 4)", () => {
+    const files = version("1.0.0", [{ key: "AccountOpened", example: example() }], { channels: 2 });
+    const out = edit(files, `${V("1.0.0")}/generated/asyncapi/account-lifecycle.event.yaml`, (c) => { const d = parse(c) as JsonObject; (d.channels as JsonObject).c1 = { address: "c1" }; return stringify(d); });
+    expect(messages(validateEventVersions(out))).toEqual([
+      "account-lifecycle/1.0.0/generated/asyncapi/account-lifecycle.event.yaml: channel c1 carries no messages, not the event's messages AccountOpened",
     ]);
   });
 

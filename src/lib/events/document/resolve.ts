@@ -148,7 +148,7 @@ function toLocalChannels(
       ? { [protocol]: version ? { ...(fields ?? {}), bindingVersion: version } : (fields ?? {}) }
       : undefined;
     return compact<ResolvedChannel>({
-      id: names[i], name: names[i], productSlug, address: entry.address, protocol, profile,
+      id: names[i], name: names[i], productSlug, address: entry.address, protocol, profile, group: c.key,
       title: c.title, summary: c.summary, description: c.description,
       parameters: clone(entry.parameters),
       bindings: binding,
@@ -196,6 +196,7 @@ type ExternalResolved = { channel?: ResolvedChannel; message?: ResolvedMessage; 
  */
 function externalChannelCopy(channel: ResolvedChannel): ResolvedChannel {
   const copy = clone(channel);
+  delete copy.group; // the source event's channel key: here the referenced channel is a topic of its own
   delete copy.serverRefs;
   delete copy.messageRefs;
   delete copy.messageProfiles;

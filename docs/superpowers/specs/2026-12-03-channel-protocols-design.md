@@ -50,7 +50,6 @@ operations:
 
 - Servers in the channel pane (cluster details come later). Existing saved server links are carried, not shown.
 - Fanning out external channel references (channels of another event): they are already single published channels.
-- Relaxing the Git delivery rule "one protocol per event" (`src/lib/repository-layout/event-inputs.ts:100`).
 
 ## Anti-goals
 
@@ -134,8 +133,9 @@ blocked publishing every existing multi-channel event.)
 - Key collisions (a box name equal to an external channel ref key, or a fanned-out operation key equal to another operation's key)
   are reported as problems. The parser reports two boxes with one name (a custom protocol called `kafka-2` beside two Kafka boxes);
   the builder's custom-protocol entry refuses names ending in `-<number>`.
-- Everything downstream of `ResolvedEventSpec` (assemble, validator, event-registry, Git delivery inputs) sees ordinary
-  single-protocol channels and needs no fan-out logic.
+- Everything downstream of `ResolvedEventSpec` (assemble, validator, event-registry) sees ordinary single-protocol channels and
+  needs no fan-out logic. Each fanned-out channel carries `group` (the document channel key; never emitted) so Git delivery
+  counts the boxes of one channel as one topic (amended 2026-12-03: Git delivery accepts several protocols on one channel).
 
 ### Builder UI (`ChannelsSection.tsx`)
 

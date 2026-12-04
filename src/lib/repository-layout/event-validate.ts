@@ -65,16 +65,12 @@ function checkVersion(root: string, event: string, doc: JsonObject, byPath: Map<
   const names = Object.keys(messages);
   if (!names.length) { issue(generatedPath, "declares no messages"); return; }
 
-  // Rule 4: one channel at most, carrying exactly the event's messages; one protocol.
+  // Rule 4: one topic. Its channels (one per protocol it flows on: `kafka`, `pulsar`, `kafka-2`) each carry exactly the event's messages.
   const channels = isObject(doc.channels) ? Object.entries(doc.channels) : [];
-  if (channels.length > 1) issue(generatedPath, `declares ${channels.length} channels; an event is one topic with at most one channel`);
-  if (channels.length === 1) {
-    const [channelName, channel] = channels[0];
+  for (const [channelName, channel] of channels) {
     const refs = isObject(channel) && isObject(channel.messages) ? Object.values(channel.messages).map((m) => (isObject(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1)! : "")) : [];
     if (!same([...refs].sort(), [...names].sort())) issue(generatedPath, `channel ${channelName} carries ${refs.join(", ") || "no messages"}, not the event's messages ${names.join(", ")}`);
   }
-  const protocols = new Set(Object.values(isObject(doc.servers) ? doc.servers : {}).map((s) => (isObject(s) ? s.protocol : undefined)).filter(Boolean));
-  if (protocols.size > 1) issue(generatedPath, `uses ${protocols.size} protocols (${[...protocols].join(", ")}); an event uses one`);
 
   // Rule 2: one input per message, every input named by exactly one message.
   const named = new Map<string, string>();

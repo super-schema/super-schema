@@ -125,7 +125,7 @@ describe("buildEventInputs", () => {
 
     it("gitDeliveryIssues lists the channel rule and every header issue of the trait", () => {
       expect(gitDeliveryIssues(document, resolved)).toEqual([
-        "This event declares 2 channels; an event delivered to Git is one topic. Keep one channel and republish",
+        "This event declares 2 channels; an event delivered to Git is one topic. Keep one channel (it may list several protocols) and republish",
         "Trait type, header caseType: a CloudEvents extension name is 2–20 lowercase letters and digits, starting with a letter",
         'Trait type, header priority: CloudEvents extensions are strings (found "integer")',
         "Trait type, header priority: add a description",
@@ -134,6 +134,19 @@ describe("buildEventInputs", () => {
 
     it("buildEventInputs refuses with all of them in one error", () => {
       expect(() => buildEventInputs({ event: "e", yaml: stringify(document), resolved, entities: {} })).toThrow(/2 channels.*header caseType.*header priority: CloudEvents extensions are strings.*header priority: add a description/);
+    });
+
+    it("counts the protocol boxes of one channel as one topic, and separate channels as separate topics", () => {
+      const fine = spec([message("M", [{ format: "avro", schema: avro("M") }])]);
+      const profile = { format: "avro" as const };
+      const box = (id: string, protocol: string, group?: string) => ({ id, name: id, productSlug: "accounts", address: "accounts.v1", protocol, profile, ...(group ? { group } : {}) });
+      const kafkaPulsar = { ...document, channels: { kafka: {}, pulsar: {} } };
+      expect(gitDeliveryIssues(kafkaPulsar, { ...fine, channels: [box("kafka", "kafka", "orders"), box("pulsar", "pulsar", "orders")] })).toEqual([]);
+      expect(gitDeliveryIssues(kafkaPulsar, { ...fine, channels: [box("kafka", "kafka", "orders"), box("pulsar", "pulsar", "payments")] })).toEqual([
+        "This event declares 2 channels; an event delivered to Git is one topic. Keep one channel (it may list several protocols) and republish",
+      ]);
+      // An external channel (no group) is a topic of its own.
+      expect(gitDeliveryIssues(kafkaPulsar, { ...fine, channels: [box("kafka", "kafka", "orders"), box("ext", "kafka")] })).toHaveLength(1);
     });
 
     it("gitDeliveryIssues is empty for an event Git accepts", () => {

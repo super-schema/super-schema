@@ -88,6 +88,7 @@
       "profile": {
         "format": "avro"
       },
+      "group": "orders",
       "title": "Orders",
       "summary": "Order events",
       "description": "All order events.",
@@ -127,6 +128,7 @@
         "format": "json-schema",
         "dialect": "draft-07"
       },
+      "group": "replies",
       "bindings": {
         "kafka": {
           "bindingVersion": "0.5.0"

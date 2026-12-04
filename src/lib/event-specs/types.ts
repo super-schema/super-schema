@@ -92,6 +92,12 @@ export type ResolvedChannel = {
   address: string | null;
   protocol: string;
   profile: FormatProfile;
+  /**
+   * The key of the document channel this one was published from. A channel listing several protocols is published as one channel
+   * per protocol box, all with the same `group`: one topic on several protocols. Absent on an external channel (its own topic).
+   * Never emitted in the AsyncAPI.
+   */
+  group?: string;
   title?: string;
   summary?: string;
   description?: string;

@@ -71,6 +71,7 @@
       "profile": {
         "format": "avro"
       },
+      "group": "orders",
       "title": "Orders topic",
       "description": "Every order lifecycle event, keyed by order id.",
       "bindings": {
@@ -90,6 +91,7 @@
       "profile": {
         "format": "avro"
       },
+      "group": "customer-orders",
       "title": "Per-customer orders",
       "parameters": {
         "customerId": {
@@ -112,6 +114,7 @@
         "format": "json-schema",
         "dialect": "draft-07"
       },
+      "group": "order-notifications",
       "title": "Customer notifications",
       "bindings": {
         "googlepubsub": {
