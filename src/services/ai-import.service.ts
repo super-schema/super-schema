@@ -9,12 +9,14 @@ import { ok, err } from "@/types/result";
 import type { Result } from "@/types/result";
 import {
   createAiClient,
+  clampConfidence,
+} from "@/services/ai.service";
+import {
   extractJsonFromResponse,
   normalizeType,
-  clampConfidence,
   SUPPORTED_TYPES,
   CLASSIFICATION_OPTIONS,
-} from "@/services/ai.service";
+} from "@/lib/ai/vocabulary";
 import type { DomainContext } from "@/services/ai.service";
 import { resolveAiConfig } from "@/services/ai-config.service";
 import type {
