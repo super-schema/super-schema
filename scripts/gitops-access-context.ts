@@ -58,7 +58,7 @@ async function execute(argv: string[], deps: Deps): Promise<number> {
   const root = basePath.parse(values.root ?? "");
   const token = empty(values["github-token"]);
   const appBotLogin = empty(values["app-bot-login"]);
-  const output = resolve(empty(values.output) ?? join(env.RUNNER_TEMP ?? tmpdir(), "access-context.json"));
+  const output = resolve(empty(values.output) ?? join(env.RUNNER_TEMP ?? tmpdir(), "superschema-access.json"));
   const repository = env.GITHUB_REPOSITORY ?? "";
   const apiUrl = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/+$/, "");
 

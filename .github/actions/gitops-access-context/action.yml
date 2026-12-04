@@ -14,7 +14,7 @@ inputs:
     required: false
     default: ''
   output:
-    description: Path of the JSON file to write. Defaults to access-context.json in the runner temp directory.
+    description: Path of the JSON file to write. Defaults to superschema-access.json in the runner temp directory.
     required: false
     default: ''
   github-token:

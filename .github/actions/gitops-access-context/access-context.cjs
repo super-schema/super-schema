@@ -27388,7 +27388,7 @@ async function execute(argv, deps) {
   const root = basePath.parse(values.root ?? "");
   const token = empty(values["github-token"]);
   const appBotLogin = empty(values["app-bot-login"]);
-  const output2 = (0, import_node_path.resolve)(empty(values.output) ?? (0, import_node_path.join)(env.RUNNER_TEMP ?? (0, import_node_os.tmpdir)(), "access-context.json"));
+  const output2 = (0, import_node_path.resolve)(empty(values.output) ?? (0, import_node_path.join)(env.RUNNER_TEMP ?? (0, import_node_os.tmpdir)(), "superschema-access.json"));
   const repository = env.GITHUB_REPOSITORY ?? "";
   const apiUrl = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/+$/, "");
   const git = (...a) => (0, import_node_child_process.execFileSync)("git", a, { cwd: repo, encoding: "utf8", maxBuffer: 100 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });

@@ -91,7 +91,7 @@ Action inputs (all optional):
 | `head-ref` | PR head SHA from the event | Commit being judged. When it is not present locally (fork PRs), the action fetches `refs/pull/<n>/head` |
 | `github-token` | `''` | Needs `pull-requests: read`. Lists the PR's commits to add GitHub logins and signature verification. Without it the context is incomplete |
 | `app-bot-login` | `''` | Login of the Super Schema GitHub App bot. Turns on trusted actor trailers (see below) |
-| `output` | `access-context.json` in the runner temp directory | Where the JSON is written |
+| `output` | `superschema-access.json` in the runner temp directory | Where the JSON is written |
 
 Outputs: `context-path` (the file), `restricted` (`true` or `false`) and `complete` (`true` or `false`), the same as the two
 fields of the JSON.
@@ -151,7 +151,7 @@ Fields:
 | `version` | Always `1` |
 | `repository`, `root` | `owner/name` from the workflow environment (empty when it is not set) and the storage root as given |
 | `pullRequest.number`, `baseSha`, `headSha` | The PR and the commits that were compared. SHAs are resolved, never branch names |
-| `pullRequest.author` | `{ login, id, type }`, or **`null`** when the run has no pull request event and no `--pr-author` (a local run). `type` is GitHub's account type, for example `User` or `Bot` |
+| `pullRequest.author` | `{ login, id, type }`, or **`null`** when the run has no pull request event and no `--pr-author` (a local run); with `--pr-author` it is `{ login, id: 0, type: "User" }`. `type` is GitHub's account type, for example `User` or `Bot` |
 | `restricted` | `true` when any touched product has at least one required role |
 | `requiredRoles` | Union of the roles of every touched product, sorted. **Every person must hold all of them** |
 | `products` | The products the PR touches. A product is touched by any changed path under `<root>/<tenant>/<domain>/<product>/…` where the three folder names do not start with a dot. Files directly in a tenant or domain folder belong to no product. Both sides of a move count |
@@ -218,12 +218,15 @@ sync. Those commits appear in `people` as the bot login. Your script decides whe
 If the action itself fails, the workflow step fails and so does the check, which is the safe result. The action exits 1
 and writes no output file when:
 
-- a base `access.yaml` cannot be parsed, or the base blob cannot be read from Git;
+- a base `access.yaml` cannot be parsed, or a Git command (`diff`, `show`, `rev-list`, `ls-tree`, `fetch` of the PR ref) fails;
 - `base-ref` or `head-ref` cannot be resolved (`Cannot resolve base-ref: …`, `Cannot resolve head-ref: …`), or both are
   missing without a pull request event (`base-ref and head-ref are required (no pull request event)`);
-- GitHub answers with a non-2xx status (`GitHub API <status> for <path>`);
+- `root` is invalid, `--pr-number` is invalid, or the event file cannot be read;
+- GitHub answers with a non-2xx status (`GitHub API <status> for <path>`), or GitHub cannot be reached;
 - `github-token` is set but there is no pull request event and no `--pr-number`
   (`--pr-number is required with github-token when there is no pull request event`).
+
+The list is not exhaustive: any failure to build the context exits 1.
 
 Bot authors other than the trusted Super Schema bot, such as dependency bots, appear in `people` with their own bot login.
 The script decides whether to allow them. The examples below do not special-case them, so they ask your API.
@@ -238,23 +241,38 @@ fail closed on HTTP errors, timeouts and `complete: false`, and neither prints t
 
 Save as `.github/scripts/check-access.sh` in the base branch. It takes the context path as its first argument.
 
-```bash
+```bash access-check
 #!/usr/bin/env bash
 set -euo pipefail
 
-ctx="${1:-${ACCESS_CONTEXT:?pass the context path as the first argument or set ACCESS_CONTEXT}}"
+ctx="${1:-${ACCESS_CONTEXT:-}}"
+[ -n "$ctx" ] || { echo "pass the context path as the first argument or set ACCESS_CONTEXT" >&2; exit 1; }
 : "${INTERNAL_API_URL:?}" "${INTERNAL_API_TOKEN:?}"
 
-# 1. Unrestricted: nothing to check.
-if [ "$(jq -r '.restricted' "$ctx")" != "true" ]; then
+# Fail closed on anything unreadable or unexpected: a failed jq inside [ ] would otherwise look like "not restricted".
+jq -e '
+  (.restricted | type == "boolean") and (.complete | type == "boolean")
+  and (.requiredRoles | type == "array") and (.warnings | type == "array")
+  and (.people | type == "array")
+  and all(.people[]; .login == null or (.login | type == "string"))
+' "$ctx" >/dev/null 2>&1 || { echo "unreadable or unexpected access context" >&2; exit 1; }
+
+# 1. Unrestricted (explicitly false): nothing to check.
+if jq -e '.restricted == false' "$ctx" >/dev/null; then
   echo "No product touched by this PR requires roles."
   exit 0
 fi
 
 # 2. Fail when identities are incomplete.
-if [ "$(jq -r '.complete' "$ctx")" != "true" ]; then
+if ! jq -e '.complete == true' "$ctx" >/dev/null; then
   echo "Access context is incomplete:"
   jq -r '.warnings[] | "  - " + .' "$ctx"
+  exit 1
+fi
+
+# Restricted but nobody to verify, or no roles listed: something is wrong.
+if ! jq -e '(.people | length > 0) and (.requiredRoles | length > 0)' "$ctx" >/dev/null; then
+  echo "Restricted PR with no people or no required roles in the context"
   exit 1
 fi
 
@@ -263,6 +281,7 @@ echo "Required roles: $(jq -r '.requiredRoles | join(", ")' "$ctx")"
 failed=0
 
 # 3. One call per person, 4. failing closed on every error.
+# The credential goes to curl as a header file on a pipe, never on the command line.
 while IFS= read -r person; do
   login="$(jq -r '.login // empty' <<<"$person")"
   if [ -z "$login" ]; then
@@ -272,14 +291,14 @@ while IFS= read -r person; do
   fi
   body="$(jq -nc --arg login "$login" --argjson roles "$roles" '{login: $login, roles: $roles}')"
   if ! answer="$(curl -sS --fail --max-time 10 -X POST \
-        -H "Authorization: Bearer $INTERNAL_API_TOKEN" \
+        -H @<(printf 'Authorization: Bearer %s\n' "$INTERNAL_API_TOKEN") \
         -H "Content-Type: application/json" \
         -d "$body" "$INTERNAL_API_URL/check")"; then
     echo "DENIED  $login: the access API call failed"
     failed=1
     continue
   fi
-  if [ "$(jq -r '.allowed' <<<"$answer" 2>/dev/null || echo false)" = "true" ]; then
+  if jq -e '.allowed == true' <<<"$answer" >/dev/null 2>&1; then
     echo "OK      $login"
   else
     echo "DENIED  $login: missing $(jq -r '(.missing // []) | join(", ")' <<<"$answer" 2>/dev/null || echo "unknown roles")"
@@ -295,7 +314,7 @@ exit "$failed"
 
 Plain Node 18 or later, no dependencies, an ES module (save it as `check-access.mjs`). It reads the context path from the first
 argument or `ACCESS_CONTEXT`, the API from `INTERNAL_API_URL` and the credential from `INTERNAL_API_TOKEN`.
-The test suite extracts and runs this exact block (`tests/unit/docs/access-roles-example.test.ts`).
+The test suite extracts and runs this exact block and the Bash one above (`tests/unit/docs/access-roles-example.test.ts`).
 
 ```js access-check
 import { readFileSync } from "node:fs";
@@ -308,10 +327,27 @@ if (!path || !apiUrl || !token) {
   process.exit(1);
 }
 
-const ctx = JSON.parse(readFileSync(path, "utf8"));
+// Fail closed on anything unreadable or unexpected.
+let ctx;
+try {
+  ctx = JSON.parse(readFileSync(path, "utf8"));
+} catch {
+  console.log("Unreadable access context");
+  process.exit(1);
+}
+if (
+  typeof ctx?.restricted !== "boolean" ||
+  typeof ctx.complete !== "boolean" ||
+  !Array.isArray(ctx.requiredRoles) ||
+  !Array.isArray(ctx.warnings) ||
+  !Array.isArray(ctx.people)
+) {
+  console.log("Unexpected access context");
+  process.exit(1);
+}
 
-// 1. Unrestricted: nothing to check.
-if (!ctx.restricted) {
+// 1. Unrestricted (explicitly false): nothing to check.
+if (ctx.restricted === false) {
   console.log("No product touched by this PR requires roles.");
   process.exit(0);
 }
@@ -320,6 +356,12 @@ if (!ctx.restricted) {
 if (!ctx.complete) {
   console.log("Access context is incomplete:");
   for (const w of ctx.warnings) console.log(`  - ${w}`);
+  process.exit(1);
+}
+
+// Restricted but nobody to verify, or no roles listed: something is wrong.
+if (ctx.people.length === 0 || ctx.requiredRoles.length === 0) {
+  console.log("Restricted PR with no people or no required roles in the context");
   process.exit(1);
 }
 
@@ -400,9 +442,9 @@ INTERNAL_API_URL=https://iam.internal.example.com INTERNAL_API_TOKEN=… node ./
 
 Flags: `--repo` (default `GITHUB_WORKSPACE`, else `.`), `--root`, `--base-ref`, `--head-ref`, `--output`, `--github-token`,
 `--app-bot-login`, and two for local runs without a pull request event: `--pr-author <login>` and `--pr-number <n>`. Each
-falls back to the matching `INPUT_*` environment variable except the last two.
+falls back to the matching `INPUT_*` environment variable, except `--repo` (falls back to `GITHUB_WORKSPACE`, as above) and the last two (no fallback).
 
-Without a pull request event and without `--pr-author`, `pullRequest.author` is `null`, `number` is `0` and the context is
+Without a pull request event and without `--pr-author`, `pullRequest.author` is `null`, `number` is `0` (unless you pass `--pr-number`) and the context is
 incomplete. Without `--github-token` it is incomplete too, so your script's fail-closed branch triggers; pass
 `--github-token` together with `--pr-number` to get logins and signatures. To exercise a restricted case, add a
 `.config/access.yaml` to the base commit of a scratch repository.
