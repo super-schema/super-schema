@@ -141,7 +141,8 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
       }
       // The access file is wholly Super Schema's: identical at the destination -> left out; no roles and the destination has it -> deleted.
       const access = layout.accessFile;
-      if (access.content !== null && blobs.has(access.path)) {
+      if (!access) { /* roles unknown: neither write nor delete */ }
+      else if (access.content !== null && blobs.has(access.path)) {
         const [dest] = await client.readFiles(plan.baseSha, (p) => p === access.path);
         if (dest?.content === access.content) plan.files = plan.files.filter((f) => f.path !== access.path);
       } else if (access.content === null && blobs.has(access.path)) {

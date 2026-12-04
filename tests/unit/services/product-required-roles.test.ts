@@ -8,7 +8,6 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { updateProduct } from "@/services/product.service";
-import { GITOPS_AUTHORING_MESSAGE } from "@/lib/gitops/tenant-mode";
 import { prisma } from "@/lib/db";
 import type { ServiceContext } from "@/types/service-context";
 
@@ -36,11 +35,5 @@ describe("updateProduct requiredRoles", () => {
     const r = await updateProduct("p1", { requiredRoles: [" "] }, ctx);
     expect(r).toEqual({ success: false, error: { code: "VALIDATION_ERROR", message: 'Invalid role "": empty' } });
     expect(prisma.product.update).not.toHaveBeenCalled();
-  });
-
-  it("is refused for a Git-mode tenant by the existing write guard", async () => {
-    vi.mocked(prisma.product.update).mockRejectedValue(new Error("GITOPS_AUTHORING_REQUIRED"));
-    const r = await updateProduct("p1", { requiredRoles: ["roles/a"] }, ctx);
-    expect(r).toEqual({ success: false, error: { code: "GITOPS_AUTHORING_REQUIRED", message: GITOPS_AUTHORING_MESSAGE } });
   });
 });

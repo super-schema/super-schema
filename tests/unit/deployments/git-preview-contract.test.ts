@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { codegenEntry } from "@/lib/codegen/catalog";
 import { freezeArtifact } from "@/lib/deployments/artifact";
 import { DeliveryError, WorkflowSettingsSchema } from "@/lib/deployments/contracts";
-const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), ensureBranch: vi.fn(), event: vi.fn() }));
-vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; ensureBranch = h.ensureBranch; } }));
+const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), ensureBranch: vi.fn(), event: vi.fn(), append: vi.fn() }));
+vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; ensureBranch = h.ensureBranch; appendToPullRequest = (...a: unknown[]) => h.append(...a); } }));
 vi.mock("@/lib/deployments/event-contract", () => ({ prepareEventContract: h.event }));
 import { deliverPrepared, gitPreviewStillCurrent, prepareDelivery } from "@/lib/deployments/adapters";
 const entity = { id: "account", name: "Account", tenant: "tenant", domain: "identity", product: "accounts", schema: "account" };
@@ -304,6 +304,20 @@ describe("product access file", () => {
     expect(plan.fileChanges).toContainEqual({ path: ACCESS, status: "deleted" });
     await deliverPrepared("run", "git", plan, { authType: "none" }, "intent");
     expect(h.deliver).toHaveBeenCalledWith(expect.objectContaining({ deletions: [ACCESS] }));
+  });
+  it("never deletes or rewrites the destination's file when the layout has no levels (roles unknown)", async () => {
+    h.tree.mockResolvedValue([{ path: ACCESS, sha: "x", type: "blob", mode: "100644" }]);
+    h.readFiles.mockImplementation(async (_b: string, select: (p: string) => boolean) => (select(ACCESS) ? [{ path: ACCESS, content: TEXT }] : []));
+    const plan = await prepareDelivery({ id: "run", method: "git", bundle: bundle(), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "event-schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "staging" }, { authType: "none" });
+    expect(plan.fileChanges!.some((f) => f.path === ACCESS)).toBe(false);
+    expect(plan.files!.some((f) => f.path === ACCESS)).toBe(false);
+  });
+  it("passes the deletion to appendToPullRequest for an existing open PR", async () => {
+    const plan = await run([], TEXT);
+    const append = h.append.mockResolvedValue({ outcome: "pr-updated", prNumber: 9 });
+    await deliverPrepared("run", "git", { ...plan, pullRequest: { number: 9, headSha: "head" } }, { authType: "none" }, "intent");
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ prNumber: 9, deletions: [ACCESS] }));
+    expect(h.deliver).not.toHaveBeenCalled();
   });
   it("does nothing when roles are empty and the destination has no file", async () => {
     const plan = await run([]);

@@ -35,8 +35,8 @@ export type RenderedLayout = {
   files: ArtifactFile[];
   versionRoot: string;
   /** Every level file, rendered. Only `required` ones are in `files`; the others update the repository's copy when it has one. */
-  /** The product's `.config/access.yaml`, wholly owned by Super Schema; `content: null` means the file should not exist. */
-  accessFile: { path: string; content: string | null };
+  /** The product's `.config/access.yaml`, wholly owned by Super Schema; `content: null` means the file should not exist. Absent when the layout carries no level configuration: the roles are unknown, never "none". */
+  accessFile?: { path: string; content: string | null };
   levelFiles: { path: string; kind: LevelFileKind; content: string; required: boolean }[];
   references: RenderedReference[];
   notes: string[];
@@ -168,8 +168,10 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
 
   const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
   for (const l of levels) if (l.required) out.push({ path: l.path, content: l.content });
-  const accessFile = { path: accessFilePath(gitRoot ?? "", identity), content: serializeProductAccess(layout.levels?.product.requiredRoles ?? []) };
-  if (accessFile.content !== null) out.push({ path: accessFile.path, content: accessFile.content });
+  const accessFile = layout.levels
+    ? { path: accessFilePath(gitRoot ?? "", identity), content: serializeProductAccess(layout.levels.product.requiredRoles ?? []) }
+    : undefined;
+  if (accessFile?.content != null) out.push({ path: accessFile.path, content: accessFile.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
   // Last write wins (level files are pushed last), so the root's level file replaces a colliding entry.
   const unique = [...new Map(out.map((f) => [f.path, f])).values()];
