@@ -34,27 +34,34 @@ function runMerged(run: RunView): boolean {
  * version delivered there. Pure, so the board UI only renders it and reads `promotable` to decide which drags may start.
  */
 export function buildPromotionBoard(data: DeploymentWorkspace, workflowId: string): PromotionBoard {
-  const pipeline = data.pipelines?.[workflowId] ?? [];
+  const pipeline = data.subjectKind === "event" ? data.pipelines?.[workflowId] ?? [] : [];
+  // Environment records are per subject and environment, not per workflow: a version merged into an environment's branch is on that
+  // environment whichever workflow delivered it, so recorded rows are matched without a workflow filter.
   const recorded = new Set(data.recorded.map((r) => keyOf(r.version, r.environment)));
 
   // The newest run per (version, environment) represents the card; an earlier merge of the same version is covered by its recorded row.
   const newest = new Map<string, RunView>();
+  // The newest run whose delivery put the version there: its label and chip show when a later dead-end redelivery sits on top.
+  const putThere = new Map<string, RunView>();
   for (const run of data.runs) {
     if (run.workflowId !== workflowId || run.status === "PREVIEWED") continue;
     const key = keyOf(run.artifactVersion, run.environment);
     const held = newest.get(key);
     if (!held || run.createdAt > held.createdAt) newest.set(key, run);
+    const put = putThere.get(key);
+    if (runMerged(run) && (!put || run.createdAt > put.createdAt)) putThere.set(key, run);
   }
   const mergedAt = (sequence: number, environment: string) => {
     const run = newest.get(keyOf(sequence, environment));
     return recorded.has(keyOf(sequence, environment)) || (run !== undefined && runMerged(run));
   };
-  // A promotion PR still in flight: not merged, and neither closed, failed nor abandoned (those leave the version promotable again).
+  // A delivery still in flight, whatever its chip says: "Checks failed" and "Conflict" are red but the PR is open, so a second promotion
+  // must not start. Closed PRs, failed runs, dead ends and stopped-waiting PRs free the version to be promoted again.
   const openAt = (sequence: number, environment: string) => {
     const run = newest.get(keyOf(sequence, environment));
-    if (!run || mergedAt(sequence, environment)) return false;
-    const tone = deliveryStatus(run).tone;
-    return tone === "green" || tone === "yellow";
+    if (!run || mergedAt(sequence, environment) || run.receipt?.customBaseBranch || run.prState === "abandoned") return false;
+    if (run.status === "QUEUED" || run.status === "RUNNING") return true;
+    return run.method === "git" && (run.receipt?.state === "open" || run.receipt?.state === "draft");
   };
 
   const columns = pipeline.map((environment, index): BoardColumn => {
@@ -63,8 +70,11 @@ export function buildPromotionBoard(data: DeploymentWorkspace, workflowId: strin
     let liveSeen = false;
     const cards = sequences.map((sequence): BoardCard => {
       const run = newest.get(keyOf(sequence, environment))!;
-      const deadEnd = Boolean(run.receipt?.customBaseBranch);
-      const merged = !deadEnd && mergedAt(sequence, environment);
+      // A recorded row outranks a dead end or closed redelivery on top: the version did reach the environment.
+      const merged = mergedAt(sequence, environment);
+      const deadEnd = !merged && Boolean(run.receipt?.customBaseBranch);
+      const put = putThere.get(keyOf(sequence, environment));
+      const shown = merged && run.receipt?.customBaseBranch && put ? put : run;
       const live = merged && !liveSeen;
       if (live) liveSeen = true;
       const next = nextEnvironment === null ? null
@@ -75,7 +85,7 @@ export function buildPromotionBoard(data: DeploymentWorkspace, workflowId: strin
       else if (!merged) promotable = { ok: false, reason: "PR not merged yet" };
       else if (nextEnvironment === null) promotable = { ok: false, reason: "Last environment" };
       else if (next) promotable = { ok: false, reason: next.state === "merged" ? `Already on ${next.environment}` : `PR open on ${next.environment}` };
-      return { key: keyOf(sequence, environment), environment, sequence, label: run.artifactVersionLabel ?? `v${sequence}`, run, status: deliveryStatus(run, { live }), live, deadEnd, promotable, next };
+      return { key: keyOf(sequence, environment), environment, sequence, label: (put ?? run).artifactVersionLabel ?? `v${sequence}`, run, status: deliveryStatus(shown, { live }), live, deadEnd, promotable, next };
     });
     return { environment, branch: data.gitDestinations?.[workflowId]?.[environment]?.branch ?? null, cards };
   });

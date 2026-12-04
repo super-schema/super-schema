@@ -18,7 +18,7 @@ const merged = (sequence: number, environment: string, label?: string) => run({ 
 
 function workspace(runs: RunView[], recorded: DeploymentWorkspace["recorded"] = [], env: string[] = ["dev", "staging", "prod"]): DeploymentWorkspace {
   return {
-    connections: [], workflows: [], runs, formats: [], canConfigure: true, canRun: true, environments: env, targetMethods: {} as DeploymentWorkspace["targetMethods"],
+    subjectKind: "event", connections: [], workflows: [], runs, formats: [], canConfigure: true, canRun: true, environments: env, targetMethods: {} as DeploymentWorkspace["targetMethods"],
     productWorkflowsHref: null, recorded, pipelines: { [WF]: env },
     gitDestinations: { [WF]: { dev: { url: "u", branch: "main", source: "environment-name" }, staging: { url: "u", branch: "release/staging", source: "environment-name" } } },
   };
@@ -128,5 +128,36 @@ describe("buildPromotionBoard", () => {
   it("a stopped-waiting promotion PR on staging does not block promoting again", () => {
     const stopped = run({ sequence: 1, environment: "staging", prState: "abandoned" });
     expect(card(workspace([merged(1, "dev"), stopped]), "dev", 1).promotable).toEqual({ ok: true });
+  });
+
+  it("Checks failed on staging: PR open on staging", () => {
+    const failing = run({ sequence: 1, environment: "staging", receipt: receipt({ state: "open", checks: { passed: 0, failed: 1, pending: 0, overall: "failed" } }) });
+    const c = card(workspace([merged(1, "dev"), failing]), "dev", 1);
+    expect(c.next).toEqual({ environment: "staging", state: "open" });
+    expect(c.promotable).toEqual({ ok: false, reason: "PR open on staging" });
+  });
+
+  it("Conflict on staging: PR open on staging", () => {
+    const conflict = run({ sequence: 1, environment: "staging", receipt: receipt({ state: "open", mergeable: false, mergeableState: "dirty" }) });
+    expect(card(workspace([merged(1, "dev"), conflict]), "dev", 1).promotable).toEqual({ ok: false, reason: "PR open on staging" });
+  });
+
+  it("a dead-end run on staging does not block dev", () => {
+    const dead = run({ sequence: 1, environment: "staging", receipt: receipt({ state: "open", customBaseBranch: "feature/x" }) });
+    expect(card(workspace([merged(1, "dev"), dead]), "dev", 1).promotable).toEqual({ ok: true });
+  });
+
+  it("a recorded row with a dead-end run on top: merged and promotable, label from the delivery that put it there", () => {
+    const put = run({ sequence: 1, artifactVersionLabel: "1.0.0_snapshot", receipt: receipt({ state: "merged" }), createdAt: "2026-01-01T00:00:00Z" });
+    const dead = run({ sequence: 1, artifactVersionLabel: "1.0.0_x", receipt: receipt({ state: "merged", customBaseBranch: "feature/x" }), createdAt: "2026-01-02T00:00:00Z" });
+    const c = card(workspace([put, dead], [rec("dev", 1)]), "dev", 1);
+    expect(c.deadEnd).toBe(false);
+    expect(c.promotable).toEqual({ ok: true });
+    expect(c.label).toBe("1.0.0_snapshot");
+  });
+
+  it("a workspace that is not an event has no board", () => {
+    const entity = { ...workspace([merged(1, "dev")]), subjectKind: "entity" as const };
+    expect(buildPromotionBoard(entity, WF).columns).toEqual([]);
   });
 });
