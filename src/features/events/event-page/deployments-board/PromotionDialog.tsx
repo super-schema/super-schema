@@ -126,7 +126,7 @@ export function PromotionDialog({ eventId, productId, card, target, workflow, ta
   const readyLabel = git ? `Open PR to ${target}` : `Deliver to ${target}`;
   const title = showPicker ? "What goes up" : showRelease ? `Release ${card.label}` : git ? "Review PR" : `Deliver to ${target}`;
 
-  return <Dialog open onOpenChange={(open) => { if (!open && busy !== "confirm") onClose(); }}>
+  return <Dialog open onOpenChange={(open) => { if (!open && busy !== "confirm" && busy !== "release") onClose(); }}>
     <DialogContent className="sm:max-w-5xl max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" data-testid="promotion-dialog">
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-2">{title}</DialogTitle>
@@ -137,8 +137,9 @@ export function PromotionDialog({ eventId, productId, card, target, workflow, ta
         {busy === "load" && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Reading the commits on {sourceName}…</p>}
         {callout && <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm" data-testid="promotion-release-callout">{callout}</p>}
         {showPicker && <>
+          {/* The service returns oldest first (the squash needs that order); the list reads newest first. */}
           <ul className="flex min-w-0 flex-col gap-2" aria-label="Commits to promote">
-            {commits.map((c) => <li key={c.sha}>
+            {[...commits].reverse().map((c) => <li key={c.sha}>
               <label className="flex min-w-0 cursor-pointer items-start gap-2 text-sm">
                 <Checkbox className="mt-0.5" checked={ticked.has(c.sha)} onChange={(e) => setTicked((t) => { const next = new Set(t); if (e.target.checked) next.add(c.sha); else next.delete(c.sha); return next; })} />
                 <span className="flex min-w-0 flex-col">

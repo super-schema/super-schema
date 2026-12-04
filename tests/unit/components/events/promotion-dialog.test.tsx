@@ -89,6 +89,25 @@ it("shows the DRAFT_NOT_SAVED message and stays open", async () => {
   expect(p.onPromoted).not.toHaveBeenCalled();
 });
 
+it("lists the newest commit first while previewing in source order", async () => {
+  render(<PromotionDialog {...props()} />);
+  await screen.findByLabelText(/first change/);
+  expect(screen.getAllByRole("checkbox")[0]).toBe(screen.getByLabelText(/second change/));
+  fireEvent.click(screen.getByRole("button", { name: "Review PR" }));
+  await screen.findByTestId("plan-preview");
+  expect(actions.previewEventPromotionAction).toHaveBeenCalledWith("e1", "p1", expect.objectContaining({ selectedCommits: ["a1", "b2"] }));
+});
+
+it("confirms once when Open PR is double-clicked", async () => {
+  actions.listEventPromotionSourcesAction.mockResolvedValue({ success: true, data: sources({ commits: [commit("a1", "only")] }) });
+  actions.confirmEventPromotionAction.mockReturnValue(new Promise(() => {}));
+  render(<PromotionDialog {...props()} />);
+  const open = await screen.findByRole("button", { name: "Open PR to staging" });
+  fireEvent.click(open);
+  fireEvent.click(open);
+  expect(actions.confirmEventPromotionAction).toHaveBeenCalledTimes(1);
+});
+
 it("registry: releases, previews, then delivers", async () => {
   const reg = { ...run, method: "registry" };
   promoteEventAction.mockResolvedValue({ success: true, data: { label: "1.2.0" } });
