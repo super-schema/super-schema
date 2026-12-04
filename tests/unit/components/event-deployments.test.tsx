@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowSettingsSchema, type DeploymentWorkspace } from "@/lib/deployments/contracts";
 import type { CodegenGeneratorView } from "@/lib/codegen/view";
 
-const h = vi.hoisted(() => ({ load: vi.fn(), preview: vi.fn(), execute: vi.fn(), packages: vi.fn(), promote: vi.fn() }));
-vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions", () => ({ promoteEventAction: h.promote }));
+const h = vi.hoisted(() => ({ load: vi.fn(), preview: vi.fn(), execute: vi.fn(), packages: vi.fn() }));
 vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions", () => ({
   getEventDeploymentWorkspaceAction: h.load, previewEventDeploymentAction: h.preview, executeEventDeploymentAction: h.execute,
   refreshEventDeploymentReceiptAction: vi.fn(), getEventCodegenPackagesAction: h.packages, saveCodegenPackageOverrideAction: vi.fn(),
@@ -14,6 +13,7 @@ vi.mock("@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-a
 vi.mock("@/components/custom/SchemaWorkbench/DetailPanel", () => ({ DetailPanel: ({ value }: { value: string }) => <pre>{value}</pre> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 import { EventDeployments } from "@/features/events/event-page/EventDeployments";
+import type { RunView } from "@/lib/deployments/contracts";
 
 const URL_ = "https://github.com/acme/contracts";
 const destination = (branch: string) => ({ url: URL_, branch, gitRoot: "schemas", source: "environment-override" as const });
@@ -37,7 +37,6 @@ function workspace(): DeploymentWorkspace {
   } as DeploymentWorkspace;
 }
 const page = (props: Partial<Parameters<typeof EventDeployments>[0]> = {}) => render(<EventDeployments eventId="event" productId="product" eventName="AccountChanged" {...props} />);
-const tab = (env: string) => screen.findByTestId(`environment-tab-${env}`);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,8 +48,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("event deployments: frame", () => {
-  it("shows the workflow and its repository on one line, and one tab per environment in promotion order with its version and branch", async () => {
+  it("titles the page with where it goes, shows the workflow and its repository on one line, and has no environment tabs", async () => {
     page();
+    expect(await screen.findByRole("heading", { name: "Publish AccountChanged to development" })).toBeInTheDocument();
     expect(await screen.findByTestId("deployment-workflow")).toHaveTextContent("Event PR· Git PR · default");
     const line = screen.getByTestId("workflow-destination");
     // The connection name is the repository link; the URL shows on hover, not as separate text.
@@ -59,15 +59,12 @@ describe("event deployments: frame", () => {
     expect(repo).toHaveAttribute("title", "github.com/acme/contracts");
     expect(line).not.toHaveTextContent("github.com");
     expect(within(line).getByRole("link", { name: /schemas\// })).toHaveAttribute("href", `${URL_}/tree/HEAD/schemas`);
-    const tabs = within(screen.getByRole("tablist", { name: "Environments" })).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["developmentpublish1.3.0", "stagingpromote1.2.0", "productionpromote—"]);
-    // Sensitivity rises along the path: one more meter bar lit per environment.
-    expect(["development", "staging", "production"].map((env) => screen.getByTestId(`environment-sensitivity-${env}`).getAttribute("title"))).toEqual(["Sensitivity 1 of 3", "Sensitivity 2 of 3", "Sensitivity 3 of 3"]);
-    expect(["development", "staging", "production"].map((env) => screen.getByTestId(`environment-branch-${env}`).textContent)).toEqual(["develop", "staging", "main"]);
+    expect(screen.queryByTestId("environment-tabs")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Environments" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/promote one environment at a time/)).not.toBeInTheDocument();
     // Version, workflow and repository sit together, keys in one column.
     const settings = screen.getByTestId("deployment-settings");
     expect(within(settings).getAllByRole("term").map((t) => t.textContent)).toEqual(["Version", "Workflow", "Repository"]);
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     // No per-target matrix, target dropdown, version notice or manual record for an event.
     expect(screen.queryByTestId("target-version-matrix")).not.toBeInTheDocument();
     expect(screen.queryByText(/Record an environment deployment/)).not.toBeInTheDocument();
@@ -80,8 +77,7 @@ describe("event deployments: frame", () => {
     expect(await screen.findByTestId("deployment-version")).toHaveTextContent("1.4.0unpublished");
     fireEvent.click(within(screen.getByTestId("publish-candidate")).getByRole("button", { name: "Publish 1.4.0" }));
     expect(onPublish).toHaveBeenCalledOnce();
-    fireEvent.click(await tab("staging"));
-    expect(screen.getByTestId("environment-panel-staging")).toHaveTextContent("v1.4.0 is not published yet. Publish it to development; it reaches staging by promotion.");
+    expect(screen.getByTestId("publish-candidate")).toHaveTextContent("v1.4.0 is not published yet. Publishing creates it and delivers it to development.");
     expect(h.preview).not.toHaveBeenCalled();
   });
 
@@ -99,7 +95,7 @@ describe("event deployments: frame", () => {
     h.load.mockResolvedValue({ success: true, data });
     page();
     expect(await screen.findByTestId("no-event-workflow")).toHaveTextContent("“publish-to-event-schema-central” delivers payload schemas only.");
-    expect(screen.queryByRole("tablist", { name: "Environments" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("publish-prs")).not.toBeInTheDocument();
   });
 });
 
@@ -184,80 +180,46 @@ describe("event deployments: the first environment delivers", () => {
   });
 });
 
-describe("event deployments: later environments promote", () => {
-  it("promotes a release that is on the environment before, carrying its generated code", async () => {
-    h.preview.mockResolvedValue({ success: true, data: { ...(await h.preview()).data, run: { id: "run", environment: "production", method: "git", planHash: "hash" } } });
-    page({ initialVersion: "1.2.0" });
-    fireEvent.click(await tab("production"));
-    expect(screen.getByTestId("promotion-summary")).toHaveTextContent("staging has 1.2.0 · production has nothing yet");
-    const form = within(screen.getByTestId("deployment-promote"));
-    expect(form.queryByTestId("codegen-picker")).not.toBeInTheDocument();
-    expect(form.getByTestId("promotion-codegen")).toBeInTheDocument();
-    expect(screen.getByTestId("environment-branch-production")).toHaveTextContent("main");
-    fireEvent.click(form.getByRole("button", { name: "Preview promotion to production" }));
-    await screen.findByTestId("deployment-preview");
-    const input = h.preview.mock.calls.at(-1)![2];
-    expect(input).toMatchObject({ version: 1, environment: "production", variables: { contractVersion: "1.2.0" } });
-    expect(input.variables).not.toHaveProperty("codegen");
-  });
+const run = (over: Partial<RunView> & { id: string }): RunView => ({ workflowId: "workflow", method: "git", format: "asyncapi", artifactVersion: 3, artifactVersionLabel: "2.0.0_snapshot", environment: "development", status: "SUCCEEDED", createdAt: new Date().toISOString(), attemptCount: 1, error: null, planHash: "h", expiresAt: new Date().toISOString(), ...over } as RunView);
 
-  it("shows a PR on its way on the environment's tab, and says the next environment waits for its merge", async () => {
+describe("event deployments: this event's PRs on the first environment", () => {
+  it("lists them open first with a status chip and a PR link, leaving out previews and other environments", async () => {
     const data = workspace();
-    data.runs = [{ id: "pr-run", workflowId: "workflow", method: "git", format: "asyncapi", artifactVersion: 3, artifactVersionLabel: "2.0.0_snapshot", environment: "development", status: "SUCCEEDED", createdAt: new Date().toISOString(), attemptCount: 1, error: null, receipt: { outcome: "pr-opened", prNumber: 14, state: "open", url: "https://github.com/acme/contracts/pull/14" }, planHash: "h", expiresAt: new Date().toISOString() }];
+    const day = (n: number) => new Date(Date.UTC(2026, 11, n)).toISOString();
+    data.runs = [
+      run({ id: "merged", artifactVersionLabel: "1.3.0", createdAt: day(3), receipt: { outcome: "pr-opened", prNumber: 41, state: "merged", url: "https://github.com/acme/contracts/pull/41" } as RunView["receipt"] }),
+      run({ id: "open", artifactVersionLabel: "2.0.0_snapshot", createdAt: day(1), receipt: { outcome: "pr-opened", prNumber: 14, state: "open", url: "https://github.com/acme/contracts/pull/14" } as RunView["receipt"] }),
+      run({ id: "preview", status: "PREVIEWED", artifactVersionLabel: "9.9.9" }),
+      run({ id: "staging", environment: "staging", artifactVersionLabel: "7.7.7", receipt: { outcome: "pr-opened", prNumber: 77, state: "open" } as RunView["receipt"] }),
+    ];
     h.load.mockResolvedValue({ success: true, data });
     page();
-    expect(await screen.findByTestId("environment-pending-development")).toHaveTextContent("PR #14 open · 2.0.0_snapshot");
-    fireEvent.click(await tab("staging"));
-    expect(screen.getByTestId("promotion-blocked")).toHaveTextContent("v2.0.0_snapshot is not on development yet. PR #14 to development is waiting for merge (development has 1.3.0).");
+    const list = within(await screen.findByTestId("publish-prs"));
+    const rows = list.getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["2.0.0_snapshotOpen#14", "1.3.0Merged#41"]);
+    expect(within(rows[0]).getByTestId("status-chip")).toHaveAttribute("data-tone", "yellow");
+    expect(within(rows[0]).getByRole("link", { name: "#14" })).toHaveAttribute("href", "https://github.com/acme/contracts/pull/14");
+    expect(within(rows[1]).getByTestId("status-chip")).toHaveAttribute("data-tone", "green");
   });
 
-  it("refuses to skip an environment", async () => {
-    page({ initialVersion: "1.3.0" });
-    fireEvent.click(await tab("production"));
-    expect(screen.getByTestId("promotion-blocked")).toHaveTextContent("v1.3.0 is not on staging yet. Promote it to staging first (staging has 1.2.0).");
-    expect(screen.queryByTestId("deployment-promote")).not.toBeInTheDocument();
-  });
-
-  it("releases a snapshot on its first promotion, as its own confirmed step; nothing is previewed", async () => {
-    const data = workspace();
-    data.recorded = [{ target: "asyncapi", environment: "development", version: 3, sourceVersion: null, label: "2.0.0_snapshot", current: true }];
-    h.load.mockResolvedValue({ success: true, data });
-    h.promote.mockResolvedValue({ success: true, data: { label: "2.0.0", sequence: 3 } });
-    page();
-    fireEvent.click(await tab("staging"));
-    const step = within(screen.getByTestId("release-before-promotion"));
-    expect(step.getByText(/releases it as/)).toHaveTextContent("development has 2.0.0_snapshot. Promoting it to staging releases it as 2.0.0");
-    fireEvent.click(step.getByRole("button", { name: "Release v2.0.0" }));
-    fireEvent.click(await screen.findByTestId("confirm-dialog-cancel"));
-    await waitFor(() => expect(screen.queryByTestId("confirm-dialog")).not.toBeInTheDocument());
-    expect(h.promote).not.toHaveBeenCalled();
-    fireEvent.click(step.getByRole("button", { name: "Release v2.0.0" }));
-    fireEvent.click(await screen.findByTestId("confirm-dialog-confirm"));
-    await waitFor(() => expect(h.promote).toHaveBeenCalledWith("event", "product"));
-    expect(h.preview).not.toHaveBeenCalled();
-  });
-
-  it("does not release a snapshot the first environment no longer has as it is", async () => {
-    const data = workspace();
-    data.recorded = [{ target: "asyncapi", environment: "development", version: 3, sourceVersion: null, label: "2.0.0_snapshot", current: false }];
-    h.load.mockResolvedValue({ success: true, data });
-    page();
-    fireEvent.click(await tab("staging"));
-    expect(screen.getByRole("button", { name: "Release v2.0.0" })).toBeDisabled();
-    expect(screen.getByTestId("release-before-promotion")).toHaveTextContent("Publish again so development tests what you release.");
+  it("links to the Deployments tab for every environment", async () => {
+    const onOpenDeployments = vi.fn();
+    page({ onOpenDeployments });
+    fireEvent.click(await screen.findByRole("button", { name: "See all environments on Deployments" }));
+    expect(onOpenDeployments).toHaveBeenCalledOnce();
   });
 });
 
 describe("event deployments: a custom base branch is a dead end", () => {
-  it("is edited in place on the selected environment's tab, is sent as the base branch, and says the PR cannot be promoted", async () => {
+  it("is edited in place on the form, is sent as the base branch, and says the PR cannot be promoted", async () => {
     page({ initialVersion: "1.3.0" });
     await screen.findByTestId("deployment-deliver");
-    expect(screen.queryByRole("button", { name: "Change the base branch for staging" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("deployment-base-branch")).toHaveTextContent("develop");
     fireEvent.click(screen.getByRole("button", { name: "Change the base branch for development" }));
     const input = screen.getByLabelText("Base branch for development");
     fireEvent.change(input, { target: { value: "feature/try" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.getByTestId("environment-branch-development")).toHaveTextContent("feature/trycustom");
+    expect(screen.getByTestId("deployment-base-branch")).toHaveTextContent("feature/trycustom");
     expect(screen.getByTestId("custom-branch-note")).toHaveTextContent("This PR goes into feature/try, your own branch (created from develop if the repository lacks it), not development's. It is a dead end: merging it does not put v1.3.0 on development, and it cannot be promoted to staging or production.");
     fireEvent.click(screen.getByRole("button", { name: "Validate and preview" }));
     await screen.findByTestId("deployment-preview");
@@ -272,15 +234,12 @@ describe("event deployments: a custom base branch is a dead end", () => {
     expect(h.preview.mock.calls[1][2]).not.toHaveProperty("baseBranch");
   });
 
-  it("refuses to promote a version whose PR went into a custom branch", async () => {
+  it("marks a PR into a custom branch as a dead end in the history and the PR list", async () => {
     const data = workspace();
-    data.recorded = [{ target: "asyncapi", environment: "development", version: 2, sourceVersion: null, label: "1.3.0", current: true }];
-    data.runs = [{ id: "dead-end", workflowId: "workflow", method: "git", format: "asyncapi", artifactVersion: 1, artifactVersionLabel: "1.2.0", environment: "development", status: "SUCCEEDED", createdAt: new Date().toISOString(), attemptCount: 1, error: null, receipt: { outcome: "pr-opened", prNumber: 9, state: "merged", customBaseBranch: "feature/try" }, planHash: "h", expiresAt: new Date().toISOString() }];
+    data.runs = [run({ id: "dead-end", artifactVersion: 1, artifactVersionLabel: "1.2.0", receipt: { outcome: "pr-opened", prNumber: 9, state: "merged", customBaseBranch: "feature/try" } as RunView["receipt"] })];
     h.load.mockResolvedValue({ success: true, data });
     page({ initialVersion: "1.2.0" });
-    fireEvent.click(await tab("staging"));
-    expect(screen.getByTestId("promotion-blocked")).toHaveTextContent("v1.2.0 is not on development yet. Its PR went into feature/try, a custom branch, not development's: a dead end that cannot be promoted. Deliver it to development first (development has 1.3.0).");
-    fireEvent.click(await tab("development"));
-    expect(screen.getByTestId("deployment-run-custom-branch")).toHaveTextContent("into feature/try · dead end");
+    expect(await screen.findByTestId("deployment-run-custom-branch")).toHaveTextContent("into feature/try · dead end");
+    expect(within(screen.getByTestId("publish-prs")).getByTestId("status-chip")).toHaveTextContent("Dead end");
   });
 });

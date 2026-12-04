@@ -483,6 +483,7 @@ function EventPageBody({ data }: { data: EventPageData }) {
           {tab === "publish" && <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading publish workflows…</p>}>
             <EventDeployments eventId={event.id} productId={productId} eventName={name} initialVersion={version ?? undefined}
               candidate={publishStatus?.hasChanges ? publishStatus.nextLabel : null}
+              onOpenDeployments={() => setTab("deployments")}
               onPublish={() => { if (buttonState.kind === "redeliver") void redeliver(); else openPublish.current?.(); }} />
           </Suspense>}
         </TabsContent>
