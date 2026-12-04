@@ -3,6 +3,7 @@ import type { ChangeSet } from "@/generated/prisma/client";
 import type { ServiceContext } from "@/types/service-context";
 import { GitOpsError, type CanonicalDocument } from "@/lib/gitops/contracts";
 import { configPath, parseConfigFile, serializeConfigFile, type ConfigBodies, type ConfigKind } from "@/lib/gitops/config-files";
+import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
 import { GitContentStore, openSet, tenantBinding } from "./content-store";
 import { bindingFor, json } from "./settings";
 
@@ -139,3 +140,15 @@ export function saveLevelDraft(
 
 import { Prisma } from "@/generated/prisma/client";
 const PrismaDbNull = () => Prisma.DbNull;
+
+/**
+ * The author's open change set when it carries configuration changes (tenant scope, or the product's), for the notice on the
+ * configuration screens; null when the tenant stores in the database, or there is nothing pending. Never creates a change set.
+ */
+export async function openConfigDraft(scope: { tenantId: string; productId?: string }, ctx: ServiceContext): Promise<ChangeSet | null> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: scope.tenantId }, select: { contentStorage: true } });
+  if (!tenant || resolveTenantStorage(tenant.contentStorage) !== "git") return null;
+  const open = await prisma.changeSet.findUnique({ where: { openKey: `${ctx.userId}:${scope.productId ?? `tenant:${scope.tenantId}`}:EDIT` } });
+  if (!open || ["MERGED", "CLOSED"].includes(open.state)) return null;
+  return (await prisma.changeSetItem.count({ where: { changeSetId: open.id } })) ? open : null;
+}

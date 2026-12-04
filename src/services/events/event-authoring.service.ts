@@ -8,7 +8,7 @@ import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
-import { draftGovernanceSetting } from "@/services/governance/settings-in-git";
+import { draftFirstGovernance, draftGovernanceSetting } from "@/services/governance/settings-in-git";
 
 const schemaBasePath = z.string().trim().max(2048).refine((value) => {
   // A leading backslash is read as a slash by browsers, so "/\host" would be a protocol-relative URL: refuse both.
@@ -35,9 +35,11 @@ const configurationSchema = z.object({
   channelTopicOverride: z.boolean().optional(),
 }).strict();
 
-export async function loadEventAuthoringConfiguration(tenantId: string, db: Pick<PrismaClient, "tenant"> = prisma): Promise<EventAuthoringConfiguration> {
-  const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { eventAuthoring: true } });
-  return normalizeEventAuthoring(tenant?.eventAuthoring);
+export async function loadEventAuthoringConfiguration(tenantId: string, db: Pick<PrismaClient, "tenant"> = prisma, author?: ServiceContext): Promise<EventAuthoringConfiguration> {
+  const tenant = await db.tenant.findUnique({ where: { id: tenantId }, select: { eventAuthoring: true, contentStorage: true } });
+  // The settings screen of a Git tenant shows the author's open draft of governance.yaml (else the indexed file) until the change set merges.
+  const governance = author && tenant && isGitStorage(tenant) ? await draftFirstGovernance(tenantId, author) : undefined;
+  return normalizeEventAuthoring(governance?.eventAuthoring ?? tenant?.eventAuthoring);
 }
 
 export async function saveEventAuthoringConfiguration(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<EventAuthoringConfiguration | ConfigDraft>> {

@@ -15,6 +15,8 @@ import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type Pr
 import { getProductDeploymentConfigurationAction, getTenantWorkflowConfigurationAction, saveProductDeploymentWorkflowAction, saveTenantDeploymentWorkflowAction } from "@/app/(dashboard)/deployments/settings-actions";
 import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHODS, targetOptions, targetLabel, WorkflowVariablesFields } from "./DeploymentFields";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { ChangeSet } from "@/generated/prisma/client";
+import { ConfigDraftNotice } from "@/components/gitops/ConfigDraftNotice";
 
 /** Whose workflows the editor shows: a product's, or the tenant's (neither product nor schema; the tenant default lives there). */
 export type WorkflowOwner = { kind: "product"; productId: string } | { kind: "tenant" };
@@ -29,6 +31,8 @@ export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) 
   const [method, setMethod] = useState<DeploymentMethod>("git");
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState(0);
+  // The change set a Git-mode save went to; a product screen shows it here (the tenant screens show it in their layout).
+  const [pending, setPending] = useState<ChangeSet | null>(null);
   const load = useCallback(async () => {
     const result = await loadFor(owner);
     if ("error" in result) throw new Error(result.error);
@@ -45,13 +49,14 @@ export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) 
     setEditing(workflow?.id ?? "new"); setDraft((value) => value + 1);
     setMethod(data?.connections.find((c) => c.id === workflow?.connectionId)?.method ?? "git");
   }
-  const definition = data && editing ? <DefinitionEditor key={`${editing}:${method}:${draft}`} owner={owner} method={method} data={data} workflow={data.workflows.find((w) => w.id === editing)} saved={async (id) => { await load(); setEditing(id); }} /> : null;
+  const definition = data && editing ? <DefinitionEditor key={`${editing}:${method}:${draft}`} owner={owner} method={method} data={data} workflow={data.workflows.find((w) => w.id === editing)} saved={async (id, changeSet) => { if (changeSet) setPending(changeSet); await load(); setEditing(id); }} /> : null;
   return <div className="flex min-w-0 flex-col gap-4" data-testid="product-deployment-workflows">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">{owner.kind === "tenant" ? "Tenant deployment workflows" : "Deployment workflows"}</h2><p className="text-sm text-muted-foreground">{owner.kind === "tenant" ? "Publishing delivers to the tenant default workflow for enterprise schemas and for products without a default of their own." : "Reusable delivery settings for this product. Publishing delivers to its default workflow. Select a workflow to view or edit its configuration."}</p></div>
       <div className="flex flex-wrap items-center gap-3"><Link href="/admin/tenant/workflows/connections" className="text-sm text-primary underline">Tenant connections and environments</Link><Button disabled={!data?.canManage} onClick={() => open()}>New workflow</Button></div>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {owner.kind === "product" && <ConfigDraftNotice draft={pending} />}
     {!data ? <Button variant="outline" className="self-start" onClick={() => void load().catch((e: Error) => setError(e.message))}>Reload workflows</Button> : <div className={cn("grid min-w-0 gap-5", editing && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
       <section aria-label="Existing workflows" className="min-w-0 self-start rounded-lg border border-border">
         <Table><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Method / destination</TableHead><TableHead>Supported targets</TableHead><TableHead>Environment</TableHead><TableHead>Status</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
@@ -75,7 +80,7 @@ export function ProductDeploymentWorkflows({ owner }: { owner: WorkflowOwner }) 
   </div>;
 }
 
-function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: WorkflowOwner; method: DeploymentMethod; data: ProductDeploymentConfiguration; workflow?: WorkflowView; saved: (id: string) => Promise<void> }) {
+function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: WorkflowOwner; method: DeploymentMethod; data: ProductDeploymentConfiguration; workflow?: WorkflowView; saved: (id: string, draft?: ChangeSet) => Promise<void> }) {
   const [name, setName] = useState(workflow?.name ?? "");
   const [connectionId, setConnectionId] = useState(workflow?.connectionId ?? "");
   const [supportedTargets, setSupportedTargets] = useState<string[]>(() => workflow ? [...workflowTargets(workflow)] : []);
@@ -93,7 +98,7 @@ function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: Wor
       const result = await saveFor(owner, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, isDefault: isDefault && active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson), codegen: method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract ? settings.codegen.filter((c) => data.codeGenerators?.some((g) => g.id === c.generatorId)) : [] } });
       if ("error" in result) throw new Error(result.error);
       // A Git-mode tenant saves a draft instead of a row; the draft notice is rendered by the configuration screens.
-      if ("draft" in result.data) { await saved(workflow?.id ?? ""); toast.success("Saved as a draft change"); return; }
+      if ("draft" in result.data) { await saved(workflow?.id ?? "", result.data.draft); toast.success("Saved as a draft change"); return; }
       await saved(result.data.id); toast.success("Product workflow saved");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not save workflow"); } finally { setBusy(false); }
   }

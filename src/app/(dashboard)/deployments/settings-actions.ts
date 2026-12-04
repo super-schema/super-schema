@@ -16,6 +16,8 @@ async function call<T>(scope: { productId: string; action: "deploy.read" | "depl
     if (!access.allowed) return { error: access.refusal.error };
     const data = await run(access.resource.tenantId!, contextOf(access.principal));
     revalidatePath("/schemas");
+    // A Git-mode save is a draft: the configuration screens' server-rendered notice picks it up.
+    if (data && typeof data === "object" && "draft" in data) revalidatePath("/admin/tenant", "layout");
     return { success: true as const, data };
   } catch (e) {
     if (e instanceof ZodError) return { error: e.issues[0]?.message ?? "Invalid configuration" };

@@ -11,7 +11,7 @@ describe("tenant event authoring settings", () => {
   it("reads only the requested tenant and defaults existing tenants to disabled", async () => {
     h.findUnique.mockResolvedValue({ eventAuthoring: {} });
     expect(await loadEventAuthoringConfiguration("tenant-a")).toEqual({ servers: false, channels: false });
-    expect(h.findUnique).toHaveBeenCalledWith({ where: { id: "tenant-a" }, select: { eventAuthoring: true } });
+    expect(h.findUnique).toHaveBeenCalledWith({ where: { id: "tenant-a" }, select: { eventAuthoring: true, contentStorage: true } });
   });
   it("does not share settings between tenants", async () => {
     h.findUnique.mockImplementation(async ({ where }) => ({ eventAuthoring: { servers: where.id === "tenant-a", channels: false } }));

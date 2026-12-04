@@ -2,6 +2,7 @@ import { requirePageAccess } from "@/lib/access/page-access";
 import { contextOf } from "@/lib/action-context";
 import { ctxCan } from "@/lib/access";
 import { parseFieldListQuery } from "@/lib/field-dictionary/list-query";
+import { OpenConfigDraftNotice } from "@/components/gitops/OpenConfigDraftNotice";
 import { AdminNoPermission } from "@/components/custom/admin/AdminShell";
 import { DictionariesAdmin } from "@/components/custom/admin/DictionariesAdmin";
 import { dictionariesOverviewAction, fieldDictionaryPageAction } from "../../settings/dictionaries/actions";
@@ -18,12 +19,15 @@ export default async function DictionariesPage({ searchParams }: { searchParams?
   const [overview, fields] = await Promise.all([dictionariesOverviewAction(), fieldDictionaryPageAction(query)]);
   if ("error" in overview) return <AdminNoPermission settingsHref="/admin/settings" />;
   return (
-    <DictionariesAdmin
-      key={tenantId}
-      initial={overview.data}
-      section="fields"
-      initialQuery={query}
-      initialFields={"data" in fields ? fields.data : undefined}
-    />
+    <div className="flex flex-col gap-space-4">
+      <OpenConfigDraftNotice />
+      <DictionariesAdmin
+        key={tenantId}
+        initial={overview.data}
+        section="fields"
+        initialQuery={query}
+        initialFields={"data" in fields ? fields.data : undefined}
+      />
+    </div>
   );
 }

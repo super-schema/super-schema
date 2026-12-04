@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/components/gitops/OpenConfigDraftNotice", () => ({ OpenConfigDraftNotice: () => null }));
 vi.mock("@/lib/access/principal", async () => (await import("../../helpers/access-mocks")).principalModule);
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), usePathname: () => "/admin/settings/dictionaries", useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/active-tenant", async () => {

@@ -17,7 +17,7 @@ import { dbErrorResult } from "@/lib/db-error";
 import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
-import { draftGovernanceSetting, draftTenantDetails } from "@/services/governance/settings-in-git";
+import { draftFirstGovernance, draftGovernanceSetting, draftTenantDetails } from "@/services/governance/settings-in-git";
 import type { ChangeSet } from "@/generated/prisma/client";
 import { TenantSchemaPolicySchema, type TenantSchemaPolicy } from "@/types/schemas/schema-policy";
 
@@ -158,7 +158,10 @@ export async function loadTenantSchemaPolicy(tenantId: string, ctx: ServiceConte
     return err({ code: "FORBIDDEN", message: "Only a tenant administrator can view the schema policy." });
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { schemaPolicy: true } });
   if (!tenant) return err({ code: "NOT_FOUND", message: "Tenant not found." });
-  return ok(storedSchemaPolicy(tenant.schemaPolicy));
+  // A Git tenant's form shows the author's open draft of governance.yaml (else the indexed file) until the change set merges.
+  const owner = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+  const governance = owner && isGitStorage(owner) ? await draftFirstGovernance(tenantId, ctx) : undefined;
+  return ok(storedSchemaPolicy(governance?.schemaPolicy ?? tenant.schemaPolicy));
 }
 
 /** Replaces the tenant default: the form sends the whole policy, and an absent key means "not set" (the domain or the product decides). */

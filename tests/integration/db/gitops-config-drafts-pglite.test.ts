@@ -22,7 +22,8 @@ vi.mock("@/lib/db", () => ({
 }));
 import { projectionTransaction } from "@/lib/gitops/projection-transaction";
 import { GitContentStore } from "@/services/gitops/content-store";
-import { saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
+import { openConfigDraft, saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
+import { draftFirstGovernance } from "@/services/governance/settings-in-git";
 import { synchronizeBinding } from "@/services/gitops/sync";
 import { getGitOpsWorkspace } from "@/services/gitops/workspace";
 
@@ -231,5 +232,20 @@ describe("tenant-scoped configuration drafts", () => {
     const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Workflows", body: null }, ctx());
     await expect(store.submit(cs.id, "t", "", ctx())).rejects.toThrow("The change set has no changes");
     expect(repo.prs.size).toBe(0);
+  });
+
+  it("openConfigDraft finds the author's pending change set only, and never creates one", async () => {
+    expect(await openConfigDraft({ tenantId: "tenant" }, ctx())).toBeNull();
+    expect(await h.db.changeSet.count()).toBe(0);
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Governance", body: { schemaPolicy: { requireOwner: true } } }, ctx());
+    expect((await openConfigDraft({ tenantId: "tenant" }, ctx()))?.id).toBe(cs.id);
+    expect(await openConfigDraft({ tenantId: "tenant" }, ctx("ADMIN", "other"))).toBeNull();
+  });
+
+  it("the governance form value is the author's draft, not the stored row", async () => {
+    await saveConfigDraft({ tenantId: "tenant", kind: "Governance", body: { schemaPolicy: { requireOwner: true } } }, ctx());
+    expect((await draftFirstGovernance("tenant", ctx()))?.schemaPolicy).toEqual({ requireOwner: true });
+    expect(await draftFirstGovernance("tenant", ctx("ADMIN", "other"))).toBeUndefined();
+    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).schemaPolicy).toEqual({});
   });
 });

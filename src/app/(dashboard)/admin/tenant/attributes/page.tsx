@@ -1,6 +1,7 @@
 import { requirePageAccess } from "@/lib/access/page-access";
 import { contextOf } from "@/lib/action-context";
 import { ctxCan } from "@/lib/access";
+import { OpenConfigDraftNotice } from "@/components/gitops/OpenConfigDraftNotice";
 import { AdminNoPermission } from "@/components/custom/admin/AdminShell";
 import { DictionariesAdmin } from "@/components/custom/admin/DictionariesAdmin";
 import { dictionariesOverviewAction } from "../../settings/dictionaries/actions";
@@ -12,5 +13,10 @@ export default async function AttributesPage() {
   if (!ctxCan(ctx, "tenant.admin", { tenantId })) return <AdminNoPermission settingsHref="/admin/settings" />;
   const overview = await dictionariesOverviewAction();
   if ("error" in overview) return <AdminNoPermission settingsHref="/admin/settings" />;
-  return <DictionariesAdmin key={tenantId} initial={overview.data} section="attributes" />;
+  return (
+    <div className="flex flex-col gap-space-4">
+      <OpenConfigDraftNotice />
+      <DictionariesAdmin key={tenantId} initial={overview.data} section="attributes" />
+    </div>
+  );
 }

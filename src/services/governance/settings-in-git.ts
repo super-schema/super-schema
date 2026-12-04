@@ -24,3 +24,13 @@ export async function draftTenantDetails(tenantId: string, details: { name: stri
   document.spec.record = { ...document.spec.record, name: details.name, description: details.description };
   return saveLevelDraft(document, ctx);
 }
+
+/** The governance settings as the author sees them: their open draft of governance.yaml, else the indexed file; undefined when the tenant has neither (or no binding yet). */
+export async function draftFirstGovernance(tenantId: string, ctx: ServiceContext): Promise<{ schemaPolicy?: unknown; eventAuthoring?: unknown } | undefined> {
+  try {
+    return await readConfigBody({ tenantId }, "Governance", ctx);
+  } catch (e) {
+    if (e instanceof GitOpsError) return undefined;
+    throw e;
+  }
+}
