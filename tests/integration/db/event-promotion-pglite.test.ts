@@ -341,12 +341,21 @@ describe("comparing environments", () => {
     await expect(compareEnvironments(subject, { workflowId, a: "staging", b: "development" }, ctx())).resolves.toMatchObject({ a: "1.3.0", b: null, files: expect.arrayContaining([{ path: "same.txt", a: "s", b: null }]) });
   });
 
-  it("reads a run's promotion for a promotion run and null for any other", async () => {
-    const promotion = { sourceEnvironment: "development", sourceRunIds: [], selectedCommits: ["c1"], skippedPaths: [], hotPatches: [] };
+  it("reads a run's promotion for a promotion run and null for any other, with hot-patch paths but never their contents", async () => {
+    const promotion = { sourceEnvironment: "development", sourceRunIds: ["r1"], selectedCommits: ["c1"], skippedPaths: ["README.md"], releasedFrom: "1.2.0_snapshot", hotPatches: [{ path: LEVEL, before: "secret staging edit", promoted: "level" }] };
     const promoted = await addRun("staging", "1.2.0", { ...planOf("staging", "1.2.0", []), promotion } as PreparedPlan);
     const plain = await addRun("development", "1.2.0_snapshot", planOf("development", "1.2.0_snapshot", []));
-    await expect(getRunPromotion(subject, promoted.id, ctx())).resolves.toEqual(promotion);
+    await expect(getRunPromotion(subject, promoted.id, ctx())).resolves.toEqual({ ...promotion, hotPatches: [LEVEL] });
     await expect(getRunPromotion(subject, plain.id, ctx())).resolves.toBeNull();
+  });
+
+  it("compares only the runs of the given workflow", async () => {
+    const other = await h.db.deploymentWorkflow.create({ data: { tenantId: "tenant", productId: "product", connectionId, name: "other", format: "asyncapi", supportedTargets: ["asyncapi"], environment: "development", settings: {}, createdBy: "actor" } });
+    const mine = await addRun("staging", "1.2.0", withFiles("staging", "1.2.0", { "mine.txt": "m" }));
+    const newer = await addVersion(1, 3, "RELEASED", 5);
+    const foreign = await h.db.deploymentRun.create({ data: { tenantId: "tenant", eventSpecId: "event", eventSpecVersionId: newer.id, workflowId: other.id, connectionId, connectionRevision: 1, method: "git", format: "asyncapi", artifactVersion: 1, artifactVersionLabel: "1.3.0", environment: "staging", status: "SUCCEEDED", snapshot: JSON.parse(JSON.stringify(withFiles("staging", "1.3.0", { "foreign.txt": "f" }))), planHash: "sha256:x", idempotencyKey: `run-foreign-${++runs}`, createdBy: "actor", expiresAt: new Date(Date.now() + 60_000) } });
+    await record("staging", versionId, mine.id); await record("staging", newer.id, foreign.id);
+    await expect(compareEnvironments(subject, { workflowId, a: "staging", b: "production" }, ctx())).resolves.toEqual({ a: "1.2.0", b: null, files: [{ path: "mine.txt", a: "m", b: null }] });
   });
 
   it("refuses a run id that belongs to another event", async () => {

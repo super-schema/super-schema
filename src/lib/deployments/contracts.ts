@@ -198,6 +198,12 @@ export interface PreparedPlan {
   /** Git: digest of everything that shaped this preview (artifact, settings, codegen, revisions, destination); an identical later preview reuses it. */
   previewFingerprint?: string;
 }
+
+/**
+ * What `deploy.read` viewers may see of a run's promotion: the plan's `promotion` with hot patches reduced to paths, because their
+ * contents are what someone edited on the environment and need `deploy.run` to read (the preview).
+ */
+export type RunPromotionView = Omit<NonNullable<PreparedPlan["promotion"]>, "hotPatches"> & { hotPatches: string[] };
 export interface ConnectionView {
   id: string; name: string; method: DeploymentMethod; config: ConnectionConfig; revision: number; active: boolean;
 }

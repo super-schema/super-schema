@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { gitOpsWorkflowPolicy } from "@/lib/gitops/workflow-policy";
 import { digest, validateFiles } from "@/lib/deployments/artifact";
 import { assertNoTreeCollisions, availableBranch } from "@/lib/deployments/adapters";
-import { ConnectionConfigSchema, DeliveryError, ExecuteSchema, type ArtifactFile, type PreparedPlan, type RunView } from "@/lib/deployments/contracts";
+import { ConnectionConfigSchema, DeliveryError, ExecuteSchema, type ArtifactFile, type PreparedPlan, type RunPromotionView, type RunView } from "@/lib/deployments/contracts";
 import { workflowPipeline } from "@/lib/deployments/environments";
 import { branchDate } from "@/lib/deployments/git-branch";
 import { GitHubClient } from "@/lib/deployments/github";
@@ -231,12 +231,16 @@ export async function confirmPromotion(subject: DeploymentSubject, input: unknow
 }
 
 /** The promotion a run carries (its plan's `promotion`), or null for a run that is not a promotion; the board drawer lists its commits. */
-export async function getRunPromotion(subject: DeploymentSubject, runId: string, ctx: ServiceContext): Promise<PreparedPlan["promotion"] | null> {
+export async function getRunPromotion(subject: DeploymentSubject, runId: string, ctx: ServiceContext): Promise<RunPromotionView | null> {
   if (typeof subject === "string") return refuse("Only events are promoted");
   const entity = await subjectFor(subject, ctx, "deploy.read");
   const run = await prisma.deploymentRun.findFirst({ where: { id: runId, tenantId: entity.tenantId, ...subjectWhere(entity) }, select: { snapshot: true } });
   if (!run) return refuse("Run not found");
-  return (run.snapshot as unknown as PreparedPlan).promotion ?? null;
+  const promotion = (run.snapshot as unknown as PreparedPlan).promotion;
+  if (!promotion) return null;
+  // Read access shows which files were replaced, never what someone edited on the environment.
+  const { sourceEnvironment, sourceRunIds, selectedCommits, skippedPaths, releasedFrom, hotPatches } = promotion;
+  return { sourceEnvironment, sourceRunIds, selectedCommits, skippedPaths, ...(releasedFrom ? { releasedFrom } : {}), hotPatches: hotPatches.map((h) => h.path) };
 }
 
 /**
@@ -250,7 +254,7 @@ export async function compareEnvironments(subject: DeploymentSubject, input: { w
   if (!await prisma.deploymentWorkflow.findFirst({ where: { id: input.workflowId, tenantId: entity.tenantId, ...workflowWhere(entity) }, select: { id: true } })) return refuse("Workflow not found");
   const newest = async (environment: string) => {
     const row = await prisma.environmentDeployment.findFirst({
-      where: { tenantId: entity.tenantId, eventSpecId: entity.id, environment, runId: { not: null } },
+      where: { tenantId: entity.tenantId, eventSpecId: entity.id, environment, run: { workflowId: input.workflowId } },
       orderBy: { eventSpecVersion: { sequence: "desc" } }, select: { run: { select: { artifactVersionLabel: true, snapshot: true } } },
     });
     const plan = row?.run?.snapshot as unknown as PreparedPlan | undefined;

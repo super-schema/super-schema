@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DeliveryStatusChip } from "@/components/custom/deployments/DeliveryStatusChip";
 import { deliveryStatus } from "@/lib/deployments/delivery-status";
-import type { PreparedPlan, RunView } from "@/lib/deployments/contracts";
+import type { RunPromotionView, RunView } from "@/lib/deployments/contracts";
 import type { BoardCard } from "@/lib/deployments/promotion-board";
 import { getEventRunPromotionAction, refreshEventDeploymentReceiptAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions";
 import { stopWaitingEventDeliveryAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 import { actionErrorText, GENERIC_ACTION_ERROR } from "@/types/action-result";
 import { relativeTime } from "./BoardCard";
 
-type Promotion = NonNullable<PreparedPlan["promotion"]>;
+type Promotion = RunPromotionView;
 
 /** A Git PR still being waited for, or a delivery not started yet: the runs Refresh and Stop waiting apply to (a running delivery cannot be stopped). */
 const waitingOnPr = (run: RunView) => run.method === "git" && run.prState === "open";
