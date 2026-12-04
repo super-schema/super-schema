@@ -69,7 +69,7 @@ it("links every tenant section, Workflows included, and marks Workflows on a wor
   h.pathname = "/admin/tenant/workflows/targets";
   shell();
   const sections = within(screen.getByRole("navigation", { name: "Tenant configuration" }));
-  expect(sections.getAllByRole("link").map((l) => l.textContent)).toEqual(["Details", "Domains", "Storage & onboarding", "Dictionaries", "Custom attributes", "Authoring", "Workflows"]);
+  expect(sections.getAllByRole("link").map((l) => l.textContent)).toEqual(["Details", "Domains", "Storage & onboarding", "Dictionaries", "Custom attributes", "Secrets", "Authoring", "Workflows"]);
   expect(sections.getByRole("link", { name: "Workflows" })).toHaveAttribute("href", "/admin/tenant/workflows");
   expect(sections.getByRole("link", { name: "Workflows" })).toHaveAttribute("aria-current", "page");
   expect(sections.getByRole("link", { name: "Details" })).not.toHaveAttribute("aria-current");

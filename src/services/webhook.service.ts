@@ -10,6 +10,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { ctxCan } from "@/lib/access";
 import { isServiceUserId } from "@/lib/access/api-key";
 import { prisma } from "@/lib/db";
+import { resolveTenantSecret } from "@/services/tenant-secret.service";
 import { isSealedSecret, openSecret, sealLegacySecret, sealSecret, SecretBoxError, type SecretField } from "@/lib/crypto/secret-box";
 import { postWebhook, refuseEndpointUrl, WebhookTargetError } from "@/lib/webhook-transport";
 import { ok, err } from "@/types/result";
@@ -71,6 +72,7 @@ type EndpointRow = {
   url: string;
   events: string[];
   secret: string | null;
+  secretRef?: string | null;
   active: boolean;
   createdBy: string | null;
   tenantId: string | null;
@@ -82,6 +84,15 @@ type EndpointRow = {
 function requireSecret(row: Pick<EndpointRow, "id" | "secret">): string {
   if (row.secret === null) throw new Error(`Webhook endpoint ${row.id} has no stored signing secret`);
   return row.secret;
+}
+
+/** The signing secret in plain text: the tenant secret the endpoint names, else the sealed column. A reference on an endpoint without a tenant cannot resolve. */
+async function signingSecretOf(row: Pick<EndpointRow, "id" | "secret" | "secretRef" | "tenantId">): Promise<string> {
+  if (row.secretRef != null) {
+    if (row.tenantId === null) throw new Error(`Webhook endpoint ${row.id} names a secret but belongs to no tenant`);
+    return resolveTenantSecret(row.tenantId, row.secretRef);
+  }
+  return openSecret(requireSecret(row), SIGNING_SECRET);
 }
 
 /** The endpoint as every other answer shows it: no signing secret (KD-027). Reads no secret, so it needs no key. */
@@ -349,7 +360,7 @@ async function sendWebhookRequest(
   try {
     // The secret is opened where it signs. One that cannot be opened fails this delivery like any other error (recorded, retried), and
     // nothing is sent unsigned: the receiver could not check it. Its error names the field, never the value.
-    const signature = computeHmacSignature(openSecret(requireSecret(endpoint), SIGNING_SECRET), payloadString);
+    const signature = computeHmacSignature(await signingSecretOf(endpoint), payloadString);
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10_000);

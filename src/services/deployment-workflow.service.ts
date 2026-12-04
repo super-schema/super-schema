@@ -190,7 +190,7 @@ export async function saveTenantDeploymentConnection(tenantId: string, raw: unkn
   const old = input.id ? await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } }) : null;
   if (input.id && !old) asError("Connection not found");
   if (old && old.method !== input.method) asError("Create a separate connection to change its deployment method");
-  if (old && storedAuthType(old) === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
+  if (old && (await storedAuthType(old)) === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
   const credentials = input.credentials ?? (old ? await credentialsOf(old, ctx.userId) : asError("Connection credentials are required"));
   if (input.method === "git" && !["bearer", "github-app"].includes(credentials.authType)) asError("GitHub requires a token or GitHub App credentials");
   if (input.method !== "git") authHeaders(credentials);

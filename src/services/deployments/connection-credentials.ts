@@ -7,20 +7,22 @@ import { ConnectionConfigSchema, CredentialsSchema, DeliveryError, type Credenti
 import { parseRepository } from "@/lib/deployments/github";
 import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { userProvider } from "@/services/gitops/settings";
+import { resolveTenantSecret } from "@/services/tenant-secret.service";
 
 export const CONNECTION_SECRET_FIELD = "DeploymentConnection.credentials" as const;
 
-/** The stored credentials; a connection with none (it names a tenant secret instead) cannot deliver yet. */
-function storedCredentials(row: DeploymentConnection): string {
+/** The credentials JSON: the tenant secret the connection names (Git-mode tenants), else the sealed column; a connection with neither cannot deliver. */
+async function storedCredentials(row: DeploymentConnection): Promise<string> {
+  if (row.credentialRef !== null) return resolveTenantSecret(row.tenantId, row.credentialRef);
   if (row.credentials === null) throw new DeliveryError(`Connection ${row.name} has no stored credentials`);
-  return row.credentials;
+  return openSecret(row.credentials, CONNECTION_SECRET_FIELD);
 }
 
-/** The stored credential's kind, without resolving it (a development connection is managed elsewhere). */
-export const storedAuthType = (row: DeploymentConnection): string => JSON.parse(openSecret(storedCredentials(row), CONNECTION_SECRET_FIELD)).authType;
+/** The stored credential's kind, without building the credentials (a development connection is managed elsewhere). */
+export const storedAuthType = async (row: DeploymentConnection): Promise<string> => JSON.parse(await storedCredentials(row)).authType;
 
 export async function credentialsOf(row: DeploymentConnection, userId: string, destinationUrl?: string): Promise<Credentials> {
-  const stored = JSON.parse(openSecret(storedCredentials(row), CONNECTION_SECRET_FIELD));
+  const stored = JSON.parse(await storedCredentials(row));
   if (stored.authType !== "gitops-development") return CredentialsSchema.parse(stored);
   const development = getGitOpsDevelopmentAuth();
   if (!development || row.method !== "git") throw new DeliveryError("Start the configured local GitOps development process to use this connection");

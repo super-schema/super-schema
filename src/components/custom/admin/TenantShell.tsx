@@ -20,6 +20,7 @@ const SECTIONS = [
   { href: "/admin/tenant/storage", label: "Storage & onboarding" },
   { href: "/admin/tenant/dictionaries", label: "Dictionaries" },
   { href: "/admin/tenant/attributes", label: "Custom attributes" },
+  { href: "/admin/tenant/secrets", label: "Secrets" },
   { href: "/admin/tenant/events", label: "Authoring" },
   { href: WORKFLOWS, label: "Workflows" },
 ] as const;
