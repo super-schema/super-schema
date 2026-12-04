@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { basePath } from "../src/lib/gitops/contracts";
 import { isSourcePath, readSourceFiles } from "../src/lib/gitops/source-files";
+import { isAccessFilePath, parseProductAccess } from "../src/lib/gitops/product-access";
 import { isEventLayoutPath, validateEventVersions } from "../src/lib/repository-layout/event-validate";
 const args = parseArgs({
   options: {
@@ -24,7 +25,7 @@ const git = (...argv: string[]) =>
 // Canonical documents, level files, and the event version files whose consistency rules are checked (event-validate.ts).
 const select = (path: string) =>
   path.startsWith(root ? `${root}/` : "") &&
-  (isSourcePath(root, path) || isEventLayoutPath(path));
+  (isSourcePath(root, path) || isEventLayoutPath(path) || isAccessFilePath(root, path) !== null);
 function committed(ref: string) {
   const sha = git(
     "rev-parse",
@@ -72,6 +73,13 @@ const sourceOnly = <T extends { path: string }>(files: T[]) => files.filter((f) 
 const previous = baseRef ? sourceOnly(committed(baseRef)) : [];
 const result = readSourceFiles(root, sourceOnly(current), previous);
 result.errors.push(...validateEventVersions(current.filter((f) => isEventLayoutPath(f.path))));
+for (const f of current.filter((f) => isAccessFilePath(root, f.path))) {
+  try {
+    parseProductAccess(f.content);
+  } catch (e) {
+    result.errors.push({ path: f.path, message: e instanceof Error ? e.message : String(e) });
+  }
+}
 if (!result.documents.some((d) => d.document.kind === "Tenant"))
   result.errors.push({
     path: [root, "tenant.yaml"].filter(Boolean).join("/"),
