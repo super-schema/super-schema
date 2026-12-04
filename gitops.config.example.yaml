@@ -52,16 +52,12 @@ workflow:
   stages: # ordered; all branches must already exist
     - name: development
       branch: gitops/development
-      path: environments
     - name: staging
       branch: gitops/staging
-      path: environments
     - name: qa
       branch: gitops/qa
-      path: environments
     - name: production
       branch: gitops/production
-      path: environments
   targets: [] # empty uses enabled schema formats on this same repository
 
 # Optional product overrides; IDs must belong to scope.tenantId and the selected products.

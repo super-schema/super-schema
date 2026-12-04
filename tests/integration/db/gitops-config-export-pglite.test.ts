@@ -69,7 +69,7 @@ const names = async () => (await exportNow()).files.map((f) => f.path.replace(`$
 const w = <T>(fn: (tx: Parameters<Parameters<typeof projectionTransaction>[1]>[0]) => Promise<T>) => projectionTransaction(h.db, fn);
 
 async function seed() {
-  const stages = [{ name: "development", branch: "main", path: "environments" }];
+  const stages = [{ name: "development", branch: "main" }];
   await w(async (tx) => {
     await tx.tenant.update({
       where: { id: "tenant" },
@@ -161,7 +161,7 @@ describe("bootstrap configuration export on PGlite", () => {
 
   it("exports only non-default kinds, plus a workflow.yaml for every product with settings", async () => {
     expect(await names()).toEqual([]);
-    await w((tx) => tx.productGitSettings.create({ data: { productId: "product", tenantId: "tenant", bindingId: "binding", stages: [{ name: "development", branch: "main", path: "environments" }], targets: [] } }));
+    await w((tx) => tx.productGitSettings.create({ data: { productId: "product", tenantId: "tenant", bindingId: "binding", stages: [{ name: "development", branch: "main" }], targets: [] } }));
     expect(await names()).toEqual([`${ROOT.replace(`${BASE}/`, "")}/identity/accounts/.config/workflow.yaml`]);
     await w((tx) => tx.tenant.update({ where: { id: "tenant" }, data: { deploymentEnvironments: ["development", "staging", "production", "qa"] } }));
     expect(await names()).toEqual(["tenant/.config/environments.yaml", "tenant/identity/accounts/.config/workflow.yaml"]);
@@ -215,7 +215,7 @@ describe("bootstrap configuration export on PGlite", () => {
     expect(await h.db.deploymentWorkflow.findUniqueOrThrow({ where: { id: "w3" } })).toMatchObject({ connectionId: "c2", active: true });
     expect(await h.db.webhookEndpoint.findUniqueOrThrow({ where: { id: "h3" } })).toMatchObject({ name: "plain", secretRef: null, secret: null });
     const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
-    expect(settings.stages).toEqual([{ name: "development", branch: "main", path: "environments" }]);
+    expect(settings.stages).toEqual([{ name: "development", branch: "main" }]);
     // The product keeps the app's own system workflow although the file does not name it.
     expect(settings.workflowId).toBe("w-sys");
     const secret = await h.db.tenantSecret.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } });

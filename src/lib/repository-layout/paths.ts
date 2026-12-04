@@ -109,3 +109,7 @@ export function sharedTypePath(root: string | undefined, owner: { tenant: string
   if (!dir) throw new Error(`${kind} is not a shared type kind`);
   return `${ownerDir(root, owner)}/${LOGICAL_DIR}/${dir}/${schemaSeg(slug)}/${contractVersion.parse(version)}/${slug}.superschema.yaml`;
 }
+/** Deployed-state manifest written by promotion PRs: `<product dir>/.superschema/environments/<environment>.json`. Bookkeeping, not configuration. */
+export function environmentManifestPath(root: string | undefined, owner: { tenant: string; domain: string; product: string }, environment: string): string {
+  return `${ownerDir(root, owner)}/${LOGICAL_DIR}/environments/${environment.replace(/[^a-zA-Z0-9_-]/g, "-")}.json`;
+}

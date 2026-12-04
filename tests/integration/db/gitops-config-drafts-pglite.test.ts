@@ -176,7 +176,7 @@ describe("tenant-scoped configuration drafts", () => {
 
   it("a product workflow draft is a product change set", async () => {
     const cs = await saveConfigDraft(
-      { tenantId: "tenant", productId: "product", kind: "ProductWorkflow", body: { stages: [{ name: "development", branch: "main", path: "environments" }], targets: [], workflows: {} } },
+      { tenantId: "tenant", productId: "product", kind: "ProductWorkflow", body: { stages: [{ name: "development", branch: "main" }], targets: [], workflows: {} } },
       ctx(),
     );
     expect(cs).toMatchObject({ scope: "PRODUCT", productId: "product" });

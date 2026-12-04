@@ -173,7 +173,7 @@ export function GitOpsWorkspace({ initial }: { initial: Workspace }) {
     );
   }
   const stages = Array.isArray(data.settings?.stages)
-    ? (data.settings.stages as { name: string; branch: string; path: string }[])
+    ? (data.settings.stages as { name: string; branch: string }[])
     : [];
   return (
     <div className="flex min-w-0 flex-col gap-6" data-testid="gitops-workspace">
@@ -968,7 +968,6 @@ function ProductSettings({
       (Array.isArray(data.settings?.stages) ? data.settings.stages : []) as {
         name: string;
         branch: string;
-        path: string;
       }[],
     ),
     [owners, setOwners] = useState(data.settings?.owners.join(", ") ?? ""),
@@ -1056,7 +1055,6 @@ function ProductSettings({
                   branch: stages.length
                     ? name
                     : (data.binding?.branch ?? "main"),
-                  path: "environments",
                 },
               ]);
           }}

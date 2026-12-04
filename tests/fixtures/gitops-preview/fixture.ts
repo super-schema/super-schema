@@ -77,7 +77,6 @@ export function workspaceFixture(
       stages: ["development", "staging", "qa", "production"].map((name) => ({
         name,
         branch: name,
-        path: "environments",
       })),
       targets: [],
     },

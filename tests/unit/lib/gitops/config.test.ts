@@ -135,7 +135,6 @@ describe("portable GitOps configuration", () => {
       worker: { intervalMs: 1500, pollIntervalMs: 120000, batchSize: 10 },
     });
     expect(config.repository.root).toBe("");
-    expect(config.workflow.stages[0].path).toBe("environments");
     expect(config.products[0].basePath).toBe("nested/root");
   });
   it.each(["../outside", "/absolute", "folder/../outside", "folder\\outside"])(

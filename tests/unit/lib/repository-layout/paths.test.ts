@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   layoutName, levelFilePath, schemaDir, schemaConfigPath, versionDir, payloadFileName, eventFileName, exampleFileName,
-  logicalSourceName, generatedLanguageDir, sharedTypePath, LOGICAL_DIR,
+  logicalSourceName, generatedLanguageDir, sharedTypePath, environmentManifestPath, LOGICAL_DIR,
 } from "@/lib/repository-layout";
 
 const id = { tenant: "acme", domain: "compliance", product: "onescm", schema: "scm-case-created" };
@@ -61,5 +61,9 @@ describe("repository layout paths", () => {
     expect(() => versionDir("schemas", { ...id, domain: "Bad Domain" }, "1.0.0")).toThrow();
     expect(() => versionDir("schemas", id, "1.0")).toThrow();
     expect(() => versionDir("schemas", id, "../1.0.0")).toThrow();
+  });
+  it("puts the deployed-state manifest under the product's .superschema", () => {
+    expect(environmentManifestPath("schemas", id, "staging")).toBe("schemas/acme/compliance/onescm/.superschema/environments/staging.json");
+    expect(environmentManifestPath(undefined, id, "UAT env/1")).toBe("acme/compliance/onescm/.superschema/environments/UAT-env-1.json");
   });
 });

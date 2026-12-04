@@ -421,7 +421,6 @@ export async function saveBinding(
     name,
     branch:
       i === 0 ? binding.branch : name.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
-    path: "environments",
   }));
   for (const product of await prisma.product.findMany({
     where: { domain: { tenantId } },

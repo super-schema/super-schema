@@ -27149,8 +27149,7 @@ var CanonicalSchema = external_exports.object({
 }).strict();
 var StageSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(100),
-  branch,
-  path: basePath.default("environments")
+  branch
 }).strict();
 var TargetSchema = external_exports.object({
   target: external_exports.string().min(1).max(100),

@@ -250,7 +250,6 @@ export function GitProfileFields({
                 {
                   name: `environment-${value.stages.length + 1}`,
                   branch: `gitops/environment-${value.stages.length + 1}`,
-                  path: "environments",
                 },
               ],
             })
@@ -266,7 +265,7 @@ export function GitProfileFields({
             <legend className="px-1 text-xs text-muted-foreground">
               {i === 0 ? "1 · Canonical source" : `${i + 1} · Promotion`}
             </legend>
-            <div className="grid items-start gap-3 sm:grid-cols-3">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
               <TextField
                 label={`Environment ${i + 1}`}
                 value={s.name}
@@ -278,11 +277,6 @@ export function GitProfileFields({
                 value={s.branch}
                 onChange={(e) => stage(i, "branch", e.target.value)}
                 required
-              />
-              <TextField
-                label={`Output path ${i + 1}`}
-                value={s.path}
-                onChange={(e) => stage(i, "path", e.target.value)}
               />
             </div>
             <div className="mt-2 flex justify-end gap-1">

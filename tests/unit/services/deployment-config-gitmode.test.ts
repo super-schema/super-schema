@@ -27,7 +27,7 @@ import { saveProductSettings } from "@/services/gitops/settings";
 let pg: PGlite;
 const ctx = (tenantId = "git"): ServiceContext => ({ userId: "actor", userRole: "VIEWER", assignments: [{ role: "ADMIN", scope: { kind: "TENANT", tenantId } }], tenantId, prisma: h.db });
 const DRAFT = { id: "cs-1", state: "DRAFT" };
-const stages = [{ name: "staging", branch: "main", path: "environments" }];
+const stages = [{ name: "staging", branch: "main" }];
 const GIT_URL = "https://github.com/acme/contracts";
 let connectionId: string, workflowId: string;
 

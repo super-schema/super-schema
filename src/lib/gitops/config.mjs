@@ -57,14 +57,13 @@ export const DEFAULT_GITOPS_STAGES = [
   "staging",
   "qa",
   "production",
-].map((name) => ({ name, branch: `gitops/${name}`, path: "environments" }));
+].map((name) => ({ name, branch: `gitops/${name}` }));
 const stages = z
   .array(
     z
       .object({
         name: z.string().trim().min(1).max(100),
         branch,
-        path: root.default("environments"),
       })
       .strict(),
   )

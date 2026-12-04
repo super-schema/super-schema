@@ -41,7 +41,7 @@ describe("validateConfiguration", () => {
       attrs({ "x-a": 50000 }, [50001]),
       cfg("Dictionary", { entries: { email: { type: "string", classification: "pii" } } }),
       cfg("Webhooks", { webhooks: {} }),
-      cfg("ProductWorkflow", { stages: [{ name: "production", branch: "main", path: "environments" }], targets: [], workflow: "main" }, PRODUCT_OWNER),
+      cfg("ProductWorkflow", { stages: [{ name: "production", branch: "main" }], targets: [], workflow: "main" }, PRODUCT_OWNER),
     ];
     expect(validateConfiguration(files, [product("gold")], files)).toEqual([]);
   });
@@ -59,7 +59,7 @@ describe("validateConfiguration", () => {
   });
 
   it("reports an unknown product stage", () => {
-    const file = cfg("ProductWorkflow", { stages: [{ name: "qa", branch: "qa", path: "environments" }], targets: [] }, PRODUCT_OWNER);
+    const file = cfg("ProductWorkflow", { stages: [{ name: "qa", branch: "qa" }], targets: [] }, PRODUCT_OWNER);
     expect(validateConfiguration([file], [])).toEqual([{ path: file.path, message: "Unknown environment qa" }]);
   });
 

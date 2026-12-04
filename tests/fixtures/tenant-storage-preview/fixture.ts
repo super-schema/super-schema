@@ -8,7 +8,6 @@ export function storageFixture(
   const stages = ["development", "staging", "qa", "production"].map((name) => ({
     name,
     branch: `gitops/${name}`,
-    path: "environments",
   }));
   return {
     tenant: {

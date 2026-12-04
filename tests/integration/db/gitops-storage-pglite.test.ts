@@ -328,9 +328,9 @@ beforeEach(async () => {
       tenantId: "tenant",
       bindingId: "binding",
       stages: [
-        { name: "development", branch: "main", path: "environments" },
-        { name: "staging", branch: "staging", path: "environments" },
-        { name: "qa", branch: "qa", path: "environments" },
+        { name: "development", branch: "main" },
+        { name: "staging", branch: "staging" },
+        { name: "qa", branch: "qa" },
       ],
     },
   });
@@ -365,8 +365,8 @@ describe("GitOps on actual migrated PGlite tables", () => {
     },
     owners: ["@schema-owner"],
     stages: [
-      { name: "development", branch: "main", path: "environments" },
-      { name: "staging", branch: "staging", path: "environments" },
+      { name: "development", branch: "main" },
+      { name: "staging", branch: "staging" },
     ],
   });
 
@@ -559,8 +559,8 @@ describe("GitOps on actual migrated PGlite tables", () => {
         binding: { repositoryUrl: binding.repositoryUrl, installationId: binding.installationId, branch: binding.branch, basePath: binding.basePath, enabled: true },
         owners: [],
         stages: [
-          { name: before[0], branch: binding.branch, path: "environments" },
-          { name: "qa", branch: "qa", path: "environments" },
+          { name: before[0], branch: binding.branch },
+          { name: "qa", branch: "qa" },
         ],
       },
       ctx(),
@@ -1296,6 +1296,10 @@ describe("GitOps on actual migrated PGlite tables", () => {
     );
     expect(qa.baseBranch).toBe("qa");
     expect(qa.sourceSha).toBe(staging.sourceSha);
+    const manifests = [...repo.commits.get(staging.headSha!)!.keys()].filter((p) => p.endsWith(".json"));
+    expect(manifests).toHaveLength(1);
+    expect(manifests[0]).toMatch(/^storage\/contracts\/[^/]+\/[^/]+\/[^/]+\/\.superschema\/environments\/staging\.json$/);
+    expect([...repo.commits.get(staging.headSha!)!.keys()].some((p) => p.startsWith("storage/contracts/environments/"))).toBe(false);
   });
   it("replaces an environment snapshot with its release without leaving stale folders", async () => {
     await bootstrap();

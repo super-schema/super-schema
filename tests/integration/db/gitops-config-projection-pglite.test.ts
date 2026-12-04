@@ -85,7 +85,7 @@ const files = {
   dictionary: config("Dictionary", { entries: { customer_id: { type: "string", classification: "SECRET", aliases: ["cust_id"] } } }),
   webhooks: config("Webhooks", { webhooks: { notify: { url: "https://example.test/hook", events: ["event.published"], active: true, secretRef: "notify-secret" } } }),
   product: config("ProductWorkflow", {
-    stages: [{ name: "development", branch: "main", path: "environments" }],
+    stages: [{ name: "development", branch: "main" }],
     targets: [],
     workflow: "publish",
     workflows: { local: { connection: "kafka-prod", environment: "development", targets: ["asyncapi"], settings: {} } },
@@ -184,7 +184,7 @@ describe("configuration projection on PGlite", () => {
     expect(await h.db.webhookEndpoint.findFirstOrThrow({ where: { tenantId: "tenant", name: "notify" } })).toMatchObject({ secret: null, secretRef: "notify-secret", active: true });
     const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
     expect(settings).toMatchObject({ bindingId: "binding", workflowId: workflows.find((w) => w.name === "publish")!.id });
-    expect(settings.stages).toEqual([{ name: "development", branch: "main", path: "environments" }]);
+    expect(settings.stages).toEqual([{ name: "development", branch: "main" }]);
     expect(await h.db.gitConfigDocument.count({ where: { bindingId: "binding" } })).toBe(8);
 
     // A second run changes nothing: revisions stay.
@@ -308,9 +308,9 @@ describe("configuration projection on PGlite", () => {
     expect((await binding()).lastSyncStatus).toBe("SYNCED");
     const settings = await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } });
     expect(settings.stages).toEqual([
-      { name: "development", branch: "main", path: "environments" },
-      { name: "staging", branch: "staging", path: "environments" },
-      { name: "production", branch: "production", path: "environments" },
+      { name: "development", branch: "main" },
+      { name: "staging", branch: "staging" },
+      { name: "production", branch: "production" },
     ]);
     expect(settings).toMatchObject({ targets: [], workflowId: system.id, repositoryUrl: null, branch: null });
     expect(await h.db.deploymentWorkflow.findMany({ where: { productId: "product", system: false } })).toEqual([]);
@@ -342,7 +342,7 @@ describe("configuration projection on PGlite", () => {
       ...hierarchy(),
       [`${ROOT}/.config/connections.yaml`]: config("Connections", { connections: { bare: { method: "kafka", config: { bootstrap: "b:1" } } } }),
       [`${ROOT}/.config/webhooks.yaml`]: config("Webhooks", { webhooks: { plain: { url: "https://example.test/h", events: [], active: true } } }),
-      [`${PRODUCT}/.config/workflow.yaml`]: config("ProductWorkflow", { stages: [{ name: "development", branch: "main", path: "environments" }], targets: [] }),
+      [`${PRODUCT}/.config/workflow.yaml`]: config("ProductWorkflow", { stages: [{ name: "development", branch: "main" }], targets: [] }),
     });
     await sync(true);
     expect((await binding()).lastSyncStatus).toBe("SYNCED");

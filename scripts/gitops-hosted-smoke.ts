@@ -206,7 +206,6 @@ try {
   const stages = ["development", "staging", "qa", "production"].map((name) => ({
     name,
     branch: `${prefix}/${name}`,
-    path: "environments",
   }));
   const targets = [
     {

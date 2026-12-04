@@ -138,7 +138,6 @@ export async function getTenantStorageSettings(
         name,
         branch:
           index === 0 ? (root?.branch ?? `gitops/${name}`) : `gitops/${name}`,
-        path: "environments",
       }));
   const state =
     mode === "database"

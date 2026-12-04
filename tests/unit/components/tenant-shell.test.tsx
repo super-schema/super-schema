@@ -15,7 +15,7 @@ import { TENANTS_CHANGED_EVENT } from "@/lib/tenant-events";
 
 const acme = { id: "acme", name: "Acme", slug: "acme", description: "Payments and identity events." };
 const globex = { id: "globex", name: "Globex", slug: "globex", description: "" };
-const newTenant = { database: "Embedded PostgreSQL", appConfigured: false, defaults: { branch: "gitops/development", basePath: "schemas", stages: [{ name: "development", branch: "gitops/development", path: "environments" }] } };
+const newTenant = { database: "Embedded PostgreSQL", appConfigured: false, defaults: { branch: "gitops/development", basePath: "schemas", stages: [{ name: "development", branch: "gitops/development" }] } };
 const shell = (props: Partial<Parameters<typeof TenantShell>[0]> = {}) => render(<TenantShell tenants={[acme, globex]} active={acme} newTenant={newTenant} {...props}><p>section</p></TenantShell>);
 
 beforeEach(() => { vi.clearAllMocks(); h.pathname = "/admin/tenant/details"; h.setActive.mockResolvedValue({ success: true }); });

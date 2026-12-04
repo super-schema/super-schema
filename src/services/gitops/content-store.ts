@@ -395,7 +395,6 @@ export class GitContentStore implements ContentStore {
                   i === 0
                     ? binding.branch
                     : name.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
-                path: "environments",
               })),
             },
         ctx,

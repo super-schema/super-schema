@@ -129,7 +129,7 @@ async function resetProductSettings(tx: Tx, tenantId: string, productId: string)
   const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { deploymentEnvironments: true } });
   const stages = defaults.success
     ? defaults.data.stages
-    : tenant.deploymentEnvironments.map((name, i) => ({ name, branch: i === 0 ? (root?.branch ?? "main") : name.toLowerCase().replace(/[^a-z0-9-]/g, "-"), path: "environments" }));
+    : tenant.deploymentEnvironments.map((name, i) => ({ name, branch: i === 0 ? (root?.branch ?? "main") : name.toLowerCase().replace(/[^a-z0-9-]/g, "-") }));
   const own = await tx.deploymentWorkflow.findFirst({ where: { tenantId, productId, system: true, active: true } });
   await tx.productGitSettings.update({
     where: { productId },

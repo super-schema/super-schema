@@ -113,7 +113,6 @@ export const StageSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
     branch,
-    path: basePath.default("environments"),
   })
   .strict();
 export const TargetSchema = z

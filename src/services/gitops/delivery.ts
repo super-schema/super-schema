@@ -23,7 +23,7 @@ import {
 import { isLevelFilePath } from "@/lib/gitops/level-documents";
 import { readSourceFiles } from "@/lib/gitops/source-files";
 import { renderCanonicalArtifact } from "@/lib/gitops/render";
-import { artifactTargetFiles } from "@/lib/repository-layout";
+import { artifactTargetFiles, environmentManifestPath } from "@/lib/repository-layout";
 import {
   bindingFor,
   json,
@@ -430,9 +430,10 @@ export async function promoteEnvironment(
     ...removed.map((f) => ({ path: f.path, content: null })),
     ...selected.map((f) => ({ path: f.path, content: f.content })),
     {
-      path: rootedPath(
+      path: environmentManifestPath(
         binding.basePath,
-        `${stages[index].path}/${product.slug}/${name.replace(/[^a-zA-Z0-9_-]/g, "-")}.json`,
+        { tenant: product.domain.tenant.slug, domain: product.domain.slug, product: product.slug },
+        name,
       ),
       content: JSON.stringify(manifest, null, 2) + "\n",
     },
