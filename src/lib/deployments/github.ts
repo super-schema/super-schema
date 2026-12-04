@@ -14,6 +14,9 @@ export function pullRequestState(pr: Pick<GitHubPull, "state" | "draft" | "merge
 /** Check-run conclusions that block a merge; neutral and skipped count as passed. */
 const FAILED_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"]);
 
+/** Bounds the pages read per checks list (2000 entries), so a runaway list ends as `unknown` instead of an endless loop. */
+const MAX_CHECK_PAGES = 20;
+
 export interface GitRepository { host: string; owner: string; repo: string; api: string; web: string; }
 export function parseRepository(raw: string): GitRepository {
   const normalized = raw.startsWith("git@") ? raw.replace(/^git@([^:]+):/, "https://$1/") : raw;
@@ -101,6 +104,19 @@ export class GitHubClient {
     return files;
   }
   /**
+   * Every item of a paginated list endpoint, 100 a page, until a short page. A list that cannot be read in full is an error rather than a
+   * partial one, because a failing check on a page not read would otherwise leave the PR looking green.
+   */
+  private async allPages<T>(path: string, items: (page: unknown) => T[] | undefined): Promise<T[]> {
+    const all: T[] = [];
+    for (let page = 1; page <= MAX_CHECK_PAGES; page++) {
+      const batch = items(await this.request<unknown>("GET", `${path}?per_page=100&page=${page}`)) ?? [];
+      all.push(...batch);
+      if (batch.length < 100) return all;
+    }
+    throw new DeliveryError("Too many checks to read");
+  }
+  /**
    * The PR's state with its mergeability and the checks on its head commit. Checks are read on their own, so a token that cannot see them
    * (or a host without the checks API) leaves the state intact and the checks `unknown` rather than failing the whole confirmation.
    */
@@ -110,16 +126,14 @@ export class GitHubClient {
     const head = pr.head.sha;
     let passed = 0, failed = 0, pending = 0, readable = true;
     try {
-      const runs = await this.request<{ check_runs: { status: string; conclusion: string | null }[] }>("GET", `/commits/${encodeURIComponent(head)}/check-runs?per_page=100`);
-      for (const run of runs?.check_runs ?? []) {
+      for (const run of await this.allPages<{ status: string; conclusion: string | null }>(`/commits/${encodeURIComponent(head)}/check-runs`, (r) => (r as { check_runs?: never[] } | null)?.check_runs)) {
         if (run.status !== "completed") pending++;
         else if (run.conclusion && FAILED_CONCLUSIONS.has(run.conclusion)) failed++;
         else passed++;
       }
     } catch { readable = false; }
     try {
-      const combined = await this.request<{ statuses: { state: string }[] }>("GET", `/commits/${encodeURIComponent(head)}/status`);
-      for (const status of combined?.statuses ?? []) {
+      for (const status of await this.allPages<{ state: string }>(`/commits/${encodeURIComponent(head)}/status`, (r) => (r as { statuses?: never[] } | null)?.statuses)) {
         if (status.state === "pending") pending++;
         else if (status.state === "success") passed++;
         else failed++;

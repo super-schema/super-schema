@@ -93,9 +93,10 @@ describe("pull request state", () => {
 describe("pull request health", () => {
   const pull = { state: "open", draft: false, merged_at: null, html_url: "https://github.com/acme/contracts/pull/17", head: { sha: "h1" }, merge_commit_sha: null, mergeable: true, mergeable_state: "clean" };
   /** A repository whose PR 17 has these check runs and statuses; a `null` list makes that request fail like a 403. */
-  function checks(runs: { status: string; conclusion: string | null }[] | null, statuses: { state: string }[] | null = []) {
+  function checks(runs: { status: string; conclusion: string | null }[] | null, statuses: { state: string }[] | null = [], page2: { status: string; conclusion: string | null }[] = []) {
     h.call.mockImplementation(async (url: string) => {
       const p = decodeURIComponent(new URL(url).pathname.replace("/repos/acme/contracts", ""));
+      if (new URL(url).searchParams.get("page") === "2") return p.endsWith("/status") ? { statuses: [] } : { check_runs: page2 };
       if (p === "/pulls/17") return pull;
       if (p === "/commits/h1/check-runs") { if (!runs) throw new Error("403"); return { check_runs: runs }; }
       if (p === "/commits/h1/status") { if (!statuses) throw new Error("403"); return { statuses }; }
@@ -112,6 +113,14 @@ describe("pull request health", () => {
     const runs = ["neutral", "skipped", "failure", "cancelled", "timed_out", "action_required"].map((conclusion) => ({ status: "completed", conclusion }));
     expect((await checks(runs).prHealth(17)).checks).toEqual({ passed: 2, failed: 4, pending: 0, overall: "failed" });
     expect((await checks([{ status: "completed", conclusion: "success" }], [{ state: "failure" }]).prHealth(17)).checks.overall).toBe("failed");
+  });
+  it("reads every page of check runs, so a failure on page 2 is not missed", async () => {
+    const full = Array.from({ length: 100 }, () => ({ status: "completed", conclusion: "success" }));
+    const health = await checks(full, [], [{ status: "completed", conclusion: "failure" }]).prHealth(17);
+    expect(health.checks).toEqual({ passed: 100, failed: 1, pending: 0, overall: "failed" });
+  });
+  it("reports a pending commit status as pending", async () => {
+    expect((await checks([], [{ state: "pending" }]).prHealth(17)).checks).toEqual({ passed: 0, failed: 0, pending: 1, overall: "pending" });
   });
   it("reports overall none when the head has no checks and no statuses", async () => {
     expect((await checks([]).prHealth(17)).checks).toEqual({ passed: 0, failed: 0, pending: 0, overall: "none" });
