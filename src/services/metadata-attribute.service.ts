@@ -16,7 +16,19 @@ import {
 } from "@/types/schemas/metadata-attribute";
 import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
 import { PROTOBUF_OPTION_RANGE } from "@/lib/gitops/config-validate";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { attributeEntry, definitionOf, draftAttributes, nextOptionNumber, readAttributes, withoutAttribute } from "@/services/governance/attributes-in-git";
+
+/** A Git-mode tenant's attribute definitions are `.config/attributes.yaml`: the write becomes a draft of that file. */
+const gitMode = async (tenantId: string) => isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
+
+/** Git mode always has the caller's context: the draft is theirs. */
+function requireCtx(ctx: ServiceContext | undefined): ServiceContext {
+  if (!ctx) throw new Error("A Git-mode tenant saves metadata attributes as drafts, which need the caller's service context");
+  return ctx;
+}
 
 type Row = Awaited<ReturnType<typeof prisma.metadataAttributeDefinition.findFirstOrThrow>>;
 
@@ -118,13 +130,24 @@ export async function takeProtobufOptionNumber(tx: Pick<Prisma.TransactionClient
   return taken;
 }
 
+/** Without a context a Git-mode tenant cannot draft (it throws); with one, a Git-mode tenant answers `{ draft }` instead of the record. */
+export async function createMetadataAttribute(tenantId: string, input: unknown): Promise<Result<MetadataAttributeRecord>>;
+export async function createMetadataAttribute(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<MetadataAttributeRecord | ConfigDraft>>;
 export async function createMetadataAttribute(
   tenantId: string,
   input: unknown,
-): Promise<Result<MetadataAttributeRecord>> {
+  ctx?: ServiceContext,
+): Promise<Result<MetadataAttributeRecord | ConfigDraft>> {
   const parsed = parseDefinition(input);
   if (!parsed.success) return parsed;
   const d = parsed.data;
+  if (await gitMode(tenantId)) {
+    const body = await readAttributes(tenantId, requireCtx(ctx));
+    if (d.key in body.attributes) return duplicate(d.key);
+    const number = nextOptionNumber(body);
+    if (number === null) return optionNumbersExhausted();
+    return ok(await draftAttributes(tenantId, { ...body, attributes: { ...body.attributes, [d.key]: attributeEntry(d, number) } }, requireCtx(ctx)));
+  }
   const existing = await prisma.metadataAttributeDefinition.findUnique({ where: { tenantId_key: { tenantId, key: d.key } } });
   if (existing) return duplicate(d.key);
   try {
@@ -220,15 +243,23 @@ async function internalValuesGuard(tenantId: string, row: { key: string; scope: 
   });
 }
 
+export async function updateMetadataAttribute(tenantId: string, id: string, patch: Partial<MetadataAttributeDefinition>): Promise<Result<MetadataAttributeRecord>>;
+export async function updateMetadataAttribute(tenantId: string, id: string, patch: Partial<MetadataAttributeDefinition>, ctx: ServiceContext): Promise<Result<MetadataAttributeRecord | ConfigDraft>>;
 export async function updateMetadataAttribute(
   tenantId: string,
   id: string,
   patch: Partial<MetadataAttributeDefinition>,
-): Promise<Result<MetadataAttributeRecord>> {
+  ctx?: ServiceContext,
+): Promise<Result<MetadataAttributeRecord | ConfigDraft>> {
   const row = await prisma.metadataAttributeDefinition.findFirst({ where: { id, tenantId } });
   if (!row) return notFound();
-  if (row.pack) return packOwned(row.pack);
-  const current = toRecord(row);
+  const file = (await gitMode(tenantId)) ? await readAttributes(tenantId, requireCtx(ctx)) : undefined;
+  const entry = file?.attributes[row.key];
+  // In Git mode the file (or the author's draft of it) is the definition; a row the draft already removed is gone.
+  if (file && !entry) return notFound();
+  const pack = entry ? entry.pack : row.pack;
+  if (pack) return packOwned(pack);
+  const current = entry ? (definitionOf(row.key, entry) as unknown as MetadataAttributeRecord) : toRecord(row);
   const merged = {
     key: current.key,
     label: current.label,
@@ -249,8 +280,12 @@ export async function updateMetadataAttribute(
     // The values stored under the old key would no longer be known as internal: they would be emitted.
     const refused = await internalValuesGuard(tenantId, row);
     if (refused) return refused;
-    const clash = await prisma.metadataAttributeDefinition.findUnique({ where: { tenantId_key: { tenantId, key: d.key } } });
+    const clash = file ? d.key in file.attributes : await prisma.metadataAttributeDefinition.findUnique({ where: { tenantId_key: { tenantId, key: d.key } } });
     if (clash) return duplicate(d.key);
+  }
+  if (file && entry) {
+    const { [row.key]: _old, ...rest } = file.attributes;
+    return ok(await draftAttributes(tenantId, { ...file, attributes: { ...rest, [d.key]: attributeEntry(d, entry.protobufOptionNumber ?? nextOptionNumber(file) ?? 0) } }, requireCtx(ctx)));
   }
   const updated = await prisma.metadataAttributeDefinition.update({
     where: { id },
@@ -269,12 +304,20 @@ export async function updateMetadataAttribute(
   return ok(toRecord(updated));
 }
 
-export async function deleteMetadataAttribute(tenantId: string, id: string): Promise<Result<{ id: string }>> {
+export async function deleteMetadataAttribute(tenantId: string, id: string): Promise<Result<{ id: string }>>;
+export async function deleteMetadataAttribute(tenantId: string, id: string, ctx: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>>;
+export async function deleteMetadataAttribute(tenantId: string, id: string, ctx?: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>> {
   const row = await prisma.metadataAttributeDefinition.findFirst({ where: { id, tenantId } });
   if (!row) return notFound();
-  if (row.pack) return packOwned(row.pack);
-  const refused = await internalValuesGuard(tenantId, row);
+  const file = (await gitMode(tenantId)) ? await readAttributes(tenantId, requireCtx(ctx)) : undefined;
+  const entry = file?.attributes[row.key];
+  if (file && !entry) return notFound();
+  const pack = entry ? entry.pack : row.pack;
+  if (pack) return packOwned(pack);
+  const refused = await internalValuesGuard(tenantId, entry ? { key: row.key, scope: entry.scope ?? "schema" } : row);
   if (refused) return refused;
+  // The number moves to `reserved`: it is never handed out again, as the counter guarantees for rows.
+  if (file) return ok(await draftAttributes(tenantId, withoutAttribute(file, row.key), requireCtx(ctx)));
   await prisma.metadataAttributeDefinition.delete({ where: { id } });
   return ok({ id });
 }

@@ -27,6 +27,22 @@ import {
   type WebhookPayload,
 } from "@/types/schemas/webhook";
 import type { ServiceContext } from "@/types/service-context";
+import { GitOpsError } from "@/lib/gitops/contracts";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { draftWebhookChange, draftWebhookCreate, draftWebhookDelete, webhookEntry } from "@/services/governance/webhooks-in-git";
+
+/** A Git-mode tenant's webhooks are `.config/webhooks.yaml`: its writes become drafts of that file. */
+const gitMode = async (tenantId: string) => isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
+
+/** A refusal the draft helpers raise (duplicate name, closed change set...) is the caller's answer, not a server error. */
+async function drafting<T>(run: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return ok(await run());
+  } catch (e) {
+    if (e instanceof GitOpsError) return err({ code: e.code ?? "VALIDATION_ERROR", message: e.message });
+    throw e;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Test helpers (delegate to Prisma)
@@ -140,7 +156,7 @@ function toWebhookDelivery(row: {
 export async function createEndpoint(
   input: CreateWebhookEndpointInput,
   ctx: ServiceContext
-): Promise<Result<WebhookEndpoint>> {
+): Promise<Result<WebhookEndpoint | (ConfigDraft & { secret: string })>> {
   // RBAC: Admin only
   if (!ctxCan(ctx, "platform.admin")) {
     return err({
@@ -169,6 +185,16 @@ export async function createEndpoint(
       message: refusal,
       suggestedFix: "Give an https address whose name resolves to a public address (docs/auth-ops.md, Webhooks).",
     });
+  }
+
+  if (await gitMode(tenantId)) {
+    try {
+      // The signing secret is generated and stored as a tenant secret; like the row's answer, this one shows it once.
+      return await drafting(() => draftWebhookCreate({ tenantId, name: parsed.data.name, url: parsed.data.url, events: parsed.data.events, active: parsed.data.active }, ctx));
+    } catch (sealError) {
+      if (!(sealError instanceof SecretBoxError)) throw sealError;
+      return err({ code: "INTERNAL_ERROR", message: sealError.message, suggestedFix: "Set SECRETS_ENCRYPTION_KEY, or AUTH_SECRET, then try again (docs/auth-ops.md)." });
+    }
   }
 
   const secret = crypto.randomBytes(32).toString("hex");
@@ -207,7 +233,7 @@ export async function updateEndpoint(
   id: string,
   input: UpdateWebhookEndpointInput,
   ctx: ServiceContext
-): Promise<Result<WebhookEndpointSummary>> {
+): Promise<Result<WebhookEndpointSummary | ConfigDraft>> {
   if (!ctxCan(ctx, "platform.admin")) {
     return err({
       code: "FORBIDDEN",
@@ -244,6 +270,13 @@ export async function updateEndpoint(
     }
   }
 
+  if (await gitMode(ctx.tenantId)) {
+    const found = await webhookEntry(ctx.tenantId, existing.name, ctx);
+    if (!found) return err({ code: "NOT_FOUND", message: `Webhook endpoint "${id}" not found` });
+    const { url, events, active } = parsed.data;
+    return drafting(() => draftWebhookChange({ tenantId: ctx.tenantId!, name: existing.name!, file: found.file, entry: found.entry, patch: { url, events, active } }, ctx));
+  }
+
   const data: Record<string, unknown> = {};
   if (parsed.data.url !== undefined) data.url = parsed.data.url;
   if (parsed.data.events !== undefined) data.events = parsed.data.events;
@@ -266,7 +299,7 @@ export async function updateEndpoint(
 export async function deleteEndpoint(
   id: string,
   ctx: ServiceContext
-): Promise<Result<void>> {
+): Promise<Result<void | ConfigDraft>> {
   if (!ctxCan(ctx, "platform.admin")) {
     return err({
       code: "FORBIDDEN",
@@ -281,6 +314,12 @@ export async function deleteEndpoint(
       code: "NOT_FOUND",
       message: `Webhook endpoint "${id}" not found`,
     });
+  }
+
+  if (await gitMode(ctx.tenantId)) {
+    const found = await webhookEntry(ctx.tenantId, existing.name, ctx);
+    if (!found) return err({ code: "NOT_FOUND", message: `Webhook endpoint "${id}" not found` });
+    return drafting(() => draftWebhookDelete({ tenantId: ctx.tenantId!, name: existing.name!, file: found.file }, ctx));
   }
 
   await prisma.webhookEndpoint.delete({ where: { id } });

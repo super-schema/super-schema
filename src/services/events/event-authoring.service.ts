@@ -6,6 +6,9 @@ import { normalizeEventAuthoring, type EventAuthoringConfiguration } from "@/lib
 import { CHANNEL_NAME_CASES, templateProblem } from "@/lib/events/channel-naming";
 import { err, ok, type Result } from "@/types/result";
 import type { ServiceContext } from "@/types/service-context";
+import { GitOpsError } from "@/lib/gitops/contracts";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { draftGovernanceSetting } from "@/services/governance/settings-in-git";
 
 const schemaBasePath = z.string().trim().max(2048).refine((value) => {
   // A leading backslash is read as a slash by browsers, so "/\host" would be a protocol-relative URL: refuse both.
@@ -36,14 +39,18 @@ export async function loadEventAuthoringConfiguration(tenantId: string, db: Pick
   return normalizeEventAuthoring(tenant?.eventAuthoring);
 }
 
-export async function saveEventAuthoringConfiguration(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<EventAuthoringConfiguration>> {
+export async function saveEventAuthoringConfiguration(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<EventAuthoringConfiguration | ConfigDraft>> {
   if (!ctxCan(ctx, "tenant.admin", { tenantId })) return err({ code: "FORBIDDEN", message: "Only a tenant administrator can change event settings." });
   const parsed = configurationSchema.safeParse(input);
   if (!parsed.success) return err({ code: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message ?? "Invalid authoring settings." });
   try {
+    // A Git tenant's event settings are in governance.yaml: the save is a draft of that file.
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+    if (tenant && isGitStorage(tenant)) return ok(await draftGovernanceSetting(tenantId, "eventAuthoring", parsed.data, ctx));
     await ctx.prisma.tenant.update({ where: { id: tenantId }, data: { eventAuthoring: parsed.data } });
     return ok(parsed.data);
-  } catch {
+  } catch (e) {
+    if (e instanceof GitOpsError) return err({ code: e.code ?? "VALIDATION_ERROR", message: e.message });
     return err({ code: "DB_ERROR", message: "Could not save event settings. Try again." });
   }
 }

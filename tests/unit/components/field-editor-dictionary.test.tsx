@@ -16,6 +16,9 @@ import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attri
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
+// The attribute service imports the Git draft helpers, whose import chain reaches server-only modules; this test never takes the Git path.
+vi.mock("@/services/governance/attributes-in-git", () => ({}));
+vi.mock("@/services/deployments/config-in-git", () => ({ isGitStorage: () => false }));
 
 afterEach(cleanup);
 

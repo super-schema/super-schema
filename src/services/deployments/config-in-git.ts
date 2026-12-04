@@ -53,6 +53,23 @@ export function secretNameFor(name: string, taken: ReadonlySet<string> = new Set
   }
 }
 
+/**
+ * Secret names not to reuse in a tenant: every stored secret, and every name another connection or webhook refers to (the rows and the
+ * open draft's files). `connection` / `webhook` exclude that entry's own reference.
+ */
+export async function takenSecretNames(tenantId: string, ctx: ServiceContext, own: { connection?: string; webhook?: string } = {}): Promise<Set<string>> {
+  const refs = (rows: { ref: string | null }[]) => rows.flatMap((r) => (r.ref ? [r.ref] : []));
+  const connectionFile = (await readConfigBody({ tenantId }, "Connections", ctx))?.connections ?? {};
+  const webhookFile = (await readConfigBody({ tenantId }, "Webhooks", ctx))?.webhooks ?? {};
+  return new Set<string>([
+    ...(await prisma.tenantSecret.findMany({ where: { tenantId }, select: { name: true } })).map((s) => s.name),
+    ...Object.entries(connectionFile).filter(([n]) => n !== own.connection).map(([, c]) => c.credentialRef),
+    ...Object.entries(webhookFile).filter(([n]) => n !== own.webhook).map(([, w]) => w.secretRef),
+    ...refs((await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, ...(own.connection ? { NOT: { name: own.connection } } : {}) }, select: { credentialRef: true } })).map((r) => ({ ref: r.credentialRef }))),
+    ...refs((await prisma.webhookEndpoint.findMany({ where: { tenantId, secretRef: { not: null }, ...(own.webhook ? { NOT: { name: own.webhook } } : {}) }, select: { secretRef: true } })).map((r) => ({ ref: r.secretRef }))),
+  ]);
+}
+
 export async function draftConnection(
   args: { tenantId: string; name: string; method: string; config: ConnectionConfig; credentials?: Credentials; active: boolean; previous: { name: string; system: boolean } | null },
   ctx: ServiceContext,
@@ -67,14 +84,7 @@ export async function draftConnection(
   let credentialRef = existing?.credentialRef;
   if (args.credentials) {
     if (!credentialRef) {
-      // Never reuse a name that is already a secret in this tenant, or that another connection or webhook refers to (this file's entries and the rows).
-      const own = previous?.name ?? name;
-      const taken = new Set<string>([
-        ...(await prisma.tenantSecret.findMany({ where: { tenantId }, select: { name: true } })).map((s) => s.name),
-        ...Object.entries(connections).filter(([n]) => n !== own).map(([, c]) => c.credentialRef),
-        ...(await prisma.deploymentConnection.findMany({ where: { tenantId, credentialRef: { not: null }, NOT: { name: own } }, select: { credentialRef: true } })).flatMap((r) => (r.credentialRef ? [r.credentialRef] : [])),
-        ...(await prisma.webhookEndpoint.findMany({ where: { tenantId, secretRef: { not: null } }, select: { secretRef: true } })).flatMap((r) => (r.secretRef ? [r.secretRef] : [])),
-      ]);
+      const taken = await takenSecretNames(tenantId, ctx, { connection: previous?.name ?? name });
       credentialRef = secretNameFor(name, taken);
     }
     // The value is stored now (secrets never go through Git); the file only names it.

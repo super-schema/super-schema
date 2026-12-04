@@ -63,7 +63,7 @@ describe("saveFieldToDictionaryAction", () => {
   it("creates the entry in the guarded tenant and links the field", async () => {
     h.create.mockResolvedValue(ok({ id: "dict-1" }));
     const res = await saveFieldToDictionaryAction("fld-1");
-    expect(h.create).toHaveBeenCalledWith("tenant-1", EXPECTED);
+    expect(h.create).toHaveBeenCalledWith("tenant-1", EXPECTED, expect.anything());
     expect(h.prisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { dictionaryEntryId: "dict-1" } });
     expect(res).toEqual({ success: true, entryId: "dict-1", updated: false });
   });
@@ -96,7 +96,7 @@ describe("saveFieldToDictionaryAction", () => {
     h.update.mockResolvedValue(ok({ id: "dict-9" }));
     const res = await saveFieldToDictionaryAction("fld-1", { overwrite: true });
     expect(h.create).not.toHaveBeenCalled();
-    expect(h.update).toHaveBeenCalledWith("tenant-1", "dict-9", EXPECTED);
+    expect(h.update).toHaveBeenCalledWith("tenant-1", "dict-9", EXPECTED, expect.anything());
     expect(h.prisma.field.update).toHaveBeenCalledWith({ where: { id: "fld-1" }, data: { dictionaryEntryId: "dict-9" } });
     expect(res).toEqual({ success: true, entryId: "dict-9", updated: true });
   });

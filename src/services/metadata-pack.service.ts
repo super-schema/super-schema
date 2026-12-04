@@ -9,11 +9,14 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { getMetadataPack } from "@/lib/metadata-attributes/packs";
-import { MetadataAttributeDefinitionSchema } from "@/types/schemas/metadata-attribute";
+import { MetadataAttributeDefinitionSchema, type MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import { rederiveTenant } from "@/services/metadata-rederive.service";
 import { optionNumbersExhausted, ProtobufOptionNumbersExhausted, takeProtobufOptionNumber } from "@/services/metadata-attribute.service";
 import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { attributeEntry, draftAttributes, nextOptionNumber, readAttributes, withoutAttribute } from "@/services/governance/attributes-in-git";
 
 class KeyConflict extends Error {
   constructor(readonly key: string) {
@@ -25,11 +28,37 @@ function unknownPack(id: string) {
   return err({ code: "NOT_FOUND", message: `Unknown pack "${id}"`, suggestedFix: "Refresh and try again." });
 }
 
-export async function installMetadataPack(tenantId: string, packId: string): Promise<Result<{ id: string; keys: string[] }>> {
+const gitMode = async (tenantId: string) => isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
+
+/** A Git-mode tenant installs a pack into `.config/attributes.yaml`; an attribute the file already has keeps its option number. */
+async function installIntoFile(tenantId: string, pack: { id: string; name: string }, defs: MetadataAttributeDefinition[], ctx: ServiceContext) {
+  let body = await readAttributes(tenantId, ctx);
+  for (const d of defs) {
+    const current = body.attributes[d.key];
+    if (current && !current.pack)
+      return err({
+        code: "KEY_CONFLICT",
+        message: `This tenant already defines "${d.key}" itself, so the "${pack.name}" pack cannot be installed`,
+        suggestedFix: "Rename or delete the tenant's own attribute, then install the pack.",
+      });
+    const number = current?.protobufOptionNumber ?? nextOptionNumber(body);
+    if (number === null) return optionNumbersExhausted();
+    body = { ...body, attributes: { ...body.attributes, [d.key]: attributeEntry(d, number) } };
+  }
+  return ok(await draftAttributes(tenantId, body, ctx));
+}
+
+export async function installMetadataPack(tenantId: string, packId: string): Promise<Result<{ id: string; keys: string[] }>>;
+export async function installMetadataPack(tenantId: string, packId: string, ctx: ServiceContext): Promise<Result<{ id: string; keys: string[] } | ConfigDraft>>;
+export async function installMetadataPack(tenantId: string, packId: string, ctx?: ServiceContext): Promise<Result<{ id: string; keys: string[] } | ConfigDraft>> {
   const pack = getMetadataPack(packId);
   if (!pack) return unknownPack(packId);
   const defs = pack.definitions.map((d) => MetadataAttributeDefinitionSchema.parse({ ...d, pack: pack.id }));
   const keys = defs.map((d) => d.key);
+  if (await gitMode(tenantId)) {
+    if (!ctx) throw new Error("A Git-mode tenant installs packs as drafts, which need the caller's service context");
+    return installIntoFile(tenantId, pack, defs, ctx);
+  }
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -74,8 +103,17 @@ export async function installMetadataPack(tenantId: string, packId: string): Pro
 }
 
 /** Removes only this pack's definitions. Field values already stored are left as they are. */
-export async function uninstallMetadataPack(tenantId: string, packId: string): Promise<Result<{ id: string; removed: number }>> {
+export async function uninstallMetadataPack(tenantId: string, packId: string): Promise<Result<{ id: string; removed: number }>>;
+export async function uninstallMetadataPack(tenantId: string, packId: string, ctx: ServiceContext): Promise<Result<{ id: string; removed: number } | ConfigDraft>>;
+export async function uninstallMetadataPack(tenantId: string, packId: string, ctx?: ServiceContext): Promise<Result<{ id: string; removed: number } | ConfigDraft>> {
   if (!getMetadataPack(packId)) return unknownPack(packId);
+  if (await gitMode(tenantId)) {
+    if (!ctx) throw new Error("A Git-mode tenant uninstalls packs as drafts, which need the caller's service context");
+    // The pack's numbers are reserved, like any deleted attribute's.
+    let body = await readAttributes(tenantId, ctx);
+    for (const [key, entry] of Object.entries(body.attributes)) if (entry.pack === packId) body = withoutAttribute(body, key);
+    return ok(await draftAttributes(tenantId, body, ctx));
+  }
   const { count } = await prisma.metadataAttributeDefinition.deleteMany({ where: { tenantId, pack: packId } });
   return ok({ id: packId, removed: count });
 }

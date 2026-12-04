@@ -760,6 +760,19 @@ describe("GitOps on actual migrated PGlite tables", () => {
     expect(stored.path).toBe(paths.product);
   });
 
+  it("resolves a product's tier to the tenant's own tier before the built-in of the same name", async () => {
+    await bootstrap();
+    const builtin = (await h.db.productTier.findFirst({ where: { name: "TIER_1", tenantId: null } })) ?? (await h.db.productTier.create({ data: { name: "TIER_1" } }));
+    const own = await projectionTransaction(h.db, (tx) => tx.productTier.create({ data: { name: "TIER_1", tenantId: "tenant", description: "tenant's own" } }));
+    const path = "storage/contracts/tenant/identity/accounts/accounts.product.yaml";
+    const level = repo.commits.get(repo.heads.get("main")!)!.get(path)!;
+    repo.handEdit(path, /^tier:/m.test(level) ? level.replace(/^tier:.*$/m, "tier: TIER_1") : `${level.trimEnd()}\ntier: TIER_1\n`);
+    await synchronizeBinding("binding", async () => repo);
+    expect(await h.db.indexError.count({ where: { bindingId: "binding" } })).toBe(0);
+    expect((await h.db.product.findUniqueOrThrow({ where: { id: "product" } })).tierId).toBe(own.id);
+    expect(own.id).not.toBe(builtin.id);
+  });
+
   it("fails the sync visibly for an unknown tier name and keeps the product's tier", async () => {
     const tier = (await h.db.productTier.findFirst({ where: { name: "TIER_1", tenantId: null } })) ?? (await h.db.productTier.create({ data: { name: "TIER_1" } }));
     await h.db.product.update({ where: { id: "product" }, data: { tierId: tier.id } });

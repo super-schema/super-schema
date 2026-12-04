@@ -119,7 +119,7 @@ describe("dictionary admin actions: behavior", () => {
   it("audits a field entry creation under the acting tenant", async () => {
     h.createField.mockResolvedValue({ success: true, data: { id: "f1", name: "a" } });
     expect(await actions.createFieldEntryAction({ name: "a" })).toEqual({ data: { id: "f1", name: "a" } });
-    expect(h.createField).toHaveBeenCalledWith(T, { name: "a" });
+    expect(h.createField).toHaveBeenCalledWith(T, { name: "a" }, expect.anything());
     expect(h.withAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "CREATE", entityType: "FieldDictionaryEntry", tenantId: T, userId: "member-1" }));
   });
 
@@ -141,7 +141,7 @@ describe("dictionary admin actions: behavior", () => {
   it("never passes a user-supplied pack on creation, and re-derives the tenant", async () => {
     h.createAttr.mockResolvedValue({ success: true, data: { id: "a1" } });
     await actions.createAttributeAction({ key: "x-a", label: "A", pack: "security-classification" });
-    expect(h.createAttr).toHaveBeenCalledWith(T, expect.objectContaining({ key: "x-a", pack: null }));
+    expect(h.createAttr).toHaveBeenCalledWith(T, expect.objectContaining({ key: "x-a", pack: null }), expect.anything());
     expect(h.rederive).toHaveBeenCalledWith(T);
   });
 

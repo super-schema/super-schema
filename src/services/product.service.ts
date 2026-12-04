@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { builtinsAnd, tenantFirst } from "@/lib/taxonomy-scope";
 import { withAudit } from "@/lib/audit";
 import { ok, err } from "@/types/result";
 import type { Result } from "@/types/result";
@@ -56,10 +57,12 @@ export interface UpdateProductInput extends ProductContactsInput {
 export async function getProductTiers(
   ctx: ServiceContext
 ): Promise<Result<ProductTier[]>> {
+  // Built-ins plus this tenant's own tiers (Git governance), the tenant's winning by name.
   const tiers = await ctx.prisma.productTier.findMany({
+    where: builtinsAnd(ctx.tenantId),
     orderBy: { sortOrder: "asc" },
   });
-  return ok(tiers);
+  return ok(tenantFirst(tiers));
 }
 
 export async function getProductsByDomain(

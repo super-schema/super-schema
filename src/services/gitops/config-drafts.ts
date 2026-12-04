@@ -65,11 +65,32 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
     const pending = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey } } });
     if (pending?.operation !== "CREATE") throw new GitOpsError(`There is no ${path.split("/").at(-1)} to delete`);
   }
-  const fields = {
-    operation: content === null ? "DELETE" : base ? "UPDATE" : "CREATE",
+  return stageItem(cs, {
+    objectKey,
+    objectKind: `Config:${input.kind}`,
+    objectId,
     path,
-    document: content === null ? PrismaDbNull() : json(input.body),
-    contentOverride: content,
+    operation: content === null ? "DELETE" : base ? "UPDATE" : "CREATE",
+    document: content === null ? null : input.body,
+    content,
+    base: base ? { blobSha: base.blobSha, document: base.body } : null,
+  });
+}
+
+/**
+ * Put one file change into the author's open change set, replacing their earlier draft of the same object. A re-save rebases the draft onto
+ * `base` (the file as currently indexed; null when there is none).
+ */
+export async function stageItem(
+  cs: ChangeSet,
+  item: { objectKey: string; objectKind: string; objectId: string; path: string; operation: "CREATE" | "UPDATE" | "DELETE"; document: unknown | null; content: string | null; base: { blobSha: string; document: unknown } | null },
+): Promise<ChangeSet> {
+  const { base } = item;
+  const fields = {
+    operation: item.operation,
+    path: item.path,
+    document: item.document === null ? PrismaDbNull() : json(item.document),
+    contentOverride: item.content,
     outOfDate: false,
     conflicts: [],
   };
@@ -84,18 +105,17 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
     )
       throw new GitOpsError("The change set changed in another tab; refresh before saving", "CONFLICT");
     await tx.changeSetItem.upsert({
-      where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey } },
+      where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey: item.objectKey } },
       create: {
         changeSetId: cs.id,
-        objectKey,
-        objectKind: `Config:${input.kind}`,
-        objectId,
+        objectKey: item.objectKey,
+        objectKind: item.objectKind,
+        objectId: item.objectId,
         baseBlobSha: base?.blobSha,
-        baseDocument: base ? json(base.body) : PrismaDbNull(),
+        baseDocument: base ? json(base.document) : PrismaDbNull(),
         ...fields,
       },
-      // A re-save rebases the draft onto the file currently indexed.
-      update: { ...fields, baseBlobSha: base?.blobSha ?? null, baseDocument: base ? json(base.body) : PrismaDbNull() },
+      update: { ...fields, baseBlobSha: base?.blobSha ?? null, baseDocument: base ? json(base.document) : PrismaDbNull() },
     });
     return tx.changeSet.findUniqueOrThrow({ where: { id: cs.id } });
   });

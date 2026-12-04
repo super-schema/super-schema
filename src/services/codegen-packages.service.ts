@@ -7,6 +7,8 @@ import { type CodeGeneratorSettings, type DerivedPackages } from "@/lib/codegen/
 import { loadCodegenSettings } from "./codegen-settings.service";
 import type { ServiceContext } from "@/types/service-context";
 import { eventSchemaSlug } from "./events/event-deployment-artifact";
+import { isGitStorage, type ConfigDraft } from "./deployments/config-in-git";
+import { draftSchemaPackage } from "./governance/codegen-packages-in-git";
 
 /**
  * Packages of generated code. Every schema an event version uses (the event itself and each entity it reaches through its
@@ -76,7 +78,7 @@ export async function getEventCodegenPackages(eventId: string, productId: string
 
 
 /** Set (or clear, with null) the package one schema the event uses gets in one language. Requires deploy.run on that schema's product. */
-export async function saveCodegenPackageOverride(input: { eventId: string; productId: string; subject: { kind: "event" | "entity"; id: string }; language: string; packageName: string | null }, ctx: ServiceContext): Promise<{ saved: true }> {
+export async function saveCodegenPackageOverride(input: { eventId: string; productId: string; subject: { kind: "event" | "entity"; id: string }; language: string; packageName: string | null }, ctx: ServiceContext): Promise<{ saved: true } | ConfigDraft> {
   if (!(PACKAGE_LANGUAGES as readonly string[]).includes(input.language)) return asError("Choose a language with packages");
   const language = input.language as PackageLanguage;
   const packageName = input.packageName?.trim() || null;
@@ -84,9 +86,14 @@ export async function saveCodegenPackageOverride(input: { eventId: string; produ
   if (invalid) return asError(invalid);
   const event = await ownedEvent(input.eventId, input.productId, ctx, "deploy.read");
   const latest = await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: event.id }, orderBy: { sequence: "desc" }, select: { sequence: true } });
-  const owner = latest ? (await ownersOf(event, latest.sequence)).owners.find((o) => o.kind === input.subject.kind && o.id === input.subject.id) : input.subject.kind === "event" && input.subject.id === event.id ? { tenantId: event.tenantId, domainId: event.domainId, productId: event.productId } : undefined;
+  const eventPlace = { tenant: event.tenant.slug, domain: event.domain?.slug ?? "shared", product: event.product?.slug ?? "shared", schema: eventSchemaSlug(event) };
+  const owner = latest ? (await ownersOf(event, latest.sequence)).owners.find((o) => o.kind === input.subject.kind && o.id === input.subject.id) : input.subject.kind === "event" && input.subject.id === event.id ? { tenantId: event.tenantId, domainId: event.domainId, productId: event.productId, ctx: eventPlace } : undefined;
   if (!owner) return asError("This schema is not used by the event");
   if (!ctxCan(ctx, "deploy.run", { tenantId: owner.tenantId, domainId: owner.domainId, productId: owner.productId })) return asError("Deployment access to the schema's product is required to change its package");
+  // A Git tenant's package overrides are `codegen.packages` of the schema's level file: the save is a draft of that file.
+  if (isGitStorage(event.tenant)) {
+    return draftSchemaPackage({ tenantId: event.tenantId, productId: owner.productId, kind: input.subject.kind === "event" ? "Event" : "Entity", objectId: input.subject.id, place: owner.ctx, language, packageName }, ctx);
+  }
   const where = input.subject.kind === "event" ? { eventSpecId_language: { eventSpecId: input.subject.id, language } } : { entityId_language: { entityId: input.subject.id, language } };
   return withAudit({ action: "UPDATE", entityType: "CodegenPackageOverride", entityId: input.subject.id, tenantId: event.tenantId, userId: ctx.userId, fn: async () => {
     if (!packageName) await prisma.codegenPackageOverride.deleteMany({ where: input.subject.kind === "event" ? { eventSpecId: input.subject.id, language } : { entityId: input.subject.id, language } });

@@ -17,6 +17,8 @@ export type WebhookEventType = z.infer<typeof WebhookEventType>;
 export const WEBHOOK_EVENT_TYPES = WebhookEventType.options;
 
 export const CreateWebhookEndpointInputSchema = z.object({
+  /** The webhook's name: required in a Git-stored tenant (its key in webhooks.yaml), ignored otherwise. */
+  name: z.string().trim().min(1).max(200).optional(),
   url: z.string().url("URL must be a valid URL"),
   events: z
     .array(WebhookEventType)

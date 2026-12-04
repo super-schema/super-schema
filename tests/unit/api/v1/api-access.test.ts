@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   activeTenant: vi.fn(),
   prisma: {
     user: { findUnique: vi.fn() },
+    // The webhook service asks the tenant's content storage (database tenants write rows).
+    tenant: { findUnique: vi.fn(async () => ({ contentStorage: "database" })) },
     entity: { findMany: vi.fn(), findUnique: vi.fn() },
     // The entity answer carries its generated schema versions (`schema_versions`; none here).
     schemaVersionRecord: { findMany: vi.fn(async () => []) },

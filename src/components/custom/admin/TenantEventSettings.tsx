@@ -46,9 +46,11 @@ export function TenantEventSettings({ initial }: { initial: EventAuthoringConfig
     try {
       const result = await saveEventAuthoringAction(configuration);
       if ("error" in result) { setError(result.error ?? "Could not save event settings. Try again."); return; }
-      setSaved(result.data);
-      setConfiguration(result.data);
-      toast.success("Event settings saved");
+      // A Git-stored tenant saves a draft: the form keeps what was entered until the change set merges (the draft notice is shown by the page).
+      const next = "draft" in result.data ? configuration : result.data;
+      setSaved(next);
+      setConfiguration(next);
+      toast.success("draft" in result.data ? "Event settings saved as a draft" : "Event settings saved");
       invalidateDomainsTree();
       router.refresh();
     } catch {

@@ -1,5 +1,6 @@
 "use server";
 
+import type { ConfigDraft } from "@/services/deployments/config-in-git";
 import { activeDanglingRef, decoratorsAfterFieldEdit } from "@/lib/field-dangling";
 import { prisma } from "@/lib/db";
 import { fieldAttributeErrors, normalizeFieldDocumentation } from "@/lib/field-attributes";
@@ -1021,7 +1022,9 @@ export async function saveFieldToDictionaryAction(fieldId: string, options?: { o
     // R11: changing a tenant-wide entry is a tenant administrator's act (the dictionaries page's guard); creating one stays `entity.write`.
     const canOverwrite = can(access.principal.assignments, "tenant.admin", { tenantId, domainId: null, productId: null });
 
-    let saved: Result<{ id: string }>;
+    // A Git-mode tenant answers `{ draft }` (an entry that exists once the change set merges) instead of the row.
+    const dictionaryCtx = { ...contextOf(access.principal), tenantId };
+    let saved: Result<{ id: string } | ConfigDraft>;
     let updated = false;
     if (options?.overwrite === true) {
       if (!canOverwrite) return { error: ASK_TENANT_ADMIN, code: "FORBIDDEN" as const };
@@ -1034,7 +1037,7 @@ export async function saveFieldToDictionaryAction(fieldId: string, options?: { o
       const patch = target.matchedBy === "alias" ? definition : input;
       // Audited when it happens: a refused update throws out of the audited block (no entry) and is answered as the refusal.
       class Refused extends Error {
-        constructor(readonly result: Result<{ id: string }>) {
+        constructor(readonly result: Result<{ id: string } | ConfigDraft>) {
           super("refused");
         }
       }
@@ -1047,7 +1050,7 @@ export async function saveFieldToDictionaryAction(fieldId: string, options?: { o
           tenantId,
           beforeState: target.entry as unknown as object,
           fn: async () => {
-            const result = await updateFieldDictionaryEntry(tenantId, target.entry.id, patch);
+            const result = await updateFieldDictionaryEntry(tenantId, target.entry.id, patch, dictionaryCtx);
             if (!result.success) throw new Refused(result);
             return result;
           },
@@ -1058,7 +1061,7 @@ export async function saveFieldToDictionaryAction(fieldId: string, options?: { o
       }
       updated = true;
     } else {
-      saved = await createFieldDictionaryEntry(tenantId, input);
+      saved = await createFieldDictionaryEntry(tenantId, input, dictionaryCtx);
       if (!saved.success && (saved.error.code === "DUPLICATE_NAME" || saved.error.code === "ALIAS_CONFLICT")) {
         const found = await findTarget();
         if (!found.success) return { error: found.error.message, code: found.error.code };
@@ -1074,6 +1077,8 @@ export async function saveFieldToDictionaryAction(fieldId: string, options?: { o
     }
     if (!saved.success) return { error: saved.error.message, code: saved.error.code };
 
+    // The entry is only a draft until its change set merges: the field is linked to it then, not now.
+    if ("draft" in saved.data) return { success: true as const, updated, draft: saved.data.draft };
     await prisma.field.update({ where: { id: fieldId }, data: { dictionaryEntryId: saved.data.id } });
     revalidatePath("/schemas");
     return { success: true as const, entryId: saved.data.id, updated };

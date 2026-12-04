@@ -7,6 +7,7 @@ import { requirePageAccess } from "@/lib/access/page-access";
 import { assetHref } from "@/lib/navigation/asset-href";
 import { loadLevelTraits } from "@/features/events/workspace/load-events-tab-data";
 import { EVENTS_ASSET_COUNT_SELECT, productDataTypeCount } from "@/lib/product-deletion";
+import { builtinsAnd, tenantFirst } from "@/lib/taxonomy-scope";
 import { DomainTabs } from "./domain-tabs";
 import {
   mapCustomScalarRows,
@@ -74,7 +75,7 @@ export default async function DomainProductsPage({ params }: Props) {
     traits,
   ] = await Promise.all([
     loadEventAuthoringConfiguration(tenantId),
-    prisma.productTier.findMany({ orderBy: { sortOrder: "asc" } }),
+    prisma.productTier.findMany({ where: builtinsAnd(tenantId), orderBy: { sortOrder: "asc" } }),
     rowsIf(readDomain, () => prisma.sharedEnum.findMany({ where: { domainId: resolved.id, productId: null }, orderBy: { name: "asc" } })),
     rowsIf(readDomain, () => prisma.customScalar.findMany({ where: { domainId: resolved.id, productId: null }, orderBy: { name: "asc" } })),
     rowsIf(readDomain, () => prisma.unionType.findMany({ where: { domainId: resolved.id, productId: null }, orderBy: { name: "asc" } })),
@@ -150,7 +151,7 @@ export default async function DomainProductsPage({ params }: Props) {
               }
             : null,
         })),
-        tiers: tiers.map((t) => ({
+        tiers: tenantFirst(tiers).map((t) => ({
           id: t.id,
           name: t.name,
           bgColor: t.bgColor,

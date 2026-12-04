@@ -67,7 +67,7 @@ function fail(message: string): { error: string } {
 }
 
 /** Runs a dictionary write under the audit log: one entry on success, none when the service refuses. */
-async function audited<T extends { id?: string }>(
+async function audited<T extends object>(
   g: { tenantId: string; ctx: { userId: string } },
   action: string,
   entityType: string,
@@ -205,7 +205,7 @@ export async function fieldEntryUsageAction(id: string): Promise<DictionaryActio
 export async function createFieldEntryAction(input: unknown) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
-  const answer = await audited(g, "CREATE", "FieldDictionaryEntry", "pending", () => createFieldDictionaryEntry(g.tenantId, input));
+  const answer = await audited(g, "CREATE", "FieldDictionaryEntry", "pending", () => createFieldDictionaryEntry(g.tenantId, input, g.ctx));
   if ("data" in answer) refresh();
   return answer;
 }
@@ -218,7 +218,7 @@ export async function updateFieldEntryAction(id: string, patch: unknown) {
     "UPDATE",
     "FieldDictionaryEntry",
     id,
-    () => updateFieldDictionaryEntry(g.tenantId, id, patch as Parameters<typeof updateFieldDictionaryEntry>[2]),
+    () => updateFieldDictionaryEntry(g.tenantId, id, patch as Parameters<typeof updateFieldDictionaryEntry>[2], g.ctx),
     { id, tenantId: g.tenantId },
   );
   if ("data" in answer) refresh();
@@ -228,7 +228,7 @@ export async function updateFieldEntryAction(id: string, patch: unknown) {
 export async function deleteFieldEntryAction(id: string) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
-  const answer = await audited(g, "DELETE", "FieldDictionaryEntry", id, () => deleteFieldDictionaryEntry(g.tenantId, id), { id, tenantId: g.tenantId });
+  const answer = await audited(g, "DELETE", "FieldDictionaryEntry", id, () => deleteFieldDictionaryEntry(g.tenantId, id, g.ctx), { id, tenantId: g.tenantId });
   if ("data" in answer) refresh();
   return answer;
 }
@@ -245,10 +245,12 @@ export async function createAttributeAction(input: unknown) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
   const answer = await audited(g, "CREATE", "MetadataAttributeDefinition", "pending", () =>
-    createMetadataAttribute(g.tenantId, { ...(withoutPack(input) as object), pack: null }),
+    createMetadataAttribute(g.tenantId, { ...(withoutPack(input) as object), pack: null }, g.ctx),
   );
   if (!("data" in answer)) return answer;
   refresh();
+  // A Git draft changes no stored definition yet: the fields are re-derived when the merged file is synchronized.
+  if ("draft" in answer.data) return answer;
   return (await rederiveAfterChange(g.tenantId)) ?? answer;
 }
 
@@ -260,18 +262,20 @@ export async function updateAttributeAction(id: string, patch: unknown) {
     "UPDATE",
     "MetadataAttributeDefinition",
     id,
-    () => updateMetadataAttribute(g.tenantId, id, withoutPack(patch) as Parameters<typeof updateMetadataAttribute>[2]),
+    () => updateMetadataAttribute(g.tenantId, id, withoutPack(patch) as Parameters<typeof updateMetadataAttribute>[2], g.ctx),
     { id, tenantId: g.tenantId },
   );
   if (!("data" in answer)) return answer;
   refresh();
+  // A Git draft changes no stored definition yet: the fields are re-derived when the merged file is synchronized.
+  if ("draft" in answer.data) return answer;
   return (await rederiveAfterChange(g.tenantId)) ?? answer;
 }
 
 export async function deleteAttributeAction(id: string) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
-  const answer = await audited(g, "DELETE", "MetadataAttributeDefinition", id, () => deleteMetadataAttribute(g.tenantId, id), { id, tenantId: g.tenantId });
+  const answer = await audited(g, "DELETE", "MetadataAttributeDefinition", id, () => deleteMetadataAttribute(g.tenantId, id, g.ctx), { id, tenantId: g.tenantId });
   if ("data" in answer) refresh();
   return answer;
 }
@@ -280,7 +284,7 @@ export async function installPackAction(packId: string) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
   if (!getMetadataPack(packId)) return fail("Unknown pack");
-  const answer = await audited(g, "INSTALL_PACK", "MetadataPack", packId, () => installMetadataPack(g.tenantId, packId));
+  const answer = await audited(g, "INSTALL_PACK", "MetadataPack", packId, () => installMetadataPack(g.tenantId, packId, g.ctx));
   if ("data" in answer) refresh();
   return answer;
 }
@@ -289,7 +293,7 @@ export async function uninstallPackAction(packId: string) {
   const g = await gate();
   if (!g.ok) return fail(g.error);
   if (!getMetadataPack(packId)) return fail("Unknown pack");
-  const answer = await audited(g, "UNINSTALL_PACK", "MetadataPack", packId, () => uninstallMetadataPack(g.tenantId, packId), { id: packId, tenantId: g.tenantId });
+  const answer = await audited(g, "UNINSTALL_PACK", "MetadataPack", packId, () => uninstallMetadataPack(g.tenantId, packId, g.ctx), { id: packId, tenantId: g.tenantId });
   if ("data" in answer) refresh();
   return answer;
 }

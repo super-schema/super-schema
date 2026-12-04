@@ -44,10 +44,11 @@ export function TenantSchemaPolicySettings({ initial }: { initial: TenantSchemaP
         setError(result.error ?? GENERIC_ACTION_ERROR);
         return;
       }
-      const next = toValues(result.data);
+      // A Git-stored tenant saves a draft: the form keeps what was entered until the change set merges.
+      const next = "draft" in result.data ? values : toValues(result.data);
       setSaved(next);
       setValues(next);
-      toast.success("Schema policy saved");
+      toast.success("draft" in result.data ? "Schema policy saved as a draft" : "Schema policy saved");
       router.refresh();
     } catch {
       setError(GENERIC_ACTION_ERROR);

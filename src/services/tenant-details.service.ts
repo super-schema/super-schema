@@ -15,6 +15,10 @@ import type { Prisma } from "@/generated/prisma/client";
 import { AuditUserMissingError, withAudit } from "@/lib/audit";
 import { dbErrorResult } from "@/lib/db-error";
 import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
+import { GitOpsError } from "@/lib/gitops/contracts";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { draftGovernanceSetting, draftTenantDetails } from "@/services/governance/settings-in-git";
+import type { ChangeSet } from "@/generated/prisma/client";
 import { TenantSchemaPolicySchema, type TenantSchemaPolicy } from "@/types/schemas/schema-policy";
 
 export type TenantDetails = {
@@ -28,7 +32,8 @@ export type TenantDetails = {
   /** Why the slug cannot change right now; null when it can. Only computed for callers who may change it. */
   slugLock: string | null;
 };
-export type SavedTenantDetails = { name: string; slug: string; description: string; notice?: string };
+/** `draft` is set when the tenant stores content in Git: the name and description are saved as a draft of the tenant level file. */
+export type SavedTenantDetails = { name: string; slug: string; description: string; notice?: string; draft?: ChangeSet };
 
 // The slug is a directory name in Git repositories that may be checked out on Windows.
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
@@ -88,8 +93,9 @@ export async function updateTenantDetails(tenantId: string, input: unknown, ctx:
   const newSlug = slug !== undefined && slug !== expectedSlug ? slug : undefined;
   if (newSlug && !ctxCan(ctx, "platform.admin"))
     return err({ code: "FORBIDDEN", message: "Only a platform administrator can change a tenant's slug." });
+  const git = isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
   try {
-    return await prisma.$transaction(async (tx): Promise<Result<SavedTenantDetails>> => {
+    const result = await prisma.$transaction(async (tx): Promise<Result<SavedTenantDetails>> => {
       // Row lock: serializes with other edits and with Git deployment previews, which take a share lock before recording a run.
       const [locked] = await tx.$queryRaw<{ slug: string }[]>`SELECT slug FROM "tenants" WHERE id=${tenantId} FOR UPDATE`;
       if (!locked) return err({ code: "NOT_FOUND", message: "Tenant not found." });
@@ -108,6 +114,8 @@ export async function updateTenantDetails(tenantId: string, input: unknown, ctx:
           code: "CONFLICT",
           message: newSlug && taken.slug === newSlug ? `Another tenant already uses the slug "${newSlug}".` : `Another tenant is already named "${name}".`,
         });
+      // A Git tenant's name and description are in its tenant level file; the rows follow the merged file.
+      if (git) return ok({ name, slug: locked.slug, description });
       const saved = await tx.tenant.update({
         where: { id: tenantId },
         data: { name, description, ...(newSlug ? { slug: newSlug } : {}) },
@@ -126,7 +134,11 @@ export async function updateTenantDetails(tenantId: string, input: unknown, ctx:
         ].filter(Boolean).join(" "),
       });
     });
+    // The draft is staged after the transaction: it reads and writes through other connections, which the row lock must not wait on.
+    if (git && result.success) return ok({ ...result.data, draft: await draftTenantDetails(tenantId, { name, description }, ctx) });
+    return result;
   } catch (e) {
+    if (e instanceof GitOpsError) return err({ code: e.code ?? "VALIDATION_ERROR", message: e.message });
     if (isUniqueViolation(e)) return err({ code: "CONFLICT", message: "That name or slug is already used by another tenant." });
     return err({ code: "DB_ERROR", message: "Could not save the tenant details. Try again." });
   }
@@ -149,7 +161,7 @@ export async function loadTenantSchemaPolicy(tenantId: string, ctx: ServiceConte
 }
 
 /** Replaces the tenant default: the form sends the whole policy, and an absent key means "not set" (the domain or the product decides). */
-export async function updateTenantSchemaPolicy(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<TenantSchemaPolicy>> {
+export async function updateTenantSchemaPolicy(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<TenantSchemaPolicy | ConfigDraft>> {
   if (!ctxCan(ctx, "tenant.admin", { tenantId }))
     return err({ code: "FORBIDDEN", message: "Only a tenant administrator can change the schema policy." });
   const parsed = TenantSchemaPolicySchema.safeParse(input);
@@ -157,6 +169,9 @@ export async function updateTenantSchemaPolicy(tenantId: string, input: unknown,
   try {
     const before = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { schemaPolicy: true } });
     if (!before) return err({ code: "NOT_FOUND", message: "Tenant not found." });
+    // A Git tenant's schema policy is in governance.yaml: the save is a draft of that file.
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+    if (tenant && isGitStorage(tenant)) return ok(await draftGovernanceSetting(tenantId, "schemaPolicy", parsed.data as Record<string, unknown>, ctx));
     const saved = await withAudit({
       action: "UPDATE",
       entityType: "Tenant",
@@ -169,6 +184,7 @@ export async function updateTenantSchemaPolicy(tenantId: string, input: unknown,
     return ok(storedSchemaPolicy(saved.schemaPolicy));
   } catch (e: unknown) {
     if (e instanceof AuditUserMissingError) return err({ code: "UNAUTHORIZED", message: e.message });
+    if (e instanceof GitOpsError) return err({ code: e.code ?? "VALIDATION_ERROR", message: e.message });
     if (isTenantGitWriteError(e)) return err({ code: "GITOPS_AUTHORING_REQUIRED", message: GITOPS_AUTHORING_MESSAGE });
     return dbErrorResult(`updateTenantSchemaPolicy ${tenantId}`, e);
   }

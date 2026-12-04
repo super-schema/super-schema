@@ -36,6 +36,8 @@ let dlCounter = 0;
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    // A database-backed tenant: the Git-mode paths are covered by governance-config-gitmode.test.ts.
+    tenant: { findUnique: vi.fn(async () => ({ contentStorage: "database" })) },
     webhookEndpoint: {
       create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         const row = {
@@ -157,8 +159,8 @@ vi.mock("@/lib/db", () => ({
 import { postWebhook, refuseEndpointUrl, WebhookTargetError } from "@/lib/webhook-transport";
 
 import {
-  createEndpoint,
-  updateEndpoint,
+  createEndpoint as createEndpointAny,
+  updateEndpoint as updateEndpointAny,
   deleteEndpoint,
   getEndpoints,
   getDeliveries,
@@ -170,7 +172,12 @@ import {
   _getDeliveries,
 } from "@/services/webhook.service";
 import type { ServiceContext } from "@/types/service-context";
-import type { CreateWebhookEndpointInput } from "@/types/schemas/webhook";
+import type { CreateWebhookEndpointInput, WebhookEndpoint, WebhookEndpointSummary } from "@/types/schemas/webhook";
+import type { Result } from "@/types/result";
+
+// These tenants are database-backed, so the answers are rows; a Git-mode tenant answers `{ draft }` (see governance-config-gitmode.test.ts).
+const createEndpoint = (...args: Parameters<typeof createEndpointAny>) => createEndpointAny(...args) as Promise<Result<WebhookEndpoint>>;
+const updateEndpoint = (...args: Parameters<typeof updateEndpointAny>) => updateEndpointAny(...args) as Promise<Result<WebhookEndpointSummary>>;
 import { assign } from "../../helpers/access-mocks";
 
 const adminCtx: ServiceContext = {

@@ -6,6 +6,7 @@
  * All functions return Result<T>.
  */
 
+import { builtinsAnd, tenantFirst } from "@/lib/taxonomy-scope";
 import { ctxCan } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { rederiveForLevel } from "@/services/metadata-rederive.service";
@@ -99,12 +100,15 @@ export async function _getClassificationStore(): Promise<ClassificationLevel[]> 
 // ---------------------------------------------------------------------------
 
 export async function getClassificationLevels(
-  _ctx: ServiceContext
+  ctx: ServiceContext,
+  tenantId: string | undefined = ctx.tenantId
 ): Promise<Result<ClassificationLevel[]>> {
+  // Built-ins plus this tenant's own levels (Git governance), the tenant's winning by name.
   const rows = await prisma.classificationLevel.findMany({
+    where: builtinsAnd(tenantId),
     orderBy: { sortOrder: "asc" },
   });
-  return ok(rows.map(toClassificationLevel));
+  return ok(tenantFirst(rows).map(toClassificationLevel));
 }
 
 // ---------------------------------------------------------------------------

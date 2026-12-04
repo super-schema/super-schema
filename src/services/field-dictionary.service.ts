@@ -7,6 +7,7 @@
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { builtinsAnd, tenantFirst } from "@/lib/taxonomy-scope";
 import { CLASS_SCALE } from "@/lib/classification-scale";
 import { dictionaryEntryFromField } from "@/lib/field-dictionary/from-field";
 import {
@@ -23,6 +24,9 @@ import {
 } from "@/types/schemas/field-dictionary";
 import { err, ok } from "@/types/result";
 import type { Result } from "@/types/result";
+import type { ServiceContext } from "@/types/service-context";
+import { isGitStorage, type ConfigDraft } from "@/services/deployments/config-in-git";
+import { dictionaryEntry, draftDictionary, readDictionary, type DictionaryBody, type DictionaryFileEntry } from "@/services/governance/dictionary-in-git";
 
 type Row = Awaited<ReturnType<typeof prisma.fieldDictionaryEntry.findFirstOrThrow>>;
 
@@ -42,6 +46,23 @@ function toEntry(row: Row): DictionaryEntry {
     maxLength: row.maxLength,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+/** The entry as its file (draft or indexed) holds it; the row supplies identity and timestamps. */
+async function entryFromFile(row: Row, e: DictionaryFileEntry): Promise<DictionaryEntry> {
+  const concept = e.concept === undefined ? null : await prisma.businessConcept.findUnique({ where: { name: e.concept }, select: { id: true } });
+  return {
+    ...toEntry(row),
+    aliases: e.aliases ?? [],
+    type: e.type,
+    description: e.description ?? "",
+    classification: e.classification ?? null,
+    attributes: (e.attributes as Record<string, unknown> | undefined) ?? {},
+    conceptId: concept?.id ?? null,
+    precision: e.precision ?? null,
+    scale: e.scale ?? null,
+    maxLength: e.maxLength ?? null,
   };
 }
 
@@ -114,10 +135,16 @@ async function checkAttributes(tenantId: string, attributes: Record<string, unkn
 
 /** An alias (or the name) that is another entry's name or alias, compared case-insensitively. Null when there is no clash. */
 async function findAliasConflict(tenantId: string, data: FieldDictionaryEntryData, selfId?: string): Promise<string | null> {
-  const others = await prisma.fieldDictionaryEntry.findMany({
-    where: { tenantId, ...(selfId ? { id: { not: selfId } } : {}) },
-    select: { name: true, aliases: true },
-  });
+  return aliasClash(
+    await prisma.fieldDictionaryEntry.findMany({
+      where: { tenantId, ...(selfId ? { id: { not: selfId } } : {}) },
+      select: { name: true, aliases: true },
+    }),
+    data,
+  );
+}
+
+function aliasClash(others: { name: string; aliases: string[] }[], data: FieldDictionaryEntryData): string | null {
   const names = new Set(others.map((o) => o.name.toLowerCase()));
   const aliases = new Set(others.flatMap((o) => o.aliases.map((a) => a.toLowerCase())));
   for (const alias of data.aliases) {
@@ -204,12 +231,41 @@ export async function listFieldDictionaryPage(tenantId: string, query: FieldDict
   return ok({ items: rows.map(toEntry), total, page: served, pageSize, q });
 }
 
-export async function createFieldDictionaryEntry(tenantId: string, input: unknown): Promise<Result<DictionaryEntry>> {
+/** A Git-mode tenant's dictionary is `.config/dictionary.yaml`: its writes become drafts of that file. */
+async function dictionaryFile(tenantId: string, ctx: ServiceContext | undefined): Promise<{ file: DictionaryBody; ctx: ServiceContext } | undefined> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+  if (!tenant || !isGitStorage(tenant)) return undefined;
+  if (!ctx) throw new Error("A Git-mode tenant saves dictionary entries as drafts, which need the caller's service context");
+  return { file: await readDictionary(tenantId, ctx), ctx };
+}
+
+const others = (file: DictionaryBody, exceptName?: string) =>
+  Object.entries(file.entries).filter(([n]) => n !== exceptName).map(([name, e]) => ({ name, aliases: e.aliases ?? [] }));
+
+/** The business concept's name for an entry's id; an id that names none is refused. */
+async function conceptName(conceptId: string | null | undefined): Promise<Result<string | null>> {
+  if (!conceptId) return ok(null);
+  const concept = await prisma.businessConcept.findUnique({ where: { id: conceptId }, select: { name: true } });
+  return concept ? ok(concept.name) : err({ code: "VALIDATION_ERROR", message: "Business concept not found", suggestedFix: "Choose an existing business concept." });
+}
+
+export async function createFieldDictionaryEntry(tenantId: string, input: unknown): Promise<Result<DictionaryEntry>>;
+export async function createFieldDictionaryEntry(tenantId: string, input: unknown, ctx: ServiceContext): Promise<Result<DictionaryEntry | ConfigDraft>>;
+export async function createFieldDictionaryEntry(tenantId: string, input: unknown, ctx?: ServiceContext): Promise<Result<DictionaryEntry | ConfigDraft>> {
   const parsed = parseEntry(input);
   if (!parsed.success) return parsed;
   const d = { ...parsed.data, aliases: cleanAliases(parsed.data) };
   const attrs = await checkAttributes(tenantId, d.attributes);
   if (!attrs.success) return attrs;
+  const git = await dictionaryFile(tenantId, ctx);
+  if (git) {
+    if (d.name in git.file.entries) return duplicateName(d.name);
+    const clash = aliasClash(others(git.file), d);
+    if (clash) return aliasConflict(clash);
+    const concept = await conceptName(d.conceptId);
+    if (!concept.success) return concept;
+    return ok(await draftDictionary(tenantId, { entries: { ...git.file.entries, [d.name]: dictionaryEntry(d, concept.data) } }, git.ctx));
+  }
   const existing = await prisma.fieldDictionaryEntry.findUnique({ where: { tenantId_name: { tenantId, name: d.name } } });
   if (existing) return duplicateName(d.name);
   const clash = await findAliasConflict(tenantId, d);
@@ -235,14 +291,21 @@ export async function createFieldDictionaryEntry(tenantId: string, input: unknow
   }
 }
 
+export async function updateFieldDictionaryEntry(tenantId: string, id: string, patch: Partial<FieldDictionaryEntryData>): Promise<Result<DictionaryEntry>>;
+export async function updateFieldDictionaryEntry(tenantId: string, id: string, patch: Partial<FieldDictionaryEntryData>, ctx: ServiceContext): Promise<Result<DictionaryEntry | ConfigDraft>>;
 export async function updateFieldDictionaryEntry(
   tenantId: string,
   id: string,
   patch: Partial<FieldDictionaryEntryData>,
-): Promise<Result<DictionaryEntry>> {
+  ctx?: ServiceContext,
+): Promise<Result<DictionaryEntry | ConfigDraft>> {
   const row = await prisma.fieldDictionaryEntry.findFirst({ where: { id, tenantId } });
   if (!row) return notFound();
-  const current = toEntry(row);
+  const git = await dictionaryFile(tenantId, ctx);
+  const fileEntry = git?.file.entries[row.name];
+  // In Git mode the file (or the author's draft of it) is the entry; one the draft already removed is gone.
+  if (git && !fileEntry) return notFound();
+  const current = fileEntry ? await entryFromFile(row, fileEntry) : toEntry(row);
   const parsed = parseEntry({
     name: current.name,
     aliases: current.aliases,
@@ -260,6 +323,15 @@ export async function updateFieldDictionaryEntry(
   const d = { ...parsed.data, aliases: cleanAliases(parsed.data) };
   const attrs = await checkAttributes(tenantId, d.attributes);
   if (!attrs.success) return attrs;
+  if (git) {
+    if (d.name !== row.name && d.name in git.file.entries) return duplicateName(d.name);
+    const clash = aliasClash(others(git.file, row.name), d);
+    if (clash) return aliasConflict(clash);
+    const concept = await conceptName(d.conceptId);
+    if (!concept.success) return concept;
+    const { [row.name]: _old, ...rest } = git.file.entries;
+    return ok(await draftDictionary(tenantId, { entries: { ...rest, [d.name]: dictionaryEntry(d, concept.data) } }, git.ctx));
+  }
   if (d.name !== row.name) {
     const clash = await prisma.fieldDictionaryEntry.findUnique({ where: { tenantId_name: { tenantId, name: d.name } } });
     if (clash) return duplicateName(d.name);
@@ -283,9 +355,17 @@ export async function updateFieldDictionaryEntry(
 }
 
 /** Deletes the entry; fields created from it keep their values and lose only the link (`dictionaryEntryId` set null by the foreign key). */
-export async function deleteFieldDictionaryEntry(tenantId: string, id: string): Promise<Result<{ id: string }>> {
+export async function deleteFieldDictionaryEntry(tenantId: string, id: string): Promise<Result<{ id: string }>>;
+export async function deleteFieldDictionaryEntry(tenantId: string, id: string, ctx: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>>;
+export async function deleteFieldDictionaryEntry(tenantId: string, id: string, ctx?: ServiceContext): Promise<Result<{ id: string } | ConfigDraft>> {
   const row = await prisma.fieldDictionaryEntry.findFirst({ where: { id, tenantId } });
   if (!row) return notFound();
+  const git = await dictionaryFile(tenantId, ctx);
+  if (git) {
+    if (!(row.name in git.file.entries)) return notFound();
+    const { [row.name]: _removed, ...rest } = git.file.entries;
+    return ok(await draftDictionary(tenantId, { entries: rest }, git.ctx));
+  }
   await prisma.fieldDictionaryEntry.delete({ where: { id } });
   return ok({ id });
 }
@@ -319,13 +399,13 @@ export interface DictionaryFormOptions {
  */
 export async function dictionaryFormOptions(tenantId: string): Promise<DictionaryFormOptions> {
   const [rows, scalars, enums, unions] = await Promise.all([
-    prisma.classificationLevel.findMany({ select: { name: true, classNumber: true } }),
+    prisma.classificationLevel.findMany({ where: builtinsAnd(tenantId), select: { name: true, classNumber: true, tenantId: true } }),
     prisma.customScalar.findMany({ where: { tenantId }, select: { name: true } }),
     prisma.sharedEnum.findMany({ where: { tenantId }, select: { name: true } }),
     prisma.unionType.findMany({ where: { tenantId }, select: { name: true } }),
   ]);
   const levels = new Map<string, number>(CLASS_SCALE.map((c) => [c.level, c.classNumber]));
-  for (const r of rows) if (!levels.has(r.name.toUpperCase())) levels.set(r.name, r.classNumber);
+  for (const r of tenantFirst(rows)) if (!levels.has(r.name.toUpperCase())) levels.set(r.name, r.classNumber);
   return {
     levels: [...levels]
       .map(([name, classNumber]) => ({ name, classNumber }))

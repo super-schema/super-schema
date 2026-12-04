@@ -380,7 +380,11 @@ export async function rebuildProjection(
           const tierName = data.tierName;
           delete data.tierName;
           if (typeof tierName === "string") {
-            const tier = await tx.productTier.findFirst({ where: { name: tierName, tenantId: null }, select: { id: true } });
+            // The tenant's own tier (governance.yaml) wins over the built-in of the same name.
+            const tenantId = d.scope.tenantId;
+            const tier =
+              (await tx.productTier.findFirst({ where: { name: tierName, tenantId }, select: { id: true } })) ??
+              (await tx.productTier.findFirst({ where: { name: tierName, tenantId: null }, select: { id: true } }));
             if (!tier) throw new GitOpsError(`Unknown tier ${tierName}`);
             data.tierId = tier.id;
           } else data.tierId = null;
