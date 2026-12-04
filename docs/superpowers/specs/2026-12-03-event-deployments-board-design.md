@@ -110,6 +110,8 @@ AccountActivationDecisionEvent                 Workflow  Default (Git) ▾   ⟳
 - **Drop or button** opens the promotion review dialog (below). Nothing is written until the promoter confirms.
 - **Card drawer** (click a card): runs behind it, PR link, checks list, who/when, compatibility result, the squashed commit list for a
   promotion, Stop waiting / Close PR actions where they exist today.
+  *Deferred, not built:* the drawer shows no compatibility result and has no Close PR action. It offers Refresh, and Stop waiting to
+  viewers who can run deployments.
 - **Compare environments**: pick two columns, see which versions one has that the other does not, and the file diff between the
   newest of each.
 - Refresh: polls while any card is yellow (as the Publish tab does today), plus the ⟳ button.
