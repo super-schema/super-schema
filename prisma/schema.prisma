@@ -214,6 +214,8 @@ model Product {
   engineeringLead String?
   manager         String?
   teamEmails      String[]            @default([])
+  /// IAM roles the organization's PR check requires for changes to this product (written to .config/access.yaml). Sorted, unique.
+  requiredRoles   String[]            @default([])
   /// The product's schema compatibility mode (overrides the domain's; an entity or event may override it). Null: inherit.
   compatibilityMode String?
   isSystem        Boolean             @default(false)

@@ -15,6 +15,7 @@ import path from "node:path";
 import type { ArtifactBundle, ArtifactFile } from "@/lib/deployments/contracts";
 import { LOGICAL_DIR, eventFileName, payloadFileName, schemaConfigPath, versionDir, generatedLanguageDir, type SchemaIdentity } from "./paths";
 import { levelFiles, renderLevelFile, type LevelConfigs, type LevelFileKind } from "./level-files";
+import { accessFilePath, serializeProductAccess } from "@/lib/gitops/product-access";
 import { bundleJsonSchema, rewriteProtoImports } from "./bundling";
 
 export type ReferenceContext = { entityId: string; identity: SchemaIdentity; version: string; logical?: ArtifactFile[] };
@@ -34,6 +35,8 @@ export type RenderedLayout = {
   files: ArtifactFile[];
   versionRoot: string;
   /** Every level file, rendered. Only `required` ones are in `files`; the others update the repository's copy when it has one. */
+  /** The product's `.config/access.yaml`, wholly owned by Super Schema; `content: null` means the file should not exist. */
+  accessFile: { path: string; content: string | null };
   levelFiles: { path: string; kind: LevelFileKind; content: string; required: boolean }[];
   references: RenderedReference[];
   notes: string[];
@@ -165,12 +168,15 @@ export function renderSchemaLayout(bundle: ArtifactBundle, version: string, gitR
 
   const levels = layout.levels ? levelFiles(gitRoot, identity, layout.levels) : [];
   for (const l of levels) if (l.required) out.push({ path: l.path, content: l.content });
+  const accessFile = { path: accessFilePath(gitRoot ?? "", identity), content: serializeProductAccess(layout.levels?.product.requiredRoles ?? []) };
+  if (accessFile.content !== null) out.push({ path: accessFile.path, content: accessFile.content });
   // A reference may live in the root's own schema directory only if it IS the root; dedupe by path, root's level file wins.
   // Last write wins (level files are pushed last), so the root's level file replaces a colliding entry.
   const unique = [...new Map(out.map((f) => [f.path, f])).values()];
   return {
     files: unique.toSorted((a, b) => a.path.localeCompare(b.path)),
     versionRoot,
+    accessFile,
     levelFiles: levels.map((l) => ({ path: l.path, kind: l.levelKind, content: l.content, required: l.required })),
     references: rendered,
     notes,

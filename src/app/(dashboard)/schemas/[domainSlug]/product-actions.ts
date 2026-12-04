@@ -102,6 +102,7 @@ export async function updateProductAction(
     ownerTeam?: string | null;
     /** `null` inherits the domain's mode. */
     compatibilityMode?: CompatibilityMode | null;
+    requiredRoles?: string[];
   } & ProductContactsInput
 ) {
   const outcome = await runProductAction("updateProductAction", "product.update", { kind: "product", id }, (ctx) => updateProduct(id, input, ctx));

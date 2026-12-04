@@ -276,3 +276,38 @@ describe("gitPreviewStillCurrent: a stored preview is reused only while the repo
     expect(await gitPreviewStillCurrent({ ...plan, baseSha: undefined }, "main", creds)).toBe(false);
   });
 });
+
+describe("product access file", () => {
+  const ACCESS = "event-schemas/tenant/identity/accounts/.config/access.yaml";
+  const TEXT = "apiVersion: superschema.io/v1\nkind: ProductAccess\nrequiredRoles:\n  - roles/a\n";
+  const withRoles = (requiredRoles: string[]) => ({ ...bundle(), layout: { levels: { tenant: { name: "T" }, domain: { name: "D" }, product: { name: "Accounts", requiredRoles }, schema: { kind: "Entity" as const } } } });
+  const run = (roles: string[], destination?: string) => {
+    h.tree.mockResolvedValue(destination === undefined ? [] : [{ path: ACCESS, sha: "x", type: "blob", mode: "100644" }]);
+    h.readFiles.mockImplementation(async (_b: string, select: (p: string) => boolean) => (destination !== undefined && select(ACCESS) ? [{ path: ACCESS, content: destination }] : []));
+    return prepareDelivery({ id: "run", method: "git", bundle: withRoles(roles), config: { url: "https://github.com/acme/contracts", baseBranch: "main", gitRoot: "event-schemas", supportsIdempotency: false }, settings: WorkflowSettingsSchema.parse({}), revision: 1, environment: "staging" }, { authType: "none" });
+  };
+  it("adds the file when the destination lacks it", async () => {
+    const plan = await run(["roles/a"]);
+    expect(plan.files!.find((f) => f.path === ACCESS)?.content).toBe(TEXT);
+  });
+  it("leaves it out of the PR when the destination already has identical content", async () => {
+    const plan = await run(["roles/a"], TEXT);
+    expect(plan.files!.some((f) => f.path === ACCESS)).toBe(false);
+    expect(plan.fileChanges!.some((f) => f.path === ACCESS)).toBe(false);
+  });
+  it("rewrites a different copy at the destination", async () => {
+    const plan = await run(["roles/a"], "other\n");
+    expect(plan.fileChanges).toContainEqual({ path: ACCESS, status: "modified", before: "other\n" });
+  });
+  it("deletes the destination's file when the roles were emptied", async () => {
+    const plan = await run([], TEXT);
+    expect(plan.fileChanges).toContainEqual({ path: ACCESS, status: "deleted" });
+    await deliverPrepared("run", "git", plan, { authType: "none" }, "intent");
+    expect(h.deliver).toHaveBeenCalledWith(expect.objectContaining({ deletions: [ACCESS] }));
+  });
+  it("does nothing when roles are empty and the destination has no file", async () => {
+    const plan = await run([]);
+    expect(plan.fileChanges!.some((f) => f.path === ACCESS)).toBe(false);
+    expect(plan.files!.some((f) => f.path === ACCESS)).toBe(false);
+  });
+});

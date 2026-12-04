@@ -19,7 +19,9 @@ export const LEVEL_FILE_VERSION = "1.0.0";
  */
 export type TenantLevel = { name: string; description?: string | null };
 export type DomainLevel = { name: string; description?: string | null; policyTemplate?: unknown };
-export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null };
+export type ProductLevel = { name: string; description?: string | null; owners?: { team?: string | null; engineeringLead?: string | null; manager?: string | null }; tier?: string | null;
+  /** IAM roles required for changes to the product. Not part of the product level file: it goes only into `.config/access.yaml`. */
+  requiredRoles?: string[] };
 /**
  * The schema-level `<schema>/<schema>.yaml`. `asyncapi.source: authored` is not written: Event Schema Central treats a committed
  * `generated/asyncapi/<event>.event.yaml` as authored when the topic has no `<topic>.yaml`, or one with `kind: Event` (ESC `model.py`

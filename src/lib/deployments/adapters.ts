@@ -139,6 +139,15 @@ export async function prepareDelivery(input: { id: string; method: DeploymentMet
           return merged === before ? [] : [{ ...f, content: merged }];
         });
       }
+      // The access file is wholly Super Schema's: identical at the destination -> left out; no roles and the destination has it -> deleted.
+      const access = layout.accessFile;
+      if (access.content !== null && blobs.has(access.path)) {
+        const [dest] = await client.readFiles(plan.baseSha, (p) => p === access.path);
+        if (dest?.content === access.content) plan.files = plan.files.filter((f) => f.path !== access.path);
+      } else if (access.content === null && blobs.has(access.path)) {
+        stale = [...stale, access.path].sort();
+        plan.validation.push("Removes the product's access file: no roles are required anymore");
+      }
       plan.validation.push("Tenant/domain/product/schema/version layout validated under the repository root");
       if (input.settings.eventContract) {
         const prepared = await prepareEventContract(client, plan);

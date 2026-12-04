@@ -34,6 +34,7 @@ import { CreateDropdown } from "./components/CreateDropdown";
 import { DomainTypesTab, type DomainTypeCreateIntent, type InheritedDataTypes, type SharedEnumData, type CustomScalarData, type UnionTypeData } from "./components/DomainTypesTab";
 import { DomainApisTab, type DomainApiCreateIntent, type InheritedServices, type ServiceData } from "./components/DomainApisTab";
 import { ProductContacts, type ProductContactsValue } from "./components/ProductContacts";
+import { ProductAccessSection } from "./components/ProductAccessSection";
 import { EditProductContactsDialog } from "./components/EditProductContactsDialog";
 import { ProductCompatibility } from "./components/ProductCompatibility";
 import type { CompatibilityMode } from "@/lib/compatibility/types";
@@ -112,6 +113,8 @@ interface DomainWorkspaceProps {
   /** The product's Engineering Lead, Manager and team addresses, shown under the header when present. */
   productContacts?: ProductContactsValue;
   /** The product's own schema compatibility mode and what applies to it now; the control is shown only when the page passes it. */
+  /** The product's required IAM roles and whether its tenant keeps content in Git; the section is shown only when the page passes it. */
+  productAccess?: { roles: string[]; gitMode: boolean };
   productCompatibility?: { value: CompatibilityMode | null; effective: string };
 }
 
@@ -162,6 +165,7 @@ export function DomainWorkspace({
   inheritedServices,
   events,
   productContacts,
+  productAccess,
   productCompatibility,
 }: DomainWorkspaceProps) {
   const router = useRouter();
@@ -170,7 +174,7 @@ export function DomainWorkspace({
   const tabParam = searchParams.get("tab");
   const requestedTab = normalizeWorkspaceTab(tabParam);
   // A tab whose content this workspace lacks (APIs off, no product settings) falls back to Entities.
-  const configurationEnabled = Boolean(productCompatibility);
+  const configurationEnabled = Boolean(productCompatibility || productAccess);
   const availableTab =
     (requestedTab === "apis" && !apisEnabled) || (requestedTab === "configuration" && !configurationEnabled) ? "entities" : requestedTab;
   const [activeTab, setActiveTab] = useState<DomainTab>(availableTab);
@@ -423,9 +427,10 @@ export function DomainWorkspace({
         <ProductDeploymentWorkflows owner={{ kind: "product", productId }} />
       </TabsContent>
       {/* Configuration tab: product-level settings */}
-      {productCompatibility && <TabsContent value="configuration" className={PANEL_CLASS}>
-        <div className="max-w-2xl">
-          <ProductCompatibility productId={productId} value={productCompatibility.value} effective={productCompatibility.effective} />
+      {configurationEnabled && <TabsContent value="configuration" className={PANEL_CLASS}>
+        <div className="max-w-2xl space-y-space-8">
+          {productCompatibility && <ProductCompatibility productId={productId} value={productCompatibility.value} effective={productCompatibility.effective} />}
+          {productAccess && <ProductAccessSection productId={productId} roles={productAccess.roles} gitMode={productAccess.gitMode} />}
         </div>
       </TabsContent>}
       {/* Data Types tab */}

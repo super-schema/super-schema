@@ -5,6 +5,7 @@ import { loadEventAuthoringConfiguration } from "@/services/events/event-authori
 import { OPERATION_DETAILS_INCLUDE } from "@/lib/api-operations/records";
 import { notFound, redirect } from "next/navigation";
 import { can, canListDomain, canListProduct } from "@/lib/access";
+import { tenantContentStorage } from "@/lib/gitops/tenant-mode";
 import { requirePageAccess } from "@/lib/access/page-access";
 import { DomainWorkspace } from "../domain-workspace";
 import { assetHref } from "@/lib/navigation/asset-href";
@@ -238,6 +239,7 @@ export default async function ProductWorkspacePage({
         manager: product.manager ?? null,
         teamEmails: product.teamEmails ?? [],
       }}
+      productAccess={{ roles: product.requiredRoles, gitMode: (await tenantContentStorage(prisma, tenantId)) === "git" }}
       productCompatibility={{
         value: isCompatibilityMode(product.compatibilityMode) ? product.compatibilityMode : null,
         effective: describeCompatibility(productCompatibilityPolicy ?? { mode: null, source: null }),

@@ -11,13 +11,13 @@ export async function loadLevelConfigs(subject: { tenantId: string; domainId: st
   const [tenant, domain, product, overrides] = await Promise.all([
     prisma.tenant.findUniqueOrThrow({ where: { id: subject.tenantId }, select: { name: true, description: true } }),
     prisma.domain.findUniqueOrThrow({ where: { id: subject.domainId }, select: { name: true, description: true, policyTemplate: true } }),
-    prisma.product.findUniqueOrThrow({ where: { id: subject.productId }, select: { name: true, description: true, ownerTeam: true, engineeringLead: true, manager: true, tier: { select: { name: true } } } }),
+    prisma.product.findUniqueOrThrow({ where: { id: subject.productId }, select: { name: true, description: true, ownerTeam: true, engineeringLead: true, manager: true, requiredRoles: true, tier: { select: { name: true } } } }),
     prisma.codegenPackageOverride.findMany({ where: subject.eventSpecId ? { eventSpecId: subject.eventSpecId } : { entityId: subject.entityId ?? "" }, select: { language: true, packageName: true }, orderBy: { language: "asc" } }),
   ]);
   return {
     tenant: { name: tenant.name, description: tenant.description },
     domain: { name: domain.name, description: domain.description, policyTemplate: domain.policyTemplate ?? undefined },
-    product: { name: product.name, description: product.description, owners: { team: product.ownerTeam, engineeringLead: product.engineeringLead, manager: product.manager }, tier: product.tier?.name },
+    product: { name: product.name, description: product.description, owners: { team: product.ownerTeam, engineeringLead: product.engineeringLead, manager: product.manager }, tier: product.tier?.name, requiredRoles: product.requiredRoles },
     schema: { kind: subject.kind, codegen: { packages: Object.fromEntries(overrides.map((o) => [o.language, o.packageName])) } },
   };
 }

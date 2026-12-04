@@ -13,6 +13,8 @@ import { normalizeProductContacts } from "@/lib/product-contacts";
 import type { ProductContactsInput } from "@/lib/product-contacts";
 import type { CompatibilityMode } from "@/lib/compatibility/types";
 import { compatibilityModeInput } from "@/services/compatibility-policy.service";
+import { normalizeRoles } from "@/lib/gitops/product-access";
+import { GitOpsError } from "@/lib/gitops/contracts";
 import { GITOPS_AUTHORING_MESSAGE, isTenantGitWriteError } from "@/lib/gitops/tenant-mode";
 
 export interface ProductListItem {
@@ -52,6 +54,8 @@ export interface UpdateProductInput extends ProductContactsInput {
   ownerTeam?: string | null;
   /** The product's schema compatibility mode; `null` inherits from the domain. Left out, the stored mode is kept. */
   compatibilityMode?: CompatibilityMode | null;
+  /** IAM roles the organization's PR check requires for changes to the product; `[]` removes the restriction. */
+  requiredRoles?: string[];
 }
 
 export async function getProductTiers(
@@ -234,6 +238,15 @@ export async function updateProduct(
     const mode = compatibilityModeInput(input.compatibilityMode);
     if (!mode.success) return mode;
     data.compatibilityMode = mode.data;
+  }
+
+  if (input.requiredRoles !== undefined) {
+    try {
+      data.requiredRoles = normalizeRoles(input.requiredRoles);
+    } catch (e) {
+      if (e instanceof GitOpsError) return err({ code: "VALIDATION_ERROR", message: e.message });
+      throw e;
+    }
   }
 
   try {
