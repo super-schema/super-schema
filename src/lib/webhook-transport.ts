@@ -139,6 +139,7 @@ export async function refuseEndpointUrl(target: string): Promise<string | null> 
   } catch {
     return "The endpoint URL is not a valid URL";
   }
+  if (url.username || url.password) return "The endpoint URL must not contain credentials (user:password@)";
   if (privateTargetsAllowed()) {
     return url.protocol === "http:" || url.protocol === "https:" ? null : "Only http and https endpoints are accepted";
   }

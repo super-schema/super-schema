@@ -334,10 +334,13 @@ export async function rebuildProjection(
   docs: CanonicalDocument[],
   fallbackUserId: string,
   commit?: (tx: Prisma.TransactionClient) => Promise<void>,
+  /** Runs first, in the same transaction: rows the documents refer to (a tenant's tiers) that must exist before they are projected. */
+  prepare?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<void> {
   await projectionTransaction(
     db,
     async (tx) => {
+      if (prepare) await prepare(tx);
       const sorted = docs.toSorted(
         (a, b) =>
           ["Tenant", "Domain", "Product"].indexOf(a.kind) -

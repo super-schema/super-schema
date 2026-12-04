@@ -27,6 +27,13 @@ describe("config files", () => {
     const path = "schemas/acme/.config/webhooks.yaml";
     expect(parseConfigFile("schemas", path, serializeConfigFile({ kind: "Webhooks", body: hooks })).body).toEqual(hooks);
   });
+  it("rejects a webhook or product repository URL that carries credentials", () => {
+    const hooks = { webhooks: { leaky: { url: "https://user:pass@example.test/h", events: [], active: true } } };
+    fails("schemas/acme/.config/webhooks.yaml", text("Webhooks", hooks), "URL must not contain credentials");
+    const product = { stages: [], targets: [], repository: { url: "https://token@github.com/o/r", installationId: "1", branch: "main", basePath: "x" } };
+    fails("schemas/acme/payments/cards/.config/workflow.yaml", text("ProductWorkflow", product), "URL must not contain credentials");
+  });
+
   it("builds and recognises config paths", () => {
     expect(configPath("schemas", { tenant: "acme" }, "Connections")).toBe(TENANT_CONNECTIONS);
     expect(configPath("", { tenant: "acme", domain: "payments", product: "cards" }, "ProductWorkflow")).toBe("acme/payments/cards/.config/workflow.yaml");

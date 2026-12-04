@@ -69,10 +69,11 @@ describe("validateConfiguration", () => {
     expect(check([connections, workflows, pw], [])).toEqual(["Unknown workflow ghost"]);
   });
 
-  it("reports an unknown dictionary classification (defined-only offline, plus known online)", () => {
+  it("reports an unknown dictionary classification (only when the known names are given)", () => {
     const dict = cfg("Dictionary", { entries: { email: { type: "string", classification: "pii" } } });
     const gov = cfg("Governance", { classifications: { secret: { displayColor: "a", bgColor: "b", textColor: "c", classNumber: 4 } } });
-    expect(check([dict, gov], [])).toEqual(["Unknown classification pii"]);
+    // Offline there is no list of built-ins, so a governance.yaml that defines others must not reject them.
+    expect(check([dict, gov], [])).toEqual([]);
     expect(check([dict], [])).toEqual([]);
     expect(check([dict], [], [], { tiers: [], classifications: ["pii"] })).toEqual([]);
     expect(check([dict], [], [], { tiers: [], classifications: ["other"] })).toEqual(["Unknown classification pii"]);
@@ -81,7 +82,8 @@ describe("validateConfiguration", () => {
 
   it("reports an unknown product tier on the level file path", () => {
     const gov = cfg("Governance", { tiers: { gold: { displayColor: "a", bgColor: "b", textColor: "c" } } });
-    expect(validateConfiguration([gov], [product("bronze")])).toEqual([{ path: "acme/payments/cards/cards.product.yaml", message: "Unknown tier bronze" }]);
+    expect(validateConfiguration([gov], [product("bronze")])).toEqual([]);
+    expect(validateConfiguration([gov], [product("bronze")], [], { tiers: [], classifications: [] })).toEqual([{ path: "acme/payments/cards/cards.product.yaml", message: "Unknown tier bronze" }]);
     expect(check([], [product("bronze")])).toEqual([]);
     expect(check([], [product("bronze")], [], { tiers: ["gold"], classifications: [] })).toEqual(["Unknown tier bronze"]);
     expect(check([gov], [product("gold")], [], { tiers: [], classifications: [] })).toEqual([]);

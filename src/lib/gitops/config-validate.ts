@@ -57,11 +57,10 @@ function validateTenant(tenant: string, configs: ConfigFile[], base: ConfigFile[
     if (chosen !== undefined && !own[chosen] && !workflows?.body.workflows[chosen]) report(file.path, `Unknown workflow ${chosen}`);
   }
 
-  // Names are checked against `known` plus governance.yaml; offline (no `known`), only against governance.yaml, and only when it defines any.
-  const nameCheck = (defined: string[], builtin: string[] | undefined) =>
-    builtin === undefined && defined.length === 0 ? undefined : new Set([...(builtin ?? []), ...defined]);
-  const classifications = nameCheck(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
-  const tiers = nameCheck(Object.keys(governance?.body.tiers ?? {}), known?.tiers);
+  // Offline (no `known`) the built-ins are unknown, so existence is not checked at all; app callers pass `known`.
+  const names = (defined: string[], builtin: string[] | undefined) => (builtin === undefined ? undefined : new Set([...builtin, ...defined]));
+  const classifications = names(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
+  const tiers = names(Object.keys(governance?.body.tiers ?? {}), known?.tiers);
   const dictionary = one("Dictionary");
   if (dictionary && classifications)
     for (const entry of Object.values(dictionary.body.entries))

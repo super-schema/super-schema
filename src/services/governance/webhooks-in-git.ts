@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import type { ConfigBodies } from "@/lib/gitops/config-files";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import type { ServiceContext } from "@/types/service-context";
-import { readConfigBody, saveConfigDraft } from "@/services/gitops/config-drafts";
+import { readConfigBody, requireIndexedRepository, saveConfigDraft } from "@/services/gitops/config-drafts";
 import { secretNameFor, takenSecretNames, type ConfigDraft } from "@/services/deployments/config-in-git";
 import { setTenantSecret } from "@/services/tenant-secret.service";
 
@@ -28,6 +28,7 @@ export async function draftWebhookCreate(
   ctx: ServiceContext,
 ): Promise<ConfigDraft & { secret: string }> {
   const { tenantId, name } = args;
+  await requireIndexedRepository(tenantId);
   if (!name) throw new GitOpsError("A webhook needs a name in a Git-stored tenant");
   const file = await read(tenantId, ctx);
   if (name in file.webhooks) throw new GitOpsError(`A webhook named "${name}" already exists`);

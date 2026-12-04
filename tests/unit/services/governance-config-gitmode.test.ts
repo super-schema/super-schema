@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   prisma: new Proxy({}, { get(_t, key) { const v = Reflect.get(h.db, key); return typeof v === "function" ? v.bind(h.db) : v; } }),
 }));
-vi.mock("@/services/gitops/config-drafts", () => ({ saveConfigDraft: h.save, saveLevelDraft: h.saveLevel, readConfigBody: h.read }));
+vi.mock("@/services/gitops/config-drafts", () => ({ saveConfigDraft: h.save, saveLevelDraft: h.saveLevel, readConfigBody: h.read, requireIndexedRepository: async () => undefined }));
 vi.mock("@/services/gitops/content-store", () => ({ tenantBinding: async (tenantId: string) => ({ id: `binding-${tenantId}` }) }));
 vi.mock("@/services/governance/codegen-packages-in-git", () => ({ draftSchemaPackage: h.codegen }));
 vi.mock("@/lib/webhook-transport", async (orig) => ({ ...(await orig<typeof import("@/lib/webhook-transport")>()), refuseEndpointUrl: vi.fn(async () => null) }));

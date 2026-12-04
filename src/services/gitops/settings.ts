@@ -435,6 +435,11 @@ export async function saveBinding(
       ctx.userId,
       stages,
     );
+    // A workflow chosen in the product's file stays: only a new row, or one on no workflow or on the app's own, takes the default.
+    const chosen = settings?.workflowId
+      ? await prisma.deploymentWorkflow.findUnique({ where: { id: settings.workflowId }, select: { system: true } })
+      : null;
+    const replaceable = !settings || !chosen || chosen.system;
     // Binding bookkeeping (which binding and default workflow a product uses) before any file exists to draft into: not a user edit.
     await projectionTransaction(prisma, (tx) =>
       tx.productGitSettings.upsert({
@@ -446,7 +451,7 @@ export async function saveBinding(
           stages: json(stages),
           workflowId,
         },
-        update: { workflowId },
+        update: replaceable ? { workflowId } : {},
       }),
     );
   }

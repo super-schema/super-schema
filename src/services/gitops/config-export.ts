@@ -196,7 +196,12 @@ export async function exportTenantConfiguration(db: Db, tenantId: string, base: 
     }
     const picked = row.workflowId ? workflowRows.find((w) => w.id === row.workflowId) : undefined;
     const workflow = picked && (picked.productId === product.id ? picked.name in own : picked.productId === null && picked.name in tenantWorkflows) ? picked.name : undefined;
-    const repository = row.repositoryUrl && row.installationId && row.branch && row.basePath ? { url: row.repositoryUrl, installationId: row.installationId, branch: row.branch, basePath: row.basePath } : undefined;
+    // A partial override (only a branch, say) takes the rest from the root binding, as saving the settings does; none set means no override.
+    const overridden = [row.repositoryUrl, row.installationId, row.branch, row.basePath].some((v) => v !== null);
+    const resolved = overridden && root
+      ? { url: row.repositoryUrl ?? root.repositoryUrl, installationId: row.installationId ?? root.installationId, branch: row.branch ?? root.branch, basePath: row.basePath ?? root.basePath }
+      : undefined;
+    const repository = resolved?.url && resolved.installationId && resolved.branch && resolved.basePath ? resolved : undefined;
     put({ tenant: tenant.slug, domain: product.domain.slug, product: product.slug }, "ProductWorkflow", {
       stages: plain(row.stages) as never,
       targets: plain(row.targets) as never,

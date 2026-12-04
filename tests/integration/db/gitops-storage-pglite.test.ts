@@ -571,6 +571,32 @@ describe("GitOps on actual migrated PGlite tables", () => {
     expect((draft.document as { environments: { name: string }[] }).environments.map((e) => e.name)).toContain("qa");
   });
 
+  it("saving the tenant profile keeps a workflow the product's file chose", async () => {
+    await configurationApp();
+    await bootstrap();
+    const binding = await h.db.tenantGitBinding.findFirstOrThrow({ where: { tenantId: "tenant", productId: null } });
+    const chosen = await projectionTransaction(h.db, async (tx) => {
+      const connection = await tx.deploymentConnection.create({ data: { tenantId: "tenant", name: "kafka", method: "kafka", config: {}, credentials: "sealed", createdBy: "author" } });
+      const workflow = await tx.deploymentWorkflow.create({
+        data: { tenantId: "tenant", productId: "product", connectionId: connection.id, name: "chosen", format: "asyncapi", supportedTargets: [], environment: "development", settings: {}, createdBy: "author" },
+      });
+      await tx.productGitSettings.update({ where: { productId: "product" }, data: { workflowId: workflow.id } });
+      return workflow;
+    });
+    const before = (await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentEnvironments;
+    await saveTenantGitProfile(
+      "tenant",
+      {
+        binding: { repositoryUrl: binding.repositoryUrl, installationId: binding.installationId, branch: binding.branch, basePath: binding.basePath, enabled: true },
+        owners: [],
+        stages: before.map((name, i) => ({ name, branch: i === 0 ? binding.branch : name })),
+      },
+      ctx(),
+      async () => repo,
+    );
+    expect((await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } })).workflowId).toBe(chosen.id);
+  });
+
   it("inherits the tenant workflow defaults when bootstrapping a newly added product", async () => {
     await configurationApp();
     await saveTenantGitProfile(

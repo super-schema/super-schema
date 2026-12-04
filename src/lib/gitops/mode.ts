@@ -16,6 +16,7 @@ export function contentStorage(
 export function withProjectionWrites<T>(fn: () => Promise<T>): Promise<T> {
   return projection.run(true, fn);
 }
+// Not the enforcement point: the PostgreSQL trigger `superschema_guard_tenant_content` guards these tables; this list only drives the Prisma-level guard.
 export const CONTENT_MODELS = new Set([
   "Tenant",
   "Domain",

@@ -32620,6 +32620,15 @@ var API_VERSION = "superschema.io/v1";
 var name = external_exports.string().min(1).max(200);
 var json2 = external_exports.json();
 var jsonRecord2 = external_exports.record(external_exports.string(), external_exports.json());
+var hasUserinfo = (value) => {
+  try {
+    const url2 = new URL(value);
+    return url2.username !== "" || url2.password !== "";
+  } catch {
+    return false;
+  }
+};
+var urlWithoutUserinfo = external_exports.string().url().refine((v) => !hasUserinfo(v), "URL must not contain credentials (user:password@); reference a tenant secret instead");
 var named = (value) => external_exports.record(name, value);
 var WorkflowSchema = external_exports.object({ connection: name, environment: name, targets: external_exports.array(external_exports.string().min(1)), settings: jsonRecord2 }).strict();
 var display = {
@@ -32673,13 +32682,13 @@ var BODIES = {
       }).strict()
     )
   }).strict(),
-  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: external_exports.string().url(), events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name.optional() }).strict()) }).strict(),
+  Webhooks: external_exports.object({ webhooks: named(external_exports.object({ url: urlWithoutUserinfo, events: external_exports.array(external_exports.string()), active: external_exports.boolean(), secretRef: name.optional() }).strict()) }).strict(),
   ProductWorkflow: external_exports.object({
     stages: external_exports.array(StageSchema),
     targets: external_exports.array(TargetSchema),
     workflow: name.optional(),
     workflows: named(WorkflowSchema).optional(),
-    repository: external_exports.object({ url: external_exports.string().url(), installationId: external_exports.string().regex(/^\d+$/), branch, basePath }).strict().optional()
+    repository: external_exports.object({ url: urlWithoutUserinfo, installationId: external_exports.string().regex(/^\d+$/), branch, basePath }).strict().optional()
   }).strict()
 };
 function configPath(base, owner, kind) {
@@ -33406,9 +33415,9 @@ function validateTenant(tenant, configs, base, documents, known, root2) {
     const chosen = file2.body.workflow;
     if (chosen !== void 0 && !own2[chosen] && !workflows2?.body.workflows[chosen]) report(file2.path, `Unknown workflow ${chosen}`);
   }
-  const nameCheck = (defined, builtin) => builtin === void 0 && defined.length === 0 ? void 0 : /* @__PURE__ */ new Set([...builtin ?? [], ...defined]);
-  const classifications = nameCheck(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
-  const tiers = nameCheck(Object.keys(governance?.body.tiers ?? {}), known?.tiers);
+  const names = (defined, builtin) => builtin === void 0 ? void 0 : /* @__PURE__ */ new Set([...builtin, ...defined]);
+  const classifications = names(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
+  const tiers = names(Object.keys(governance?.body.tiers ?? {}), known?.tiers);
   const dictionary = one("Dictionary");
   if (dictionary && classifications) {
     for (const entry of Object.values(dictionary.body.entries))

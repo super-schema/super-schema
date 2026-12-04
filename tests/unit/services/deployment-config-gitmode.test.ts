@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   prisma: new Proxy({}, { get(_t, key) { const v = Reflect.get(h.db, key); return typeof v === "function" ? v.bind(h.db) : v; } }),
 }));
-vi.mock("@/services/gitops/config-drafts", () => ({ saveConfigDraft: h.save, saveLevelDraft: h.saveLevel, readConfigBody: h.read }));
+vi.mock("@/services/gitops/config-drafts", () => ({ saveConfigDraft: h.save, saveLevelDraft: h.saveLevel, readConfigBody: h.read, requireIndexedRepository: async () => undefined }));
 vi.mock("@/lib/gitops/canonical", async (orig) => ({ ...(await orig<typeof import("@/lib/gitops/canonical")>()), validateDocument: (d: unknown) => d }));
 
 import {

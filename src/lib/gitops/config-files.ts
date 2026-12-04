@@ -34,6 +34,16 @@ const API_VERSION = "superschema.io/v1";
 const name = z.string().min(1).max(200);
 const json = z.json();
 const jsonRecord = z.record(z.string(), z.json());
+/** A URL may not carry credentials (`https://user:pass@host`): they would be committed to Git, and deliveries refuse such a URL anyway. */
+export const hasUserinfo = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return false;
+  }
+};
+const urlWithoutUserinfo = z.string().url().refine((v) => !hasUserinfo(v), "URL must not contain credentials (user:password@); reference a tenant secret instead");
 const named = <T extends z.ZodType>(value: T) => z.record(name, value);
 
 const WorkflowSchema = z
@@ -106,7 +116,7 @@ const BODIES = {
     })
     .strict(),
   Webhooks: z
-    .object({ webhooks: named(z.object({ url: z.string().url(), events: z.array(z.string()), active: z.boolean(), secretRef: name.optional() }).strict()) })
+    .object({ webhooks: named(z.object({ url: urlWithoutUserinfo, events: z.array(z.string()), active: z.boolean(), secretRef: name.optional() }).strict()) })
     .strict(),
   ProductWorkflow: z
     .object({
@@ -115,7 +125,7 @@ const BODIES = {
       workflow: name.optional(),
       workflows: named(WorkflowSchema).optional(),
       repository: z
-        .object({ url: z.string().url(), installationId: z.string().regex(/^\d+$/), branch, basePath })
+        .object({ url: urlWithoutUserinfo, installationId: z.string().regex(/^\d+$/), branch, basePath })
         .strict()
         .optional(),
     })

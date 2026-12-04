@@ -15,7 +15,7 @@ import {
 import { MODELS, objectIdentity } from "@/lib/gitops/canonical";
 import { isSchemaFilePath, isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
 import { isConfigPath, parseConfigFile, type ConfigFile } from "@/lib/gitops/config-files";
-import { projectConfiguration, reservedNameProblems, schemaPackages } from "@/lib/gitops/config-projection";
+import { projectConfiguration, projectTiers, reservedNameProblems, schemaPackages } from "@/lib/gitops/config-projection";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { rebuildProjection } from "@/lib/gitops/projection";
 import { verifyWebhook } from "@/lib/gitops/provider";
@@ -230,6 +230,9 @@ export async function synchronizeBinding(
         result.schemaFiles,
         [...failedPaths],
       );
+      // A tenant indexed before configuration lived in Git has rows but no files: until a config file shows up, those rows are the truth.
+      const unexported = !previousConfigs.length && !files.some((f) => isConfigPath(binding.basePath, f.path));
+      const tenantTiers = !unexported && !binding.productId;
       await rebuildProjection(
         prisma,
         selected
@@ -358,6 +361,7 @@ export async function synchronizeBinding(
               userId: binding.createdBy,
               bindingId: id,
               tenantLevel: !binding.productId,
+              unexported,
               schemas,
               hadProductFile: new Set(
                 previousConfigs
@@ -366,6 +370,12 @@ export async function synchronizeBinding(
               ),
             },
           );
+          // Owners are the product level file's codeowners: the settings row mirrors them on every sync.
+          for (const f of selected.filter((f) => f.document.kind === "Product" && productIds.get([f.document.scope.tenantSlug, f.document.scope.domainSlug, f.document.scope.productSlug].join("/")) === f.document.id)) {
+            const row = await tx.productGitSettings.findUnique({ where: { productId: f.document.id }, select: { owners: true } });
+            if (row && row.owners.join("\n") !== f.document.owners.join("\n"))
+              await tx.productGitSettings.update({ where: { productId: f.document.id }, data: { owners: f.document.owners } });
+          }
           await tx.indexError.deleteMany({ where: { bindingId: id } });
           for (const e of configErrors)
             await tx.indexError.create({
@@ -442,6 +452,7 @@ export async function synchronizeBinding(
           )
             await enqueueJob(id, "OWNERS", `owners:${id}:${sha}`, { sha }, tx);
         },
+        tenantTiers ? (tx) => projectTiers(tx, binding.tenantId, effective) : undefined,
       );
     } else
       await prisma.tenantGitBinding.update({
@@ -705,31 +716,7 @@ export async function processGitOpsJobs(
           provider,
           (job.payload as { force?: boolean })?.force === true,
         );
-      else if (job.kind === "DEFAULT_WORKFLOW") {
-        const settings = await import("./settings"),
-          productId = (job.payload as { productId: string }).productId,
-          binding = await prisma.tenantGitBinding.findUniqueOrThrow({
-            where: { id: job.bindingId },
-          }),
-          config = await prisma.productGitSettings.findUniqueOrThrow({
-            where: { productId },
-          }),
-          stages = config.stages as {
-            name: string;
-            branch: string;
-            path: string;
-          }[];
-        const workflowId = await settings.ensureDefaultWorkflow(
-          binding,
-          productId,
-          binding.createdBy,
-          stages,
-        );
-        await prisma.productGitSettings.update({
-          where: { productId },
-          data: { workflowId },
-        });
-      } else {
+      else {
         const delivery = await import("./delivery");
         if (job.kind === "DELIVERY")
           await delivery.deliverArtifacts(job.bindingId, job.payload, provider);

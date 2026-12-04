@@ -6,6 +6,7 @@ import { applyPgliteMigrations } from "@/lib/pglite-migrate";
 import { blobHash } from "@/lib/gitops/canonical";
 import { sealSecret, openSecret } from "@/lib/crypto/secret-box";
 import { readSourceFiles } from "@/lib/gitops/source-files";
+import { parseConfigFile, type ConfigFile } from "@/lib/gitops/config-files";
 import type { GitProvider } from "@/lib/gitops/provider";
 
 const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient }));
@@ -221,6 +222,13 @@ describe("bootstrap configuration export on PGlite", () => {
     const secret = await h.db.tenantSecret.findUniqueOrThrow({ where: { tenantId_name: { tenantId: "tenant", name: "kafka-prod" } } });
     expect(openSecret(secret.value, "TenantSecret.value")).toContain("tok-123");
     expect(await h.db.webhookEndpoint.findUniqueOrThrow({ where: { id: "h1" } })).toMatchObject({ secret: null, secretRef: "webhook-hooks-example-test", name: "hooks-example-test" });
+  });
+
+  it("a partial repository override is exported with the rest taken from the root binding", async () => {
+    await w((tx) => tx.productGitSettings.create({ data: { productId: "product", tenantId: "tenant", bindingId: "binding", stages: [{ name: "development", branch: "main" }], targets: [], branch: "release" } }));
+    const file = (await exportNow()).files.find((f) => f.path.endsWith("workflow.yaml"))!;
+    const parsed = parseConfigFile(BASE, file.path, file.content) as ConfigFile<"ProductWorkflow">;
+    expect(parsed.body.repository).toEqual({ url: "https://github.com/owner/repo", installationId: "1", branch: "release", basePath: BASE });
   });
 
   it("a repeated export reuses the secret names it stored before", async () => {

@@ -22,6 +22,8 @@ export type ProjectionContext = {
   userId: string;
   /** The binding whose files these are: owner of `gitDefaults` and of product settings the projection creates. */
   bindingId: string;
+  /** The tenant has configuration rows but no config file was ever indexed: leave every row as it is (the files are not exported yet). */
+  unexported?: boolean;
   /** False for a product-only binding: it carries no tenant files, so tenant-level rows are left alone. */
   tenantLevel?: boolean;
   schemas?: SchemaPackages[];
@@ -156,14 +158,20 @@ async function productWorkflows(tx: Tx, tenantId: string, configs: ConfigFile[],
   }
 }
 
+const display = (v: { displayColor: string; bgColor: string; textColor: string; description?: string; sortOrder?: number }) => ({
+  displayColor: v.displayColor, bgColor: v.bgColor, textColor: v.textColor, description: v.description ?? "", sortOrder: v.sortOrder ?? 0, isSystem: false,
+});
+
+/** The tenant's own tiers, created or updated (never removed). Runs before the level documents so a product can name a tier added in the same sync. */
+export async function projectTiers(tx: Tx, tenantId: string, configs: ConfigFile[]) {
+  for (const [name, v] of Object.entries(one(configs, "Governance")?.body.tiers ?? {}))
+    await tx.productTier.upsert({ where: { tenantId_name: { tenantId, name } }, create: { ...display(v), tenantId, name }, update: display(v) });
+}
+
 async function governance(tx: Tx, tenantId: string, configs: ConfigFile[]) {
   const body = one(configs, "Governance")?.body;
-  const display = (v: { displayColor: string; bgColor: string; textColor: string; description?: string; sortOrder?: number }) => ({
-    displayColor: v.displayColor, bgColor: v.bgColor, textColor: v.textColor, description: v.description ?? "", sortOrder: v.sortOrder ?? 0, isSystem: false,
-  });
   const tiers = body?.tiers ?? {};
-  for (const [name, v] of Object.entries(tiers))
-    await tx.productTier.upsert({ where: { tenantId_name: { tenantId, name } }, create: { ...display(v), tenantId, name }, update: display(v) });
+  await projectTiers(tx, tenantId, configs);
   for (const row of await tx.productTier.findMany({ where: { tenantId, name: { notIn: Object.keys(tiers) } } }))
     if (!(await tx.product.count({ where: { tierId: row.id } }))) await tx.productTier.delete({ where: { id: row.id } });
   const classes = body?.classifications ?? {};
@@ -238,7 +246,8 @@ export async function projectConfiguration(
   ctx: ProjectionContext,
 ): Promise<{ warnings: string[] }> {
   const warnings: string[] = [];
-  if (ctx.tenantLevel !== false) {
+  if (ctx.unexported) warnings.push("Configuration has not been exported to Git yet");
+  else if (ctx.tenantLevel !== false) {
     await environments(tx, tenantId, configs);
     const kept = await connections(tx, tenantId, configs, ctx.userId);
     const file = one(configs, "Workflows");

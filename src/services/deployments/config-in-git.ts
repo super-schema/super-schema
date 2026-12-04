@@ -10,7 +10,7 @@ import { GitOpsError } from "@/lib/gitops/contracts";
 import type { ConfigBodies } from "@/lib/gitops/config-files";
 import type { ConnectionConfig, Credentials, EnvironmentDetails, WorkflowSettings } from "@/lib/deployments/contracts";
 import type { ServiceContext } from "@/types/service-context";
-import { readConfigBody, saveConfigDraft } from "@/services/gitops/config-drafts";
+import { readConfigBody, requireIndexedRepository, saveConfigDraft } from "@/services/gitops/config-drafts";
 import { setTenantSecret } from "@/services/tenant-secret.service";
 
 export type ConfigDraft = { draft: ChangeSet };
@@ -75,6 +75,7 @@ export async function draftConnection(
   ctx: ServiceContext,
 ): Promise<ConfigDraft> {
   const { tenantId, name, previous } = args;
+  await requireIndexedRepository(tenantId);
   if (previous?.system) throw managedByBinding("This connection");
   if (await prisma.deploymentConnection.findFirst({ where: { tenantId, name, system: true }, select: { id: true } })) throw managedByBinding(`The name "${name}"`);
   const connections = { ...((await readConfigBody({ tenantId }, "Connections", ctx))?.connections ?? {}) };

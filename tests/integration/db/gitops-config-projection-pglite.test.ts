@@ -351,4 +351,58 @@ describe("configuration projection on PGlite", () => {
     expect(await h.db.webhookEndpoint.findFirstOrThrow({ where: { tenantId: "tenant", name: "plain" } })).toMatchObject({ secretRef: null, secret: null });
     expect(((await binding()).lastError ?? "")).not.toContain("is not set");
   });
+
+  it("a codeowners change in the product level file updates the settings owners on every sync", async () => {
+    repo.commit({ ...allFiles(), [`${PRODUCT}/accounts.product.yaml`]: `${level("Product", "product")}codeowners:\n  - "@alice"\n` });
+    await sync();
+    expect((await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } })).owners).toEqual(["@alice"]);
+    repo.commit({ [`${PRODUCT}/accounts.product.yaml`]: `${level("Product", "product")}codeowners:\n  - "@bob"\n  - "@carol"\n` });
+    await sync();
+    expect((await h.db.productGitSettings.findUniqueOrThrow({ where: { productId: "product" } })).owners).toEqual(["@bob", "@carol"]);
+  });
+
+  it("one sync that adds a tier in governance.yaml and sets a product's tier links it", async () => {
+    repo.commit({
+      ...hierarchy(),
+      [`${ROOT}/.config/governance.yaml`]: config("Governance", { tiers: { PLATINUM: { ...colors, sortOrder: 1 } } }),
+      [`${PRODUCT}/accounts.product.yaml`]: `${level("Product", "product")}tier: PLATINUM\n`,
+    });
+    await sync();
+    expect((await binding()).lastSyncStatus).toBe("SYNCED");
+    const tier = await h.db.productTier.findFirstOrThrow({ where: { tenantId: "tenant", name: "PLATINUM" } });
+    expect((await h.db.product.findUniqueOrThrow({ where: { id: "product" } })).tierId).toBe(tier.id);
+  });
+
+  describe("a tenant indexed before configuration lived in Git", () => {
+    const seed = () =>
+      projectionTransaction(h.db, async (tx) => {
+        await tx.tenant.update({ where: { id: "tenant" }, data: { deploymentEnvironments: ["qa"] } });
+        await tx.fieldDictionaryEntry.create({ data: { tenantId: "tenant", name: "legacy", aliases: [], type: "string", description: "", attributes: {} } });
+        await tx.webhookEndpoint.create({ data: { tenantId: "tenant", name: "old", url: "https://example.test/h", events: [], secret: "s", active: true } });
+      });
+
+    it("keeps its configuration rows while no config file has ever been indexed", async () => {
+      await seed();
+      repo.commit(hierarchy());
+      await sync();
+      const row = await binding();
+      expect(row.lastSyncStatus).toBe("SYNCED");
+      expect(row.lastError).toContain("Configuration has not been exported to Git yet");
+      expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentEnvironments).toEqual(["qa"]);
+      expect(await h.db.fieldDictionaryEntry.count({ where: { tenantId: "tenant", name: "legacy" } })).toBe(1);
+      expect(await h.db.webhookEndpoint.count({ where: { tenantId: "tenant", name: "old" } })).toBe(1);
+    });
+
+    it("applies the files, and a later removal resets, once any config file was indexed", async () => {
+      await seed();
+      repo.commit({ ...hierarchy(), [`${ROOT}/.config/dictionary.yaml`]: files.dictionary, [`${ROOT}/.config/governance.yaml`]: files.governance });
+      await sync();
+      expect((await binding()).lastError ?? "").not.toContain("has not been exported");
+      expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).deploymentEnvironments).toEqual(["development", "staging", "production"]);
+      expect(await h.db.fieldDictionaryEntry.count({ where: { tenantId: "tenant", name: "legacy" } })).toBe(0);
+      repo.commit({ [`${ROOT}/.config/dictionary.yaml`]: null, [`${ROOT}/.config/governance.yaml`]: null });
+      await sync();
+      expect(await h.db.fieldDictionaryEntry.count({ where: { tenantId: "tenant" } })).toBe(0);
+    });
+  });
 });

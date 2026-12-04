@@ -20,6 +20,7 @@ import {
   validateDocument,
 } from "@/lib/gitops/canonical";
 import { isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
+import { parseConfigFile, serializeConfigFile, type ConfigKind } from "@/lib/gitops/config-files";
 import { renderLevelDocument } from "@/lib/gitops/level-documents";
 import {
   DraftSchema,
@@ -55,6 +56,8 @@ async function productFor(id: string, ctx: ServiceContext, action: ActionId) {
 }
 
 /** Hierarchy documents are stored as level files, not canonical documents. */
+/** The answer to a save of a draft whose file changed in Git since the draft began. */
+export const STALE_DRAFT = "This file changed in Git since you started this draft; refresh the draft first";
 const LEVELS = new Set<ObjectKind>(["Tenant", "Domain", "Product"]);
 const actionFor = (kind: ObjectKind): ActionId =>
   kind === "Entity"
@@ -269,6 +272,11 @@ export class GitContentStore implements ContentStore {
       select: { kind: true, objectId: true },
     }) : null;
     if (occupant) throw new GitOpsError(`${occupant.kind} ${occupant.objectId} already uses ${owned}; rename this ${doc.kind.toLowerCase()} so its slug differs`);
+    if (cs.kind !== "BOOTSTRAP" && LEVELS.has(doc.kind)) {
+      const pending = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey: key } } });
+      // Like a configuration file, a level file drafted on an older version would replace what Git has now: refresh first.
+      if (pending && (pending.baseBlobSha ?? null) !== (base?.blobSha ?? null)) throw new GitOpsError(STALE_DRAFT, "OUT_OF_DATE");
+    }
     return prisma.$transaction(async (tx) => {
       if (
         (
@@ -691,15 +699,39 @@ export class GitContentStore implements ContentStore {
       })) {
         const file = files.find((f) => f.path === (item.oldPath ?? item.path));
         if (isConfigItem(item)) {
-          // A configuration file has no field-level merge: a change in Git since the draft began makes it stale until re-saved.
-          const stale = (file?.sha ?? null) !== item.baseBlobSha;
-          conflicts += stale ? 1 : 0;
+          if ((file?.sha ?? null) === item.baseBlobSha) {
+            await tx.changeSetItem.update({ where: { id: item.id }, data: { outOfDate: false, conflicts: json([]) } });
+            continue;
+          }
+          // The file changed since the draft began: merge the author's body onto it (a deletion, a creation over a new file or an
+          // unreadable file cannot merge). A clean merge rebases the draft; a conflict leaves it stale for the author to redo.
+          let merged: { value: unknown; conflicts: unknown[] } | undefined;
+          let theirs: unknown;
+          try {
+            theirs = file ? parseConfigFile(binding.basePath, file.path, file.content).body : null;
+            if (item.operation === "UPDATE" && file && item.document !== null) merged = mergeDocuments(item.baseDocument, theirs, item.document);
+          } catch {
+            merged = undefined;
+          }
+          if (merged && !merged.conflicts.length && file) {
+            const kind = item.objectKind.slice("Config:".length) as ConfigKind;
+            await tx.changeSetItem.update({
+              where: { id: item.id },
+              data: {
+                baseBlobSha: file.sha,
+                baseDocument: json(theirs),
+                document: json(merged.value),
+                contentOverride: serializeConfigFile({ kind, body: merged.value as never }),
+                outOfDate: false,
+                conflicts: json([]),
+              },
+            });
+            continue;
+          }
+          conflicts++;
           await tx.changeSetItem.update({
             where: { id: item.id },
-            data: {
-              outOfDate: stale,
-              conflicts: json(stale ? [{ path: item.path, message: "The file changed in Git; save the draft again to rebase it" }] : []),
-            },
+            data: { outOfDate: true, conflicts: json([{ path: item.path, message: "The file changed in the repository in a way that conflicts with this draft; discard the draft and redo the change" }]) },
           });
           continue;
         }

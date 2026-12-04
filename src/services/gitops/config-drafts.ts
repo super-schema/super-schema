@@ -4,7 +4,7 @@ import type { ServiceContext } from "@/types/service-context";
 import { GitOpsError, type CanonicalDocument } from "@/lib/gitops/contracts";
 import { configPath, parseConfigFile, serializeConfigFile, type ConfigBodies, type ConfigKind } from "@/lib/gitops/config-files";
 import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
-import { GitContentStore, openSet, tenantBinding } from "./content-store";
+import { GitContentStore, openSet, STALE_DRAFT, tenantBinding } from "./content-store";
 import { bindingFor, json } from "./settings";
 
 export type ConfigDraftInput = {
@@ -13,7 +13,10 @@ export type ConfigDraftInput = {
   kind: ConfigKind;
   /** The file's body, or null to delete the file. */
   body: unknown | null;
+  /** The change set revision the caller read the draft at; a save from an older read is refused as a conflict. */
+  revision?: number;
 };
+
 
 /** The binding and repository path of a tenant's (or product's) configuration file. */
 async function locate(input: Pick<ConfigDraftInput, "tenantId" | "productId" | "kind">) {
@@ -50,10 +53,21 @@ export async function readConfigBody<K extends ConfigKind>(
 }
 
 /**
+ * Configuration changes open pull requests against the indexed repository. In a Git tenant whose root binding is not indexed yet there is
+ * no file to base a draft on (it would be an orphan CREATE), so every configuration service refuses here, before it stores anything.
+ */
+export async function requireIndexedRepository(tenantId: string): Promise<void> {
+  const root = await prisma.tenantGitBinding.findFirst({ where: { tenantId, productId: null }, select: { indexedSha: true } });
+  if (!root?.indexedSha)
+    throw new GitOpsError("Complete the initial import first; configuration changes open pull requests once the repository is indexed", "BOOTSTRAP_REQUIRED");
+}
+
+/**
  * Stage a configuration file as a private draft in the author's open change set (tenant scope, or product scope with a
  * `productId`). The body is validated as the file it will become; cross-file rules run when the draft is submitted.
  */
 export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceContext): Promise<ChangeSet> {
+  await requireIndexedRepository(input.tenantId);
   const cs = await openSet({ tenantId: input.tenantId, productId: input.productId }, ctx);
   if (["MERGED", "CLOSED"].includes(cs.state)) throw new GitOpsError("This change set is closed");
   const { binding, path } = await locate(input);
@@ -62,11 +76,15 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
   const base = await prisma.gitConfigDocument.findUnique({ where: { bindingId_path: { bindingId: binding.id, path } } });
   const objectId = input.productId ?? input.tenantId;
   const objectKey = `Config:${input.kind}:${objectId}`;
+  const pending = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey } } });
+  // A draft begun on an older file would replace whatever Git has now: refuse until it is refreshed (a re-save never re-seeds its base).
+  if (pending && (pending.baseBlobSha ?? null) !== (base?.blobSha ?? null)) throw new GitOpsError(STALE_DRAFT, "OUT_OF_DATE");
   if (content === null && !base) {
-    const pending = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey } } });
     if (pending?.operation !== "CREATE") throw new GitOpsError(`There is no ${path.split("/").at(-1)} to delete`);
   }
-  return stageItem(cs, {
+  return stageItem(
+    cs,
+    {
     objectKey,
     objectKind: `Config:${input.kind}`,
     objectId,
@@ -75,7 +93,9 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
     document: content === null ? null : input.body,
     content,
     base: base ? { blobSha: base.blobSha, document: base.body } : null,
-  });
+    },
+    input.revision,
+  );
 }
 
 /**
@@ -85,6 +105,7 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
 export async function stageItem(
   cs: ChangeSet,
   item: { objectKey: string; objectKind: string; objectId: string; path: string; operation: "CREATE" | "UPDATE" | "DELETE"; document: unknown | null; content: string | null; base: { blobSha: string; document: unknown } | null },
+  revision?: number,
 ): Promise<ChangeSet> {
   const { base } = item;
   const fields = {
@@ -99,7 +120,7 @@ export async function stageItem(
     if (
       (
         await tx.changeSet.updateMany({
-          where: { id: cs.id, revision: cs.revision, OR: [{ leasedUntil: null }, { leasedUntil: { lt: new Date() } }] },
+          where: { id: cs.id, revision: revision ?? cs.revision, OR: [{ leasedUntil: null }, { leasedUntil: { lt: new Date() } }] },
           data: { revision: { increment: 1 }, state: cs.prNumber ? cs.state : "DRAFT" },
         })
       ).count !== 1

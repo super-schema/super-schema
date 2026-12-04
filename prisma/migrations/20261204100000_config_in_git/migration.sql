@@ -67,6 +67,22 @@ UPDATE "deployment_connections" SET "system" = true WHERE "name" LIKE 'GitOps re
 UPDATE "deployment_workflows" SET "system" = true WHERE "name" = 'GitOps · same repository';
 
 
+-- A stage is a name and a branch: stored stages no longer carry the output `path` they once had (the settings parser is strict).
+-- Before the write guard below, which refuses unprojected writes to a Git tenant's rows.
+UPDATE "product_git_settings"
+SET "stages" = (
+  SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(e.elem) = 'object' THEN e.elem - 'path' ELSE e.elem END ORDER BY e.ord), '[]'::jsonb)
+  FROM jsonb_array_elements("stages") WITH ORDINALITY AS e(elem, ord)
+)
+WHERE jsonb_typeof("stages") = 'array' AND "stages"::text LIKE '%"path"%';
+
+UPDATE "tenant_git_bindings"
+SET "workflowDefaults" = jsonb_set("workflowDefaults", '{stages}', (
+  SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(e.elem) = 'object' THEN e.elem - 'path' ELSE e.elem END ORDER BY e.ord), '[]'::jsonb)
+  FROM jsonb_array_elements("workflowDefaults"->'stages') WITH ORDINALITY AS e(elem, ord)
+))
+WHERE jsonb_typeof("workflowDefaults") = 'object' AND jsonb_typeof("workflowDefaults"->'stages') = 'array' AND "workflowDefaults"->>'stages' LIKE '%"path"%';
+
 -- Configuration in Git: the Git-mode write guard now covers the configuration tables and the tenant columns the files own.
 -- Latest definitions: content_tenant from 20261123100000_schema_versions_table, guard from 20261121100000_compatibility_policy.
 CREATE OR REPLACE FUNCTION superschema_content_tenant(table_name TEXT, row_data JSONB) RETURNS TEXT

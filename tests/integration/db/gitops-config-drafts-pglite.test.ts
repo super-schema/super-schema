@@ -25,9 +25,11 @@ import { GitContentStore } from "@/services/gitops/content-store";
 import { openConfigDraft, saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
 import { draftFirstGovernance } from "@/services/governance/settings-in-git";
 import { getTenantDeploymentConfiguration } from "@/services/deployment-workflow.service";
-import { deleteMetadataAttribute, listMetadataAttributes, updateMetadataAttribute } from "@/services/metadata-attribute.service";
+import { createMetadataAttribute, deleteMetadataAttribute, listMetadataAttributes, updateMetadataAttribute } from "@/services/metadata-attribute.service";
 import { saveTenantDeploymentConnection, saveTenantDeploymentWorkflow } from "@/services/deployment-workflow.service";
-import { listFieldDictionaryPage, updateFieldDictionaryEntry, deleteFieldDictionaryEntry } from "@/services/field-dictionary.service";
+import { createFieldDictionaryEntry, listFieldDictionaryPage, updateFieldDictionaryEntry, deleteFieldDictionaryEntry } from "@/services/field-dictionary.service";
+import { createEndpoint } from "@/services/webhook.service";
+import { updateTenantSchemaPolicy } from "@/services/tenant-details.service";
 import { readConfigBody } from "@/services/gitops/config-drafts";
 import { loadTenantDetails } from "@/services/tenant-details.service";
 import { synchronizeBinding } from "@/services/gitops/sync";
@@ -195,6 +197,80 @@ describe("tenant-scoped configuration drafts", () => {
     const first = await store.submit(productDraft.id, "Product edit", "", ctx());
     repo.merge(first.prNumber!);
     await expect(store.submit(tenantDraft.id, "Tenant edit", "", ctx())).rejects.toMatchObject({ code: "OUT_OF_DATE" });
+  });
+
+  it("a draft begun on an older file cannot be re-saved over what the repository has now, until it is refreshed", async () => {
+    const DICTIONARY = `${ROOT}/.config/dictionary.yaml`;
+    const entries = (names: string[]) => ({ entries: Object.fromEntries(names.map((n) => [n, { type: "string" }])) });
+    const dictionary = (names: string[]) => serializeConfigFile({ kind: "Dictionary", body: entries(names) });
+    repo.seed({ [DICTIONARY]: dictionary(["a"]) });
+    await sync();
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Dictionary", body: entries(["a", "alice"]) }, ctx());
+    // Bob's change merges and is indexed.
+    repo.seed({ [DICTIONARY]: dictionary(["a", "bob"]) });
+    await sync();
+    await expect(saveConfigDraft({ tenantId: "tenant", kind: "Dictionary", body: entries(["a", "alice", "more"]) }, ctx())).rejects.toMatchObject({
+      code: "OUT_OF_DATE",
+      message: "This file changed in Git since you started this draft; refresh the draft first",
+    });
+    const item = await h.db.changeSetItem.findFirstOrThrow({ where: { changeSetId: cs.id, objectKind: "Config:Dictionary" } });
+    expect(item.baseBlobSha).toBe(blobHash(dictionary(["a"])));
+    // Refresh merges Alice's entry onto Bob's file, after which saving works again.
+    expect(await store.refresh(cs.id, ctx())).toEqual({ conflicts: 0 });
+    expect(Object.keys((await readConfigBody({ tenantId: "tenant" }, "Dictionary", ctx()))!.entries).sort()).toEqual(["a", "alice", "bob"]);
+    await saveConfigDraft({ tenantId: "tenant", kind: "Dictionary", body: entries(["a", "alice", "bob", "more"]) }, ctx());
+  });
+
+  it("a save from a read older than the change set is refused as a conflict", async () => {
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: { connections: {} } }, ctx());
+    await expect(saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: { connections: {} }, revision: cs.revision - 1 }, ctx())).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("a level file draft is refused once the file changed in the repository", async () => {
+    const row = await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind: "Domain" } });
+    const doc = validateDocument(row.document);
+    const edit = (description: string) => ({ ...doc, spec: { ...doc.spec, record: { ...doc.spec.record, description } } }) as never;
+    await saveLevelDraft(edit("alice"), ctx());
+    repo.seed({ [`${ROOT}/identity/identity.domain.yaml`]: `${level("Domain", "domain")}description: bob\n` });
+    await sync();
+    await expect(saveLevelDraft(edit("alice again"), ctx())).rejects.toMatchObject({ code: "OUT_OF_DATE" });
+  });
+
+  describe("before the initial import is indexed", () => {
+    const REFUSAL = "Complete the initial import first; configuration changes open pull requests once the repository is indexed";
+    beforeEach(async () => {
+      vi.stubEnv("SECRETS_ENCRYPTION_KEY", Buffer.alloc(32, 4).toString("base64"));
+      await h.db.tenantGitBinding.update({ where: { id: "binding" }, data: { indexedSha: null } });
+    });
+    /** A refusal is a thrown GitOpsError or a failed Result carrying the same message; either way nothing is staged. */
+    const refused = async (run: () => Promise<unknown>) => {
+      const outcome = await run().then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      const message = "error" in outcome ? (outcome.error as Error).message : (outcome.value as { success?: boolean; error?: { message?: string } }).error?.message;
+      expect(message).toBe(REFUSAL);
+      expect(await h.db.changeSetItem.count()).toBe(0);
+    };
+
+    it("refuses a connection (and stores no secret for it)", async () => {
+      await refused(() => saveTenantDeploymentConnection("tenant", { name: "fresh", method: "http", config: { url: "https://fresh.example" }, credentials: { authType: "bearer", token: "t" }, active: true }, ctx()));
+      expect(await h.db.tenantSecret.count()).toBe(0);
+    });
+    it("refuses an attribute", async () => {
+      await refused(() => createMetadataAttribute("tenant", { key: "x-owner", label: "Owner", valueSchema: { type: "string" }, targets: ["field"] }, ctx()));
+    });
+    it("refuses a dictionary entry", async () => {
+      await refused(() => createFieldDictionaryEntry("tenant", { name: "customer_id", type: "string" }, ctx()));
+    });
+    it("refuses a governance setting", async () => {
+      await refused(() => updateTenantSchemaPolicy("tenant", { requireMajorApproval: true }, ctx()));
+    });
+    it("refuses a webhook (and stores no secret for it)", async () => {
+      const admin = { ...ctx(), assignments: [{ role: "ADMIN" as const, scope: { kind: "GLOBAL" as const } }] };
+      await refused(() => createEndpoint({ name: "notify", url: "https://example.test/hook", events: ["schema.version.released"], active: true } as never, admin));
+      expect(await h.db.tenantSecret.count()).toBe(0);
+    });
   });
 
   it("a non-admin cannot open a tenant draft", async () => {

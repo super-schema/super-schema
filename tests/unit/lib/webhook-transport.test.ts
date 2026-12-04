@@ -220,6 +220,7 @@ describe("refuseEndpointUrl: the check when an endpoint is created or its URL ch
     ["http://8.8.8.8/hook", "Only https endpoints are accepted"],
     ["ftp://8.8.8.8/hook", "Only https endpoints are accepted"],
     ["not a url", "The endpoint URL is not a valid URL"],
+    ["https://user:pass@8.8.8.8/hook", "The endpoint URL must not contain credentials (user:password@)"],
   ])("refuses %s before any name is looked up", async (target, reason) => {
     await expect(refuseEndpointUrl(target)).resolves.toBe(reason);
     expect(dns.lookup).not.toHaveBeenCalled();
