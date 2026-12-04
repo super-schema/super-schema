@@ -16,7 +16,7 @@ const pin = (entityId: string, entityVersionId: string | null) => ({ entityId, e
 
 const documentWithPayload = (): EventDocument => ({
   ...emptyEventDocument("orders"),
-  channels: [{ key: "orders", address: "orders", protocol: "kafka", serverKeys: [], format: "json-schema", messageKeys: ["OrderCreated"] }],
+  channels: [{ key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: [] }], format: "json-schema", messageKeys: ["OrderCreated"] }],
   messages: [{ key: "OrderCreated", payload: pin("ent-order", "ver-order"), traitKeys: [] }],
   operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
 });

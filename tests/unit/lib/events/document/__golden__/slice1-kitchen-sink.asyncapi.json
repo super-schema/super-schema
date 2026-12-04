@@ -44,7 +44,7 @@
   },
   "defaultContentType": "application/json",
   "channels": {
-    "orders": {
+    "orders-kafka": {
       "address": "orders.{region}.v1",
       "messages": {
         "OrderCreated": {
@@ -78,24 +78,30 @@
       },
       "bindings": {
         "kafka": {
-          "partitions": 3
+          "partitions": 3,
+          "bindingVersion": "0.5.0"
         }
       }
     },
-    "replies": {
+    "replies-kafka": {
       "address": "orders.replies.v1",
       "messages": {
         "OrderSummary_json": {
           "$ref": "#/components/messages/OrderSummary_json"
         }
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     }
   },
   "operations": {
-    "createOrder": {
+    "createOrder-kafka": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/orders"
+        "$ref": "#/channels/orders-kafka"
       },
       "summary": "Create",
       "description": "Creates an order",
@@ -111,31 +117,31 @@
       ],
       "messages": [
         {
-          "$ref": "#/channels/orders/messages/OrderCreated"
+          "$ref": "#/channels/orders-kafka/messages/OrderCreated"
         }
       ],
       "reply": {
         "channel": {
-          "$ref": "#/channels/replies"
+          "$ref": "#/channels/replies-kafka"
         },
         "messages": [
           {
-            "$ref": "#/channels/replies/messages/OrderSummary_json"
+            "$ref": "#/channels/replies-kafka/messages/OrderSummary_json"
           }
         ]
       }
     },
-    "receiveOrderCreated": {
+    "receiveOrderCreated-kafka": {
       "action": "receive",
       "channel": {
-        "$ref": "#/channels/orders"
+        "$ref": "#/channels/orders-kafka"
       },
       "messages": [
         {
-          "$ref": "#/channels/orders/messages/OrderCreated"
+          "$ref": "#/channels/orders-kafka/messages/OrderCreated"
         },
         {
-          "$ref": "#/channels/orders/messages/OrderSummary_avro"
+          "$ref": "#/channels/orders-kafka/messages/OrderSummary_avro"
         }
       ]
     }

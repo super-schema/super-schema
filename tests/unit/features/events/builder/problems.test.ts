@@ -19,8 +19,8 @@ function doc(): EventDocument {
       { key: "kafka-dev", protocol: "kafka", host: "d:9092" },
     ],
     channels: [
-      { key: "orders", address: "orders", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "refunds", address: "refunds", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: [] },
+      { key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "refunds", protocols: [{ address: "refunds", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: [] },
     ],
     messages: [{ key: "OrderCreated", payload: pin, traitKeys: [] }],
     operations: [{ key: "publishOrder", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],

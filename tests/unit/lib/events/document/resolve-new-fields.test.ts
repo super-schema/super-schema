@@ -23,8 +23,8 @@ function rich(): EventDocument {
     tags: [{ name: "prod" }], externalDocs: { url: "https://example.com/kafka" }, bindings: { kafka: { schemaRegistryUrl: "https://registry.example.com" } },
   }];
   d.channels = [
-    { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
-    { key: "replies", address: "orders.replies.v1", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] },
+    { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
+    { key: "replies", protocols: [{ address: "orders.replies.v1", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] },
   ];
   d.messages = [{
     key: "OrderCreated", name: "order.created", title: "Order created", deprecated: true,
@@ -79,9 +79,9 @@ describe("resolveDocument carries the new document fields", () => {
 
   it("every new operation field, including the reply address", () => {
     expect(resolveRich().operations[0]).toEqual({
-      key: "publishOrderCreated", action: "send", channelRef: "orders", messageRefs: ["OrderCreated"], traitRefs: ["Audited"],
+      key: "publishOrderCreated-kafka", action: "send", channelRef: "orders-kafka", messageRefs: ["OrderCreated"], traitRefs: ["Audited"],
       title: "Publish", security: ["basic"], tags: [{ name: "orders" }], externalDocs: { url: "https://example.com/op" },
-      reply: { address: { location: "$message.header#/replyTo", description: "Reply topic" }, channelRef: "replies", messageRefs: ["OrderCreated"] },
+      reply: { address: { location: "$message.header#/replyTo", description: "Reply topic" }, channelRef: "replies-kafka", messageRefs: ["OrderCreated"] },
     });
   });
 
@@ -106,8 +106,8 @@ describe("channel servers are opt-in (a slice-1 document must resolve to what it
   });
   it("adds serverRefs from serverKeys when emitChannelServers is set, and only for channels that have servers", () => {
     const channels = resolveRich({ emitChannelServers: true }).channels;
-    expect(channels.find((c) => c.id === "orders")?.serverRefs).toEqual(["kafka-prod"]);
-    expect(channels.find((c) => c.id === "replies")).not.toHaveProperty("serverRefs");
+    expect(channels.find((c) => c.id === "orders-kafka")?.serverRefs).toEqual(["kafka-prod"]);
+    expect(channels.find((c) => c.id === "replies-kafka")).not.toHaveProperty("serverRefs");
   });
   it("adds no servers to an external channel, and does not carry the source event's own serverRefs into this one", () => {
     const d = rich();

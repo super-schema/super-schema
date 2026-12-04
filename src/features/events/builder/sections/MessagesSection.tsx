@@ -3,6 +3,7 @@
 // src/features/events/builder/sections/MessagesSection.tsx
 // Messages start with Info, Payload and Message traits. Optional sections are added on demand.
 // Populated sections and sections with problems stay visible; pane selection survives message switches.
+import { primaryProtocol } from "@/lib/events/document/channel-protocols";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -417,7 +418,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
             error={errorAt("/headers")} value={message.headers ?? null} onChange={(pin) => setOptionalPin("headers", pin)} />
           <MessageHeadersCard
             doc={doc} message={message} library={options.libraryTraits} payloadSchema={payloadSchema.schema as JsonObject | null}
-            headersSchema={headersSchema.schema as JsonObject | null} protocol={carrier?.protocol ?? ""} onChange={setHeaderSources}
+            headersSchema={headersSchema.schema as JsonObject | null} protocol={carrier ? primaryProtocol(carrier) : ""} onChange={setHeaderSources}
           />
         </>
       ),
@@ -434,7 +435,7 @@ function MessageForm({ draft, options, index, message, problems, context, pane, 
       id: "bindings", title: "Bindings", count: bindingCount(message.bindings),
       body: (
         <BindingsForm
-          target="message" suggestedProtocol={carrier?.protocol} value={message.bindings ?? {}} idPrefix="message-bindings"
+          target="message" suggestedProtocol={carrier ? primaryProtocol(carrier) : undefined} value={message.bindings ?? {}} idPrefix="message-bindings"
           errors={problems} errorPrefix={`${prefix}/bindings`} onChange={setBindings}
         />
       ),

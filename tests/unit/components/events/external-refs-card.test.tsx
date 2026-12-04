@@ -340,7 +340,7 @@ describe("ExternalRefsCard: Update", () => {
     // A local channel allows the message, but no operation uses it: Update may remove it, and must not claim that nothing used it.
     const doc = docWith([MSG]);
     doc.channels[0] = { ...doc.channels[0], messageKeys: [...doc.channels[0].messageKeys, MSG.key] };
-    doc.channels.push({ ...doc.channels[0], key: "audit", address: "audit", messageKeys: [MSG.key] });
+    doc.channels.push({ ...doc.channels[0], key: "audit", messageKeys: [MSG.key] });
     const { probe } = renderCard("message", doc);
     await statusOf("Order-placed");
     click("external-ref-update-Order-placed");

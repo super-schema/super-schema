@@ -41,7 +41,7 @@ async function otherProduct(ctx: ServiceContext, label = "oth") {
 
 const withMessage = (entityId: string, versionId: string | null): EventDocument => ({
   ...emptyEventDocument("svc"),
-  channels: [{ key: "orders", address: "o", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] }],
+  channels: [{ key: "orders", protocols: [{ address: "o", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] }],
   messages: [{ key: "OrderCreated", payload: { entityId, entityVersionId: versionId }, traitKeys: [] }],
   operations: [{ key: "pub", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
 });

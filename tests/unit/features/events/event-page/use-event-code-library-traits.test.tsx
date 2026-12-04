@@ -18,7 +18,7 @@ const CLOUDEVENTS = BUNDLED_TRAITS.find((t) => t.name === "CloudEvents")!;
 const doc = (): EventDocument => ({
   ...emptyEventDocument("Orders"),
   servers: [{ key: "kafka", protocol: "kafka", host: "h:9092" }],
-  channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["OrderCreated"] }],
+  channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], format: "avro", messageKeys: ["OrderCreated"] }],
   messages: [{ key: "OrderCreated", payload: PIN, traitKeys: ["CloudEvents"] }],
   traits: [{ key: "CloudEvents", kind: "MESSAGE", libraryTraitId: "lib-ce" }],
   operations: [{ key: "publishOrder", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],

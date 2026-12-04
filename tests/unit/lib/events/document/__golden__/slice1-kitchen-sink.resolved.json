@@ -44,9 +44,9 @@
   ],
   "operations": [
     {
-      "key": "createOrder",
+      "key": "createOrder-kafka",
       "action": "send",
-      "channelRef": "orders",
+      "channelRef": "orders-kafka",
       "messageRefs": [
         "OrderCreated"
       ],
@@ -61,16 +61,16 @@
         }
       },
       "reply": {
-        "channelRef": "replies",
+        "channelRef": "replies-kafka",
         "messageRefs": [
           "OrderSummary"
         ]
       }
     },
     {
-      "key": "receiveOrderCreated",
+      "key": "receiveOrderCreated-kafka",
       "action": "receive",
-      "channelRef": "orders",
+      "channelRef": "orders-kafka",
       "messageRefs": [
         "OrderCreated",
         "OrderSummary"
@@ -80,8 +80,8 @@
   ],
   "channels": [
     {
-      "id": "orders",
-      "name": "orders",
+      "id": "orders-kafka",
+      "name": "orders-kafka",
       "productSlug": "checkout",
       "address": "orders.{region}.v1",
       "protocol": "kafka",
@@ -103,7 +103,8 @@
       },
       "bindings": {
         "kafka": {
-          "partitions": 3
+          "partitions": 3,
+          "bindingVersion": "0.5.0"
         }
       },
       "tags": [
@@ -117,14 +118,19 @@
       }
     },
     {
-      "id": "replies",
-      "name": "replies",
+      "id": "replies-kafka",
+      "name": "replies-kafka",
       "productSlug": "checkout",
       "address": "orders.replies.v1",
       "protocol": "kafka",
       "profile": {
         "format": "json-schema",
         "dialect": "draft-07"
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     }
   ],

@@ -61,7 +61,7 @@ async function scope(method: "http" | "git" | null) {
   const doc = (title = `orders-${s}`): EventDocument => ({
     ...emptyEventDocument(title),
     servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }],
-    channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["created"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], format: "avro", messageKeys: ["created"] }],
     messages: [{ key: "created", contentType: "avro/binary", payload: { entityId: entity.id, entityVersionId: ev.id }, traitKeys: [] }],
     operations: [{ key: "send", action: "send", channelKey: "orders", messageKeys: ["created"], traitKeys: [] }],
   });

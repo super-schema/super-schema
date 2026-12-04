@@ -4,6 +4,7 @@
 // What the Channels, Messages and Operations sections share, because they all edit the same channel <-> message <-> operation graph:
 // document helpers (who uses what, allow / disallow a message on a channel, rename with the item kept selected) and the small
 // controls around them (a checklist, the selectable list, a polite notice). ChannelsSection re-exports the ones Operations imports.
+import { channelProtocolsText } from "@/lib/events/document/channel-protocols";
 import type { ReactNode } from "react";
 import { renameKey, type KeyKind } from "@/lib/events/document/keys";
 import type { DocChannel, DocExternalRef, DocMessage, DocOperation, DocumentProblem, EventDocument } from "@/lib/events/document/types";
@@ -24,7 +25,8 @@ export const allMessageKeys = (doc: EventDocument): string[] => [
 ];
 
 /** What a channel is called in a list or a checklist: its title, else its address, else its (generated) key. */
-export const channelLabel = (c: Pick<DocChannel, "key" | "title" | "address">): string => c.title?.trim() || c.address?.trim() || c.key;
+/** A channel as the builder names it: its title, else its boxes' protocols ("kafka, pulsar"), else its key. */
+export const channelLabel = (c: Pick<DocChannel, "key" | "title" | "protocols">): string => c.title?.trim() || channelProtocolsText(c) || c.key;
 /** What a message is called in a list or a checklist: its name, else its title, else its (generated) key. */
 export const messageLabel = (m: Pick<DocMessage, "key" | "name" | "title">): string => m.name?.trim() || m.title?.trim() || m.key;
 

@@ -7,9 +7,10 @@ import { isReservedKey } from "@/lib/event-specs/own-property";
 import { reservedKeyMessage } from "@/lib/reserved-field-names";
 import {
   DOCUMENT_VERSION, KEY_MAX_LENGTH, KEY_PATTERN,
-  type DocChannel, type DocComponents, type DocExternalRef, type DocMessage, type DocOperation, type DocServer, type DocTrait,
+  type DocChannel, type DocChannelProtocol, type DocComponents, type DocExternalRef, type DocMessage, type DocOperation, type DocServer, type DocTrait,
   type DocumentProblem, type EventDocument, type Origin,
 } from "./types";
+import { boxNames } from "./channel-protocols";
 import { createObjectReaders, isBag, ptr, type Bad, type Bag } from "./parse-objects";
 import { isAttributeKey, isJsonValue } from "./extensions";
 import { HEADER_SOURCES_KEY, readHeaderSources } from "../header-sources";
@@ -218,29 +219,20 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
     };
   });
 
-  const channels = r.array(value, "channels", "").map((raw, i): Entry<DocChannel> => {
-    const p = `/channels/${i}`;
-    const c = r.item(raw, p, "channel");
-    const { key, keyOk } = r.docKey(c, p);
-    const protocol = r.req(c, "protocol", p) ?? "";
-    // An explicit format is optional: absent = the channel follows its messages' representations.
-    const format = optionalEnum(FORMATS, c.format, `${p}/format`, "format");
-    let formatDialect: JsonSchemaDialect | undefined;
-    if (c.formatDialect !== undefined && c.formatDialect !== null) {
-      formatDialect = oneOf(DIALECTS, c.formatDialect);
-      if (format && format !== "json-schema") { bad(`${p}/formatDialect`, "formatDialect applies to the json-schema format only"); formatDialect = undefined; }
-      else if (!formatDialect) bad(`${p}/formatDialect`, `formatDialect must be one of ${DIALECTS.join(", ")}`);
-    }
-    const parameters = ax.read(c, "parameters", p, ax.parameters);
-    const parametersShapeOk = c.parameters === undefined || c.parameters === null || isBag(c.parameters);
+  /** One protocol entry of a channel: its address needs a parameter definition for every `{name}` it uses. */
+  const readProtocol = (raw: unknown, p: string): DocChannelProtocol => {
+    const e = r.item(raw, p, "protocol entry");
+    const protocol = r.req(e, "protocol", p) ?? "";
+    const parameters = ax.read(e, "parameters", p, ax.parameters);
+    const parametersShapeOk = e.parameters === undefined || e.parameters === null || isBag(e.parameters);
     // A definition counts even when its content is invalid (that is reported at the parameter itself).
-    const definedParameters = isBag(c.parameters) ? c.parameters : undefined;
+    const definedParameters = isBag(e.parameters) ? e.parameters : undefined;
     // address: string | null; every {expr} needs a non-empty name and a matching parameter definition
     let address: string | null = null;
-    if (c.address !== undefined && c.address !== null) {
-      if (typeof c.address !== "string") bad(`${p}/address`, "address must be a string or null");
-      else if (c.address.trim() !== "") {
-        address = c.address.trim();
+    if (e.address !== undefined && e.address !== null) {
+      if (typeof e.address !== "string") bad(`${p}/address`, "address must be a string or null");
+      else if (e.address.trim() !== "") {
+        address = e.address.trim();
         let emptyReported = false;
         const missing = new Set<string>();
         for (const m of address.matchAll(/\{([^{}]*)\}/g)) {
@@ -254,19 +246,44 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
         }
       }
     }
+    return compact<DocChannelProtocol>({
+      protocol, address, parameters,
+      serverKeys: r.list(e, "serverKeys", p),
+      bindings: r.obj(e, "bindings", p),
+    });
+  };
+
+  const channels = r.array(value, "channels", "").map((raw, i): Entry<DocChannel> => {
+    const p = `/channels/${i}`;
+    const c = r.item(raw, p, "channel");
+    const { key, keyOk } = r.docKey(c, p);
+    // At least one protocol entry: the protocols the channel's topic flows on.
+    const protocols = Array.isArray(c.protocols) ? c.protocols.map((e, j) => readProtocol(e, `${p}/protocols/${j}`)) : [];
+    if (!Array.isArray(c.protocols)) bad(`${p}/protocols`, "protocols must be a list");
+    else if (protocols.length === 0) bad(`${p}/protocols`, "A channel needs at least one protocol");
+    // Each box is published under its name (`kafka`, `kafka-2`): a protocol literally named `kafka-2` next to two Kafka boxes clashes.
+    boxNames(protocols).forEach((name, j, all) => {
+      if (all.indexOf(name) !== j) bad(`${p}/protocols/${j}/protocol`, `Two protocols of this channel would both be published as "${name}"`);
+    });
+    // An explicit format is optional: absent = the channel follows its messages' representations.
+    const format = optionalEnum(FORMATS, c.format, `${p}/format`, "format");
+    let formatDialect: JsonSchemaDialect | undefined;
+    if (c.formatDialect !== undefined && c.formatDialect !== null) {
+      formatDialect = oneOf(DIALECTS, c.formatDialect);
+      if (format && format !== "json-schema") { bad(`${p}/formatDialect`, "formatDialect applies to the json-schema format only"); formatDialect = undefined; }
+      else if (!formatDialect) bad(`${p}/formatDialect`, `formatDialect must be one of ${DIALECTS.join(", ")}`);
+    }
     return {
       keyOk,
       value: compact<DocChannel>({
-        key, address, protocol,
-        serverKeys: r.list(c, "serverKeys", p),
-        bindings: r.obj(c, "bindings", p),
+        key,
+        protocols,
         origin: r.origin(c, p),
         format,
         formatDialect,
         title: r.opt(c, "title", p),
         summary: r.opt(c, "summary", p),
         description: r.opt(c, "description", p),
-        parameters,
         tags: ax.read(c, "tags", p, ax.tags),
         externalDocs: ax.read(c, "externalDocs", p, ax.externalDocs),
         messageKeys: r.list(c, "messageKeys", p),
@@ -462,7 +479,9 @@ export function parseEventDocument(value: unknown): Result<EventDocument> {
 
   channels.forEach((e, i) => {
     const p = `/channels/${i}`;
-    e.value.serverKeys.forEach((k, j) => { if (!serverKeys.has(k)) bad(`${p}/serverKeys/${j}`, `Unknown server "${k}"`); });
+    e.value.protocols.forEach((entry, j) => entry.serverKeys.forEach((k, n) => {
+      if (!serverKeys.has(k)) bad(`${p}/protocols/${j}/serverKeys/${n}`, `Unknown server "${k}"`);
+    }));
     e.value.messageKeys.forEach((k, j) => { if (!messageish.has(k)) bad(`${p}/messageKeys/${j}`, `Unknown message "${k}"`); });
   });
   messages.forEach((e, i) => checkTraitRefs(e.value.traitKeys, `/messages/${i}/traitKeys`, "MESSAGE"));

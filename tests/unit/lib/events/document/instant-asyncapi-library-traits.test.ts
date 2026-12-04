@@ -20,7 +20,7 @@ function document(): EventDocument {
   return {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: pin("ent-order", "ver-order"), traitKeys: ["CloudEvents", "Trace"] }],
     traits: [
       { key: "CloudEvents", kind: "MESSAGE", libraryTraitId: "lib-ce" },

@@ -84,7 +84,7 @@ async function seedEvent(format: Format, pinned: boolean, target: { entityId: st
   const document: EventDocument = {
     ...emptyEventDocument("probe-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "probe.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format, ...(format === "json-schema" ? { formatDialect: "draft-07" } : {}), messageKeys: ["probe-created"] } as EventDocument["channels"][number]],
+    channels: [{ key: "orders", protocols: [{ address: "probe.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format, ...(format === "json-schema" ? { formatDialect: "draft-07" } : {}), messageKeys: ["probe-created"] } as EventDocument["channels"][number]],
     messages: [{ key: "probe-created", payload: { entityId: target.entityId, entityVersionId: pinned ? target.versionId : null }, traitKeys: [] }],
     operations: [{ key: "sendProbe", action: "send", channelKey: "orders", messageKeys: ["probe-created"], traitKeys: [] }],
   };

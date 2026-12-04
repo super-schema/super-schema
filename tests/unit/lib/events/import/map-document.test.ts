@@ -113,8 +113,10 @@ describe("streetlights-kafka.yaml (components, $refs, a send/receive pair, no re
     expect(keysOf(document.channels)).toEqual(["lightingMeasured", "lightTurnOn", "lightTurnOff", "lightsDim"]);
     const on = document.channels.find((c) => c.key === "lightTurnOn");
     expect(on).toMatchObject({
-      address: "smartylighting.streetlights.1.0.action.{streetlightId}.turn.on", protocol: "kafka", serverKeys: [],
-      parameters: { streetlightId: { description: "The ID of the streetlight." } },
+      protocols: [{
+        address: "smartylighting.streetlights.1.0.action.{streetlightId}.turn.on", protocol: "kafka", serverKeys: [],
+        parameters: { streetlightId: { description: "The ID of the streetlight." } },
+      }],
       // the channel-local key is `turnOn`; the message keeps its COMPONENT key
       messageKeys: ["turnOnOff"],
     });
@@ -181,11 +183,13 @@ describe("streetlights-mqtt.yaml (channel parameters, security schemes, server v
   it("channels: server refs become server keys, parameters are inlined, bindings are verbatim", () => {
     const measured = document.channels.find((c) => c.key === "lightingMeasured");
     expect(measured).toMatchObject({
-      address: "smartylighting/streetlights/1/0/event/{streetlightId}/lighting/measured", protocol: "mqtt", serverKeys: ["production"],
-      parameters: { streetlightId: { description: "The ID of the streetlight." } },
-      bindings: { mqtt: { bindingVersion: "0.2.0" } }, messageKeys: ["lightMeasured"],
+      protocols: [{
+        address: "smartylighting/streetlights/1/0/event/{streetlightId}/lighting/measured", protocol: "mqtt", serverKeys: ["production"],
+        parameters: { streetlightId: { description: "The ID of the streetlight." } },
+      }],
+      messageKeys: ["lightMeasured"],
     });
-    expect(document.channels.find((c) => c.key === "lightTurnOn")?.serverKeys).toEqual(["production"]);
+    expect(document.channels.find((c) => c.key === "lightTurnOn")?.protocols[0].serverKeys).toEqual(["production"]);
   });
 
   it("operations: security refs become scheme keys, bindings are verbatim", () => {
@@ -211,8 +215,8 @@ describe("http-websocket-minimal.json", () => {
 
   it("servers keep their protocols; channels follow their server's protocol (https → http, wss → ws)", () => {
     expect(document.servers.map((s) => [s.key, s.protocol, s.host, s.pathname])).toEqual([["api", "https", "api.example.com", "/v1"], ["echo", "wss", "echo.example.com", undefined]]);
-    expect(document.channels.map((c) => [c.key, c.protocol, c.serverKeys])).toEqual([["postOrders", "http", ["api"]], ["echoSocket", "ws", ["echo"]]]);
-    expect(document.channels[1].bindings).toEqual({ ws: { method: "GET", bindingVersion: "0.1.0" } });
+    expect(document.channels.map((c) => [c.key, c.protocols[0].protocol, c.protocols[0].serverKeys])).toEqual([["postOrders", "http", ["api"]], ["echoSocket", "ws", ["echo"]]]);
+    expect(document.channels[1].protocols[0].bindings).toEqual({ method: "GET" });
   });
 
   it("operations carry their bindings and the messages behind their refs", () => {
@@ -312,7 +316,7 @@ describe("request-reply.yaml", () => {
 
   it("imports without a single warning, on the protocol of the document's server", () => {
     expect(warnings).toEqual([]);
-    expect(document.channels.map((c) => c.protocol)).toEqual(["nats", "nats", "nats"]);
+    expect(document.channels.map((c) => c.protocols[0].protocol)).toEqual(["nats", "nats", "nats"]);
   });
 
   it("reply: address, channel key and message keys behind the channel-local refs", () => {
@@ -333,7 +337,7 @@ describe("request-reply.yaml", () => {
   });
 
   it("channel parameters with a runtime-expression location, and correlation ids inline and by component", () => {
-    expect(document.channels.find((c) => c.key === "priceReplies")?.parameters).toEqual({ requestId: { description: "The request this reply answers.", location: "$message.header#/requestId" } });
+    expect(document.channels.find((c) => c.key === "priceReplies")?.protocols[0].parameters).toEqual({ requestId: { description: "The request this reply answers.", location: "$message.header#/requestId" } });
     expect(document.messages.find((m) => m.key === "priceRequest")?.correlationId).toEqual({ description: "Request id, set by the caller", location: "$message.header#/requestId" });
     expect(document.messages.find((m) => m.key === "priceReply")?.correlationId).toEqual({ description: "The id of the request that is answered", location: "$message.header#/requestId" });
     expect(document.components?.correlationIds).toEqual({ requestId: { description: "Request id, set by the caller", location: "$message.header#/requestId" } });
@@ -459,7 +463,7 @@ describe("sanitising: what the document model rejects is removed and reported, n
 
   it("an address expression without a parameter definition gets an empty definition, so the document parses", () => {
     const { document, warnings } = mapRaw(tiny({ channel: { address: "orders.{region}.v1" } }));
-    expect(document.channels[0].parameters).toEqual({ region: {} });
+    expect(document.channels[0].protocols[0].parameters).toEqual({ region: {} });
     expect(warnings.find((w) => w.pointer === "/channels/c/parameters")?.code).toBe("SANITIZED_VALUE");
   });
 
@@ -573,7 +577,7 @@ describe("keys", () => {
 
   it("two keys that become the same key get distinct ones", () => {
     const { document } = mapRaw(doc({ channels: { "a b": { address: "1" }, "a/b": { address: "2" }, "a-b": { address: "3" } } }));
-    expect(document.channels.map((c) => [c.address, c.key])).toEqual([["1", "a-b-2"], ["2", "a-b-3"], ["3", "a-b"]]);
+    expect(document.channels.map((c) => [c.protocols[0].address, c.key])).toEqual([["1", "a-b-2"], ["2", "a-b-3"], ["3", "a-b"]]);
   });
 
   it("one key space for message and operation traits: a clash is adjusted and each list follows its own trait", () => {
@@ -620,7 +624,7 @@ describe("channel protocol", () => {
   const protocolOf = (overrides: Parameters<typeof tiny>[0], mutate?: (raw: RawAsyncApi3) => void) => {
     const raw = tiny(overrides);
     mutate?.(raw);
-    return mapRaw(raw).document.channels[0].protocol;
+    return mapRaw(raw).document.channels[0].protocols[0].protocol;
   };
 
   it("follows the channel's own server, then its bindings, then the document's first server, then kafka", () => {
@@ -648,7 +652,7 @@ describe("channel protocol", () => {
       const raw = tiny();
       delete raw.servers;
       const { document, warnings } = mapRaw(raw);
-      expect(document.channels[0].protocol).toBe("kafka");
+      expect(document.channels[0].protocols[0].protocol).toBe("kafka");
       expect(guesses(warnings)).toEqual([expect.objectContaining({ code: "SANITIZED_VALUE", pointer: "/channels/c", message: expect.stringMatching(/Nothing in the document tells the protocol.*"kafka" was assumed/) })]);
     });
 
@@ -656,7 +660,7 @@ describe("channel protocol", () => {
       const raw = tiny();
       twoProtocols(raw);
       const { document, warnings } = mapRaw(raw);
-      expect(document.channels[0].protocol).toBe("kafka");
+      expect(document.channels[0].protocols[0].protocol).toBe("kafka");
       expect(guesses(warnings)).toEqual([expect.objectContaining({ code: "SANITIZED_VALUE", pointer: "/channels/c", message: expect.stringMatching(/different protocols \(kafka, mqtt\).*first server's, "kafka"/) })]);
     });
 
@@ -664,7 +668,7 @@ describe("channel protocol", () => {
       const raw = tiny({ channel: { servers: [{ $ref: "#/servers/other" }, { $ref: "#/servers/s" }] } });
       twoProtocols(raw);
       const { document, warnings } = mapRaw(raw);
-      expect(document.channels[0].protocol).toBe("mqtt");
+      expect(document.channels[0].protocols[0].protocol).toBe("mqtt");
       expect(guesses(warnings)).toEqual([expect.objectContaining({ code: "SANITIZED_VALUE", pointer: "/channels/c", message: expect.stringMatching(/servers with different protocols \(mqtt, kafka\).*"mqtt" was used/) })]);
     });
 
@@ -826,7 +830,7 @@ describe("operations and references", () => {
     });
     const { document, warnings } = mapRaw(raw);
     expect(document.servers).toMatchObject([{ key: "s", host: "h:1", protocol: "mqtt", description: "Prod" }]);
-    expect(document.channels).toMatchObject([{ key: "c", address: "shared.v1", protocol: "mqtt", messageKeys: ["m"] }]);
+    expect(document.channels).toMatchObject([{ key: "c", protocols: [{ address: "shared.v1", protocol: "mqtt", serverKeys: [] }], messageKeys: ["m"] }]);
     expect(warnings).toEqual([]);
   });
 

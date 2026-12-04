@@ -9,7 +9,7 @@ import type { SchemaArtifact } from "@/lib/event-specs/types";
 function docWith(extensions: { channel?: unknown; message?: unknown; operation?: unknown }): Record<string, unknown> {
   return {
     ...emptyEventDocument("svc"),
-    channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: [], messageKeys: ["Created"], ...(extensions.channel !== undefined ? { extensions: extensions.channel } : {}) }],
+    channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: [] }], messageKeys: ["Created"], ...(extensions.channel !== undefined ? { extensions: extensions.channel } : {}) }],
     messages: [{ key: "Created", payload: { entityId: "e1", entityVersionId: "v1" }, traitKeys: [], ...(extensions.message !== undefined ? { extensions: extensions.message } : {}) }],
     operations: [{ key: "publish", action: "send", channelKey: "orders", messageKeys: ["Created"], traitKeys: [], ...(extensions.operation !== undefined ? { extensions: extensions.operation } : {}) }],
   };

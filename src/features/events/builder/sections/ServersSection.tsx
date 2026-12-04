@@ -4,6 +4,7 @@
 // Servers: a list on the left, and on the right the AsyncAPI server object as a template form (host and protocol first, then
 // everything else the spec defines under "More properties") plus protocol bindings. The key is generated: it starts as a placeholder
 // and is named from the title or host once the user leaves the form; the "Identifier" below the form is the only place it shows.
+import { channelServerKeys } from "@/lib/events/document/channel-protocols";
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ export function ServersSection({ draft, options, selectedItem, onSelectItem }: S
   async function removeActive() {
     if (!active) return;
     const key = active.key;
-    const users = doc.channels.filter((c) => c.serverKeys.includes(key));
+    const users = doc.channels.filter((c) => channelServerKeys(c).includes(key));
     if (users.length > 0) {
       const names = users.map((c) => c.key).join(", ");
       const ok = await confirm({
@@ -124,7 +125,7 @@ export function ServersSection({ draft, options, selectedItem, onSelectItem }: S
       return {
         ...d,
         servers: d.servers.filter((_, i) => i !== activeIndex),
-        channels: stillDefined ? d.channels : d.channels.map((c) => (c.serverKeys.includes(key) ? { ...c, serverKeys: c.serverKeys.filter((k) => k !== key) } : c)),
+        channels: stillDefined ? d.channels : d.channels.map((c) => (channelServerKeys(c).includes(key) ? { ...c, protocols: c.protocols.map((e) => ({ ...e, serverKeys: e.serverKeys.filter((k) => k !== key) })) } : c)),
       };
     });
     onSelectItem(null);

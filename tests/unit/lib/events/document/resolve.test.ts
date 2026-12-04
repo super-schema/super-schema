@@ -8,7 +8,7 @@ const avro = (name: string) => ({ format: "avro" as const, schema: { type: "reco
 const doc = (): EventDocument => ({
   ...emptyEventDocument("checkout-service"),
   servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-  channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { kafka: { partitions: 12 } }, format: "avro", messageKeys: ["OrderCreated"] }],
+  channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { partitions: 12 } }], format: "avro", messageKeys: ["OrderCreated"] }],
   messages: [{ key: "OrderCreated", contentType: "avro/binary", payload: { entityId: "e1", entityVersionId: "v1" }, keyPin: { entityId: "e2", entityVersionId: "v2" }, traitKeys: ["CloudEvents"] }],
   traits: [{ key: "CloudEvents", kind: "MESSAGE", spec: {} }],
   operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
@@ -25,12 +25,12 @@ describe("planDocumentArtifacts", () => {
     expect(planDocumentArtifacts(doc()).get("OrderCreated")).toEqual({ payloadFormats: ["avro"], keyFormats: ["avro"] });
   });
   it("skips key formats for non-Kafka channels", () => {
-    const d = doc(); d.channels[0].protocol = "googlepubsub";
+    const d = doc(); d.channels[0].protocols[0].protocol = "googlepubsub";
     expect(planDocumentArtifacts(d).get("OrderCreated")?.keyFormats).toEqual([]);
   });
   it("includes channels reached only through operations or replies", () => {
     const d = doc(); d.channels[0].messageKeys = [];
-    d.channels.push({ key: "audit", address: "a", protocol: "kafka", serverKeys: [], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderCreated"] });
+    d.channels.push({ key: "audit", protocols: [{ address: "a", protocol: "kafka", serverKeys: [] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderCreated"] });
     d.operations[0].reply = { channelKey: "audit", messageKeys: ["OrderCreated"] };
     expect(planDocumentArtifacts(d).get("OrderCreated")?.payloadFormats.sort()).toEqual(["avro", "json-schema"]);
   });
@@ -38,7 +38,7 @@ describe("planDocumentArtifacts", () => {
   // (Avro on an Avro channel, otherwise JSON Schema draft-07), so planning a protobuf/other key would leave the key unresolved.
   it("renders a Kafka key as JSON Schema on every channel that is not Avro", () => {
     const d = doc(); d.channels[0].format = "protobuf";
-    d.channels.push({ key: "audit", address: "a", protocol: "kafka", serverKeys: [], format: "json-schema", messageKeys: ["OrderCreated"] });
+    d.channels.push({ key: "audit", protocols: [{ address: "a", protocol: "kafka", serverKeys: [] }], format: "json-schema", messageKeys: ["OrderCreated"] });
     expect(planDocumentArtifacts(d).get("OrderCreated")).toEqual({ payloadFormats: ["protobuf", "json-schema"].sort(), keyFormats: ["json-schema"] });
   });
   it("ignores external channels, which bring their own rendered messages", () => {
@@ -61,12 +61,12 @@ describe("resolveDocument", () => {
     expect(r.success).toBe(true);
     if (!r.success) return;
     expect(r.data.info).toMatchObject({ title: "checkout-service", version: "2.0" });
-    expect(r.data.channels[0]).toMatchObject({ id: "orders", address: "payments.orders.v1", protocol: "kafka", profile: { format: "avro" } });
+    expect(r.data.channels[0]).toMatchObject({ id: "kafka", address: "payments.orders.v1", protocol: "kafka", profile: { format: "avro" } });
     expect(r.data.messages[0]).toMatchObject({ id: "OrderCreated", traitRefs: ["CloudEvents"] });
-    expect(r.data.operations[0]).toMatchObject({ key: "publishOrderCreated", channelRef: "orders", messageRefs: ["OrderCreated"] });
+    expect(r.data.operations[0]).toMatchObject({ key: "publishOrderCreated-kafka", channelRef: "kafka", messageRefs: ["OrderCreated"] });
     const assembled = assembleAsyncApi3(r.data);
     expect(assembled.diagnostics.filter((x) => x.severity === "error")).toEqual([]);
-    expect((assembled.document.channels as Record<string, unknown>)).toHaveProperty("orders");
+    expect((assembled.document.channels as Record<string, unknown>)).toHaveProperty("kafka");
   });
   it("reports one UNRESOLVED_REFERENCES error listing every missing piece", () => {
     const i = input(); i.artifacts = new Map();
@@ -92,18 +92,18 @@ describe("resolveDocument", () => {
     i.external = new Map([["ext-orders", { channel: { id: "orders", name: "orders", productSlug: "checkout", address: "payments.orders.v1", protocol: "kafka", profile: { format: "avro" } } }]]);
     const r = resolveDocument(i);
     expect(r.success).toBe(true);
-    if (r.success) expect(r.data.channels.map((c) => c.id).sort()).toEqual(["ext-orders", "orders"]);
+    if (r.success) expect(r.data.channels.map((c) => c.id).sort()).toEqual(["ext-orders", "kafka"]);
   });
 
   describe("local items", () => {
     it("fills the channel, message and trait fields and drops undefined optionals", () => {
       const i = input();
-      i.doc.channels[0] = { ...i.doc.channels[0], title: "Orders", parameters: { region: { description: "Region" } }, tags: [{ name: "pay" }] };
+      i.doc.channels[0] = { ...i.doc.channels[0], title: "Orders", protocols: [{ ...i.doc.channels[0].protocols[0], parameters: { region: { description: "Region" } } }], tags: [{ name: "pay" }] };
       i.doc.messages[0] = { ...i.doc.messages[0], title: "Order created", examples: [{ name: "ex" }], bindings: { kafka: { key: {} } } };
       const r = resolveDocument(i);
       expect(r.success).toBe(true);
       if (!r.success) return;
-      expect(r.data.channels[0]).toMatchObject({ id: "orders", name: "orders", productSlug: "checkout", title: "Orders", parameters: { region: { description: "Region" } }, tags: [{ name: "pay" }] });
+      expect(r.data.channels[0]).toMatchObject({ id: "kafka", name: "kafka", productSlug: "checkout", title: "Orders", parameters: { region: { description: "Region" } }, tags: [{ name: "pay" }] });
       expect(r.data.channels[0]).not.toHaveProperty("summary");
       expect(r.data.channels[0]).not.toHaveProperty("formatDialect");
       expect(r.data.channels[0].profile).toEqual({ format: "avro" });
@@ -117,7 +117,7 @@ describe("resolveDocument", () => {
     });
     it("carries the dialect of a JSON Schema channel and omits an empty key list", () => {
       const i = input();
-      i.doc.channels[0] = { ...i.doc.channels[0], protocol: "googlepubsub", format: "json-schema", formatDialect: "2020-12" };
+      i.doc.channels[0] = { ...i.doc.channels[0], protocols: [{ ...i.doc.channels[0].protocols[0], protocol: "googlepubsub" }], format: "json-schema", formatDialect: "2020-12" };
       i.artifacts = new Map([["OrderCreated", { payloads: [{ format: "json-schema", dialect: "2020-12", schema: { type: "object" } }], keys: [] }]]);
       const r = resolveDocument(i);
       expect(r.success).toBe(true);
@@ -127,31 +127,31 @@ describe("resolveDocument", () => {
     });
     it("carries only what operations use, in first-reference order, without requiring unused messages to be rendered", () => {
       const i = input();
-      i.doc.channels.push({ key: "spare", address: "s", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["Spare"] });
+      i.doc.channels.push({ key: "spare", protocols: [{ address: "s", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["Spare"] });
       i.doc.messages.push({ key: "Spare", payload: { entityId: "e3", entityVersionId: null }, traitKeys: [] });
       i.doc.traits.push({ key: "Unused", kind: "MESSAGE", spec: {} }, { key: "OpTrait", kind: "OPERATION", spec: { summary: "op" } });
       i.doc.operations[0].traitKeys = ["OpTrait"];
       const r = resolveDocument(i);
       expect(r.success).toBe(true);
       if (!r.success) return;
-      expect(r.data.channels.map((c) => c.id)).toEqual(["orders"]);
+      expect(r.data.channels.map((c) => c.id)).toEqual(["orders-kafka"]);
       expect(r.data.messages.map((m) => m.id)).toEqual(["OrderCreated"]);
       expect(r.data.traits.map((t) => [t.id, t.kind])).toEqual([["CloudEvents", "MESSAGE"], ["OpTrait", "OPERATION"]]);
     });
     it("maps operations, their traits and replies from keys", () => {
       const i = input();
-      i.doc.channels.push({ key: "replies", address: "r", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] });
+      i.doc.channels.push({ key: "replies", protocols: [{ address: "r", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] });
       i.doc.traits.push({ key: "OpTrait", kind: "OPERATION", spec: {} });
       i.doc.operations[0] = { ...i.doc.operations[0], summary: "Publish", description: "d", bindings: { kafka: { groupId: "g" } }, traitKeys: ["OpTrait"], reply: { channelKey: "replies", messageKeys: ["OrderCreated"] } };
       const r = resolveDocument(i);
       expect(r.success).toBe(true);
       if (!r.success) return;
       expect(r.data.operations).toEqual([{
-        key: "publishOrderCreated", action: "send", channelRef: "orders", messageRefs: ["OrderCreated"], traitRefs: ["OpTrait"],
+        key: "publishOrderCreated-kafka", action: "send", channelRef: "orders-kafka", messageRefs: ["OrderCreated"], traitRefs: ["OpTrait"],
         summary: "Publish", description: "d", bindings: { kafka: { groupId: "g" } },
-        reply: { channelRef: "replies", messageRefs: ["OrderCreated"] },
+        reply: { channelRef: "replies-kafka", messageRefs: ["OrderCreated"] },
       }]);
-      expect(r.data.channels.map((c) => c.id)).toEqual(["orders", "replies"]);
+      expect(r.data.channels.map((c) => c.id)).toEqual(["orders-kafka", "replies-kafka"]);
     });
     it("copies info, default content type, servers (without origin) and components", () => {
       const i = input();
@@ -180,8 +180,8 @@ describe("resolveDocument", () => {
       expect(r.success).toBe(true);
       if (!r.success) return;
       expect(JSON.stringify([i.doc, [...i.artifacts], [...i.localTraitHeaders]])).toBe(before);
-      expect(r.data.channels[0].bindings).toEqual(i.doc.channels[0].bindings);
-      expect(r.data.channels[0].bindings).not.toBe(i.doc.channels[0].bindings);
+      expect(r.data.channels[0].bindings).toEqual({ kafka: { ...i.doc.channels[0].protocols[0].bindings, bindingVersion: "0.5.0" } });
+      expect(r.data.channels[0].bindings?.kafka).not.toBe(i.doc.channels[0].protocols[0].bindings);
       expect(r.data.info).not.toBe(i.doc.info);
     });
   });
@@ -294,7 +294,7 @@ describe("resolveDocument", () => {
     it("scopes an external trait's id to its event version so it cannot capture a local trait of the same key", () => {
       const i = withExternal();
       i.doc.messages = [{ key: "Mine", payload: { entityId: "e1", entityVersionId: "v1" }, traitKeys: ["CloudEvents"] }];
-      i.doc.channels = [{ key: "mine", address: "m", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["Mine"] }];
+      i.doc.channels = [{ key: "mine", protocols: [{ address: "m", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["Mine"] }];
       i.doc.operations.push({ key: "send", action: "send", channelKey: "mine", messageKeys: ["Mine"], traitKeys: [] });
       i.artifacts = new Map([["Mine", { payloads: [avro("Mine")], keys: [avro("MineKey")] }]]);
       const r = resolveDocument(i);

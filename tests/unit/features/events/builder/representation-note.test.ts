@@ -8,7 +8,7 @@ const entity = (id: string, name: string, sourceFormat?: EntityOption["sourceFor
 });
 
 const channel = (over: Partial<DocChannel> = {}): DocChannel => ({
-  key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: [], messageKeys: ["OrderCreated"], ...over,
+  key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: [] }], messageKeys: ["OrderCreated"], ...over,
 });
 const message = (over: Partial<DocMessage> = {}): DocMessage => ({
   key: "OrderCreated", payload: { entityId: "ent-1", entityVersionId: "ver-1" }, traitKeys: [], ...over,
@@ -17,7 +17,7 @@ const documentOf = (c: DocChannel, m: DocMessage): EventDocument => ({ ...emptyE
 
 describe("representationNote", () => {
   it("Auto with an entity imported from Avro: names the entity and the format it was imported from, whatever the protocol", () => {
-    const note = representationNote(documentOf(channel({ protocol: "googlepubsub" }), message()), "OrderCreated", [entity("ent-1", "Order", "avro")]);
+    const note = representationNote(documentOf(channel({ protocols: [{ address: "orders.v1", protocol: "googlepubsub", serverKeys: [] }] }), message()), "OrderCreated", [entity("ent-1", "Order", "avro")]);
     expect(note).toEqual({ tone: "auto", text: "Auto → Avro 1.12.2 — the entity Order was imported from Avro" });
   });
 
@@ -34,12 +34,12 @@ describe("representationNote", () => {
   });
 
   it("Auto without a recorded source format on any other protocol: JSON Schema with its dialect", () => {
-    const note = representationNote(documentOf(channel({ protocol: "amqp" }), message()), "OrderCreated", [entity("ent-1", "Order")]);
+    const note = representationNote(documentOf(channel({ protocols: [{ address: "orders.v1", protocol: "amqp", serverKeys: [] }] }), message()), "OrderCreated", [entity("ent-1", "Order")]);
     expect(note).toEqual({ tone: "auto", text: "Auto → JSON Schema 2020-12 — AMQP channels default to JSON Schema" });
   });
 
   it("Auto uses the dialect of the channel that carries the message", () => {
-    const note = representationNote(documentOf(channel({ protocol: "amqp", formatDialect: "2020-12" }), message()), "OrderCreated", [entity("ent-1", "Order")]);
+    const note = representationNote(documentOf(channel({ protocols: [{ address: "orders.v1", protocol: "amqp", serverKeys: [] }], formatDialect: "2020-12" }), message()), "OrderCreated", [entity("ent-1", "Order")]);
     expect(note.text).toContain("JSON Schema 2020-12");
   });
 

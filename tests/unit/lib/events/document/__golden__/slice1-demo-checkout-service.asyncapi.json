@@ -19,7 +19,7 @@
   },
   "defaultContentType": "application/json",
   "channels": {
-    "customer-orders": {
+    "customer-orders-kafka": {
       "address": "payments.customers.{customerId}.orders.v1",
       "messages": {
         "OrderCreated": {
@@ -31,9 +31,14 @@
         "customerId": {
           "description": "Customer the orders belong to"
         }
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     },
-    "order-notifications": {
+    "order-notifications-googlepubsub": {
       "address": "order-notifications",
       "messages": {
         "OrderNotification": {
@@ -47,11 +52,12 @@
           "schemaSettings": {
             "encoding": "json",
             "name": "projects/acme-prod/schemas/order-notification"
-          }
+          },
+          "bindingVersion": "0.2.0"
         }
       }
     },
-    "orders": {
+    "orders-kafka": {
       "address": "payments.orders.v1",
       "messages": {
         "OrderCancelled": {
@@ -66,39 +72,40 @@
       "bindings": {
         "kafka": {
           "partitions": 12,
-          "replicas": 3
+          "replicas": 3,
+          "bindingVersion": "0.5.0"
         }
       }
     }
   },
   "operations": {
-    "publishCustomerOrder": {
+    "publishCustomerOrder-kafka": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/customer-orders"
+        "$ref": "#/channels/customer-orders-kafka"
       },
       "messages": [
         {
-          "$ref": "#/channels/customer-orders/messages/OrderCreated"
+          "$ref": "#/channels/customer-orders-kafka/messages/OrderCreated"
         }
       ]
     },
-    "publishOrderCancelled": {
+    "publishOrderCancelled-kafka": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/orders"
+        "$ref": "#/channels/orders-kafka"
       },
       "summary": "Publish when an order is cancelled",
       "messages": [
         {
-          "$ref": "#/channels/orders/messages/OrderCancelled"
+          "$ref": "#/channels/orders-kafka/messages/OrderCancelled"
         }
       ]
     },
-    "publishOrderCreated": {
+    "publishOrderCreated-kafka": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/orders"
+        "$ref": "#/channels/orders-kafka"
       },
       "summary": "Publish when an order is placed",
       "traits": [
@@ -108,18 +115,18 @@
       ],
       "messages": [
         {
-          "$ref": "#/channels/orders/messages/OrderCreated"
+          "$ref": "#/channels/orders-kafka/messages/OrderCreated"
         }
       ]
     },
-    "publishOrderNotification": {
+    "publishOrderNotification-googlepubsub": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/order-notifications"
+        "$ref": "#/channels/order-notifications-googlepubsub"
       },
       "messages": [
         {
-          "$ref": "#/channels/order-notifications/messages/OrderNotification"
+          "$ref": "#/channels/order-notifications-googlepubsub/messages/OrderNotification"
         }
       ]
     }

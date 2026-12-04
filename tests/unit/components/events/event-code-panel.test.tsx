@@ -22,7 +22,7 @@ function makeDoc(title = "Orders"): EventDocument {
   return {
     ...emptyEventDocument(title),
     servers: [{ key: "kafka", protocol: "kafka", host: "h:9092" }],
-    channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: PIN, traitKeys: [] }],
     operations: [{ key: "publishOrder", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
   };
@@ -102,7 +102,7 @@ describe("EventCodePanel: the code", () => {
   it("shows a very long document in full, as the editor draws only what is in view", () => {
     const doc = makeDoc();
     doc.channels = Array.from({ length: 300 }, (_, i) => ({
-      key: `ch${i}`, address: `topic.${i}`, protocol: "kafka", serverKeys: ["kafka"], format: "avro" as const, messageKeys: ["OrderCreated"],
+      key: `ch${i}`, protocols: [{ address: `topic.${i}`, protocol: "kafka", serverKeys: ["kafka"] }], format: "avro" as const, messageKeys: ["OrderCreated"],
     }));
     doc.operations = doc.channels.map((c, i) => ({ key: `op${i}`, action: "send" as const, channelKey: c.key, messageKeys: ["OrderCreated"], traitKeys: [] }));
     render(<EventCodePanel {...props({ doc })} />);

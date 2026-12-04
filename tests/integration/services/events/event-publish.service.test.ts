@@ -105,7 +105,7 @@ function orderDocument(o: DocOptions = {}): EventDocument {
   return {
     ...emptyEventDocument(o.title ?? "checkout-service", o.description),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["order-created"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["order-created"] }],
     messages: [message],
     traits: o.traits ?? [],
     operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["order-created"], traitKeys: [] }],
@@ -118,7 +118,7 @@ function orderDocument(o: DocOptions = {}): EventDocument {
  */
 function autoDocument(o: DocOptions = {}): EventDocument {
   const doc = orderDocument(o);
-  return { ...doc, channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], messageKeys: ["order-created"] }] };
+  return { ...doc, channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], messageKeys: ["order-created"] }] };
 }
 /** The representation an entity was imported in, straight into its metadata (what an import records; the draft event is not touched). */
 const recordFormat = (e: Versioned, sourceFormat: string) => prisma.entity.update({ where: { id: e.entityId }, data: { metadata: { sourceFormat } } });
@@ -555,7 +555,7 @@ describe("publishEvent", () => {
     const doc: EventDocument = {
       ...emptyEventDocument("fraud-scorer"),
       servers: [{ key: "kafka-in", protocol: "kafka", host: "kafka-in.internal:9092" }],
-      channels: [{ key: "inbox", address: "fraud.inbox.v1", protocol: "kafka", serverKeys: ["kafka-in"], format: "avro", messageKeys: ["payment-received"] }],
+      channels: [{ key: "inbox", protocols: [{ address: "fraud.inbox.v1", protocol: "kafka", serverKeys: ["kafka-in"] }], format: "avro", messageKeys: ["payment-received"] }],
       externalRefs: [{ key: "payment-received", eventVersionId: sourceVersion.id, kind: "message", itemKey: "order-created" }],
       operations: [{ key: "consumePayment", action: "receive", channelKey: "inbox", messageKeys: ["payment-received"], traitKeys: [] }],
     };

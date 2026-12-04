@@ -13,9 +13,9 @@
   ],
   "operations": [
     {
-      "key": "publishOrderCreated",
+      "key": "publishOrderCreated-kafka",
       "action": "send",
-      "channelRef": "orders",
+      "channelRef": "kafka",
       "messageRefs": [
         "OrderCreated"
       ],
@@ -24,13 +24,18 @@
   ],
   "channels": [
     {
-      "id": "orders",
-      "name": "orders",
+      "id": "kafka",
+      "name": "kafka",
       "productSlug": "checkout",
       "address": "payments.orders.v1",
       "protocol": "kafka",
       "profile": {
         "format": "avro"
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     }
   ],

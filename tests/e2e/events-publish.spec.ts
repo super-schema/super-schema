@@ -109,8 +109,8 @@ test.describe("event publish end to end", () => {
       flow.eventSlug = await createEventFromMenu(page, productUrlOf(f), flow.eventName);
       // A new event is unpublished, and a draft.
       await expect(main.getByTestId("event-version-badge")).toHaveText("Unpublished");
-      const serverKey = await addServer(page, `kafka-${flow.s}.internal:9092`);
-      const channelKey = await addChannel(page, "orders.v1", serverKey);
+      await addServer(page, `kafka-${flow.s}.internal:9092`);
+      const channelKey = await addChannel(page, "orders.v1");
       flow.messageKey = await addMessage(page, `Order created ${flow.s}`, entity.name, channelKey);
       await addOperation(page, "publishOrderCreated", channelKey, flow.messageKey);
     });

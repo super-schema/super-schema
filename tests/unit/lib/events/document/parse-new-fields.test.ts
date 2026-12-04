@@ -210,11 +210,11 @@ describe("servers", () => {
 
 describe("channels", () => {
   const withParameters = (parameters: unknown, address = "orders.{tenantId}") =>
-    mutate((d) => { d.channels[0] = { ...d.channels[0], address, parameters: parameters as never }; });
+    mutate((d) => { d.channels[0] = { ...d.channels[0], protocols: [{ ...d.channels[0].protocols[0], address, parameters: parameters as never }] }; });
 
   it("accepts and returns every parameter property", () => {
     const parameters = { tenantId: { description: "Tenant", enum: ["a", "b"], default: "a", examples: ["a"], location: "$message.payload#/tenant/id" } };
-    expect(parsed(withParameters(parameters)).channels[0].parameters).toEqual(parameters);
+    expect(parsed(withParameters(parameters)).channels[0].protocols[0].parameters).toEqual(parameters);
   });
   it("accepts an empty parameter definition and both header and payload locations", () => {
     expect(pointersOf(withParameters({ tenantId: {} }))).toEqual([]);
@@ -222,32 +222,32 @@ describe("channels", () => {
   });
   it.each(["payload#/tenant", "$message.body#/tenant", "$message.header#", "$message.header", "$message.header#tenant", "$message.header#/a~2b"])(
     "rejects the location %j", (location) => {
-      expect(pointersOf(withParameters({ tenantId: { location } }))).toEqual(["/channels/0/parameters/tenantId/location"]);
+      expect(pointersOf(withParameters({ tenantId: { location } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/location"]);
     },
   );
   it("rejects a non-object parameter and unknown properties, at the parameter", () => {
-    expect(pointersOf(withParameters({ tenantId: "string" }))).toEqual(["/channels/0/parameters/tenantId"]);
-    expect(pointersOf(withParameters({ tenantId: { type: "string" } }))).toEqual(["/channels/0/parameters/tenantId/type"]);
+    expect(pointersOf(withParameters({ tenantId: "string" }))).toEqual(["/channels/0/protocols/0/parameters/tenantId"]);
+    expect(pointersOf(withParameters({ tenantId: { type: "string" } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/type"]);
   });
   it("validates the parameter enum, default and examples", () => {
-    expect(pointersOf(withParameters({ tenantId: { enum: [1] } }))).toEqual(["/channels/0/parameters/tenantId/enum/0"]);
-    expect(pointersOf(withParameters({ tenantId: { default: 1 } }))).toEqual(["/channels/0/parameters/tenantId/default"]);
-    expect(pointersOf(withParameters({ tenantId: { examples: "a" } }))).toEqual(["/channels/0/parameters/tenantId/examples"]);
+    expect(pointersOf(withParameters({ tenantId: { enum: [1] } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/enum/0"]);
+    expect(pointersOf(withParameters({ tenantId: { default: 1 } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/default"]);
+    expect(pointersOf(withParameters({ tenantId: { examples: "a" } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/examples"]);
   });
   it("still demands a definition for every address expression, once, even when another parameter is malformed", () => {
-    expect(pointersOf(withParameters({ other: { description: "x" } }))).toEqual(["/channels/0/parameters"]);
-    expect(pointersOf(withParameters({ tenantId: { type: "string" } }))).toEqual(["/channels/0/parameters/tenantId/type"]); // defined, so no "needs a definition"
+    expect(pointersOf(withParameters({ other: { description: "x" } }))).toEqual(["/channels/0/protocols/0/parameters"]);
+    expect(pointersOf(withParameters({ tenantId: { type: "string" } }))).toEqual(["/channels/0/protocols/0/parameters/tenantId/type"]); // defined, so no "needs a definition"
   });
   it("keeps the authored order of the parameters", () => {
     const channel = parsed(withParameters({ b: {}, a: {} }, "x.{b}.{a}")).channels[0];
-    expect(Object.keys(channel.parameters ?? {})).toEqual(["b", "a"]);
+    expect(Object.keys(channel.protocols[0].parameters ?? {})).toEqual(["b", "a"]);
   });
   it("validates tags, externalDocs and bindings", () => {
     expect(pointersOf(mutate((d) => { loose(d.channels[0]).tags = [{}]; }))).toEqual(["/channels/0/tags/0/name"]);
     expect(pointersOf(mutate((d) => { loose(d.channels[0]).externalDocs = {}; }))).toEqual(["/channels/0/externalDocs/url"]);
-    expect(pointersOf(mutate((d) => { loose(d.channels[0]).bindings = []; }))).toEqual(["/channels/0/bindings"]);
-    const ok = mutate((d) => { d.channels[0] = { ...d.channels[0], tags: [{ name: "t" }], externalDocs: { url: "https://example.com" }, bindings: { kafka: { partitions: 3 } } }; });
-    expect(parsed(ok).channels[0]).toMatchObject({ tags: [{ name: "t" }], externalDocs: { url: "https://example.com" }, bindings: { kafka: { partitions: 3 } } });
+    expect(pointersOf(mutate((d) => { loose(d.channels[0].protocols[0]).bindings = []; }))).toEqual(["/channels/0/protocols/0/bindings"]);
+    const ok = mutate((d) => { d.channels[0] = { ...d.channels[0], tags: [{ name: "t" }], externalDocs: { url: "https://example.com" }, protocols: [{ ...d.channels[0].protocols[0], bindings: { partitions: 3 } }] }; });
+    expect(parsed(ok).channels[0]).toMatchObject({ tags: [{ name: "t" }], externalDocs: { url: "https://example.com" }, protocols: [{ bindings: { partitions: 3 } }] });
   });
 });
 

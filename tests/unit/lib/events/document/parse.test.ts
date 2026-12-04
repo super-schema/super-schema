@@ -8,7 +8,7 @@ function valid(): EventDocument {
   return {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: pin("ent-order"), keyPin: pin("ent-key"), traitKeys: ["CloudEvents"] }],
     traits: [{ key: "CloudEvents", kind: "MESSAGE", libraryTraitId: "trait-1" }],
     operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
@@ -57,19 +57,19 @@ describe("parseEventDocument", () => {
   it("validates channel fields", () => {
     expect(problems(mutate((d) => { (d.channels[0] as { format: string }).format = "xml"; })).map((p) => p.pointer)).toContain("/channels/0/format");
     expect(problems(mutate((d) => { d.channels[0].formatDialect = "2020-12"; })).map((p) => p.pointer)).toContain("/channels/0/formatDialect"); // dialect only for json-schema
-    expect(problems(mutate((d) => { d.channels[0].protocol = ""; })).map((p) => p.pointer)).toContain("/channels/0/protocol");
-    expect(problems(mutate((d) => { d.channels[0].serverKeys = ["nope"]; })).map((p) => p.pointer)).toContain("/channels/0/serverKeys/0");
+    expect(problems(mutate((d) => { d.channels[0].protocols[0].protocol = ""; })).map((p) => p.pointer)).toContain("/channels/0/protocols/0/protocol");
+    expect(problems(mutate((d) => { d.channels[0].protocols[0].serverKeys = ["nope"]; })).map((p) => p.pointer)).toContain("/channels/0/protocols/0/serverKeys/0");
     expect(problems(mutate((d) => { d.channels[0].messageKeys = ["ghost"]; })).map((p) => p.pointer)).toContain("/channels/0/messageKeys/0");
   });
   it("requires a parameter for every address expression", () => {
-    const d = mutate((x) => { x.channels[0].address = "orders.{tenantId}.{region}"; x.channels[0].parameters = { tenantId: {} }; });
+    const d = mutate((x) => { x.channels[0].protocols[0].address = "orders.{tenantId}.{region}"; x.channels[0].protocols[0].parameters = { tenantId: {} }; });
     const p = problems(d);
-    expect(p.map((x) => x.pointer)).toContain("/channels/0/parameters");
+    expect(p.map((x) => x.pointer)).toContain("/channels/0/protocols/0/parameters");
     expect(p.some((x) => x.message.includes("{region}"))).toBe(true);
-    const repeated = mutate((x) => { x.channels[0].address = "o.{a}.{a}"; x.channels[0].parameters = { a: {} }; });
+    const repeated = mutate((x) => { x.channels[0].protocols[0].address = "o.{a}.{a}"; x.channels[0].protocols[0].parameters = { a: {} }; });
     expect(problems(repeated)).toEqual([]);
-    const empty = mutate((x) => { x.channels[0].address = "o.{}"; });
-    expect(problems(empty).map((x) => x.pointer)).toContain("/channels/0/address");
+    const empty = mutate((x) => { x.channels[0].protocols[0].address = "o.{}"; });
+    expect(problems(empty).map((x) => x.pointer)).toContain("/channels/0/protocols/0/address");
   });
   it("requires a pinned payload entity and valid optional pins", () => {
     expect(problems(mutate((d) => { (d.messages[0] as { payload?: unknown }).payload = undefined; })).map((p) => p.pointer)).toContain("/messages/0/payload");

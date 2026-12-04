@@ -59,8 +59,23 @@ export interface DocServer {
   security?: string[];
   tags?: DocTag[]; externalDocs?: DocExternalDocs; bindings?: JsonObject;
 }
+/**
+ * One protocol the channel's topic flows on (a "box" in the builder). Published as its own AsyncAPI channel, keyed by its box name
+ * (`channel-protocols.ts`): `kafka`, `pulsar`, `kafka-2`. A protocol may repeat within a channel.
+ */
+export interface DocChannelProtocol {
+  protocol: string;
+  address: string | null;
+  /** One definition per `{name}` in `address`. */
+  parameters?: Record<string, DocChannelParameter>;
+  serverKeys: string[];
+  /** This protocol's channel binding fields only (no protocol key); the binding version is added when the event is resolved. */
+  bindings?: JsonObject;
+}
 export interface DocChannel {
-  key: string; address: string | null; protocol: string; serverKeys: string[]; bindings?: JsonObject; origin?: Origin;
+  key: string; origin?: Origin;
+  /** At least one. An event has one local channel; each entry is published as its own AsyncAPI channel. */
+  protocols: DocChannelProtocol[];
   /**
    * An explicit wire format for every message on this channel. Absent = follow the messages: each message's own
    * `representation`, else its entity's recorded source format, else the protocol default (see `resolveRepresentations`).
@@ -68,7 +83,7 @@ export interface DocChannel {
   format?: PayloadFormat;
   /** The JSON Schema dialect used for json-schema payloads on this channel (draft-07 when absent). */
   formatDialect?: JsonSchemaDialect;
-  title?: string; summary?: string; description?: string; parameters?: Record<string, DocChannelParameter>; tags?: DocTag[]; externalDocs?: DocExternalDocs;
+  title?: string; summary?: string; description?: string; tags?: DocTag[]; externalDocs?: DocExternalDocs;
   messageKeys: string[];
   /** Metadata attributes: `x-…` key (the attribute key rule) → JSON value. Emitted on the item after its native keys. */
   extensions?: Record<string, JsonValue>;

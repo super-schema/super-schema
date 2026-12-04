@@ -12,8 +12,8 @@ function brokenDoc(): EventDocument {
     ...emptyEventDocument("Orders"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "h:9092" }],
     channels: [
-      { key: "orders", address: "orders", protocol: "", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "tenant", address: "t.{tenantId}", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: [] },
+      { key: "orders", protocols: [{ address: "orders", protocol: "", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "tenant", protocols: [{ address: "t.{tenantId}", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: [] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin, traitKeys: [] },
@@ -76,7 +76,7 @@ describe("buildOutline", () => {
   it("counts problems per section from the real parser output of a document with two broken channels", () => {
     const doc = brokenDoc();
     const problems = problemsOf(doc);
-    expect(problems.map((p) => p.pointer).sort()).toEqual(["/channels/0/protocol", "/channels/1/parameters"]);
+    expect(problems.map((p) => p.pointer).sort()).toEqual(["/channels/0/protocols/0/protocol", "/channels/1/protocols/0/parameters"]);
     const outline = buildOutline(doc, problems);
     expect(outline.map((n) => n.problems)).toEqual([0, 0, 2, 0, 0, 0, 0]);
   });

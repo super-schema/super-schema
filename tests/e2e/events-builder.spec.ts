@@ -44,11 +44,9 @@ const ID = {
   previewIframe: "asyncapi-preview-iframe",
   // Channels / messages / operations sections (identifier = a collapsed <details> holding the rename input; the generated key is
   // committed when focus leaves the item's form, then readable from `<section>-key-value`).
-  channelKey: "channel-key",
-  channelKeyValue: "channel-key-value",
-  channelAddress: "channel-address",
-  channelParameters: "channel-parameters",
-  channelServerOption: (serverKey: string) => `channel-servers-option-${serverKey}`,
+  channelForm: "channel-form",
+  channelAddress: "channel-box-0-address",
+  channelParameters: "channel-box-0-parameters",
   messageKey: "message-key",
   messageKeyValue: "message-key-value",
   messageTitle: "message-title",
@@ -133,7 +131,7 @@ async function addServer(page: Page, host: string): Promise<string> {
 }
 
 /** Channels section: add one, give it an address with a `{tenantId}` expression (a parameter row must appear) and put it on the server. Returns its key. */
-async function addChannel(page: Page, address: string, serverKey: string): Promise<string> {
+async function addChannel(page: Page, address: string): Promise<string> {
   const main = centerPanel(page);
   await main.getByTestId(ID.outline("channels")).click();
   await main.getByRole("button", { name: "Add channel" }).click();
@@ -141,9 +139,9 @@ async function addChannel(page: Page, address: string, serverKey: string): Promi
   await addressInput.fill(address);
   // The parameter named in the address gets its row, so the document is valid without the user adding it.
   await expect(main.getByTestId(ID.channelParameters)).toContainText("tenantId");
-  await main.getByTestId(ID.channelServerOption(serverKey)).check();
   await leaveForm(page);
-  return readKey(main, ID.channelKeyValue, "channel");
+  // The channel key is internal now (published keys are the protocol names); the form carries it for tests.
+  return (await main.getByTestId(ID.channelForm).getAttribute("data-channel-key")) ?? "";
 }
 
 /** Messages section: add one with a title and the fixture entity as payload, sent on the channel. Returns its key. */
@@ -205,7 +203,7 @@ test.describe("event builder end to end", () => {
 
     await test.step("Design: a server, a channel with an address parameter, a message with a payload entity, an operation", async () => {
       flow.serverKey = await addServer(page, flow.host);
-      flow.channelKey = await addChannel(page, flow.address, flow.serverKey);
+      flow.channelKey = await addChannel(page, flow.address);
       flow.messageKey = await addMessage(page, flow.messageTitle, f.productEntity.name, flow.channelKey);
       await addOperation(page, flow.operationKey, flow.channelKey, flow.messageKey);
 

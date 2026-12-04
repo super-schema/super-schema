@@ -19,9 +19,9 @@
   ],
   "operations": [
     {
-      "key": "receiveOrderCreated",
+      "key": "receiveOrderCreated-kafka",
       "action": "receive",
-      "channelRef": "orders",
+      "channelRef": "orders-kafka",
       "messageRefs": [
         "OrderCreated"
       ],
@@ -29,9 +29,9 @@
       "summary": "Consume new orders"
     },
     {
-      "key": "publishFraudScored",
+      "key": "publishFraudScored-googlepubsub",
       "action": "send",
-      "channelRef": "fraud-scores",
+      "channelRef": "fraud-scores-googlepubsub",
       "messageRefs": [
         "FraudScored"
       ],
@@ -41,25 +41,35 @@
   ],
   "channels": [
     {
-      "id": "orders",
-      "name": "orders",
+      "id": "orders-kafka",
+      "name": "orders-kafka",
       "productSlug": "checkout",
       "address": "payments.orders.v1",
       "protocol": "kafka",
       "profile": {
         "format": "avro"
       },
-      "title": "Orders (from Checkout)"
+      "title": "Orders (from Checkout)",
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
+      }
     },
     {
-      "id": "fraud-scores",
-      "name": "fraud-scores",
+      "id": "fraud-scores-googlepubsub",
+      "name": "fraud-scores-googlepubsub",
       "productSlug": "checkout",
       "address": "fraud-scores",
       "protocol": "googlepubsub",
       "profile": {
         "format": "json-schema",
         "dialect": "draft-07"
+      },
+      "bindings": {
+        "googlepubsub": {
+          "bindingVersion": "0.2.0"
+        }
       }
     }
   ],

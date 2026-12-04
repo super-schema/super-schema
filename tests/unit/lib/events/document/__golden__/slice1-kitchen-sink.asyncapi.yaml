@@ -30,7 +30,7 @@ servers:
     protocol: kafka
 defaultContentType: application/json
 channels:
-  orders:
+  orders-kafka:
     address: orders.{region}.v1
     messages:
       OrderCreated:
@@ -55,16 +55,20 @@ channels:
     bindings:
       kafka:
         partitions: 3
-  replies:
+        bindingVersion: 0.5.0
+  replies-kafka:
     address: orders.replies.v1
     messages:
       OrderSummary_json:
         $ref: '#/components/messages/OrderSummary_json'
+    bindings:
+      kafka:
+        bindingVersion: 0.5.0
 operations:
-  createOrder:
+  createOrder-kafka:
     action: send
     channel:
-      $ref: '#/channels/orders'
+      $ref: '#/channels/orders-kafka'
     summary: Create
     description: Creates an order
     bindings:
@@ -73,19 +77,19 @@ operations:
     traits:
       - $ref: '#/components/operationTraits/Audited'
     messages:
-      - $ref: '#/channels/orders/messages/OrderCreated'
+      - $ref: '#/channels/orders-kafka/messages/OrderCreated'
     reply:
       channel:
-        $ref: '#/channels/replies'
+        $ref: '#/channels/replies-kafka'
       messages:
-        - $ref: '#/channels/replies/messages/OrderSummary_json'
-  receiveOrderCreated:
+        - $ref: '#/channels/replies-kafka/messages/OrderSummary_json'
+  receiveOrderCreated-kafka:
     action: receive
     channel:
-      $ref: '#/channels/orders'
+      $ref: '#/channels/orders-kafka'
     messages:
-      - $ref: '#/channels/orders/messages/OrderCreated'
-      - $ref: '#/channels/orders/messages/OrderSummary_avro'
+      - $ref: '#/channels/orders-kafka/messages/OrderCreated'
+      - $ref: '#/channels/orders-kafka/messages/OrderSummary_avro'
 components:
   messages:
     OrderCreated:

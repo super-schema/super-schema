@@ -10,7 +10,7 @@ import type { PayloadFormat } from "@/lib/event-specs/types";
 const pin = (entityId: string) => ({ entityId, entityVersionId: null });
 const message = (key: string, entityId = `ent-${key}`, extra: Partial<DocMessage> = {}): DocMessage => ({ key, payload: pin(entityId), traitKeys: [], ...extra });
 const channel = (key: string, protocol: string, messageKeys: string[], extra: Partial<DocChannel> = {}): DocChannel =>
-  ({ key, address: key, protocol, serverKeys: [], messageKeys, ...extra });
+  ({ key, protocols: [{ address: key, protocol, serverKeys: [] }], messageKeys, ...extra });
 const op = (key: string, channelKey: string, messageKeys: string[], extra: Partial<DocOperation> = {}): DocOperation =>
   ({ key, action: "send", channelKey, messageKeys, traitKeys: [], ...extra });
 const docOf = (parts: Partial<EventDocument>): EventDocument => ({ ...emptyEventDocument("checkout"), ...parts });

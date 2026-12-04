@@ -86,25 +86,25 @@ describe("maximal document", () => {
     expect(Object.keys(document.servers["kafka-prod"])).toEqual([
       "host", "protocol", "protocolVersion", "pathname", "title", "summary", "description", "variables", "security", "tags", "externalDocs", "bindings",
     ]);
-    expect(Object.keys(document.channels.orders)).toEqual(["address", "messages", "title", "summary", "description", "servers", "parameters", "tags", "externalDocs", "bindings"]);
-    expect(Object.keys(document.operations.createOrder)).toEqual([
+    expect(Object.keys(document.channels["orders-kafka"])).toEqual(["address", "messages", "title", "summary", "description", "servers", "parameters", "tags", "externalDocs", "bindings"]);
+    expect(Object.keys(document.operations["createOrder-kafka"])).toEqual([
       "action", "channel", "title", "summary", "description", "security", "tags", "externalDocs", "bindings", "traits", "messages", "reply",
     ]);
-    expect(Object.keys(document.operations.createOrder.reply)).toEqual(["address", "channel", "messages"]);
+    expect(Object.keys(document.operations["createOrder-kafka"].reply)).toEqual(["address", "channel", "messages"]);
   });
 
   it("emits server and operation security as $refs to components.securitySchemes", () => {
     const document = run().document as Emitted;
     const ref = (key: string) => ({ $ref: `#/components/securitySchemes/${key}` });
     expect(document.servers["kafka-prod"].security).toEqual([ref("basic"), ref("oauth"), ref("apiKeyUser")]);
-    expect(document.operations.createOrder.security).toEqual([ref("apiKeyUser"), ref("gss")]);
+    expect(document.operations["createOrder-kafka"].security).toEqual([ref("apiKeyUser"), ref("gss")]);
     expect(document.components.operationTraits.Audited.security).toEqual([ref("basic")]);
     expect(Object.keys(document.components.securitySchemes)).toEqual(Object.keys(maximalDocument().components?.securitySchemes ?? {}).sort());
   });
 
   it("emits the channel servers as $refs, never the server's origin", () => {
     const document = run().document as Emitted;
-    expect(document.channels.orders.servers).toEqual([{ $ref: "#/servers/kafka-prod" }, { $ref: "#/servers/kafka-stage" }]);
+    expect(document.channels["orders-kafka"].servers).toEqual([{ $ref: "#/servers/kafka-prod" }, { $ref: "#/servers/kafka-stage" }]);
     expect(JSON.stringify(document)).not.toContain("origin");
   });
 
@@ -120,11 +120,11 @@ describe("maximal document", () => {
       ["externalDocs", (d) => d.info.externalDocs],
       ["server", (d) => d.servers["kafka-prod"]],
       ["serverVariable", (d) => d.servers["kafka-prod"].variables.env],
-      ["channel", (d) => d.channels.orders],
-      ["parameter", (d) => d.channels.orders.parameters.region],
-      ["operation", (d) => d.operations.createOrder],
-      ["operationReply", (d) => d.operations.createOrder.reply],
-      ["operationReplyAddress", (d) => d.operations.createOrder.reply.address],
+      ["channel", (d) => d.channels["orders-kafka"]],
+      ["parameter", (d) => d.channels["orders-kafka"].parameters.region],
+      ["operation", (d) => d.operations["createOrder-kafka"]],
+      ["operationReply", (d) => d.operations["createOrder-kafka"].reply],
+      ["operationReplyAddress", (d) => d.operations["createOrder-kafka"].reply.address],
       ["messageObject", (d) => d.components.messages.OrderCreated],
       ["correlationId", (d) => d.components.messages.OrderCreated.correlationId as JsonObject],
       ["messageExampleObject", (d) => d.components.messages.OrderCreated.examples[0]],

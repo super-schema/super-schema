@@ -10,7 +10,7 @@ function valid(): EventDocument {
   return {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: pin("ent-order"), traitKeys: [] }],
     operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
   };
@@ -116,7 +116,7 @@ describe("channel.format and channel.formatDialect are optional", () => {
 
   it("an existing document (explicit channel formats, no representation) parses to exactly what was authored", () => {
     const authored = mutate((x) => {
-      x.channels.push({ key: "audit", address: "a", protocol: "googlepubsub", serverKeys: [], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderCreated"] });
+      x.channels.push({ key: "audit", protocols: [{ address: "a", protocol: "googlepubsub", serverKeys: [] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderCreated"] });
     });
     expect(parsed(authored)).toEqual(authored);
   });

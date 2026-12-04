@@ -75,7 +75,7 @@ function stubRenderer(fail?: (call: RenderCall) => ServiceError | undefined) {
 }
 
 function avroChannel(key = "orders", messageKeys = ["order-created"]): EventDocument["channels"][number] {
-  return { key, address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { kafka: { partitions: 12 } }, format: "avro", messageKeys };
+  return { key, protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { partitions: 12 } }], format: "avro", messageKeys };
 }
 
 /** A complete, valid v2 document: one Kafka/Avro channel, one message pinned to the published Order, one send operation. */
@@ -456,7 +456,7 @@ describe("event document rendering plan", { concurrent: false }, () => {
 
   it("renders every format a message is emitted in, and a trait header failure is reported at its pin", async () => {
     const doc = orderDocument();
-    doc.channels.push({ key: "orders-json", address: "payments.orders.json.v1", protocol: "kafka", serverKeys: [], format: "json-schema", formatDialect: "draft-07", messageKeys: ["order-created"] });
+    doc.channels.push({ key: "orders-json", protocols: [{ address: "payments.orders.json.v1", protocol: "kafka", serverKeys: [] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["order-created"] });
     doc.operations.push({ key: "consumeOrderCreated", action: "receive", channelKey: "orders-json", messageKeys: ["order-created"], traitKeys: [] });
     doc.traits = [{ key: "broken", kind: "MESSAGE", spec: {}, headers: pin(ceHeaders.entity, ceHeaders.version) }];
     const event = await seedEvent(doc);
@@ -673,7 +673,7 @@ async function importedEntity(scope: typeof own, name: string, metadata: Prisma.
 
 /** A Pub/Sub channel that sets no format (Auto), carrying `messageKeys`. */
 const autoChannel = (key: string, messageKeys: string[]): EventDocument["channels"][number] =>
-  ({ key, address: `projects/acme/topics/${key}`, protocol: "googlepubsub", serverKeys: [], messageKeys });
+  ({ key, protocols: [{ address: `projects/acme/topics/${key}`, protocol: "googlepubsub", serverKeys: [] }], messageKeys });
 
 describe("entity formats (R4 Auto) and emitAll through the snapshot", { concurrent: false }, () => {
   it("loads the recorded source format of every payload entity — usable ones only, own tenant only", async () => {

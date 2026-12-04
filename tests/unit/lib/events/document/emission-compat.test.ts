@@ -61,11 +61,11 @@ describe("slice-1 emission details worth pinning explicitly", () => {
   it("does not emit channel servers, server extras or any other new key for a slice-1 document", () => {
     const { document } = runPipeline(demoCheckoutService());
     const channels = document.channels as Record<string, Record<string, unknown>>;
-    expect(Object.keys(channels.orders)).toEqual(["address", "messages", "title", "description", "bindings"]);
+    expect(Object.keys(channels["orders-kafka"])).toEqual(["address", "messages", "title", "description", "bindings"]);
     const servers = document.servers as Record<string, Record<string, unknown>>;
     expect(Object.keys(servers["kafka-prod"])).toEqual(["host", "protocol", "description"]);
     const operations = document.operations as Record<string, Record<string, unknown>>;
-    expect(Object.keys(operations.publishOrderCreated)).toEqual(["action", "channel", "summary", "traits", "messages"]);
+    expect(Object.keys(operations["publishOrderCreated-kafka"])).toEqual(["action", "channel", "summary", "traits", "messages"]);
     expect(Object.keys(document)).toEqual(["asyncapi", "info", "servers", "defaultContentType", "channels", "operations", "components"]);
   });
 });

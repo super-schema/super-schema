@@ -47,7 +47,7 @@ describe("getPublishStatus (events)", () => {
     const doc: EventDocument = {
       ...emptyEventDocument("orders-ps"),
       servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }],
-      channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["created"] }],
+      channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], format: "avro", messageKeys: ["created"] }],
       messages: [{ key: "created", contentType: "avro/binary", payload: { entityId: entity.id, entityVersionId: ev.id }, traitKeys: [] }],
       operations: [{ key: "send", action: "send", channelKey: "orders", messageKeys: ["created"], traitKeys: [] }],
     };

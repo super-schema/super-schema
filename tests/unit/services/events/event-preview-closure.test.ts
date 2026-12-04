@@ -120,7 +120,7 @@ function document(...messages: Array<{ key: string; payload: EntityPin }>): Even
   return {
     ...emptyEventDocument("checkout"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { kafka: { partitions: 12 } }, format: "avro", messageKeys }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { partitions: 12 } }], format: "avro", messageKeys }],
     messages: messages.map((m) => ({ key: m.key, contentType: "avro/binary", payload: m.payload, traitKeys: [] })),
     operations: [{ key: "publishOrders", action: "send", channelKey: "orders", messageKeys, traitKeys: [] }],
   };

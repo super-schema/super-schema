@@ -85,7 +85,7 @@ function autoDocument(protocol = "kafka"): EventDocument {
   const doc = sampleDocument();
   for (const c of doc.channels) {
     delete c.format;
-    c.protocol = protocol;
+    c.protocols = c.protocols.map((b) => ({ ...b, protocol }));
   }
   return doc;
 }
@@ -600,7 +600,7 @@ describe("MessagesSection: payload representation", () => {
 
     it("follows the channels the message is sent on", async () => {
       const doc = autoDocument("kafka");
-      doc.channels[1] = { ...doc.channels[1], protocol: "amqp" };
+      doc.channels[1] = { ...doc.channels[1], protocols: [{ ...doc.channels[1].protocols[0], protocol: "amqp" }] };
       doc.messages.push({ key: "Loose", payload: PIN, traitKeys: [] });
       await renderMessages({ doc, item: "Loose" });
       expect(text("message-representation-explanation")).toContain("no channel carries this message yet");
@@ -884,7 +884,7 @@ describe("MessagesSection: Sent on channels pane", () => {
 describe("MessagesSection: the sent-on summary", () => {
   it("names the channels the message is on, and a chip shows the Sent on channels pane", async () => {
     await renderMessages();
-    expect(text("message-sent-on")).toContain("orders.v1");
+    expect(text("message-sent-on")).toContain("kafka");
     expect(missing("message-sent-on-choose")).toBe(true);
     expect(isOpen("channels")).toBe(false);
     click("message-sent-on-chip-orders");
@@ -901,11 +901,14 @@ describe("MessagesSection: the sent-on summary", () => {
   });
 
   it("follows the message: another message shows its own channels", async () => {
-    await renderMessages({ doc: docWithReply() });
-    expect(text("message-sent-on")).toContain("orders.v1");
+    const doc = docWithReply();
+    doc.channels[0] = { ...doc.channels[0], title: "Orders topic" };
+    doc.channels[1] = { ...doc.channels[1], title: "Refunds topic" };
+    await renderMessages({ doc });
+    expect(text("message-sent-on")).toContain("Orders topic");
     click("message-row-RefundIssued");
-    expect(text("message-sent-on")).toContain("refunds.v1");
-    expect(text("message-sent-on")).not.toContain("orders.v1");
+    expect(text("message-sent-on")).toContain("Refunds topic");
+    expect(text("message-sent-on")).not.toContain("Orders topic");
   });
 });
 
@@ -924,7 +927,7 @@ describe("MessagesSection: protocol bindings", () => {
 
   it("suggests the protocol of the channel that carries the message, not another channel's", async () => {
     const doc = sampleDocument();
-    doc.channels[0] = { ...doc.channels[0], protocol: "amqp" };
+    doc.channels[0] = { ...doc.channels[0], protocols: [{ ...doc.channels[0].protocols[0], protocol: "amqp" }] };
     await renderMessages({ doc });
     openCard("bindings");
     expect(select("message-bindings-protocol").value).toBe("amqp");
@@ -1084,13 +1087,13 @@ describe("MessagesSection: sent on channels", () => {
     openCard("channels");
     return rendered;
   };
-  it("renders one checkbox per channel, labelled by title or address, mirroring channels[].messageKeys", async () => {
+  it("renders one checkbox per channel, labelled by title or protocols, mirroring channels[].messageKeys", async () => {
     const doc = sampleDocument();
     doc.channels[1] = { ...doc.channels[1], title: "Refunds" };
     await renderChannels({ doc });
     expect(box("message-channels-option-orders").checked).toBe(true);
     expect(box("message-channels-option-refunds").checked).toBe(false);
-    expect(box("message-channels-option-orders").closest("label")?.textContent).toContain("orders.v1");
+    expect(box("message-channels-option-orders").closest("label")?.textContent).toContain("kafka");
     expect(box("message-channels-option-refunds").closest("label")?.textContent).toContain("Refunds");
   });
 

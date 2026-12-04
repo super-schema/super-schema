@@ -388,7 +388,7 @@ describe("EventBuilder: problem count", () => {
   it("counts the problems in the save bar, and a click goes to the first one", () => {
     const doc = sampleDocument();
     doc.servers[1] = { ...doc.servers[1], host: "not a host" };
-    doc.channels[0] = { ...doc.channels[0], serverKeys: ["kafka-gone"] };
+    doc.channels[0] = { ...doc.channels[0], protocols: [{ ...doc.channels[0].protocols[0], serverKeys: ["kafka-gone"] }] };
     const { probe } = renderBuilder({ doc, section: "metadata" });
     const problems = probe.draft.problems.length;
     expect(problems).toBeGreaterThan(1);
@@ -882,7 +882,7 @@ describe("ServersSection", () => {
       type(field("Host"), "other:5672");
       fireEvent.blur(field("Host"));
       expect(probe.draft.doc.servers[0].key).toBe("kafka-prod");
-      expect(probe.draft.doc.channels[0].serverKeys).toEqual(["kafka-prod"]);
+      expect(probe.draft.doc.channels[0].protocols[0].serverKeys).toEqual(["kafka-prod"]);
     });
 
     it("gives two servers with the same host distinct keys", () => {
@@ -911,21 +911,21 @@ describe("ServersSection", () => {
     it("the automatic rename rewrites the channels that already point at the placeholder", () => {
       const doc = sampleDocument();
       doc.servers = [{ key: "server", protocol: "kafka", host: "" }, doc.servers[1]];
-      doc.channels[0].serverKeys = ["server"];
-      doc.channels[1].serverKeys = ["server", "kafka-dev"];
+      doc.channels[0].protocols[0].serverKeys = ["server"];
+      doc.channels[1].protocols[0].serverKeys = ["server", "kafka-dev"];
       const { probe } = renderBuilder({ doc, section: "servers" });
       type(field("Host"), "prod.internal:9092");
       fireEvent.blur(field("Host"));
       expect(probe.draft.doc.servers[0].key).toBe("prod.internal-9092");
-      expect(probe.draft.doc.channels.map((c) => c.serverKeys)).toEqual([["prod.internal-9092"], ["prod.internal-9092", "kafka-dev"]]);
+      expect(probe.draft.doc.channels.map((c) => c.protocols[0].serverKeys)).toEqual([["prod.internal-9092"], ["prod.internal-9092", "kafka-dev"]]);
       expect(probe.draft.problems).toEqual([]);
     });
 
     it("blurring the Identifier input itself does not trigger the automatic rename over the user's choice", () => {
       const doc = sampleDocument();
       doc.servers = [{ key: "server", protocol: "kafka", host: "x.example.com:1" }, doc.servers[1]];
-      doc.channels[0].serverKeys = [];
-      doc.channels[1].serverKeys = [];
+      doc.channels[0].protocols[0].serverKeys = [];
+      doc.channels[1].protocols[0].serverKeys = [];
       const { probe } = renderBuilder({ doc, section: "servers" });
       type(box("server-key"), "my-kafka");
       fireEvent.blur(box("server-key"));
@@ -944,7 +944,7 @@ describe("ServersSection", () => {
       type(box("server-key"), "kafka-primary");
       fireEvent.blur(box("server-key"));
       expect(probe.draft.doc.servers[0].key).toBe("kafka-primary");
-      expect(probe.draft.doc.channels.map((c) => c.serverKeys)).toEqual([["kafka-primary"], ["kafka-primary", "kafka-dev"]]);
+      expect(probe.draft.doc.channels.map((c) => c.protocols[0].serverKeys)).toEqual([["kafka-primary"], ["kafka-primary", "kafka-dev"]]);
       expect(probe.item).toBe("kafka-primary");
       expect(screen.getByTestId("server-row-kafka-primary").getAttribute("aria-current")).toBe("true");
       expect(probe.draft.problems).toEqual([]);
@@ -993,7 +993,7 @@ describe("ServersSection", () => {
       expect(probe.draft.doc.servers.map((s) => s.key)).toEqual(["kafka-prod", "kafka-dev"]); // nothing changes until it is confirmed
       await answerConfirm(true);
       expect(probe.draft.doc.servers.map((s) => s.key)).toEqual(["kafka-dev"]);
-      expect(probe.draft.doc.channels.map((c) => c.serverKeys)).toEqual([[], ["kafka-dev"]]);
+      expect(probe.draft.doc.channels.map((c) => c.protocols[0].serverKeys)).toEqual([[], ["kafka-dev"]]);
       expect(probe.draft.problems).toEqual([]);
     });
 
@@ -1011,7 +1011,7 @@ describe("ServersSection", () => {
       click("server-remove");
       await answerConfirm(true);
       expect(probe.draft.doc.servers.map((s) => s.key)).toEqual(["kafka-prod"]);
-      expect(probe.draft.doc.channels.map((c) => c.serverKeys)).toEqual([["kafka-prod"], ["kafka-prod"]]);
+      expect(probe.draft.doc.channels.map((c) => c.protocols[0].serverKeys)).toEqual([["kafka-prod"], ["kafka-prod"]]);
     });
   });
 

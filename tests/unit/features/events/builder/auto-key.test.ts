@@ -10,7 +10,7 @@ import { emptyEventDocument, type DocChannel, type DocMessage, type EventDocumen
 const PIN = { entityId: "ent-1", entityVersionId: "ver-1" };
 
 const channel = (key: string, extra: Partial<DocChannel> = {}): DocChannel => ({
-  key, address: null, protocol: "kafka", serverKeys: [], format: "avro", messageKeys: [], ...extra,
+  key, protocols: [{ address: null, protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: [], ...extra,
 });
 const message = (key: string, extra: Partial<DocMessage> = {}): DocMessage => ({ key, payload: PIN, traitKeys: [], ...extra });
 
@@ -67,20 +67,20 @@ describe("newKey", () => {
 describe("autoRenameKey: servers", () => {
   const withServer = (extra: Partial<EventDocument> = {}) => doc({
     servers: [{ key: "server", protocol: "kafka", host: "broker.example.com:9092" }],
-    channels: [channel("orders", { serverKeys: ["server"] })],
+    channels: [channel("orders", { protocols: [{ address: null, protocol: "kafka", serverKeys: ["server"] }] })],
     ...extra,
   });
 
   it("renames a placeholder key from the host and rewrites the channel references", () => {
     const next = autoRenameKey(withServer(), "server", "server", { host: "broker.example.com:9092" });
     expect(next.servers[0].key).toBe("broker.example.com-9092");
-    expect(next.channels[0].serverKeys).toEqual(["broker.example.com-9092"]);
+    expect(next.channels[0].protocols[0].serverKeys).toEqual(["broker.example.com-9092"]);
   });
 
   it("prefers the title over the host", () => {
     const next = autoRenameKey(withServer(), "server", "server", { title: "Production Kafka", host: "broker.example.com:9092" });
     expect(next.servers[0].key).toBe("Production-Kafka");
-    expect(next.channels[0].serverKeys).toEqual(["Production-Kafka"]);
+    expect(next.channels[0].protocols[0].serverKeys).toEqual(["Production-Kafka"]);
   });
 
   it("does nothing while there is nothing to name the item by, and returns the same document", () => {
@@ -156,7 +156,7 @@ describe("autoRenameKey: servers", () => {
 describe("autoRenameKey: the other kinds", () => {
   it("channel: from the title, else the address; operations pointing at it follow", () => {
     const d = doc({
-      channels: [channel("channel", { address: "orders.created" })],
+      channels: [channel("channel", { protocols: [{ address: "orders.created", protocol: "kafka", serverKeys: [] }] })],
       operations: [{ key: "op", action: "send", channelKey: "channel", messageKeys: [], traitKeys: [], reply: { channelKey: "channel" } }],
     });
     const byAddress = autoRenameKey(d, "channel", "channel", { address: "orders.created" });

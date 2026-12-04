@@ -1,59 +1,56 @@
 "use client";
 
 // src/features/events/builder/sections/ChannelsSection.tsx
-// Channels: a list on the left and, on the right, two cards. "Where it lives" is the channel's address (with a card per {parameter}),
-// its protocol, the servers it is on and its protocol bindings; "What it carries" is its documentation (the AsyncAPI channel template)
-// and the messages it allows. The payload format is no longer asked: a channel follows its messages (round-2 R4) unless the user
-// overrides it under Advanced. The key is generated: a placeholder until the user leaves the form, then named from the title or
-// address; the "Identifier" below the form is the only place it shows. Every edit goes through `draft.update(fn)`.
+// The event's one channel (its topic). At the top, the protocols the topic flows on, as removable chips and a "+ Add protocol"
+// picker; below, one box per protocol ("Kafka", "Pulsar", "Kafka 2") with its address, convention hint, address parameters and any
+// binding fields the user adds as key/value rows. Then the allowed messages, the shared optional fields (title, summary, description,
+// tags, external docs, payload format override) added the same way, metadata, and Remove. Each box is published as its own AsyncAPI
+// channel keyed by its box name (`channel-protocols.ts`). Every edit goes through `draft.update(fn)`.
 //
 // The pieces the Messages and Operations sections share live in ./graph-parts; the ones Operations imports from here are re-exported.
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { Check, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import type { JsonObject, JsonSchemaDialect, PayloadFormat } from "@/lib/event-specs/types";
-import type { DocChannel, DocChannelParameter, DocServer, DocumentProblem, EventDocument } from "@/lib/events/document/types";
+import { Input } from "@/components/ui/input";
+import type { JsonObject, JsonSchemaDialect } from "@/lib/event-specs/types";
+import { boxLabel, boxNames } from "@/lib/events/document/channel-protocols";
+import type { DocChannel, DocChannelParameter, DocChannelProtocol, DocumentProblem, EventDocument } from "@/lib/events/document/types";
 import { JSON_SCHEMA_DIALECTS } from "@/lib/events/inputs";
 import { ENTITY_JSON_SCHEMA_DIALECT } from "@/lib/events/document/representation";
-import { TEMPLATES } from "@/lib/events/templates";
-import { autoRenameKey, leftForm, newKey } from "../auto-key";
-import { Field, ProtocolInput } from "../controls";
+import { BINDING_PROTOCOLS, bindingProtocolLabel, bindingTemplate, TEMPLATES, type FieldTemplate } from "@/lib/events/templates";
+import { addSuggestedChannel, conventionState, suggestedBox } from "../channel-suggestion";
+import { isEventSectionEnabled } from "@/lib/events/authoring";
+import type { ChannelNamingContext } from "@/lib/events/channel-naming";
 import type { SectionProps } from "../EventBuilder";
 import { AttributesSection } from "@/components/custom/metadata/AttributesSection";
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import { withExtensions } from "../attributes";
-import { IdentifierDisclosure } from "../Identifier";
 import { externalItemLabel } from "../labels";
 import { problemMessage, problemsByField, uniqueProblems } from "../problems";
 import { buildReferenceContext } from "../references";
-import { BindingsForm, TemplateForm, type TemplateFormContext } from "../template";
+import { TemplateForm, type TemplateFormContext } from "../template";
 import type { DraftState } from "../use-event-draft";
 import { useFocusOnAdd } from "./focus-on-add";
-import { ItemPicker } from "./ItemPicker";
+import { AddPicker } from "./AddPicker";
+import { OptionalFields } from "./OptionalFields";
 import { SectionHeading } from "./SectionHeading";
 import {
-  aliasPointers, allChannelKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, pointerSegment,
-  renameAndSelect, setMessageAllowed, withoutChannel,
+  blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, pointerSegment, setMessageAllowed, withoutChannel,
 } from "./graph-parts";
 
-import { NativeSelect } from "@/components/ui/native-select";
 export {
   allChannelKeys, allMessageKeys, blockedText, CheckboxGroup, Notice, operationsUsingMessage, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
 export type { CheckOption } from "./graph-parts";
 
-const DEFAULT_PROTOCOL = "kafka";
 /** A channel set to JSON Schema starts on the dialect entities render in, so its payloads are not down-converted. */
 const DEFAULT_DIALECT: JsonSchemaDialect = ENTITY_JSON_SCHEMA_DIALECT;
-
-/** The override select: "" is Auto, the others are the format written to `channel.format`. */
-const FORMAT_CHOICES: Array<{ value: "" | PayloadFormat; label: string }> = [
-  { value: "", label: "Auto (follow the messages)" },
-  { value: "avro", label: "Avro" },
-  { value: "json-schema", label: "JSON Schema" },
-  { value: "protobuf", label: "Protobuf" },
-];
+const PROTOCOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const NAME_PROBLEM = "Use letters, digits, dots, dashes and underscores, starting with a letter or digit.";
+/** `kafka-2` is how a second Kafka box is named: a protocol name may not end like that. */
+const NUMBERED = /-\d+$/;
+const NUMBERED_PROBLEM = "A protocol name cannot end in a dash and a number: that is how repeated protocols are named.";
 
 // ── address parameters ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -83,186 +80,202 @@ export function syncParameters(
   return next.length > 0 ? Object.fromEntries(next) : undefined;
 }
 
-const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
-const definitionOf = (c: DocChannel, name: string): Record<string, unknown> =>
-  (c.parameters && hasOwn(c.parameters, name) ? c.parameters[name] : {}) as Record<string, unknown>;
+/** The box with a new address; its parameters follow the `{name}` expressions. */
+export function withAddress(box: DocChannelProtocol, address: string | null): DocChannelProtocol {
+  const next: DocChannelProtocol = { ...box, address };
+  const parameters = syncParameters(box.parameters as Record<string, JsonObject> | undefined, box.address, address);
+  if (parameters) next.parameters = parameters as Record<string, DocChannelParameter>;
+  else delete next.parameters;
+  return next;
+}
 
-// ── the template form's view of a channel ───────────────────────────────────────────────────────────────────────────────
+// ── the shared optional fields ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** The properties of the AsyncAPI channel template, in the template's order. */
-const TEMPLATE_KEYS = TEMPLATES.channel.fields.map((f) => f.key);
-/** Everything of the template except `keep`: what a form that draws only some of the properties must not draw. */
-const hideAllBut = (...keep: string[]) => TEMPLATE_KEYS.filter((k) => !keep.includes(k));
+const SHARED_TEMPLATE_KEYS = ["title", "summary", "description", "tags", "externalDocs"] as const;
+const FORMAT_FIELDS: FieldTemplate[] = [
+  {
+    key: "format", label: "Payload format override", kind: "enum", group: "more",
+    help: "Forces every message on this channel into one format. Leave it out: each message then uses its own representation.",
+    options: [{ value: "avro", label: "Avro" }, { value: "json-schema", label: "JSON Schema" }, { value: "protobuf", label: "Protobuf" }],
+  },
+  {
+    key: "formatDialect", label: "JSON Schema dialect", kind: "enum", group: "more", when: { field: "format", oneOf: ["json-schema"] },
+    options: JSON_SCHEMA_DIALECTS.map((d) => ({ value: d, label: d })),
+  },
+];
+const SHARED_FIELDS: FieldTemplate[] = [
+  ...TEMPLATES.channel.fields.filter((f) => (SHARED_TEMPLATE_KEYS as readonly string[]).includes(f.key)),
+  ...FORMAT_FIELDS,
+];
+const SHARED_KEYS = SHARED_FIELDS.map((f) => f.key);
 
-const ADDRESS_FIELDS_HIDDEN = hideAllBut("address");
-const SERVER_FIELDS_HIDDEN = hideAllBut("servers");
-/** The "What it carries" form: title, summary, description, tags, external docs. The rest is drawn by hand. */
-const DETAIL_FIELDS_HIDDEN = ["address", "servers", "parameters", "messages", "bindings"];
-/** Template properties stored under the same name on the document's channel. */
-const DETAIL_KEYS = ["title", "summary", "description", "tags", "externalDocs"] as const;
-
-/** The channel as the template form sees it: AsyncAPI property names (`servers`, not `serverKeys`), only what is set. */
-function toFormValue(c: DocChannel): Record<string, unknown> {
+/** The channel's shared optional fields, as the OptionalFields form sees them. */
+function sharedValue(c: DocChannel): Record<string, unknown> {
   const source = c as unknown as Record<string, unknown>;
-  const value: Record<string, unknown> = {};
-  if (c.address) value.address = c.address;
-  for (const k of DETAIL_KEYS) if (k in source) value[k] = source[k];
-  if (c.serverKeys.length > 0) value.servers = c.serverKeys;
-  return value;
+  return Object.fromEntries(SHARED_KEYS.filter((k) => source[k] !== undefined).map((k) => [k, source[k]]));
 }
 
-/**
- * The protocol after the servers changed. It follows the FIRST selected server, but only while it is still "default": empty, kafka,
- * what a brand-new channel starts with, or the protocol of the server it was last taken from. A protocol the user typed stays.
- */
-function protocolAfterServers(c: DocChannel, nextKeys: string[], servers: DocServer[]): string {
-  const protocolOf = (key: string | undefined): string => servers.find((s) => s.key === key)?.protocol.trim() ?? "";
-  const first = protocolOf(nextKeys[0]);
-  if (first === "" || nextKeys[0] === c.serverKeys[0]) return c.protocol;
-  const follows = c.protocol.trim() === "" || c.protocol === DEFAULT_PROTOCOL || c.protocol === servers[0]?.protocol || c.protocol === protocolOf(c.serverKeys[0]);
-  return follows ? first : c.protocol;
-}
-
-/** The channel with the form's next value applied; the properties the form does not draw (key, protocol, format, bindings, …) are untouched. */
-function applyForm(c: DocChannel, next: Record<string, unknown>, servers: DocServer[]): DocChannel {
+/** The channel with the shared fields replaced by `next`. JSON Schema always carries a dialect; other formats carry none. */
+function applyShared(c: DocChannel, next: Record<string, unknown>): DocChannel {
   const out: Record<string, unknown> = { ...c };
-  for (const k of DETAIL_KEYS) delete out[k];
-  for (const k of DETAIL_KEYS) if (k in next) out[k] = next[k];
-
-  const address = typeof next.address === "string" && next.address !== "" ? next.address : null;
-  out.address = address;
-  if (address !== c.address) {
-    const parameters = syncParameters(c.parameters, c.address, address);
-    if (parameters) out.parameters = parameters;
-    else delete out.parameters;
-  }
-
-  const serverKeys = Array.isArray(next.servers) ? next.servers.filter((k): k is string => typeof k === "string") : [];
-  out.serverKeys = serverKeys;
-  out.protocol = protocolAfterServers(c, serverKeys, servers);
+  for (const k of SHARED_KEYS) delete out[k];
+  for (const k of SHARED_KEYS) if (next[k] !== undefined) out[k] = next[k];
+  if (out.format === "json-schema") out.formatDialect ??= DEFAULT_DIALECT;
+  else delete out.formatDialect;
   return out as unknown as DocChannel;
+}
+
+/** For a protocol without a binding template, the whole binding is one JSON row (its problems are reported at `…/bindings`). */
+const JSON_BINDING_KEY = "bindings";
+/**
+ * A box's binding fields: the protocol's channel binding template plus a JSON row for every stored field the template does not know
+ * (an imported value), so it can be seen and removed. `null` for a protocol without a template.
+ */
+function bindingFields(protocol: string, bindings: Record<string, unknown>): FieldTemplate[] | null {
+  const fields = bindingTemplate(protocol.trim().toLowerCase(), "channel")?.fields;
+  if (!fields) return null;
+  const known = new Set(fields.map((f) => f.key));
+  const unknown = Object.keys(bindings).filter((k) => !known.has(k)).map((k): FieldTemplate => ({ key: k, label: k, kind: "json", group: "more" }));
+  return [...fields, ...unknown];
 }
 
 // ── section ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function ChannelsSection({ draft, options, selectedItem, onSelectItem }: SectionProps) {
+export function ChannelsSection({ draft, options, onSelectItem }: SectionProps) {
   const { doc, update } = draft;
-  const channels = doc.channels;
+  const channel = doc.channels[0] ?? null;
   // The client parse and a failed save usually report the same problems: show each once.
   const problems = useMemo(() => uniqueProblems(draft.problems.concat(draft.serverProblems)), [draft.problems, draft.serverProblems]);
   const context = useMemo(() => buildReferenceContext(doc, { entityOptions: options.entityOptions }), [doc, options.entityOptions]);
-
-  const selected = selectedItem === null ? -1 : channels.findIndex((c) => c.key === selectedItem);
-  const activeIndex = selected >= 0 ? selected : channels.length > 0 ? 0 : -1;
-  const active = activeIndex >= 0 ? channels[activeIndex] : null;
-
-  // The channel just added starts with the cursor in its first field; moving to another channel ends that.
   const [addedKey, setAddedKey] = useState<string | null>(null);
-  useFocusOnAdd(addedKey, active?.key ?? null, "channel-address");
+  useFocusOnAdd(addedKey, channel?.key ?? null, "channel-box-0-address");
+  const naming = options.channelNaming;
+  const serversEditable = isEventSectionEnabled("servers", options.eventAuthoring);
+
   function addChannel() {
-    // A placeholder key, named from the title or address once the user leaves the form. The protocol follows the first server.
-    const key = newKey(doc, "channel");
-    const protocol = doc.servers[0]?.protocol || DEFAULT_PROTOCOL;
-    update((d) => ({ ...d, channels: [...d.channels, { key, address: null, protocol, serverKeys: [], messageKeys: [] }] }));
+    // Starts on the domain's platform (else the first server's protocol) with the convention's address and bindings.
+    const { key } = addSuggestedChannel(doc, naming, { serversEditable });
+    update((d) => addSuggestedChannel(d, naming, { serversEditable }).doc);
     setAddedKey(key);
     onSelectItem(key);
   }
 
   return (
     <section aria-labelledby="channels-heading" data-testid="section-channels" className="space-y-space-6">
-      <SectionHeading section="channels" title="Channels">
-        Topics and queues. Each one says where it lives and which messages it carries.
+      <SectionHeading section="channels" title="Channel">
+        The topic this event flows on, and the protocols it flows on.
       </SectionHeading>
 
-      {!active ? (
+      {!channel ? (
         <div data-testid="channel-empty" className="space-y-space-3 rounded-lg border border-dashed border-border p-space-6 text-center">
-          <p className="text-heading-3 text-foreground">No channels yet</p>
-          <p className="text-body-small text-muted-foreground">A channel is a topic or queue that messages travel on. Operations send and receive on channels.</p>
+          <p className="text-heading-3 text-foreground">No channel yet</p>
+          <p className="text-body-small text-muted-foreground">A channel is the topic or queue the event travels on. Operations send and receive on it.</p>
           <Button type="button" onClick={addChannel} data-testid="channel-empty-add" className="gap-space-2"><Plus className="size-4" /> Add channel</Button>
         </div>
       ) : (
         <div className="space-y-space-4">
-          <ItemPicker
-            label="Channels" prefix="channel" activeIndex={activeIndex} onSelect={(key) => { setAddedKey(null); onSelectItem(key); }}
-            onAdd={addChannel} addLabel="Add channel" addTestId="channel-add"
-            items={channels.map((c, i) => ({
-              key: c.key, label: channelLabel(c), subtitle: c.protocol, broken: problemsByField(problems, `/channels/${i}`).length > 0,
-            }))}
-          />
+          <ExtraChannels draft={draft} onSelectItem={onSelectItem} />
           <ChannelForm
-            key={activeIndex} draft={draft} index={activeIndex} channel={active} problems={problems} context={context} definitions={options.metadataAttributes ?? []} onSelectItem={onSelectItem}
+            key={channel.key} draft={draft} channel={channel} problems={problems} context={context} definitions={options.metadataAttributes ?? []}
+            onSelectItem={onSelectItem} naming={naming}
           />
         </div>
       )}
-
     </section>
   );
 }
 
-function ChannelForm({ draft, index, channel, problems, context, definitions, onSelectItem }: {
-  draft: DraftState; index: number; channel: DocChannel; problems: DocumentProblem[];
+/** Channels after the first (an event has one; older or imported events may have more): listed with a Remove button each. */
+function ExtraChannels({ draft, onSelectItem }: { draft: DraftState; onSelectItem: (key: string | null) => void }) {
+  const { doc } = draft;
+  const { confirm, confirmDialog } = useConfirm();
+  const extra = doc.channels.slice(1);
+  if (extra.length === 0) return null;
+  return (
+    <div data-testid="channel-extra" className="space-y-space-2 rounded-md border border-warning/40 bg-warning/10 p-space-3 text-body-small">
+      {confirmDialog}
+      <p className="text-foreground">An event has one channel; this one has more. They are still published (as <code className="font-mono">&lt;channel&gt;-&lt;protocol&gt;</code>), but only the channel below can be edited here. Remove the others when you can.</p>
+      <ul className="space-y-space-1">
+        {extra.map((c, i) => (
+          <li key={`${c.key}-${i}`} className="flex items-center justify-between gap-space-2">
+            <span className="min-w-0 truncate"><code className="font-mono">{c.key}</code> <span className="text-muted-foreground">{channelLabel(c)}</span></span>
+            <Button
+              type="button" variant="outline" size="sm" data-testid={`channel-extra-remove-${i + 1}`}
+              onClick={() => { void removeChannel(draft, i + 1, confirm, onSelectItem); }}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+type Confirm = ReturnType<typeof useConfirm>["confirm"];
+
+/** Removes the channel at `index`, after confirming when operations use it (they are deleted, or lose their reply). */
+async function removeChannel(draft: DraftState, index: number, confirm: Confirm, onSelectItem: (key: string | null) => void) {
+  const { doc, update } = draft;
+  const key = doc.channels[index].key;
+  const onIt = doc.operations.filter((o) => o.channelKey === key);
+  const replyingOnIt = doc.operations.filter((o) => o.channelKey !== key && o.reply?.channelKey === key);
+  if (onIt.length + replyingOnIt.length > 0) {
+    const consequences = [
+      onIt.length > 0 ? `delete ${plural(onIt.length, "operation")} (${onIt.map((o) => o.key).join(", ")})` : null,
+      replyingOnIt.length > 0 ? `remove the reply of ${plural(replyingOnIt.length, "operation")} (${replyingOnIt.map((o) => o.key).join(", ")})` : null,
+    ].filter(Boolean).join(" and ");
+    const ok = await confirm({
+      title: `Remove channel "${key}"?`,
+      description: `Channel "${key}" is used by operations. Removing it will ${consequences}.`,
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    if (!ok) return;
+  }
+  update((d) => {
+    const channelsLeft = d.channels.filter((_, i) => i !== index);
+    const stillDefined = channelsLeft.some((c) => c.key === key) || d.externalRefs.some((r) => r.kind === "channel" && r.key === key);
+    return stillDefined ? { ...d, channels: channelsLeft } : withoutChannel({ ...d, channels: channelsLeft }, key);
+  });
+  onSelectItem(null);
+}
+
+function ChannelForm({ draft, channel, problems, context, definitions, onSelectItem, naming }: {
+  draft: DraftState; channel: DocChannel; problems: DocumentProblem[];
   context: TemplateFormContext; definitions: readonly MetadataAttributeDefinition[]; onSelectItem: (key: string | null) => void;
+  naming?: ChannelNamingContext;
 }) {
   const { doc, update } = draft;
   const { confirm, confirmDialog } = useConfirm();
   const [blocked, setBlocked] = useState<string | null>(null);
-  const prefix = `/channels/${index}`;
+  const prefix = "/channels/0";
   const errorAt = (suffix: string) => problemMessage(problemsByField(problems, `${prefix}${suffix}`));
-  // The document stores `serverKeys` / `messageKeys`; the template form shows problems under the AsyncAPI names.
-  const formProblems = useMemo(() => aliasPointers(problems, prefix, { serverKeys: "servers", messageKeys: "messages" }), [problems, prefix]);
-
-  const formatProblem = errorAt("/format");
-  const dialectProblem = errorAt("/formatDialect");
-  // Open from the start when the channel already overrides the format; it stays open while the user works in it (choosing Auto
-  // must not close the select), and a problem found in it opens it.
-  const [advancedOpen, setAdvancedOpen] = useState(channel.format !== undefined);
-  const advancedShown = advancedOpen || Boolean(formatProblem || dialectProblem);
 
   function patch(change: (c: DocChannel, d: EventDocument) => DocChannel) {
-    update((d) => ({ ...d, channels: d.channels.map((c, i) => (i === index ? change(c, d) : c)) }));
+    update((d) => ({ ...d, channels: d.channels.map((c, i) => (i === 0 ? change(c, d) : c)) }));
+  }
+  function patchBox(index: number, change: (box: DocChannelProtocol) => DocChannelProtocol) {
+    patch((c) => ({ ...c, protocols: c.protocols.map((b, j) => (j === index ? change(b) : b)) }));
   }
 
-  /** Once the user leaves the form: a placeholder key becomes a name from the title or address. Later edits never rename it again. */
-  function nameKeyFromContent() {
-    const from = channel.key;
-    const values = (d: EventDocument) => {
-      const c = d.channels.find((x) => x.key === from);
-      return { title: c?.title, address: c?.address };
-    };
-    const preview = autoRenameKey(doc, "channel", from, values(doc));
-    if (preview === doc) return;
-    update((d) => autoRenameKey(d, "channel", from, values(d)));
-    onSelectItem(preview.channels[index].key);
+  function addProtocol(protocol: string) {
+    patch((c) => ({ ...c, protocols: [...c.protocols, suggestedBox(protocol, naming)] }));
   }
-
-  function setParameter(name: string, next: Record<string, unknown>) {
-    patch((c) => ({ ...c, parameters: { ...(c.parameters ?? {}), [name]: next as DocChannelParameter } }));
-  }
-
-  function setFormat(value: string) {
-    patch((c) => {
-      const next: DocChannel = { ...c };
-      if (value === "") {
-        delete next.format;
-        delete next.formatDialect;
-        return next;
-      }
-      next.format = value as PayloadFormat;
-      if (value === "json-schema") next.formatDialect = c.formatDialect ?? DEFAULT_DIALECT;
-      else delete next.formatDialect;
-      return next;
-    });
-  }
-
-  function setBindings(next: Record<string, unknown>) {
-    patch((c) => {
-      if (Object.keys(next).length === 0) {
-        const copy = { ...c };
-        delete copy.bindings;
-        return copy;
-      }
-      return { ...c, bindings: next as JsonObject };
-    });
+  async function removeProtocol(index: number) {
+    const box = channel.protocols[index];
+    const hasContent = Boolean(box.address) || Boolean(box.bindings && Object.keys(box.bindings).length > 0) || box.serverKeys.length > 0;
+    if (hasContent) {
+      const label = boxLabel(channel.protocols, index);
+      const ok = await confirm({
+        title: `Remove ${label}?`,
+        description: `The event will no longer flow on ${label}: its address and settings are removed.`,
+        confirmLabel: "Remove",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    patch((c) => ({ ...c, protocols: c.protocols.filter((_, j) => j !== index) }));
   }
 
   function toggleMessage(messageKey: string, on: boolean) {
@@ -278,151 +291,176 @@ function ChannelForm({ draft, index, channel, problems, context, definitions, on
     });
   }
 
-  async function remove() {
-    const key = channel.key;
-    const onIt = doc.operations.filter((o) => o.channelKey === key);
-    const replyingOnIt = doc.operations.filter((o) => o.channelKey !== key && o.reply?.channelKey === key);
-    if (onIt.length + replyingOnIt.length > 0) {
-      const consequences = [
-        onIt.length > 0 ? `delete ${plural(onIt.length, "operation")} (${onIt.map((o) => o.key).join(", ")})` : null,
-        replyingOnIt.length > 0 ? `remove the reply of ${plural(replyingOnIt.length, "operation")} (${replyingOnIt.map((o) => o.key).join(", ")})` : null,
-      ].filter(Boolean).join(" and ");
-      const ok = await confirm({
-        title: `Remove channel "${key}"?`,
-        description: `Channel "${key}" is used by operations. Removing it will ${consequences}.`,
-        confirmLabel: "Remove",
-        destructive: true,
-      });
-      if (!ok) return;
-    }
-    update((d) => {
-      const channelsLeft = d.channels.filter((_, i) => i !== index);
-      const stillDefined = channelsLeft.some((c) => c.key === key) || d.externalRefs.some((r) => r.kind === "channel" && r.key === key);
-      return stillDefined ? { ...d, channels: channelsLeft } : withoutChannel({ ...d, channels: channelsLeft }, key);
-    });
-    onSelectItem(null);
-  }
-
-  const formValue = toFormValue(channel);
-  const onForm = (next: Record<string, unknown>) => patch((c, d) => applyForm(c, next, d.servers));
-  const parameterNames = addressParameterNames(channel.address);
-  const parameterError = problemMessage(problems.filter((p) => p.pointer === `${prefix}/parameters`));
-  const dialect = channel.formatDialect ?? DEFAULT_DIALECT;
+  const protocolsError = problemMessage(problems.filter((p) => p.pointer === `${prefix}/protocols`));
+  // React keys: the box name, made unique for the (invalid, reported) case of two boxes with one name.
+  const names = boxNames(channel.protocols).map((n, j, all) => (all.indexOf(n) === j ? n : `${n}#${j}`));
 
   return (
-    <div className="max-w-2xl space-y-space-4" data-testid="channel-form">
+    <div className="max-w-2xl space-y-space-4" data-testid="channel-form" data-channel-key={channel.key}>
       {confirmDialog}
-      <div onBlur={(e) => { if (leftForm(e)) nameKeyFromContent(); }} className="space-y-space-6">
-        <section aria-labelledby="channel-lives-heading" className="space-y-space-4 rounded-lg border border-border p-space-4">
-          <h3 id="channel-lives-heading" className="text-body font-medium text-foreground">Where it lives</h3>
-          <TemplateForm
-            template={TEMPLATES.channel} value={formValue} idPrefix="channel" errors={formProblems} errorPrefix={prefix}
-            context={context} hideKeys={ADDRESS_FIELDS_HIDDEN} onChange={onForm}
-          />
-          {parameterNames.length > 0 && (
-            <div data-testid="channel-parameters" className="space-y-space-3 rounded-md bg-muted/40 p-space-3">
-              <p className="text-caption text-muted-foreground">Parameters: one for each {"{name}"} in the address.</p>
-              {parameterNames.map((name, i) => (
-                <fieldset key={name} data-testid={`channel-parameter-${i}`} className="space-y-space-3 rounded-md border border-border bg-background p-space-3">
-                  <legend className="px-space-1 text-caption text-muted-foreground">{`Parameter "${name}"`}</legend>
-                  <TemplateForm
-                    template={TEMPLATES.channelParameter} value={definitionOf(channel, name)} idPrefix={`channel-parameter-${i}`}
-                    errors={problems} errorPrefix={`${prefix}/parameters/${pointerSegment(name)}`}
-                    onChange={(next) => setParameter(name, next)}
-                  />
-                </fieldset>
-              ))}
-              {parameterError && <p id="channel-parameters-error" data-testid="channel-parameters-error" className="text-body-small text-destructive">{parameterError}</p>}
-            </div>
-          )}
-          <Field
-            label="Protocol" htmlFor="channel-protocol" error={errorAt("/protocol")}
-            hint="Follows the first server you choose below, until you type another."
-          >
-            <ProtocolInput id="channel-protocol" aria-required value={channel.protocol} onChange={(protocol) => patch((c) => ({ ...c, protocol }))} />
-          </Field>
-          <TemplateForm
-            template={TEMPLATES.channel} value={formValue} idPrefix="channel" errors={formProblems} errorPrefix={prefix}
-            context={context} hideKeys={SERVER_FIELDS_HIDDEN} onChange={onForm}
-          />
-          <BindingsForm
-            target="channel" suggestedProtocol={channel.protocol} value={channel.bindings ?? {}} idPrefix="channel-bindings"
-            errors={problems} errorPrefix={`${prefix}/bindings`} onChange={setBindings}
-          />
-        </section>
-
-        <section aria-labelledby="channel-carries-heading" className="space-y-space-4 rounded-lg border border-border p-space-4">
-          <h3 id="channel-carries-heading" className="text-body font-medium text-foreground">What it carries</h3>
-          <TemplateForm
-            template={TEMPLATES.channel} value={formValue} idPrefix="channel" errors={formProblems} errorPrefix={prefix}
-            context={context} hideKeys={DETAIL_FIELDS_HIDDEN} onChange={onForm}
-          />
-          <CheckboxGroup
-            id="channel-messages" label="Allowed messages" checked={channel.messageKeys} onToggle={toggleMessage} error={errorAt("/messageKeys")}
-            options={[
-              ...doc.messages.map((m) => ({ value: m.key, label: messageLabel(m) })),
-              // An operation can only use an external message on a channel that allows it.
-              ...doc.externalRefs.filter((r) => r.kind === "message").map((r) => ({ value: r.key, label: externalItemLabel(r.key) })),
-            ]}
-            empty="No messages yet. Add one in Messages, then allow it here."
-            hint="Operations on this channel can only use these messages."
-          />
-          {blocked && <Notice id="channel-messages-blocked">{blocked}</Notice>}
-
-          <div className="space-y-space-3">
-            <Button
-              type="button" variant="ghost" size="sm" id="channel-advanced-toggle" data-testid="channel-advanced-toggle" aria-expanded={advancedShown} aria-controls="channel-advanced"
-              onClick={() => setAdvancedOpen(!advancedShown)}
-              className="text-muted-foreground"
-            >
-              {advancedShown ? <ChevronDown aria-hidden="true" className="size-4" /> : <ChevronRight aria-hidden="true" className="size-4" />}
-              Advanced
-            </Button>
-            {advancedShown && (
-              <div id="channel-advanced" data-testid="channel-advanced" role="group" aria-labelledby="channel-advanced-toggle" className="space-y-space-3 border-l-2 border-border pl-space-3">
-                <Field
-                  label="Override the payload format for every message on this channel" htmlFor="channel-format-override" error={formatProblem}
-                  hint="Leave on Auto: each message then uses its own representation. Choose a format only to force all of this channel's messages into it."
-                >
-                  <NativeSelect
-                    id="channel-format-override" data-testid="channel-format-override" value={channel.format ?? ""}
-                    onChange={(e) => setFormat(e.target.value)}
+      <section aria-labelledby="channel-protocols-heading" className="space-y-space-3">
+        <div className="flex flex-wrap items-center gap-space-2">
+          <h3 id="channel-protocols-heading" className="text-body font-medium text-foreground">Protocols</h3>
+          <ul aria-labelledby="channel-protocols-heading" data-testid="channel-protocols" className="flex flex-wrap items-center gap-space-2">
+            {channel.protocols.map((_, j) => {
+              const label = boxLabel(channel.protocols, j);
+              return (
+                <li key={names[j]} data-testid={`channel-protocol-chip-${j}`} className="inline-flex items-center gap-space-1 rounded-full border border-border bg-muted/40 py-0.5 pl-space-3 pr-space-1 text-body-small">
+                  {label}
+                  <Button
+                    type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${label}`} data-testid={`channel-protocol-remove-${j}`}
+                    disabled={channel.protocols.length === 1} title={channel.protocols.length === 1 ? "A channel flows on at least one protocol" : undefined}
+                    onClick={() => { void removeProtocol(j); }}
                   >
-                    {FORMAT_CHOICES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                  </NativeSelect>
-                </Field>
-                {channel.format === "json-schema" && (
-                  <Field label="JSON Schema dialect" htmlFor="channel-dialect" error={dialectProblem}>
-                    <NativeSelect
-                      id="channel-dialect" data-testid="channel-dialect" value={dialect}
-                      onChange={(e) => patch((c) => ({ ...c, formatDialect: e.target.value as JsonSchemaDialect }))}
-                    >
-                      {JSON_SCHEMA_DIALECTS.map((d) => <option key={d} value={d}>{d}</option>)}
-                    </NativeSelect>
-                  </Field>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
+                    <X aria-hidden="true" className="size-3" />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+          <AddPicker
+            label="Add protocol" testId="channel-protocol-add" onPick={addProtocol}
+            items={BINDING_PROTOCOLS.map((p) => ({ value: p, label: bindingProtocolLabel(p) }))}
+            custom={(text) => (!PROTOCOL_NAME.test(text) ? { value: null, problem: NAME_PROBLEM }
+              : NUMBERED.test(text) ? { value: null, problem: NUMBERED_PROBLEM } : { value: text.toLowerCase() })}
+          />
+        </div>
+        {protocolsError && <p data-testid="channel-protocols-error" className="text-body-small text-destructive">{protocolsError}</p>}
+        {channel.protocols.map((box, j) => (
+          <ProtocolBox
+            // Keyed by box name, not position: removing a box must not hand its form state to the next one.
+            key={names[j]} index={j} label={boxLabel(channel.protocols, j)} box={box} problems={problems} prefix={`${prefix}/protocols/${j}`}
+            naming={naming} onChange={(change) => patchBox(j, change)}
+          />
+        ))}
+      </section>
+
+      <CheckboxGroup
+        id="channel-messages" label="Allowed messages" checked={channel.messageKeys} onToggle={toggleMessage} error={errorAt("/messageKeys")}
+        options={[
+          ...doc.messages.map((m) => ({ value: m.key, label: messageLabel(m) })),
+          // An operation can only use an external message on a channel that allows it.
+          ...doc.externalRefs.filter((r) => r.kind === "message").map((r) => ({ value: r.key, label: externalItemLabel(r.key) })),
+        ]}
+        empty="No messages yet. Add one in Messages, then allow it here."
+        hint="Operations on this channel can only use these messages."
+      />
+      {blocked && <Notice id="channel-messages-blocked">{blocked}</Notice>}
+
+      <OptionalFields
+        fields={SHARED_FIELDS} value={sharedValue(channel)} idPrefix="channel" errorPrefix={prefix} errors={problems} context={context}
+        onChange={(next) => patch((c) => applyShared(c, next))}
+      />
 
       <AttributesSection
         target="channel" definitions={definitions} extensions={channel.extensions}
         onChange={(next) => patch((c) => withExtensions(c, next))}
       />
 
-      <IdentifierDisclosure
-        id="channel-key" value={channel.key} error={errorAt("/key")}
-        taken={allChannelKeys({ ...doc, channels: doc.channels.filter((_, i) => i !== index) })}
-        onRename={(to) => renameAndSelect(draft, "channel", channel.key, to, onSelectItem)}
-      />
-
       <div className="flex justify-end">
-        <Button type="button" variant="outline" onClick={() => { void remove(); }} data-testid="channel-remove" className="gap-space-2 text-muted-foreground hover:text-destructive">
+        <Button
+          type="button" variant="outline" data-testid="channel-remove" className="gap-space-2 text-muted-foreground hover:text-destructive"
+          onClick={() => { void removeChannel(draft, 0, confirm, onSelectItem); }}
+        >
           <Trash2 className="size-4" /> Remove channel
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** One protocol box: its address (always), the convention hint, a card per address parameter, and binding fields added on demand. */
+function ProtocolBox({ index, label, box, problems, prefix, naming, onChange }: {
+  index: number; label: string; box: DocChannelProtocol; problems: DocumentProblem[]; prefix: string; naming?: ChannelNamingContext;
+  onChange: (change: (box: DocChannelProtocol) => DocChannelProtocol) => void;
+}) {
+  const id = `channel-box-${index}`;
+  const addressError = problemMessage(problemsByField(problems, `${prefix}/address`));
+  const parameterNames = addressParameterNames(box.address);
+  const parameterError = problemMessage(problems.filter((p) => p.pointer === `${prefix}/parameters`));
+  const bindings = (box.bindings ?? {}) as Record<string, unknown>;
+  const fields = bindingFields(box.protocol, bindings);
+
+  function setBindings(next: Record<string, unknown>) {
+    onChange((b) => {
+      const copy = { ...b };
+      if (Object.keys(next).length === 0) delete copy.bindings;
+      else copy.bindings = next as JsonObject;
+      return copy;
+    });
+  }
+
+  return (
+    <section aria-labelledby={`${id}-heading`} data-testid={id} className="space-y-space-3 rounded-lg border border-border p-space-4">
+      <h4 id={`${id}-heading`} className="text-body font-medium text-foreground">{label}</h4>
+      <div className="space-y-space-1">
+        <label htmlFor={`${id}-address`} className="block text-caption text-muted-foreground">Address</label>
+        <Input
+          id={`${id}-address`} data-testid={`${id}-address`} value={box.address ?? ""} autoComplete="off" spellCheck={false}
+          placeholder={box.protocol === "pulsar" ? "persistent://tenant/namespace/topic" : "orders.created"}
+          aria-invalid={addressError ? true : undefined} aria-describedby={addressError ? `${id}-address-error` : undefined}
+          onChange={(e) => { const address = e.target.value.trim() === "" ? null : e.target.value; onChange((b) => withAddress(b, address)); }}
+        />
+        {addressError && <p id={`${id}-address-error`} className="text-body-small text-destructive">{addressError}</p>}
+      </div>
+      <ConventionHint box={box} naming={naming} testId={`${id}-convention`} onUse={(address) => onChange((b) => withAddress(b, address))} />
+      {parameterNames.length > 0 && (
+        <div data-testid={`${id}-parameters`} className="space-y-space-3 rounded-md bg-muted/40 p-space-3">
+          <p className="text-caption text-muted-foreground">Parameters: one for each {"{name}"} in the address.</p>
+          {parameterNames.map((name, i) => (
+            <fieldset key={name} data-testid={`${id}-parameter-${i}`} className="space-y-space-3 rounded-md border border-border bg-background p-space-3">
+              <legend className="px-space-1 text-caption text-muted-foreground">{`Parameter "${name}"`}</legend>
+              <TemplateForm
+                template={TEMPLATES.channelParameter} value={(box.parameters?.[name] ?? {}) as Record<string, unknown>} idPrefix={`${id}-parameter-${i}`}
+                errors={problems} errorPrefix={`${prefix}/parameters/${pointerSegment(name)}`}
+                onChange={(next) => onChange((b) => ({ ...b, parameters: { ...(b.parameters ?? {}), [name]: next as DocChannelParameter } }))}
+              />
+            </fieldset>
+          ))}
+          {parameterError && <p data-testid={`${id}-parameters-error`} className="text-body-small text-destructive">{parameterError}</p>}
+        </div>
+      )}
+      {fields ? (
+        <OptionalFields
+          fields={fields} value={bindings} idPrefix={`${id}-bindings`} errorPrefix={`${prefix}/bindings`} errors={problems} onChange={setBindings}
+        />
+      ) : (
+        <OptionalFields
+          fields={[{ key: JSON_BINDING_KEY, label: `${label} settings (JSON)`, kind: "json", group: "more", help: `No template for ${box.protocol}: write its binding as JSON.` }]}
+          value={Object.keys(bindings).length > 0 ? { [JSON_BINDING_KEY]: bindings } : {}} idPrefix={`${id}-bindings`} errorPrefix={prefix} errors={problems}
+          onChange={(next) => setBindings((next[JSON_BINDING_KEY] ?? {}) as Record<string, unknown>)}
+        />
+      )}
+    </section>
+  );
+}
+
+/**
+ * Under a box's address: whether it follows the tenant's naming convention for this protocol. A custom address is flagged, with the
+ * convention's address and a button to use it; nothing is ever rewritten without the user asking.
+ */
+function ConventionHint({ box, naming, testId, onUse }: { box: DocChannelProtocol; naming?: ChannelNamingContext; testId: string; onUse: (address: string) => void }) {
+  const state = conventionState(box, naming);
+  if (state.kind === "none") return null;
+  if (state.kind === "unavailable") {
+    return <p data-testid={testId} data-state="unavailable" className="text-caption text-muted-foreground">{state.message}</p>;
+  }
+  if (state.kind === "follows") {
+    return (
+      <p data-testid={testId} data-state="follows" className="flex items-center gap-space-1 text-caption text-muted-foreground">
+        <Check aria-hidden="true" className="size-3.5 text-success" /> Follows the naming convention.
+      </p>
+    );
+  }
+  return (
+    <div data-testid={testId} data-state="custom" className="flex flex-wrap items-center gap-space-2 rounded-md border border-warning/40 bg-warning/10 px-space-3 py-space-2 text-caption">
+      <span className="rounded bg-warning/20 px-space-1 font-medium text-foreground">Custom</span>
+      <span className="text-muted-foreground">
+        {box.address ? "Differs from the naming convention:" : "The naming convention gives"} <code className="font-mono break-all text-foreground">{state.address}</code>
+      </span>
+      <Button type="button" variant="ghost" size="xs" data-testid={`${testId}-use`} onClick={() => onUse(state.address)} className="ml-auto gap-space-1">
+        <RotateCcw aria-hidden="true" className="size-3.5" /> Use convention
+      </Button>
     </div>
   );
 }

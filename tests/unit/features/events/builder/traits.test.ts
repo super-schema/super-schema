@@ -13,7 +13,7 @@ const pin = { entityId: "e1", entityVersionId: "v1" };
 function doc(): EventDocument {
   return {
     ...emptyEventDocument("Orders"),
-    channels: [{ key: "orders", address: "orders", protocol: "kafka", serverKeys: [], messageKeys: ["Created", "Updated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: [] }], messageKeys: ["Created", "Updated"] }],
     messages: [
       { key: "Created", payload: pin, traitKeys: ["idempotent"] },
       { key: "Updated", payload: pin, traitKeys: ["idempotent"] },

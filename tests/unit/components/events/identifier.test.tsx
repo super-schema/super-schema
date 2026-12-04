@@ -86,7 +86,7 @@ describe("IdentifierDisclosure", () => {
     const doc: EventDocument = {
       ...emptyEventDocument("Orders"),
       servers: [{ key: "server", protocol: "kafka", host: "a:1" }, { key: "other", protocol: "kafka", host: "b:1" }],
-      channels: [{ key: "orders", address: "orders", protocol: "kafka", serverKeys: ["server", "other"], format: "avro", messageKeys: [] }],
+      channels: [{ key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: ["server", "other"] }], format: "avro", messageKeys: [] }],
     };
     const seen = { doc };
     function Host() {
@@ -106,7 +106,7 @@ describe("IdentifierDisclosure", () => {
     type(input(), "kafka-primary");
     fireEvent.blur(input());
     expect(seen.doc.servers.map((s) => s.key)).toEqual(["kafka-primary", "other"]);
-    expect(seen.doc.channels[0].serverKeys).toEqual(["kafka-primary", "other"]);
+    expect(seen.doc.channels[0].protocols[0].serverKeys).toEqual(["kafka-primary", "other"]);
     expect(screen.getByTestId("server-key-value").textContent).toBe("kafka-primary");
     expect(input().value).toBe("kafka-primary");
   });

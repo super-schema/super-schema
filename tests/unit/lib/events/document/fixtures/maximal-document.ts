@@ -36,15 +36,13 @@ export function maximalDocument(): EventDocument {
     ],
     channels: [
       {
-        key: "orders", address: "orders.{region}.v1", protocol: "kafka", serverKeys: ["kafka-prod", "kafka-stage"], format: "avro",
+        key: "orders", protocols: [{ address: "orders.{region}.v1", protocol: "kafka", serverKeys: ["kafka-prod", "kafka-stage"], parameters: { region: { description: "Region of the order", enum: ["eu", "us"], default: "eu", examples: ["eu"], location: "$message.payload#/region" } }, bindings: { topic: "orders.eu.v1", partitions: 12, replicas: 3 } }], format: "avro",
         title: "Orders", summary: "Order events", description: "Every order lifecycle event.",
-        parameters: { region: { description: "Region of the order", enum: ["eu", "us"], default: "eu", examples: ["eu"], location: "$message.payload#/region" } },
         tags: [{ name: "orders", description: "Orders", externalDocs: { url: "https://example.com/orders" } }],
         externalDocs: { url: "https://example.com/orders-channel", description: "Channel docs" },
-        bindings: { kafka: { topic: "orders.eu.v1", partitions: 12, replicas: 3, bindingVersion: "0.5.0" } },
         messageKeys: ["OrderCreated", "OrderSummary"],
       },
-      { key: "replies", address: "orders.replies.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderSummary"] },
+      { key: "replies", protocols: [{ address: "orders.replies.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderSummary"] },
     ],
     messages: [
       {

@@ -13,8 +13,10 @@ import { toResolvedTrait } from "@/lib/events/catalog-mapping";
 import { splitHeaderSources } from "@/lib/events/header-sources";
 import type { FrozenTrait } from "@/lib/events/types";
 import { createRepresentations, type EntityFormats, type RepresentationEngine } from "./representation";
+import { BINDING_PROTOCOLS, bindingVersion } from "@/lib/events/templates/bindings";
+import { boxNames, fannedOperationKey } from "./channel-protocols";
 import {
-  isLibraryTrait, type DocChannel, type DocMessage, type DocServer, type DocumentProblem, type EventDocument,
+  isLibraryTrait, type DocChannel, type DocMessage, type DocOperation, type DocServer, type DocumentProblem, type EventDocument,
 } from "./types";
 import { propertiesNoun, propertiesSet } from "./wording";
 
@@ -86,7 +88,7 @@ export function planDocumentArtifacts(doc: EventDocument, entityFormats: EntityF
       const { format } = engine.profileOn(key, channel.key) as FormatProfile;
       const entry = plan.get(key) ?? { payloadFormats: new Set<PayloadFormat>(), keyFormats: new Set<PayloadFormat>() };
       entry.payloadFormats.add(format);
-      if (channel.protocol === "kafka") entry.keyFormats.add(format === "avro" ? "avro" : "json-schema");
+      if (channel.protocols.some((e) => e.protocol.trim().toLowerCase() === "kafka")) entry.keyFormats.add(format === "avro" ? "avro" : "json-schema");
       plan.set(key, entry);
     }
   };
@@ -124,22 +126,46 @@ function messageProfile(engine: RepresentationEngine, key: string): FormatProfil
  * that has no profile of its own. `messageProfiles` lists only the messages whose effective profile on THIS channel differs from
  * what the assembler would otherwise pick for them (`message.profile ?? channel.profile`).
  */
-function toLocalChannel(c: DocChannel, productSlug: string, engine: RepresentationEngine, emitServers: boolean, emitAll: boolean): ResolvedChannel {
+function toLocalChannels(
+  c: DocChannel, productSlug: string, engine: RepresentationEngine, emitServers: boolean, emitAll: boolean, onlyChannel: boolean,
+): ResolvedChannel[] {
   const profile = engine.channelProfile(c.key) as FormatProfile;
   const differing: Array<[string, FormatProfile]> = [];
   for (const messageKey of engine.messagesOn(c.key)) {
     const actual = engine.profileOn(messageKey, c.key) as FormatProfile;
     if (!sameProfile(actual, messageProfile(engine, messageKey) ?? profile)) differing.push([messageKey, actual]);
   }
-  return compact<ResolvedChannel>({
-    id: c.key, name: c.key, productSlug, address: c.address, protocol: c.protocol, profile,
-    title: c.title, summary: c.summary, description: c.description,
-    parameters: clone(c.parameters), bindings: clone(c.bindings), tags: clone(c.tags), externalDocs: clone(c.externalDocs),
-    serverRefs: emitServers && c.serverKeys.length > 0 ? [...c.serverKeys] : undefined,
-    messageRefs: emitAll && c.messageKeys.length > 0 ? [...c.messageKeys] : undefined,
-    messageProfiles: differing.length > 0 ? Object.fromEntries(differing) : undefined,
-    extensions: clone(c.extensions),
+  // One AsyncAPI channel per box, keyed by the box name (`kafka`, `pulsar`, `kafka-2`) — or `<channel>-<box>` in an event that still
+  // has several channels, so they cannot clash. The shared documentation, messages and metadata are copied to each.
+  const names = boxNames(c.protocols).map((name) => (onlyChannel ? name : `${c.key}-${name}`));
+  return c.protocols.map((entry, i) => {
+    const protocol = entry.protocol.trim().toLowerCase();
+    const version = bindingVersion(protocol, "channel");
+    const fields = entry.bindings && Object.keys(entry.bindings).length > 0 ? clone(entry.bindings) : undefined;
+    // `bindings.<protocol>` is how AsyncAPI says which protocol a channel is on, so a known protocol always gets its binding (at least
+    // `bindingVersion`, or `{}` where the protocol defines no channel binding). A custom protocol is emitted only when it has settings.
+    const binding = fields || BINDING_PROTOCOLS.includes(protocol)
+      ? { [protocol]: version ? { ...(fields ?? {}), bindingVersion: version } : (fields ?? {}) }
+      : undefined;
+    return compact<ResolvedChannel>({
+      id: names[i], name: names[i], productSlug, address: entry.address, protocol, profile,
+      title: c.title, summary: c.summary, description: c.description,
+      parameters: clone(entry.parameters),
+      bindings: binding,
+      tags: clone(c.tags), externalDocs: clone(c.externalDocs),
+      serverRefs: emitServers && entry.serverKeys.length > 0 ? [...entry.serverKeys] : undefined,
+      messageRefs: emitAll && c.messageKeys.length > 0 ? [...c.messageKeys] : undefined,
+      messageProfiles: differing.length > 0 ? Object.fromEntries(differing) : undefined,
+      extensions: clone(c.extensions),
+    });
   });
+}
+
+/** An operation's protocol-keyed bindings, kept to one protocol (a fanned-out copy only carries its own box's protocol). */
+function bindingsFor(bindings: DocOperation["bindings"], protocol: string): DocOperation["bindings"] {
+  if (!bindings) return undefined;
+  const own = Object.entries(bindings).filter(([key]) => key.toLowerCase() === protocol);
+  return own.length > 0 ? clone(Object.fromEntries(own)) as DocOperation["bindings"] : undefined;
 }
 
 const toLocalMessage = (
@@ -263,10 +289,25 @@ export function resolveDocument(input: ResolveDocumentInput): Result<ResolvedEve
     const trait = resolvedTraits.get(key);
     if (trait && !traits.has(trait.id)) traits.set(trait.id, trait);
   };
+  // A local channel is published as one channel per box; `boxesOf` remembers which (box name → resolved id) for its operations.
+  const boxesOf = new Map<string, string[]>();
+  const boxNamesOf = new Map<string, string[]>();
   const takeChannel = (key: string, pointer: string) => {
-    if (channels.has(key)) return;
+    if (channels.has(key) || boxesOf.has(key)) return;
     const local = localChannels.get(key);
-    if (local) { channels.set(key, toLocalChannel(local.item, productSlug, engine, input.emitChannelServers === true, emitAll)); return; }
+    if (local) {
+      const resolvedBoxes = toLocalChannels(local.item, productSlug, engine, input.emitChannelServers === true, emitAll, doc.channels.length === 1);
+      boxesOf.set(key, resolvedBoxes.map((b) => b.id));
+      boxNamesOf.set(key, boxNames(local.item.protocols));
+      for (const box of resolvedBoxes) {
+        if (externalChannelRefs.has(box.id) || channels.has(box.id)) {
+          problem(`/channels/${local.index}/protocols`, `The published channel "${box.id}" clashes with another channel of that name`);
+          continue;
+        }
+        channels.set(box.id, box);
+      }
+      return;
+    }
     if (!externalChannelRefs.has(key)) { problem(pointer, `Unknown channel "${key}"`); return; }
     const channel = external.get(key)?.channel; // absent = the ref itself is unresolved, already reported
     if (channel) channels.set(key, channel);
@@ -293,7 +334,7 @@ export function resolveDocument(input: ResolveDocumentInput): Result<ResolvedEve
     for (const trait of resolved.traits) if (!traits.has(trait.id)) traits.set(trait.id, trait);
   };
 
-  const operations = doc.operations.map((op, i): ResolvedOperation => {
+  const operations = doc.operations.flatMap((op, i): ResolvedOperation[] => {
     const p = `/operations/${i}`;
     takeChannel(op.channelKey, `${p}/channelKey`);
     op.messageKeys.forEach((k, j) => takeMessage(k, `${p}/messageKeys/${j}`));
@@ -301,22 +342,47 @@ export function resolveDocument(input: ResolveDocumentInput): Result<ResolvedEve
     if (op.reply?.channelKey !== undefined) takeChannel(op.reply.channelKey, `${p}/reply/channelKey`);
     op.reply?.messageKeys?.forEach((k, j) => takeMessage(k, `${p}/reply/messageKeys/${j}`));
 
-    const resolved: ResolvedOperation = { key: op.key, action: op.action, channelRef: op.channelKey, messageRefs: [...op.messageKeys], traitRefs: [...op.traitKeys] };
-    if (op.title !== undefined) resolved.title = op.title;
-    if (op.summary !== undefined) resolved.summary = op.summary;
-    if (op.description !== undefined) resolved.description = op.description;
-    if (op.security !== undefined) resolved.security = [...op.security];
-    if (op.tags !== undefined) resolved.tags = clone(op.tags);
-    if (op.externalDocs !== undefined) resolved.externalDocs = clone(op.externalDocs);
-    if (op.bindings !== undefined) resolved.bindings = clone(op.bindings);
-    if (op.extensions !== undefined) resolved.extensions = clone(op.extensions);
-    if (op.reply) {
-      resolved.reply = {};
-      if (op.reply.address !== undefined) resolved.reply.address = clone(op.reply.address);
-      if (op.reply.channelKey !== undefined) resolved.reply.channelRef = op.reply.channelKey;
-      if (op.reply.messageKeys !== undefined) resolved.reply.messageRefs = [...op.reply.messageKeys];
-    }
-    return resolved;
+    // `box` is the box name of the copy (undefined when the operation is on an external channel and is not fanned out).
+    const build = (key: string, channelRef: string, protocol: string | undefined, box: string | undefined): ResolvedOperation => {
+      const resolved: ResolvedOperation = { key, action: op.action, channelRef, messageRefs: [...op.messageKeys], traitRefs: [...op.traitKeys] };
+      if (op.title !== undefined) resolved.title = op.title;
+      if (op.summary !== undefined) resolved.summary = op.summary;
+      if (op.description !== undefined) resolved.description = op.description;
+      if (op.security !== undefined) resolved.security = [...op.security];
+      if (op.tags !== undefined) resolved.tags = clone(op.tags);
+      if (op.externalDocs !== undefined) resolved.externalDocs = clone(op.externalDocs);
+      const bindings = protocol === undefined ? clone(op.bindings) : bindingsFor(op.bindings, protocol);
+      if (bindings !== undefined) resolved.bindings = bindings;
+      if (op.extensions !== undefined) resolved.extensions = clone(op.extensions);
+      if (op.reply) {
+        resolved.reply = {};
+        if (op.reply.address !== undefined) resolved.reply.address = clone(op.reply.address);
+        if (op.reply.channelKey !== undefined) {
+          // A reply on a local channel goes to the box of the same name; one on an external channel is kept as it is.
+          const replyBoxes = boxesOf.get(op.reply.channelKey);
+          const replyNames = boxNamesOf.get(op.reply.channelKey) ?? [];
+          // Paired by box name; a reply channel without that box (another protocol) takes its first box.
+          const paired = box === undefined ? -1 : replyNames.indexOf(box);
+          if (!replyBoxes) resolved.reply.channelRef = op.reply.channelKey;
+          else if (replyBoxes.length > 0) resolved.reply.channelRef = replyBoxes[paired >= 0 && paired < replyBoxes.length ? paired : 0];
+        }
+        if (op.reply.messageKeys !== undefined) resolved.reply.messageRefs = [...op.reply.messageKeys];
+      }
+      return resolved;
+    };
+
+    // An operation on the local channel is published once per box: `<operation>-<box>`.
+    const boxes = boxesOf.get(op.channelKey);
+    if (!boxes) return [build(op.key, op.channelKey, undefined, undefined)];
+    const channel = localChannels.get(op.channelKey)?.item;
+    const names = boxNamesOf.get(op.channelKey) ?? boxes;
+    return boxes.map((box, j) => build(fannedOperationKey(op.key, names[j]), box, channel?.protocols[j]?.protocol.trim().toLowerCase(), names[j]));
+  });
+  // A fanned-out key must not take the name of another operation.
+  const seenOperations = new Set<string>();
+  operations.forEach((o) => {
+    if (seenOperations.has(o.key)) problem("/operations", `Two operations would be published as "${o.key}"`);
+    seenOperations.add(o.key);
   });
 
   if (emitAll) {

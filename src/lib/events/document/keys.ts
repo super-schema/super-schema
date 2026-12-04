@@ -53,7 +53,7 @@ export function renameKey(doc: EventDocument, kind: KeyKind, from: string, to: s
   const asChannel = kind === "channel" || (kind === "externalRef" && refKind(from) === "channel");
   const asMessage = kind === "message" || (kind === "externalRef" && refKind(from) === "message");
   if (kind === "server") next.servers.forEach((s) => { if (s.key === from) s.key = to; });
-  if (kind === "server") next.channels.forEach((c) => { c.serverKeys = swapAll(c.serverKeys); });
+  if (kind === "server") next.channels.forEach((c) => { c.protocols = c.protocols.map((e) => ({ ...e, serverKeys: swapAll(e.serverKeys) })); });
   if (kind === "operation") next.operations.forEach((o) => { if (o.key === from) o.key = to; });
   if (kind === "trait") {
     next.traits.forEach((t) => { if (t.key === from) t.key = to; });

@@ -17,7 +17,7 @@ function doc(): EventDocument {
       { key: "dev", protocol: "kafka", host: "d:9092", security: ["basic"] },
       { key: "bare", protocol: "kafka", host: "b:9092" },
     ],
-    channels: [{ key: "orders", address: "orders", protocol: "kafka", serverKeys: [], messageKeys: ["Created"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: [] }], messageKeys: ["Created"] }],
     messages: [{ key: "Created", payload: pin, traitKeys: [] }],
     traits: [
       { key: "secured", kind: "OPERATION", spec: { title: "Secured", security: ["api-key"] } },

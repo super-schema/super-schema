@@ -11,7 +11,7 @@ const pin = { entityId: "e1", entityVersionId: "v1" };
 function doc(): EventDocument {
   return {
     ...emptyEventDocument("billing"),
-    channels: [{ key: "orders", address: "orders", protocol: "kafka", serverKeys: [], messageKeys: ["OrderCreated", "ext-msg"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders", protocol: "kafka", serverKeys: [] }], messageKeys: ["OrderCreated", "ext-msg"] }],
     messages: [{ key: "OrderCreated", payload: pin, traitKeys: [] }],
     externalRefs: [
       { key: "ext-msg", eventVersionId: "vv1", kind: "message", itemKey: "OrderPlaced" },

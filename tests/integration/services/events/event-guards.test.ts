@@ -100,7 +100,7 @@ const stubRenderer: ArtifactRenderer = {
 const publishableDoc = (order: Pick<Published, "entity" | "version">): EventDocument => ({
   ...emptyEventDocument("checkout-service"),
   servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-  channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["order-created"] }],
+  channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["order-created"] }],
   messages: [{ key: "order-created", contentType: "avro/binary", payload: pinOf(order), traitKeys: [] }],
   operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["order-created"], traitKeys: [] }],
 });
@@ -108,7 +108,7 @@ const publishableDoc = (order: Pick<Published, "entity" | "version">): EventDocu
 const consumerDoc = (producerVersionId: string): EventDocument => ({
   ...emptyEventDocument("fraud-scorer"),
   servers: [{ key: "kafka-in", protocol: "kafka", host: "kafka-in.internal:9092" }],
-  channels: [{ key: "inbox", address: "fraud.inbox.v1", protocol: "kafka", serverKeys: ["kafka-in"], format: "avro", messageKeys: ["payment-received"] }],
+  channels: [{ key: "inbox", protocols: [{ address: "fraud.inbox.v1", protocol: "kafka", serverKeys: ["kafka-in"] }], format: "avro", messageKeys: ["payment-received"] }],
   externalRefs: [{ key: "payment-received", eventVersionId: producerVersionId, kind: "message", itemKey: "order-created" }],
   operations: [{ key: "consumePayment", action: "receive", channelKey: "inbox", messageKeys: ["payment-received"], traitKeys: [] }],
 });

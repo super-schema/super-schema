@@ -11,24 +11,29 @@
     }
   },
   "channels": {
-    "orders": {
+    "kafka": {
       "address": "payments.orders.v1",
       "messages": {
         "OrderCreated": {
           "$ref": "#/components/messages/OrderCreated"
         }
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     }
   },
   "operations": {
-    "publishOrderCreated": {
+    "publishOrderCreated-kafka": {
       "action": "send",
       "channel": {
-        "$ref": "#/channels/orders"
+        "$ref": "#/channels/kafka"
       },
       "messages": [
         {
-          "$ref": "#/channels/orders/messages/OrderCreated"
+          "$ref": "#/channels/kafka/messages/OrderCreated"
         }
       ]
     }

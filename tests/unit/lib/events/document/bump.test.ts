@@ -39,8 +39,8 @@ function base(): EventDocument {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
     channels: [
-      { key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated", "OrderCancelled", "OrderShipped"] },
-      { key: "refunds", address: "payments.refunds.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "json-schema", formatDialect: "draft-07", messageKeys: ["RefundIssued"] },
+      { key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated", "OrderCancelled", "OrderShipped"] },
+      { key: "refunds", protocols: [{ address: "payments.refunds.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["RefundIssued"] },
     ],
     messages: [
       {
@@ -153,7 +153,7 @@ describe("classifyEventBump: operations", () => {
   it("MAJOR when an operation's action or channel changes (an operation removal plus an addition)", () => {
     expect(classify((d) => { d.operations[0].action = "receive"; })).toEqual(major('Operation "publishOrderCreated" action changed from send to receive'));
     const moved = classify((d) => {
-      d.channels.push({ ...structuredClone(channelNamed(d, "orders")), key: "orders-v2", address: "payments.orders.v2" });
+      d.channels.push({ ...structuredClone(channelNamed(d, "orders")), key: "orders-v2", protocols: [{ ...channelNamed(d, "orders").protocols[0], address: "payments.orders.v2" }] });
       d.operations[0].channelKey = "orders-v2";
     });
     expect(moved).toEqual(major('Operation "publishOrderCreated" moved from channel "orders" to "orders-v2"', 'Channel "orders-v2" added'));
@@ -162,7 +162,7 @@ describe("classifyEventBump: operations", () => {
   it("MAJOR when a reply is removed or moved to another channel, MINOR when one is added", () => {
     expect(classify((d) => { delete d.operations[2].reply; })).toEqual(major('Operation "consumeRefund" reply removed'));
     const moved = classify((d) => {
-      d.channels.push({ ...structuredClone(channelNamed(d, "orders")), key: "orders-v2", address: "payments.orders.v2" });
+      d.channels.push({ ...structuredClone(channelNamed(d, "orders")), key: "orders-v2", protocols: [{ ...channelNamed(d, "orders").protocols[0], address: "payments.orders.v2" }] });
       d.operations[2].reply = { channelKey: "orders-v2", messageKeys: ["OrderCancelled"] };
     });
     expect(moved).toEqual(major('Operation "consumeRefund" reply moved from channel "orders" to "orders-v2"', 'Channel "orders-v2" added'));
@@ -196,13 +196,22 @@ describe("classifyEventBump: channels", () => {
   });
 
   it.each<[string, Mut, string]>([
-    ["address", (d) => { d.channels[0].address = "payments.orders.v2"; }, 'Channel "orders" address changed from "payments.orders.v1" to "payments.orders.v2"'],
-    ["address (to none)", (d) => { d.channels[0].address = null; }, 'Channel "orders" address changed from "payments.orders.v1" to "(none)"'],
-    ["protocol", (d) => { d.channels[0].protocol = "amqp"; }, 'Channel "orders" protocol changed from kafka to amqp'],
+    ["address", (d) => { d.channels[0].protocols[0].address = "payments.orders.v2"; }, 'Channel "orders" kafka address changed from "payments.orders.v1" to "payments.orders.v2"'],
+    ["address (to none)", (d) => { d.channels[0].protocols[0].address = null; }, 'Channel "orders" kafka address changed from "payments.orders.v1" to "(none)"'],
     ["format", (d) => { d.channels[0].format = "protobuf"; }, 'Channel "orders" format changed from avro to protobuf'],
     ["formatDialect", (d) => { d.channels[1].formatDialect = "2020-12"; }, 'Channel "refunds" formatDialect changed from draft-07 to 2020-12'],
   ])("MAJOR when channel %s changes (R78)", (_name, mutate, reason) => {
     expect(classify(mutate)).toEqual(major(reason));
+  });
+
+  it("MAJOR when a channel stops flowing on a protocol, MINOR when it starts flowing on one", () => {
+    const toAmqp: Mut = (d) => { d.channels[0].protocols[0].protocol = "amqp"; };
+    const decision = classify(toAmqp);
+    expect(decision.bump).toBe("MAJOR");
+    expect(decision.reasons).toContain('Channel "orders" no longer flows on kafka');
+    const extraBox: Mut = (d) => { d.channels[0].protocols.push({ protocol: "pulsar", address: "orders", serverKeys: [] }); };
+    expect(classify(extraBox)).toEqual(minor('Channel "orders" now also flows on pulsar'));
+    expect(classify(undefined, { prev: extraBox })).toEqual(major('Channel "orders" no longer flows on pulsar'));
   });
 
   it("MAJOR when a json-schema channel gains or loses a dialect", () => {
@@ -229,14 +238,14 @@ describe("classifyEventBump: channels", () => {
 
   it("MINOR for every other channel field", () => {
     const edits: Mut[] = [
-      (d) => { d.channels[0].bindings = { kafka: { partitions: 12 } }; },
-      (d) => { d.channels[0].parameters = { region: {} }; },
-      (d) => { d.servers.push({ key: "kafka-dr", protocol: "kafka", host: "dr:9092" }); d.channels[0].serverKeys = ["kafka-prod", "kafka-dr"]; },
+      (d) => { d.channels[0].protocols[0].bindings = { partitions: 12 }; },
+      (d) => { d.channels[0].protocols[0].parameters = { region: {} }; },
+      (d) => { d.servers.push({ key: "kafka-dr", protocol: "kafka", host: "dr:9092" }); d.channels[0].protocols[0].serverKeys = ["kafka-prod", "kafka-dr"]; },
     ];
     for (const edit of edits) {
       const decision = classify((d) => { edit(d); });
       expect(decision.bump).toBe("MINOR");
-      expect(decision.reasons).toContain('Channel "orders" details changed');
+      expect(decision.reasons).toContain('Channel "orders" kafka details changed');
     }
   });
 });
@@ -451,7 +460,7 @@ describe("classifyEventBump: defaultContentType, external refs and the document 
 describe("classifyEventBump: additions", () => {
   it("MINOR for a brand-new channel, message, operation and trait", () => {
     const decision = classify((d) => {
-      d.channels.push({ key: "audit", address: "payments.audit.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["AuditLogged"] });
+      d.channels.push({ key: "audit", protocols: [{ address: "payments.audit.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["AuditLogged"] });
       d.messages.push({ key: "AuditLogged", payload: pin("e1", "v1"), traitKeys: ["Tagged"] });
       d.traits.push({ key: "Tagged", kind: "MESSAGE", spec: { tags: [{ name: "audit" }] } });
       d.operations.push({ key: "emitAudit", action: "send", channelKey: "audit", messageKeys: ["AuditLogged"], traitKeys: [] });

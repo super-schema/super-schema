@@ -9,8 +9,8 @@ function doc(): EventDocument {
     ...emptyEventDocument("t"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "h:9092" }],
     channels: [
-      { key: "orders", address: "o", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "refunds", address: "r", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "orders", protocols: [{ address: "o", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "refunds", protocols: [{ address: "r", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated"] },
     ],
     messages: [{ key: "OrderCreated", payload: pin, traitKeys: ["Envelope"] }],
     traits: [{ key: "Envelope", kind: "MESSAGE", spec: {} }, { key: "Audited", kind: "OPERATION", spec: {} }],
@@ -58,7 +58,7 @@ describe("renameKey", () => {
   });
   it("rewrites server and trait references", () => {
     const s = renameKey(doc(), "server", "kafka-prod", "kafka-eu");
-    expect(s.success && s.data.channels[0].serverKeys).toEqual(["kafka-eu"]);
+    expect(s.success && s.data.channels[0].protocols[0].serverKeys).toEqual(["kafka-eu"]);
     const t = renameKey(doc(), "trait", "Envelope", "CloudEvents");
     expect(t.success && t.data.messages[0].traitKeys).toEqual(["CloudEvents"]);
     const o = renameKey(doc(), "trait", "Audited", "Tracked");

@@ -19,8 +19,8 @@ function autoDoc(): EventDocument {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }, { key: "pubsub", protocol: "googlepubsub", host: "pubsub.googleapis.com" }],
     channels: [
-      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], messageKeys: ["OrderCreated"] },
-      { key: "notices", address: "projects/acme/topics/notices", protocol: "googlepubsub", serverKeys: ["pubsub"], messageKeys: ["Notice"] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], messageKeys: ["OrderCreated"] },
+      { key: "notices", protocols: [{ address: "projects/acme/topics/notices", protocol: "googlepubsub", serverKeys: ["pubsub"] }], messageKeys: ["Notice"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin("ent-order", "ver-order"), keyPin: pin("ent-order", "ver-order"), traitKeys: [] },
@@ -97,7 +97,7 @@ describe("buildInstantAsyncApi: the effective representation", () => {
 describe("buildInstantAsyncApi: everything the user has defined is shown", () => {
   function sprawling(): EventDocument {
     const d = autoDoc();
-    d.channels.push({ key: "idle", address: "idle.v1", protocol: "kafka", serverKeys: ["kafka"], title: "Idle", messageKeys: ["Cancelled"] });
+    d.channels.push({ key: "idle", protocols: [{ address: "idle.v1", protocol: "kafka", serverKeys: ["kafka"] }], title: "Idle", messageKeys: ["Cancelled"] });
     d.messages.push(
       { key: "Cancelled", payload: pin("ent-cancelled"), traitKeys: ["Audited"] },
       { key: "Draft", payload: pin("ent-orphan"), traitKeys: [] },
@@ -112,13 +112,13 @@ describe("buildInstantAsyncApi: everything the user has defined is shown", () =>
 
   it("shows a channel that has no operation yet", () => {
     const out = buildInstantAsyncApi(sprawling(), OPTS);
-    expect(keys(at(out.document, "channels"))).toEqual(["idle", "notices", "orders"]);
-    expect(at(out.document, "channels", "idle", "title")).toBe("Idle");
+    expect(keys(at(out.document, "channels"))).toEqual(["idle-kafka", "notices-googlepubsub", "orders-kafka"]);
+    expect(at(out.document, "channels", "idle-kafka", "title")).toBe("Idle");
   });
 
   it("shows the messages a channel allows, from the channel's own list", () => {
     const out = buildInstantAsyncApi(sprawling(), OPTS);
-    expect(at(out.document, "channels", "idle", "messages", "Cancelled")).toEqual({ $ref: "#/components/messages/Cancelled" });
+    expect(at(out.document, "channels", "idle-kafka", "messages", "Cancelled")).toEqual({ $ref: "#/components/messages/Cancelled" });
     expect(at(out.document, "components", "messages", "Cancelled", "payload", "schema", PLACEHOLDER_ENTITY_KEY)).toBe("Cancelled@draft");
   });
 
@@ -140,8 +140,8 @@ describe("buildInstantAsyncApi: everything the user has defined is shown", () =>
 
   it("shows each channel's server references", () => {
     const out = buildInstantAsyncApi(sprawling(), OPTS);
-    expect(at(out.document, "channels", "idle", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
-    expect(at(out.document, "channels", "notices", "servers")).toEqual([{ $ref: "#/servers/pubsub" }]);
+    expect(at(out.document, "channels", "idle-kafka", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
+    expect(at(out.document, "channels", "notices-googlepubsub", "servers")).toEqual([{ $ref: "#/servers/pubsub" }]);
   });
 
   it("shows traits that nothing uses yet, library traits as stubs", () => {
@@ -157,9 +157,9 @@ describe("buildInstantAsyncApi: everything the user has defined is shown", () =>
 
   it("a channel with no messages and no operations is still shown", () => {
     const d = emptyEventDocument("Orders");
-    d.channels = [{ key: "lonely", address: "lonely.v1", protocol: "kafka", serverKeys: [], messageKeys: [] }];
+    d.channels = [{ key: "lonely", protocols: [{ address: "lonely.v1", protocol: "kafka", serverKeys: [] }], messageKeys: [] }];
     const out = buildInstantAsyncApi(d, OPTS);
-    expect(at(out.document, "channels", "lonely", "address")).toBe("lonely.v1");
+    expect(at(out.document, "channels", "kafka", "address")).toBe("lonely.v1");
     expect(errorsOf(out.diagnostics)).toEqual([]);
   });
 

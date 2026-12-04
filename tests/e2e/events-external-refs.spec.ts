@@ -41,9 +41,8 @@ const ID = {
   builderError: "builder-error",
   serverHost: "server-host",
   serverKeyValue: "server-key-value",
-  channelAddress: "channel-address",
-  channelKeyValue: "channel-key-value",
-  channelServerOption: (serverKey: string) => `channel-servers-option-${serverKey}`,
+  channelAddress: "channel-box-0-address",
+  channelForm: "channel-form",
   channelMessageOption: (key: string) => `channel-messages-option-${key}`,
   messageTitle: "message-title",
   messagePane: (pane: "payload" | "details" | "channels") => `message-card-${pane}-toggle`,
@@ -143,14 +142,14 @@ async function addServer(page: Page, host: string): Promise<string> {
   return readKey(main, ID.serverKeyValue, "server");
 }
 
-async function addChannel(page: Page, address: string, serverKey: string): Promise<string> {
+async function addChannel(page: Page, address: string): Promise<string> {
   const main = centerPanel(page);
   await main.getByTestId(ID.outline("channels")).click();
   await main.getByRole("button", { name: "Add channel" }).click();
   await main.getByTestId(ID.channelAddress).fill(address);
-  await main.getByTestId(ID.channelServerOption(serverKey)).check();
   await leaveForm(page);
-  return readKey(main, ID.channelKeyValue, "channel");
+  // The channel key is internal now (published keys are the protocol names); the form carries it for tests.
+  return (await main.getByTestId(ID.channelForm).getAttribute("data-channel-key")) ?? "";
 }
 
 async function addMessage(page: Page, title: string, payloadEntityName: string, channelKey: string): Promise<string> {
@@ -264,8 +263,8 @@ test.describe("external event references end to end", () => {
     await test.step("build the event: a server, a channel, a message with the published entity, a send operation", async () => {
       flow.sourceSlug = await createEventFromMenu(page, productUrlA(f), flow.sourceName);
       flow.sourceId = await eventIdByName(f.product.id, flow.sourceName);
-      const serverKey = await addServer(page, `kafka-orders-${flow.s}.internal:9092`);
-      flow.sourceChannelKey = await addChannel(page, "orders.v1", serverKey);
+      await addServer(page, `kafka-orders-${flow.s}.internal:9092`);
+      flow.sourceChannelKey = await addChannel(page, "orders.v1");
       flow.sourceMessageKey = await addMessage(page, flow.sourceMessageTitle, f.productEntity.name, flow.sourceChannelKey);
       await addSendOperation(page, flow.sourceChannelKey, flow.sourceMessageKey);
       for (const section of ["channels", "messages", "operations"] as const) {
@@ -299,13 +298,14 @@ test.describe("external event references end to end", () => {
     });
 
     await test.step("Channels: the channel of 'orders' as well", async () => {
-      flow.channelRefKey = await addExternalRef(page, "channels", flow.sourceChannelKey);
+      // The source event has one Kafka channel, published under its protocol name.
+      flow.channelRefKey = await addExternalRef(page, "channels", "kafka");
       await expect(main.getByTestId(ID.outlineCount("channels"))).toHaveText("1");
     });
 
     await test.step("a local channel that allows the external message; a receive operation on it, and a send operation on the external channel", async () => {
-      const serverKey = await addServer(page, `kafka-billing-${flow.s}.internal:9092`);
-      const channelKey = await addChannel(page, "billing.v1", serverKey);
+      await addServer(page, `kafka-billing-${flow.s}.internal:9092`);
+      const channelKey = await addChannel(page, "billing.v1");
       // The external message is offered next to the local ones, marked.
       await main.getByTestId(ID.channelMessageOption(flow.messageRefKey)).check();
 

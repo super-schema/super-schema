@@ -35,8 +35,8 @@ function busyDocument(title: string): EventDocument {
   return {
     ...emptyEventDocument(title),
     channels: [
-      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated", "OrderPaid"] },
-      { key: "refunds", address: null, protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderRefunded"] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated", "OrderPaid"] },
+      { key: "refunds", protocols: [{ address: null, protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderRefunded"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin, traitKeys: [] },

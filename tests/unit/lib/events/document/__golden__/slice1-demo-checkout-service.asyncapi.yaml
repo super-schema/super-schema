@@ -14,7 +14,7 @@ servers:
     description: Google Pub/Sub
 defaultContentType: application/json
 channels:
-  customer-orders:
+  customer-orders-kafka:
     address: payments.customers.{customerId}.orders.v1
     messages:
       OrderCreated:
@@ -23,7 +23,10 @@ channels:
     parameters:
       customerId:
         description: Customer the orders belong to
-  order-notifications:
+    bindings:
+      kafka:
+        bindingVersion: 0.5.0
+  order-notifications-googlepubsub:
     address: order-notifications
     messages:
       OrderNotification:
@@ -35,7 +38,8 @@ channels:
         schemaSettings:
           encoding: json
           name: projects/acme-prod/schemas/order-notification
-  orders:
+        bindingVersion: 0.2.0
+  orders-kafka:
     address: payments.orders.v1
     messages:
       OrderCancelled:
@@ -48,35 +52,36 @@ channels:
       kafka:
         partitions: 12
         replicas: 3
+        bindingVersion: 0.5.0
 operations:
-  publishCustomerOrder:
+  publishCustomerOrder-kafka:
     action: send
     channel:
-      $ref: '#/channels/customer-orders'
+      $ref: '#/channels/customer-orders-kafka'
     messages:
-      - $ref: '#/channels/customer-orders/messages/OrderCreated'
-  publishOrderCancelled:
+      - $ref: '#/channels/customer-orders-kafka/messages/OrderCreated'
+  publishOrderCancelled-kafka:
     action: send
     channel:
-      $ref: '#/channels/orders'
+      $ref: '#/channels/orders-kafka'
     summary: Publish when an order is cancelled
     messages:
-      - $ref: '#/channels/orders/messages/OrderCancelled'
-  publishOrderCreated:
+      - $ref: '#/channels/orders-kafka/messages/OrderCancelled'
+  publishOrderCreated-kafka:
     action: send
     channel:
-      $ref: '#/channels/orders'
+      $ref: '#/channels/orders-kafka'
     summary: Publish when an order is placed
     traits:
       - $ref: '#/components/operationTraits/Audited'
     messages:
-      - $ref: '#/channels/orders/messages/OrderCreated'
-  publishOrderNotification:
+      - $ref: '#/channels/orders-kafka/messages/OrderCreated'
+  publishOrderNotification-googlepubsub:
     action: send
     channel:
-      $ref: '#/channels/order-notifications'
+      $ref: '#/channels/order-notifications-googlepubsub'
     messages:
-      - $ref: '#/channels/order-notifications/messages/OrderNotification'
+      - $ref: '#/channels/order-notifications-googlepubsub/messages/OrderNotification'
 components:
   messages:
     OrderCancelled:

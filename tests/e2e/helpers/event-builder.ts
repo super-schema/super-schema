@@ -19,10 +19,9 @@ export const BUILDER_ID = {
   status: "builder-status",
   serverKeyValue: "server-key-value",
   serverHost: "server-host",
-  channelKeyValue: "channel-key-value",
-  channelAddress: "channel-address",
-  channelParameters: "channel-parameters",
-  channelServerOption: (serverKey: string) => `channel-servers-option-${serverKey}`,
+  channelForm: "channel-form",
+  channelAddress: "channel-box-0-address",
+  channelParameters: "channel-box-0-parameters",
   messageKeyValue: "message-key-value",
   messageTitle: "message-title",
   messagePane: (pane: "payload" | "details" | "channels") => `message-card-${pane}-toggle`,
@@ -103,15 +102,15 @@ export async function addServer(page: Page, host: string): Promise<string> {
   return readKey(main, BUILDER_ID.serverKeyValue, "server");
 }
 
-/** Channels section: add one with an address, on the server. Returns its key. */
-export async function addChannel(page: Page, address: string, serverKey: string): Promise<string> {
+/** Channel section: add the channel with an address on its first (default) protocol box. Returns its key. */
+export async function addChannel(page: Page, address: string): Promise<string> {
   const main = centerPanel(page);
   await main.getByTestId(BUILDER_ID.outline("channels")).click();
   await main.getByRole("button", { name: "Add channel" }).click();
   await main.getByTestId(BUILDER_ID.channelAddress).fill(address);
-  await main.getByTestId(BUILDER_ID.channelServerOption(serverKey)).check();
   await leaveForm(page);
-  return readKey(main, BUILDER_ID.channelKeyValue, "channel");
+  // The channel key is internal now (published keys are the protocol names); the form carries it for tests.
+  return (await main.getByTestId(BUILDER_ID.channelForm).getAttribute("data-channel-key")) ?? "";
 }
 
 /** Messages section: add one with a title and the entity as payload (choosing an entity pins its latest published version), sent on the channel. Returns its key. */

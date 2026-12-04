@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { aliasPointers, channelLabel, messageLabel, pointerSegment } from "@/features/events/builder/sections/graph-parts";
 
 describe("channelLabel / messageLabel", () => {
-  it("a channel is called by its title, else its address, else its key (blank texts do not count)", () => {
-    expect(channelLabel({ key: "orders", title: "Order events", address: "orders.v1" })).toBe("Order events");
-    expect(channelLabel({ key: "orders", title: "  ", address: "orders.v1" })).toBe("orders.v1");
-    expect(channelLabel({ key: "orders", address: null })).toBe("orders");
-    expect(channelLabel({ key: "orders", title: "", address: " " })).toBe("orders");
+  it("a channel is called by its title, else its protocols, else its key (blank texts do not count)", () => {
+    const kafka = { address: "orders.v1", protocol: "kafka", serverKeys: [] };
+    const pulsar = { address: null, protocol: "pulsar", serverKeys: [] };
+    expect(channelLabel({ key: "orders", title: "Order events", protocols: [kafka] })).toBe("Order events");
+    expect(channelLabel({ key: "orders", title: "  ", protocols: [kafka, pulsar] })).toBe("kafka, pulsar");
+    expect(channelLabel({ key: "orders", protocols: [kafka, kafka] })).toBe("kafka");
+    expect(channelLabel({ key: "orders", protocols: [] })).toBe("orders");
+    expect(channelLabel({ key: "orders", title: "", protocols: [{ ...kafka, protocol: " " }] })).toBe("orders");
   });
 
   it("a message is called by its name, else its title, else its key", () => {

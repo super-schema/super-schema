@@ -11,7 +11,7 @@ export function paymentsDocument(): EventDocument {
   return {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated", "OrderShipped"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated", "OrderShipped"] }],
     messages: [
       { key: "OrderCreated", contentType: "avro/binary", payload: { entityId: "e1", entityVersionId: "v1" }, keyPin: { entityId: "e2", entityVersionId: "v2" }, traitKeys: ["CloudEvents"] },
       { key: "OrderShipped", contentType: "avro/binary", payload: { entityId: "e1", entityVersionId: "v1" }, traitKeys: [] },

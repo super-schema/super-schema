@@ -23,10 +23,10 @@ function checkoutService(): EventDocument {
       { key: "pubsub", protocol: "googlepubsub", host: "pubsub.googleapis.com" },
     ],
     channels: [
-      { key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "refunds", address: "payments.refunds.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["RefundIssued"] },
+      { key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "refunds", protocols: [{ address: "payments.refunds.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["RefundIssued"] },
       {
-        key: "notifications", address: "projects/acme/topics/notifications", protocol: "googlepubsub", serverKeys: ["pubsub"],
+        key: "notifications", protocols: [{ address: "projects/acme/topics/notifications", protocol: "googlepubsub", serverKeys: ["pubsub"] }],
         format: "json-schema", formatDialect: "draft-07", messageKeys: ["CustomerNotified"],
       },
     ],
@@ -97,8 +97,8 @@ describe("buildInstantAsyncApi: the worked checkout-service example", () => {
 
   it("emits three channels, three operations and both servers, without a single error diagnostic", () => {
     expect(errorsOf(out.diagnostics)).toEqual([]);
-    expect(Object.keys(doc.channels as JsonObject).sort()).toEqual(["notifications", "orders", "refunds"]);
-    expect(Object.keys(doc.operations as JsonObject).sort()).toEqual(["publishNotification", "publishOrderCreated", "publishRefundIssued"]);
+    expect(Object.keys(doc.channels as JsonObject).sort()).toEqual(["notifications-googlepubsub", "orders-kafka", "refunds-kafka"]);
+    expect(Object.keys(doc.operations as JsonObject).sort()).toEqual(["publishNotification-googlepubsub", "publishOrderCreated-kafka", "publishRefundIssued-kafka"]);
     expect(Object.keys(doc.servers as JsonObject).sort()).toEqual(["kafka-prod", "pubsub"]);
   });
 
@@ -148,7 +148,7 @@ describe("buildInstantAsyncApi: the worked checkout-service example", () => {
       summary: "Audited message",
     });
     expect(at(doc, "components", "operationTraits", "Retryable")).toEqual({ summary: "Retried on failure" });
-    expect(at(doc, "operations", "publishOrderCreated", "traits")).toEqual([{ $ref: "#/components/operationTraits/Retryable" }]);
+    expect(at(doc, "operations", "publishOrderCreated-kafka", "traits")).toEqual([{ $ref: "#/components/operationTraits/Retryable" }]);
   });
 
   it("renders a message's headers pin as an object-schema placeholder", () => {
@@ -221,7 +221,7 @@ describe("buildInstantAsyncApi: placeholders name Entity@version", () => {
   });
   it("works without any version labels at all", () => {
     const doc = emptyEventDocument("x");
-    doc.channels = [{ key: "c", address: "c", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["M"] }];
+    doc.channels = [{ key: "c", protocols: [{ address: "c", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["M"] }];
     doc.messages = [{ key: "M", payload: pin("ent-order", "ver-order"), traitKeys: [] }];
     doc.operations = [{ key: "op", action: "send", channelKey: "c", messageKeys: ["M"], traitKeys: [] }];
     const r = buildInstantAsyncApi(doc, { productSlug: "p", entityLabels: ENTITY_LABELS });
@@ -231,7 +231,7 @@ describe("buildInstantAsyncApi: placeholders name Entity@version", () => {
     const labels = new Map([["ent-order", "order-created v2"], ["ent-refund", "2fast"]]);
     const mk = (entity: string) => {
       const doc = emptyEventDocument("x");
-      doc.channels = [{ key: "c", address: "c", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["M"] }];
+      doc.channels = [{ key: "c", protocols: [{ address: "c", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["M"] }];
       doc.messages = [{ key: "M", payload: pin(entity, null), traitKeys: [] }];
       doc.operations = [{ key: "op", action: "send", channelKey: "c", messageKeys: ["M"], traitKeys: [] }];
       return at(buildInstantAsyncApi(doc, { productSlug: "p", entityLabels: labels }).document, "components", "messages", "M", "payload", "schema") as JsonObject;
@@ -267,8 +267,8 @@ describe("buildInstantAsyncApi: external references", () => {
   it("drops an operation on an external channel and an external message from a local operation and channel, keeping the rest", () => {
     const out = buildInstantAsyncApi(withExternals(), OPTS);
     expect(Object.keys(at(out.document, "operations") as JsonObject)).not.toContain("receiveAudit");
-    expect(at(out.document, "operations", "publishOrderCreated", "messages")).toEqual([{ $ref: "#/channels/orders/messages/OrderCreated" }]);
-    expect(Object.keys(at(out.document, "channels", "orders", "messages") as JsonObject)).toEqual(["OrderCreated"]);
+    expect(at(out.document, "operations", "publishOrderCreated-kafka", "messages")).toEqual([{ $ref: "#/channels/orders-kafka/messages/OrderCreated" }]);
+    expect(Object.keys(at(out.document, "channels", "orders-kafka", "messages") as JsonObject)).toEqual(["OrderCreated"]);
   });
 
   it("drops a reply that goes to an external channel and keeps one that stays local", () => {
@@ -278,8 +278,8 @@ describe("buildInstantAsyncApi: external references", () => {
     doc.channels[1] = { ...doc.channels[1], messageKeys: ["RefundIssued", "ext-audit-message"] };
     const out = buildInstantAsyncApi(doc, OPTS);
     expect(errorsOf(out.diagnostics)).toEqual([]);
-    expect(at(out.document, "operations", "publishOrderCreated", "reply")).toBeUndefined();
-    expect(at(out.document, "operations", "publishRefundIssued", "reply", "messages")).toEqual([{ $ref: "#/channels/refunds/messages/RefundIssued" }]);
+    expect(at(out.document, "operations", "publishOrderCreated-kafka", "reply")).toBeUndefined();
+    expect(at(out.document, "operations", "publishRefundIssued-kafka", "reply", "messages")).toEqual([{ $ref: "#/channels/refunds-kafka/messages/RefundIssued" }]);
   });
 
   it("adds no omission diagnostic to a document without external references", () => {
@@ -358,7 +358,7 @@ describe("buildInstantAsyncApi: never throws", () => {
 
   it("survives a document whose values the serializers cannot handle (a function in a binding, a bigint in an example)", () => {
     const doc = checkoutService();
-    doc.channels[0] = { ...doc.channels[0], bindings: { kafka: { partitions: () => 1 } } as unknown as JsonObject };
+    doc.channels[0] = { ...doc.channels[0], protocols: [{ ...doc.channels[0].protocols[0], bindings: { partitions: () => 1 } as unknown as JsonObject }] };
     expect(() => run(doc)).not.toThrow();
     checks(run(doc));
     const doc2 = checkoutService();

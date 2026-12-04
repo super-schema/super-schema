@@ -16,7 +16,7 @@ export interface EventListItem {
   operations: number;
   href: string;
   description: string;
-  /** One entry per channel that has an address, in document order. */
+  /** One entry per channel box that has an address, in document order. */
   topics: { protocol: string; address: string }[];
   /** Distinct payload entities of the event's messages, by name. */
   payloads: { name: string; href: string }[];
@@ -57,7 +57,7 @@ export async function loadEventsList(args: { tenantId: string; productId: string
       operations: document.operations.length,
       href: assetHref({ kind: "event", slug: row.slug, domainSlug, productSlug }),
       description: document.info.description ?? "",
-      topics: document.channels.flatMap((c) => (c.address ? [{ protocol: c.protocol, address: c.address }] : [])),
+      topics: document.channels.flatMap((c) => c.protocols.flatMap((e) => (e.address ? [{ protocol: e.protocol, address: e.address }] : []))),
       payloads,
     });
   }

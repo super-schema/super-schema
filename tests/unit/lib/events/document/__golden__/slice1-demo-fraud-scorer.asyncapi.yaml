@@ -11,32 +11,38 @@ servers:
     host: pubsub.googleapis.com
     protocol: googlepubsub
 channels:
-  fraud-scores:
+  fraud-scores-googlepubsub:
     address: fraud-scores
     messages:
       FraudScored:
         $ref: '#/components/messages/FraudScored'
-  orders:
+    bindings:
+      googlepubsub:
+        bindingVersion: 0.2.0
+  orders-kafka:
     address: payments.orders.v1
     messages:
       OrderCreated:
         $ref: '#/components/messages/OrderCreated'
     title: Orders (from Checkout)
+    bindings:
+      kafka:
+        bindingVersion: 0.5.0
 operations:
-  publishFraudScored:
+  publishFraudScored-googlepubsub:
     action: send
     channel:
-      $ref: '#/channels/fraud-scores'
+      $ref: '#/channels/fraud-scores-googlepubsub'
     summary: Publish the score
     messages:
-      - $ref: '#/channels/fraud-scores/messages/FraudScored'
-  receiveOrderCreated:
+      - $ref: '#/channels/fraud-scores-googlepubsub/messages/FraudScored'
+  receiveOrderCreated-kafka:
     action: receive
     channel:
-      $ref: '#/channels/orders'
+      $ref: '#/channels/orders-kafka'
     summary: Consume new orders
     messages:
-      - $ref: '#/channels/orders/messages/OrderCreated'
+      - $ref: '#/channels/orders-kafka/messages/OrderCreated'
 components:
   messages:
     FraudScored:

@@ -21,9 +21,9 @@
   ],
   "operations": [
     {
-      "key": "publishOrderCreated",
+      "key": "publishOrderCreated-kafka",
       "action": "send",
-      "channelRef": "orders",
+      "channelRef": "orders-kafka",
       "messageRefs": [
         "OrderCreated"
       ],
@@ -33,9 +33,9 @@
       "summary": "Publish when an order is placed"
     },
     {
-      "key": "publishOrderCancelled",
+      "key": "publishOrderCancelled-kafka",
       "action": "send",
-      "channelRef": "orders",
+      "channelRef": "orders-kafka",
       "messageRefs": [
         "OrderCancelled"
       ],
@@ -43,18 +43,18 @@
       "summary": "Publish when an order is cancelled"
     },
     {
-      "key": "publishCustomerOrder",
+      "key": "publishCustomerOrder-kafka",
       "action": "send",
-      "channelRef": "customer-orders",
+      "channelRef": "customer-orders-kafka",
       "messageRefs": [
         "OrderCreated"
       ],
       "traitRefs": []
     },
     {
-      "key": "publishOrderNotification",
+      "key": "publishOrderNotification-googlepubsub",
       "action": "send",
-      "channelRef": "order-notifications",
+      "channelRef": "order-notifications-googlepubsub",
       "messageRefs": [
         "OrderNotification"
       ],
@@ -63,8 +63,8 @@
   ],
   "channels": [
     {
-      "id": "orders",
-      "name": "orders",
+      "id": "orders-kafka",
+      "name": "orders-kafka",
       "productSlug": "checkout",
       "address": "payments.orders.v1",
       "protocol": "kafka",
@@ -76,13 +76,14 @@
       "bindings": {
         "kafka": {
           "partitions": 12,
-          "replicas": 3
+          "replicas": 3,
+          "bindingVersion": "0.5.0"
         }
       }
     },
     {
-      "id": "customer-orders",
-      "name": "customer-orders",
+      "id": "customer-orders-kafka",
+      "name": "customer-orders-kafka",
       "productSlug": "checkout",
       "address": "payments.customers.{customerId}.orders.v1",
       "protocol": "kafka",
@@ -94,11 +95,16 @@
         "customerId": {
           "description": "Customer the orders belong to"
         }
+      },
+      "bindings": {
+        "kafka": {
+          "bindingVersion": "0.5.0"
+        }
       }
     },
     {
-      "id": "order-notifications",
-      "name": "order-notifications",
+      "id": "order-notifications-googlepubsub",
+      "name": "order-notifications-googlepubsub",
       "productSlug": "checkout",
       "address": "order-notifications",
       "protocol": "googlepubsub",
@@ -113,7 +119,8 @@
           "schemaSettings": {
             "encoding": "json",
             "name": "projects/acme-prod/schemas/order-notification"
-          }
+          },
+          "bindingVersion": "0.2.0"
         }
       }
     }

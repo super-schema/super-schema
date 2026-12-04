@@ -24,7 +24,7 @@ function makeDoc(title = "Orders"): EventDocument {
   return {
     ...emptyEventDocument(title),
     servers: [{ key: "kafka", protocol: "kafka", host: "h:9092" }],
-    channels: [{ key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: PIN, traitKeys: [] }],
     operations: [{ key: "publishOrder", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
   };

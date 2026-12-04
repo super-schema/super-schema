@@ -60,8 +60,8 @@ function richDocument(title: string, entityId: string): EventDocument {
   return {
     ...emptyEventDocument(title, "A described event"),
     channels: [
-      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["OrderCreated", "OrderPaid"] },
-      { key: "payments", address: null, protocol: "kafka", serverKeys: [], format: "json-schema", formatDialect: "2020-12", messageKeys: [] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["OrderCreated", "OrderPaid"] },
+      { key: "payments", protocols: [{ address: null, protocol: "kafka", serverKeys: [] }], format: "json-schema", formatDialect: "2020-12", messageKeys: [] },
     ],
     messages: [
       { key: "OrderCreated", payload: { entityId, entityVersionId: null }, traitKeys: [] },

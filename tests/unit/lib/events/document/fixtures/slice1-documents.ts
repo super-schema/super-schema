@@ -13,7 +13,7 @@ export function slice1Minimal(): EventDocument {
   return {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
-    channels: [{ key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] }],
+    channels: [{ key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] }],
     messages: [{ key: "OrderCreated", payload: pin("ent-order"), keyPin: pin("ent-key"), traitKeys: ["CloudEvents"] }],
     traits: [{ key: "CloudEvents", kind: "MESSAGE", libraryTraitId: "trait-1" }],
     operations: [{ key: "publishOrderCreated", action: "send", channelKey: "orders", messageKeys: ["OrderCreated"], traitKeys: [] }],
@@ -32,12 +32,11 @@ export function demoCheckoutService(): EventDocument {
       { key: "pubsub-prod", protocol: "googlepubsub", host: "pubsub.googleapis.com", description: "Google Pub/Sub" },
     ],
     channels: [
-      { key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { kafka: { partitions: 12, replicas: 3 } },
+      { key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], bindings: { partitions: 12, replicas: 3 } }],
         format: "avro", title: "Orders topic", description: "Every order lifecycle event, keyed by order id.", messageKeys: ["OrderCreated", "OrderCancelled"] },
-      { key: "customer-orders", address: "payments.customers.{customerId}.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"],
-        parameters: { customerId: { description: "Customer the orders belong to" } }, format: "avro", title: "Per-customer orders", messageKeys: ["OrderCreated"] },
-      { key: "order-notifications", address: "order-notifications", protocol: "googlepubsub", serverKeys: ["pubsub-prod"],
-        bindings: { googlepubsub: { messageRetentionDuration: "86400s", schemaSettings: { encoding: "json", name: "projects/acme-prod/schemas/order-notification" } } },
+      { key: "customer-orders", protocols: [{ address: "payments.customers.{customerId}.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], parameters: { customerId: { description: "Customer the orders belong to" } } }],
+        format: "avro", title: "Per-customer orders", messageKeys: ["OrderCreated"] },
+      { key: "order-notifications", protocols: [{ address: "order-notifications", protocol: "googlepubsub", serverKeys: ["pubsub-prod"], bindings: { messageRetentionDuration: "86400s", schemaSettings: { encoding: "json", name: "projects/acme-prod/schemas/order-notification" } } }],
         format: "json-schema", formatDialect: "draft-07", title: "Customer notifications", messageKeys: ["OrderNotification"] },
     ],
     messages: [
@@ -72,8 +71,8 @@ export function demoFraudScorer(): EventDocument {
       { key: "pubsub-prod", protocol: "googlepubsub", host: "pubsub.googleapis.com" },
     ],
     channels: [
-      { key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", title: "Orders (from Checkout)", messageKeys: ["OrderCreated"] },
-      { key: "fraud-scores", address: "fraud-scores", protocol: "googlepubsub", serverKeys: ["pubsub-prod"], format: "json-schema", formatDialect: "draft-07", messageKeys: ["FraudScored"] },
+      { key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", title: "Orders (from Checkout)", messageKeys: ["OrderCreated"] },
+      { key: "fraud-scores", protocols: [{ address: "fraud-scores", protocol: "googlepubsub", serverKeys: ["pubsub-prod"] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["FraudScored"] },
     ],
     messages: [
       { key: "OrderCreated", title: "Order created", contentType: "avro/binary", payload: pin("ent-order", "ev-order"), keyPin: pin("ent-order-key", "ev-order-key"), traitKeys: ["CloudEvents"] },
@@ -94,8 +93,8 @@ export function demoReturnsService(): EventDocument {
     info: { title: "returns-service", description: "Work in progress: shows that incomplete drafts save, and what the builder flags." },
     externalRefs: [],
     servers: [],
-    channels: [{ key: "returns", address: "payments.returns.{region}.v1", protocol: "kafka", serverKeys: [], format: "avro",
-      parameters: { region: { description: "Warehouse region" } }, messageKeys: ["ReturnRequested"] }],
+    channels: [{ key: "returns", protocols: [{ address: "payments.returns.{region}.v1", protocol: "kafka", serverKeys: [], parameters: { region: { description: "Warehouse region" } } }], format: "avro",
+      messageKeys: ["ReturnRequested"] }],
     messages: [{ key: "ReturnRequested", title: "Return requested", payload: { entityId: "ent-draft-only", entityVersionId: null }, traitKeys: [] }],
     traits: [], operations: [],
   };
@@ -121,11 +120,11 @@ export function slice1KitchenSink(): EventDocument {
       { key: "kafka-stage", protocol: "kafka", host: "kafka-stage.internal:9092", origin: { provider: "infra", ref: "k-2", syncedAt: "2026-10-15T00:00:00Z" } },
     ],
     channels: [
-      { key: "orders", address: "orders.{region}.v1", protocol: "kafka", serverKeys: ["kafka-prod", "kafka-stage"], format: "avro",
-        title: "Orders", summary: "Order events", description: "All order events.", parameters: { region: { description: "Region", enum: ["eu", "us"], default: "eu" } },
+      { key: "orders", protocols: [{ address: "orders.{region}.v1", protocol: "kafka", serverKeys: ["kafka-prod", "kafka-stage"], parameters: { region: { description: "Region", enum: ["eu", "us"], default: "eu" } }, bindings: { partitions: 3 } }], format: "avro",
+        title: "Orders", summary: "Order events", description: "All order events.",
         tags: [{ name: "orders", description: "Orders" }], externalDocs: { url: "https://docs.example.com/orders" },
-        bindings: { kafka: { partitions: 3 } }, messageKeys: ["OrderCreated", "OrderSummary"] },
-      { key: "replies", address: "orders.replies.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderSummary"] },
+        messageKeys: ["OrderCreated", "OrderSummary"] },
+      { key: "replies", protocols: [{ address: "orders.replies.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "json-schema", formatDialect: "draft-07", messageKeys: ["OrderSummary"] },
     ],
     messages: [
       { key: "OrderCreated", title: "Order created", summary: "s", description: "d", contentType: "avro/binary",

@@ -1,6 +1,7 @@
 // src/lib/events/document/bump.ts
 // Event-level bump rules (spec 2026-10-15-events-self-contained-design §5). Pure — client-safe.
 // Reuses the Message / Event Spec building blocks (`comparePin`, `compareTraitHeaders`, `decide`) from `../bump-rules`.
+import { boxNames } from "./channel-protocols";
 import { comparePin, compareTraitHeaders, decide, stableStringify, type BumpDecision, type BumpTraitHeadersPin } from "@/lib/events/bump-rules";
 import type { JsonObject, PayloadFormat } from "@/lib/event-specs/types";
 import { cloudEventsSegment } from "@/lib/event-specs/cloudevents";
@@ -127,8 +128,28 @@ function compareOperations(c: Ctx): void {
 }
 
 type ChannelDoc = EventDocument["channels"][number];
-/** Everything about a channel that is neither its wire contract (compared above), its key list nor its documentation. `origin` is ignored (§5). */
-const channelDetails = (ch: ChannelDoc) => ({ serverKeys: [...ch.serverKeys].sort(), bindings: ch.bindings, parameters: ch.parameters });
+type BoxDoc = ChannelDoc["protocols"][number];
+/** Everything about a box that is neither its wire contract (address, protocol) nor documentation. */
+const boxDetails = (b: BoxDoc) => ({ serverKeys: [...b.serverKeys].sort(), bindings: b.bindings, parameters: b.parameters });
+
+/**
+ * The boxes of a channel, compared by box name (`kafka`, `pulsar`, `kafka-2`): each is a published channel. A removed box (or one
+ * whose protocol changed, which renames it) is MAJOR; a changed address is MAJOR (R78: the consumer-visible contract); an added box
+ * is MINOR; servers, bindings and parameters are MINOR.
+ */
+function compareBoxes(c: Ctx, key: string, prev: BoxDoc[], next: BoxDoc[]): void {
+  const prevNames = boxNames(prev);
+  const nextNames = boxNames(next);
+  const nextByName = new Map(nextNames.map((name, i) => [name, next[i]]));
+  prevNames.forEach((name, i) => {
+    const p = prev[i];
+    const n = nextByName.get(name);
+    if (!n) { c.major.push(`Channel "${key}" no longer flows on ${name}`); return; }
+    if (p.address !== n.address) c.major.push(`Channel "${key}" ${name} address changed from "${p.address ?? "(none)"}" to "${n.address ?? "(none)"}"`);
+    if (!same(boxDetails(p), boxDetails(n))) c.minor.push(`Channel "${key}" ${name} details changed`);
+  });
+  for (const name of nextNames) if (!prevNames.includes(name)) c.minor.push(`Channel "${key}" now also flows on ${name}`);
+}
 
 function compareChannels(c: Ctx): void {
   const nextChannels = byKey(c.next.doc.channels);
@@ -141,8 +162,7 @@ function compareChannels(c: Ctx): void {
     }
     compareKeyList(c, `channel "${p.key}"`, p.messageKeys, n.messageKeys);
     // R78: the channel's address and wire profile are the consumer-visible contract.
-    if (p.address !== n.address) c.major.push(`Channel "${p.key}" address changed from "${p.address ?? "(none)"}" to "${n.address ?? "(none)"}"`);
-    if (p.protocol !== n.protocol) c.major.push(`Channel "${p.key}" protocol changed from ${p.protocol} to ${n.protocol}`);
+    compareBoxes(c, p.key, p.protocols, n.protocols);
     if (p.format !== n.format) {
       // An explicit format is optional (absent = Auto). Between two explicit formats it is the wire contract; switching to or from
       // Auto only matters through what each message ends up as, which the effective representations say — unless they are unknown.
@@ -151,7 +171,6 @@ function compareChannels(c: Ctx): void {
     } else if (p.formatDialect !== n.formatDialect) {
       c.major.push(`Channel "${p.key}" formatDialect changed from ${p.formatDialect ?? "(none)"} to ${n.formatDialect ?? "(none)"}`);
     }
-    if (!same(channelDetails(p), channelDetails(n))) c.minor.push(`Channel "${p.key}" details changed`);
     if (!same(docsOf(p), docsOf(n))) c.patch.push(`Channel "${p.key}" documentation changed`);
     if (!same(p.extensions, n.extensions)) c.patch.push(`Channel "${p.key}" extensions changed`);
   }

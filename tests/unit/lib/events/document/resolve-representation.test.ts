@@ -8,6 +8,7 @@ import type { Diagnostic, JsonObject, PayloadFormat } from "@/lib/event-specs/ty
 import { validateAsyncApi3Structure } from "@/lib/event-specs/validator";
 import { AsyncApiParserValidator } from "@/lib/event-specs/validation/asyncapi-parser-validator";
 import { planDocumentArtifacts, resolveDocument } from "@/lib/events/document/resolve";
+import { boxNames } from "@/lib/events/document/channel-protocols";
 import { emptyEventDocument, type DocChannel, type EventDocument } from "@/lib/events/document/types";
 import { artifact, artifactsFor, resolveInput, runPipeline } from "./fixtures/compat-pipeline";
 import { maximalArtifacts, maximalDocument } from "./fixtures/maximal-document";
@@ -25,8 +26,8 @@ function autoDoc(): EventDocument {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka", protocol: "kafka", host: "kafka.internal:9092" }, { key: "pubsub", protocol: "googlepubsub", host: "pubsub.googleapis.com" }],
     channels: [
-      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"], messageKeys: ["OrderCreated"] },
-      { key: "notices", address: "projects/acme/topics/notices", protocol: "googlepubsub", serverKeys: ["pubsub"], messageKeys: ["Notice"] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka"] }], messageKeys: ["OrderCreated"] },
+      { key: "notices", protocols: [{ address: "projects/acme/topics/notices", protocol: "googlepubsub", serverKeys: ["pubsub"] }], messageKeys: ["Notice"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin("ent-order"), keyPin: pin("ent-order-key"), traitKeys: [] },
@@ -129,7 +130,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
     expect(at(document, "components", "messages", "OrderCreated", "contentType")).toBe("avro/binary");
     expect(at(document, "components", "messages", "OrderCreated", "bindings", "kafka", "key", "schemaFormat")).toBe(SCHEMA_FORMATS.avro);
     expect(resolved.messages.find((m) => m.id === "OrderCreated")?.profile).toEqual({ format: "avro" });
-    expect(resolved.channels.find((c) => c.id === "orders")?.profile).toEqual({ format: "avro" });
+    expect(resolved.channels.find((c) => c.id === "orders-kafka")?.profile).toEqual({ format: "avro" });
     expect(diagnostics).toEqual([]);
   });
 
@@ -137,14 +138,14 @@ describe("resolveDocument + assembler: the effective representation is what is e
     const { document, resolved } = runPipeline(autoDoc());
     expect(at(document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
     expect(resolved.messages.find((m) => m.id === "Notice")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
-    expect(resolved.channels.find((c) => c.id === "notices")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
+    expect(resolved.channels.find((c) => c.id === "notices-googlepubsub")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
   });
 
   it("Auto with an Avro-imported entity on a Pub/Sub channel emits Avro", () => {
     const { document, diagnostics, resolved } = runPipeline(autoDoc(), { entityFormats: formats([["ent-notice", "avro"]]) });
     expect(at(document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.avro);
     expect(at(document, "components", "messages", "Notice", "contentType")).toBe("avro/binary");
-    expect(resolved.channels.find((c) => c.id === "notices")?.profile).toEqual({ format: "avro" });
+    expect(resolved.channels.find((c) => c.id === "notices-googlepubsub")?.profile).toEqual({ format: "avro" });
     expect(diagnostics).toEqual([]);
   });
 
@@ -168,7 +169,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
     expect(at(document, "components", "messages", "OrderCreated", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
     expect(at(document, "components", "messages", "OrderCreated", "contentType")).toBe("application/json");
     expect(keys(at(document, "components", "messages"))).toEqual(["Notice", "OrderCreated"]);
-    expect(resolved.channels.find((c) => c.id === "orders")?.profile).toEqual({ format: "avro" });
+    expect(resolved.channels.find((c) => c.id === "orders-kafka")?.profile).toEqual({ format: "avro" });
     expect(diagnostics).toEqual([]);
   });
 
@@ -177,7 +178,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
     d.channels[0].format = "avro";
     const { resolved } = runPipeline(d);
     expect(resolved.messages.find((m) => m.id === "OrderCreated")).not.toHaveProperty("profile");
-    expect(resolved.channels.find((c) => c.id === "orders")).not.toHaveProperty("messageProfiles");
+    expect(resolved.channels.find((c) => c.id === "orders-kafka")).not.toHaveProperty("messageProfiles");
   });
 
   it("a channel dialect without a format applies to JSON Schema messages on it", () => {
@@ -188,7 +189,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
     const r = resolveDocument(input);
     expect(r.success).toBe(true);
     if (!r.success) return;
-    expect(r.data.channels.find((c) => c.id === "notices")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
+    expect(r.data.channels.find((c) => c.id === "notices-googlepubsub")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
     expect(r.data.messages.find((m) => m.id === "Notice")?.profile).toEqual({ format: "json-schema", dialect: "2020-12" });
     const out = assembleAsyncApi3(r.data);
     expect(at(out.document, "components", "messages", "Notice", "payload", "schemaFormat")).toBe(SCHEMA_FORMATS.jsonSchema202012);
@@ -197,7 +198,7 @@ describe("resolveDocument + assembler: the effective representation is what is e
   describe("a channel without a format takes the profile of its messages' majority (first message on a tie)", () => {
     function pubsubWith(entities: Array<[string, PayloadFormat]>): EventDocument {
       const d = autoDoc();
-      d.channels = [{ key: "mixed", address: "m", protocol: "googlepubsub", serverKeys: [], messageKeys: entities.map(([k]) => k) }];
+      d.channels = [{ key: "mixed", protocols: [{ address: "m", protocol: "googlepubsub", serverKeys: [] }], messageKeys: entities.map(([k]) => k) }];
       d.messages = entities.map(([k]) => ({ key: k, payload: pin(`ent-${k}`), traitKeys: [] }));
       d.operations = [{ key: "publishAll", action: "send", channelKey: "mixed", messageKeys: entities.map(([k]) => k), traitKeys: [] }];
       return d;
@@ -232,8 +233,8 @@ describe("resolveDocument + assembler: the effective representation is what is e
     function mixedDoc(): EventDocument {
       const d = autoDoc();
       d.channels = [
-        { key: "fixed", address: "fixed.v1", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: ["M"] },
-        { key: "auto", address: "auto.v1", protocol: "googlepubsub", serverKeys: [], messageKeys: ["M", "N", "O"] },
+        { key: "fixed", protocols: [{ address: "fixed.v1", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: ["M"] },
+        { key: "auto", protocols: [{ address: "auto.v1", protocol: "googlepubsub", serverKeys: [] }], messageKeys: ["M", "N", "O"] },
       ];
       d.messages = ["M", "N", "O"].map((k) => ({ key: k, payload: pin(`ent-${k}`), traitKeys: [] }));
       d.operations = [
@@ -247,11 +248,11 @@ describe("resolveDocument + assembler: the effective representation is what is e
     it("keeps the channel's format on the explicit channel and the entity's on the Auto one", () => {
       const { resolved, document, diagnostics } = runPipeline(mixedDoc(), { entityFormats });
       expect(resolved.messages.find((m) => m.id === "M")).not.toHaveProperty("profile"); // its channel decides where one is explicit
-      expect(resolved.channels.find((c) => c.id === "auto")?.profile).toEqual({ format: "avro" });
-      expect(resolved.channels.find((c) => c.id === "auto")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "2020-12" } });
+      expect(resolved.channels.find((c) => c.id === "auto-googlepubsub")?.profile).toEqual({ format: "avro" });
+      expect(resolved.channels.find((c) => c.id === "auto-googlepubsub")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "2020-12" } });
       expect(keys(at(document, "components", "messages"))).toEqual(["M_avro", "M_json2020", "N", "O"]);
-      expect(at(document, "operations", "sendFixed", "messages")).toEqual([{ $ref: "#/channels/fixed/messages/M_avro" }]);
-      expect((at(document, "operations", "sendAuto", "messages") as JsonObject[])[0]).toEqual({ $ref: "#/channels/auto/messages/M_json2020" });
+      expect(at(document, "operations", "sendFixed-kafka", "messages")).toEqual([{ $ref: "#/channels/fixed-kafka/messages/M_avro" }]);
+      expect((at(document, "operations", "sendAuto-googlepubsub", "messages") as JsonObject[])[0]).toEqual({ $ref: "#/channels/auto-googlepubsub/messages/M_json2020" });
       expect(errorsOf(diagnostics)).toEqual([]);
     });
 
@@ -263,8 +264,8 @@ describe("resolveDocument + assembler: the effective representation is what is e
   it("a JSON Schema message on channels with different dialects gets a per-channel entry for the other dialect", () => {
     const d = autoDoc();
     d.channels = [
-      { key: "p1", address: "p1", protocol: "googlepubsub", serverKeys: [], messageKeys: ["M"] },
-      { key: "p2", address: "p2", protocol: "googlepubsub", serverKeys: [], formatDialect: "draft-07", messageKeys: ["M"] },
+      { key: "p1", protocols: [{ address: "p1", protocol: "googlepubsub", serverKeys: [] }], messageKeys: ["M"] },
+      { key: "p2", protocols: [{ address: "p2", protocol: "googlepubsub", serverKeys: [] }], formatDialect: "draft-07", messageKeys: ["M"] },
     ];
     d.messages = [{ key: "M", payload: pin("ent-m"), representation: "json-schema", traitKeys: [] }];
     d.operations = [{ key: "send", action: "send", channelKey: "p1", messageKeys: ["M"], traitKeys: [] }];
@@ -272,8 +273,8 @@ describe("resolveDocument + assembler: the effective representation is what is e
     expect(r.success).toBe(true);
     if (!r.success) return;
     expect(r.data.messages[0].profile).toEqual({ format: "json-schema", dialect: "2020-12" });
-    expect(r.data.channels.find((c) => c.id === "p1")).not.toHaveProperty("messageProfiles");
-    expect(r.data.channels.find((c) => c.id === "p2")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "draft-07" } });
+    expect(r.data.channels.find((c) => c.id === "p1-googlepubsub")).not.toHaveProperty("messageProfiles");
+    expect(r.data.channels.find((c) => c.id === "p2-googlepubsub")?.messageProfiles).toEqual({ M: { format: "json-schema", dialect: "draft-07" } });
   });
 });
 
@@ -296,8 +297,9 @@ describe("existing documents resolve exactly as before", () => {
   it.each(FIXTURES)("%s: every channel keeps its explicit profile", (_name, build) => {
     const doc = build();
     const { resolved } = runPipeline(doc);
+    const authoredById = new Map(doc.channels.flatMap((ch) => boxNames(ch.protocols).map((name) => [doc.channels.length === 1 ? name : `${ch.key}-${name}`, ch] as const)));
     for (const c of resolved.channels) {
-      const authored = channelOf(doc, c.id);
+      const authored = authoredById.get(c.id) as DocChannel;
       expect(c.profile).toEqual(authored.formatDialect ? { format: authored.format, dialect: authored.formatDialect } : { format: authored.format });
     }
   });
@@ -307,7 +309,7 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
   /** autoDoc + a channel nothing operates, a message on it, a message on nothing, an unused message trait and an unused operation trait. */
   function sprawling(): EventDocument {
     const d = autoDoc();
-    d.channels.push({ key: "idle", address: "idle.v1", protocol: "kafka", serverKeys: ["kafka"], messageKeys: ["Cancelled"] });
+    d.channels.push({ key: "idle", protocols: [{ address: "idle.v1", protocol: "kafka", serverKeys: ["kafka"] }], messageKeys: ["Cancelled"] });
     d.messages.push({ key: "Cancelled", payload: pin("ent-cancelled"), traitKeys: ["Audited"] }, { key: "Orphan", payload: pin("ent-orphan"), traitKeys: [] });
     d.traits.push({ key: "Audited", kind: "MESSAGE", spec: { summary: "Audited" } }, { key: "Retry", kind: "OPERATION", spec: { summary: "Retried" } });
     d.channels[0].messageKeys.push("Cancelled");
@@ -321,14 +323,14 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
 
   it("by default carries only what operations use (unchanged)", () => {
     const r = resolve(sprawling());
-    expect(r.channels.map((c) => c.id)).toEqual(["orders", "notices"]);
+    expect(r.channels.map((c) => c.id)).toEqual(["orders-kafka", "notices-googlepubsub"]);
     expect(r.messages.map((m) => m.id)).toEqual(["OrderCreated", "Notice"]);
     expect(r.traits).toEqual([]);
     expect(r).not.toHaveProperty("emitAll");
   });
 
   it("carries every local channel — those operations reach first, in first-reference order, then the rest in document order", () => {
-    expect(resolve(sprawling(), { emitAll: true }).channels.map((c) => c.id)).toEqual(["orders", "notices", "idle"]);
+    expect(resolve(sprawling(), { emitAll: true }).channels.map((c) => c.id)).toEqual(["orders-kafka", "notices-googlepubsub", "idle-kafka"]);
   });
 
   it("carries every local message, including the allowed ones no operation uses and the ones no channel carries", () => {
@@ -343,18 +345,18 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
   it("marks the spec emitAll and gives every channel the messages it allows", () => {
     const r = resolve(sprawling(), { emitAll: true });
     expect(r.emitAll).toBe(true);
-    expect(r.channels.map((c) => [c.id, c.messageRefs])).toEqual([["orders", ["OrderCreated", "Cancelled"]], ["notices", ["Notice"]], ["idle", ["Cancelled"]]]);
+    expect(r.channels.map((c) => [c.id, c.messageRefs])).toEqual([["orders-kafka", ["OrderCreated", "Cancelled"]], ["notices-googlepubsub", ["Notice"]], ["idle-kafka", ["Cancelled"]]]);
   });
 
   it("does not give a channel that allows no message an empty messageRefs", () => {
     const d = sprawling();
-    d.channels.push({ key: "empty", address: "e", protocol: "kafka", serverKeys: [], messageKeys: [] });
-    expect(resolve(d, { emitAll: true }).channels.find((c) => c.id === "empty")).not.toHaveProperty("messageRefs");
+    d.channels.push({ key: "empty", protocols: [{ address: "e", protocol: "kafka", serverKeys: [] }], messageKeys: [] });
+    expect(resolve(d, { emitAll: true }).channels.find((c) => c.id === "empty-kafka")).not.toHaveProperty("messageRefs");
   });
 
   it("carries channel server references only when emitChannelServers is on as well", () => {
-    expect(resolve(sprawling(), { emitAll: true }).channels.find((c) => c.id === "idle")).not.toHaveProperty("serverRefs");
-    expect(resolve(sprawling(), { emitAll: true, emitChannelServers: true }).channels.find((c) => c.id === "idle")?.serverRefs).toEqual(["kafka"]);
+    expect(resolve(sprawling(), { emitAll: true }).channels.find((c) => c.id === "idle-kafka")).not.toHaveProperty("serverRefs");
+    expect(resolve(sprawling(), { emitAll: true, emitChannelServers: true }).channels.find((c) => c.id === "idle-kafka")?.serverRefs).toEqual(["kafka"]);
   });
 
   it("reports an allowed message that was not rendered at that message", () => {
@@ -419,15 +421,15 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
 
     it("a channel without an operation appears, with the messages it allows", () => {
       const { document, diagnostics } = emit(sprawling());
-      expect(keys(at(document, "channels"))).toEqual(["idle", "notices", "orders"]);
-      expect(keys(at(document, "channels", "idle", "messages"))).toEqual(["Cancelled"]);
-      expect(at(document, "channels", "idle", "messages", "Cancelled")).toEqual({ $ref: "#/components/messages/Cancelled" });
+      expect(keys(at(document, "channels"))).toEqual(["idle-kafka", "notices-googlepubsub", "orders-kafka"]);
+      expect(keys(at(document, "channels", "idle-kafka", "messages"))).toEqual(["Cancelled"]);
+      expect(at(document, "channels", "idle-kafka", "messages", "Cancelled")).toEqual({ $ref: "#/components/messages/Cancelled" });
       expect(diagnostics).toEqual([]);
     });
 
     it("the messages a channel allows appear next to those operations use", () => {
       const { document } = emit(sprawling());
-      expect(keys(at(document, "channels", "orders", "messages"))).toEqual(["Cancelled", "OrderCreated"]);
+      expect(keys(at(document, "channels", "orders-kafka", "messages"))).toEqual(["Cancelled", "OrderCreated"]);
     });
 
     it("a message no channel carries appears in components only", () => {
@@ -451,9 +453,9 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
 
     it("server references appear on channels", () => {
       const { document } = emit(sprawling());
-      expect(at(document, "channels", "idle", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
-      expect(at(document, "channels", "orders", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
-      expect(at(document, "channels", "notices", "servers")).toEqual([{ $ref: "#/servers/pubsub" }]);
+      expect(at(document, "channels", "idle-kafka", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
+      expect(at(document, "channels", "orders-kafka", "servers")).toEqual([{ $ref: "#/servers/kafka" }]);
+      expect(at(document, "channels", "notices-googlepubsub", "servers")).toEqual([{ $ref: "#/servers/pubsub" }]);
     });
 
     it("an Auto message listed on a Kafka channel gets the Avro Kafka key even without an operation", () => {
@@ -476,7 +478,7 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
 
     it("without emitAll the same document emits only what operations use (unchanged)", () => {
       const { document } = runPipeline(sprawling());
-      expect(keys(at(document, "channels"))).toEqual(["notices", "orders"]);
+      expect(keys(at(document, "channels"))).toEqual(["notices-googlepubsub", "orders-kafka"]);
       expect(keys(at(document, "components", "messages"))).toEqual(["Notice", "OrderCreated"]);
       expect(at(document, "components", "messageTraits")).toBeUndefined();
     });
@@ -486,7 +488,7 @@ describe("emitAll: everything the user defined is carried and emitted", () => {
 describe("emitAll on the maximal document", () => {
   const maximalWithExtras = (): EventDocument => {
     const d = maximalDocument();
-    d.channels.push({ key: "audit", address: "orders.audit.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["AuditNote"] });
+    d.channels.push({ key: "audit", protocols: [{ address: "orders.audit.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["AuditNote"] });
     d.messages.push(
       { key: "AuditNote", title: "Audit note", payload: { entityId: "ent-audit", entityVersionId: "ev-audit" }, traitKeys: ["Unused"] },
       { key: "Draft", representation: "protobuf", payload: { entityId: "ent-draft", entityVersionId: null }, traitKeys: [] },
@@ -519,8 +521,8 @@ describe("emitAll on the maximal document", () => {
 
   it("contains the channel, the messages and the traits that no operation reaches", () => {
     const { document } = emit(maximalWithExtras());
-    expect(keys(at(document, "channels"))).toContain("audit");
-    expect(at(document, "channels", "audit", "messages", "AuditNote")).toEqual({ $ref: "#/components/messages/AuditNote" });
+    expect(keys(at(document, "channels"))).toContain("audit-kafka");
+    expect(at(document, "channels", "audit-kafka", "messages", "AuditNote")).toEqual({ $ref: "#/components/messages/AuditNote" });
     expect(keys(at(document, "components", "messages"))).toEqual(expect.arrayContaining(["AuditNote", "Draft", "OrderCreated", "OrderSummary_avro", "OrderSummary_json"]));
     expect(keys(at(document, "components", "messageTraits"))).toEqual(expect.arrayContaining(["Envelope", "Unused"]));
     expect(keys(at(document, "components", "operationTraits"))).toEqual(expect.arrayContaining(["Audited", "UnusedOp"]));

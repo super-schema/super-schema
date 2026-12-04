@@ -15,7 +15,7 @@ import type { RawAsyncApi3 } from "@/lib/events/import/types";
 import { artifactsFor, runPipeline } from "../document/fixtures/compat-pipeline";
 import { maximalArtifacts, maximalDocument } from "../document/fixtures/maximal-document";
 import { demoCheckoutService, demoFraudScorer, demoReturnsService, libraryTraits, slice1KitchenSink, slice1Minimal } from "../document/fixtures/slice1-documents";
-import { comparableDocument } from "./comparable-document";
+import { asEmitted, comparableDocument } from "./comparable-document";
 
 /** The three messages of the channel-protocol guess (map-document.ts), by their exact beginnings. */
 const PROTOCOL_GUESS = /^(This channel is on servers with different protocols|This channel names no server and the document's servers use different protocols|Nothing in the document tells the protocol of this channel)/;
@@ -58,7 +58,7 @@ describe("round trip: our own slice-1 golden files", () => {
       const imported = importText(text);
       // those goldens were emitted without `channels.<c>.servers`, so the links and the protocol are not in the file
       const options = { serverLinks: false, reachableOnly: true, libraryTraits: libraryTraits() };
-      expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(original(), options));
+      expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(asEmitted(original()), options));
       return imported;
     };
 
@@ -81,18 +81,15 @@ describe("round trip: our own slice-1 golden files", () => {
     });
   });
 
-  it("those goldens carry no channel -> server links, so a channel with no bindings in a document with two protocols is reported as guessed", () => {
+  it("those goldens carry no channel -> server links, but every channel states its protocol in bindings, so nothing is guessed", () => {
     const guesses = (name: string) => importText(readFileSync(path.join(SLICE1_GOLDEN_DIR, `${name}.asyncapi.yaml`), "utf8")).warnings.filter((w) => PROTOCOL_GUESS.test(w.message)).map((w) => w.pointer);
-    expect(guesses("slice1-demo-checkout-service")).toEqual(["/channels/customer-orders"]);
-    expect(guesses("slice1-demo-fraud-scorer").sort()).toEqual(["/channels/fraud-scores", "/channels/orders"]);
-    expect(guesses("slice1-minimal")).toEqual([]);
-    expect(guesses("slice1-kitchen-sink")).toEqual([]);
+    for (const name of ["slice1-demo-checkout-service", "slice1-demo-fraud-scorer", "slice1-minimal", "slice1-kitchen-sink"]) expect(guesses(name)).toEqual([]);
   });
 
   it("the comparison is not vacuous: it sees a changed summary, a lost operation and a different key", () => {
     const imported = importText(readFileSync(path.join(SLICE1_GOLDEN_DIR, "slice1-kitchen-sink.asyncapi.yaml"), "utf8")).document;
     const options = { serverLinks: false, reachableOnly: true, libraryTraits: libraryTraits() };
-    const expected = comparableDocument(slice1KitchenSink(), options);
+    const expected = comparableDocument(asEmitted(slice1KitchenSink()), options);
     expect(comparableDocument(imported, options)).toEqual(expected);
     const summary = structuredClone(imported);
     summary.messages[0].summary = "changed";
@@ -120,7 +117,7 @@ describe("round trip: the maximal document, emitted through the assembler", () =
 
   it("imports into an equivalent event document, channel servers and every AsyncAPI property included", () => {
     const imported = importText(toYaml(emitted()));
-    expect(comparableDocument(imported.document, { libraryTraits: libraryTraits() })).toEqual(comparableDocument(maximalDocument(), { libraryTraits: libraryTraits() }));
+    expect(comparableDocument(imported.document, { libraryTraits: libraryTraits() })).toEqual(comparableDocument(asEmitted(maximalDocument()), { libraryTraits: libraryTraits() }));
     expect(parseEventDocument(imported.document).success).toBe(true);
   });
 
@@ -135,8 +132,8 @@ describe("round trip: the maximal document, emitted through the assembler", () =
   it("a message the assembler wrote in two formats arrives as two messages, each pointing at its own channel", () => {
     const { document } = importText(toYaml(emitted()));
     expect(document.messages.map((m) => m.key).sort()).toEqual(["OrderCreated", "OrderSummary_avro", "OrderSummary_json"]);
-    expect(document.channels.find((c) => c.key === "orders")?.messageKeys).toEqual(["OrderCreated", "OrderSummary_avro"]);
-    expect(document.channels.find((c) => c.key === "replies")?.messageKeys).toEqual(["OrderSummary_json"]);
+    expect(document.channels.find((c) => c.key === "orders-kafka")?.messageKeys).toEqual(["OrderCreated", "OrderSummary_avro"]);
+    expect(document.channels.find((c) => c.key === "replies-kafka")?.messageKeys).toEqual(["OrderSummary_json"]);
   });
 
   it("keeps the Kafka key schema where the assembler put it, as the message's own binding", () => {
@@ -166,7 +163,7 @@ describe("round trip: the assembler's older goldens (no event document behind th
     const raw = imported.raw as { servers?: object; channels?: Record<string, { address: string }>; operations?: Record<string, { action: string }>; components?: { messages?: object; messageTraits?: object; operationTraits?: object } };
     expect(parseEventDocument(imported.document).success).toBe(true);
     expect(imported.document.servers.map((s) => s.key).sort()).toEqual(Object.keys(raw.servers ?? {}).sort());
-    expect(imported.document.channels.map((c) => [c.key, c.address]).sort()).toEqual(Object.entries(raw.channels ?? {}).map(([key, c]) => [key, c.address]).sort());
+    expect(imported.document.channels.map((c) => [c.key, c.protocols[0].address]).sort()).toEqual(Object.entries(raw.channels ?? {}).map(([key, c]) => [key, c.address]).sort());
     expect(imported.document.operations.map((o) => [o.key, o.action]).sort()).toEqual(Object.entries(raw.operations ?? {}).map(([key, o]) => [key, o.action]).sort());
     expect(imported.document.messages.map((m) => m.key).sort()).toEqual(Object.keys(raw.components?.messages ?? {}).sort());
     expect(imported.document.traits.map((t) => t.key).sort()).toEqual([...Object.keys(raw.components?.messageTraits ?? {}), ...Object.keys(raw.components?.operationTraits ?? {})].sort());
@@ -189,7 +186,7 @@ describe("the imported documents are usable downstream", () => {
     const again = runPipeline(first.document, { artifacts, emitChannelServers: true, emitAll: true });
     expect(again.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     const second = importText(toYaml(again.document));
-    expect(comparableDocument(second.document)).toEqual(comparableDocument(first.document));
+    expect(comparableDocument(second.document)).toEqual(comparableDocument(asEmitted(first.document)));
   });
 });
 
@@ -202,8 +199,8 @@ describe("round trip: header value sources, author -> assemble -> import", () =>
       { key: "mqtt-prod", protocol: "mqtt", host: "mqtt.internal:1883" },
     ],
     channels: [
-      { key: "orders", address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "telemetry", address: "telemetry/orders", protocol: "mqtt", serverKeys: ["mqtt-prod"], format: "avro", messageKeys: ["OrderSeen"] },
+      { key: "orders", protocols: [{ address: "orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "telemetry", protocols: [{ address: "telemetry/orders", protocol: "mqtt", serverKeys: ["mqtt-prod"] }], format: "avro", messageKeys: ["OrderSeen"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin("ent-a"), traitKeys: ["Routing"], headerSources: { region: { kind: "constant", value: "eu" }, shard: { kind: "constant", value: "s2" } } },
@@ -248,7 +245,7 @@ describe("round trip: header value sources, author -> assemble -> import", () =>
     const imported = importText(toYaml(emitted()));
     expect(imported.warnings.filter((w) => w.code !== "KEY_ADJUSTED")).toEqual([]);
     const options = { effectiveHeaderSources: true };
-    expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(sources(), options));
+    expect(comparableDocument(imported.document, options)).toEqual(comparableDocument(asEmitted(sources()), options));
     expect(parseEventDocument(imported.document).success).toBe(true);
   });
 

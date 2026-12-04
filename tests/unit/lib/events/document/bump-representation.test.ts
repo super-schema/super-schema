@@ -15,8 +15,8 @@ function base(): EventDocument {
     ...emptyEventDocument("checkout-service"),
     servers: [{ key: "kafka-prod", protocol: "kafka", host: "kafka-prod.internal:9092" }],
     channels: [
-      { key: "orders", address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"], format: "avro", messageKeys: ["OrderCreated"] },
-      { key: "refunds", address: "payments.refunds.v1", protocol: "googlepubsub", serverKeys: [], messageKeys: ["RefundIssued"] },
+      { key: "orders", protocols: [{ address: "payments.orders.v1", protocol: "kafka", serverKeys: ["kafka-prod"] }], format: "avro", messageKeys: ["OrderCreated"] },
+      { key: "refunds", protocols: [{ address: "payments.refunds.v1", protocol: "googlepubsub", serverKeys: [] }], messageKeys: ["RefundIssued"] },
     ],
     messages: [
       { key: "OrderCreated", payload: pin("e1", "v1"), traitKeys: ["CloudEvents"] },
@@ -151,7 +151,7 @@ describe("the channel's explicit format, now optional", () => {
 
   it("two channels that both have no format are compared like any other channel", () => {
     expect(classifyEventBump(side(base()), side(base()))).toEqual(patch);
-    const next = mutated((d) => { d.channels[1].address = "payments.refunds.v2"; });
+    const next = mutated((d) => { d.channels[1].protocols[0].address = "payments.refunds.v2"; });
     expect(classifyEventBump(side(base()), side(next)).bump).toBe("MAJOR");
   });
 });
@@ -166,8 +166,8 @@ describe("AsyncAPI properties that are MINOR when they are all that changed", ()
     ["server variables", (d) => { d.servers[0].host = "{env}.kafka:9092"; d.servers[0].variables = { env: { default: "prod" } }; }, 'Server "kafka-prod" changed'],
     ["server security", (d) => { d.servers[0].security = ["basic"]; }, 'Server "kafka-prod" changed'],
     ["server bindings", (d) => { d.servers[0].bindings = { kafka: { schemaRegistryUrl: "https://registry" } }; }, 'Server "kafka-prod" changed'],
-    ["channel parameters", (d) => { d.channels[0].parameters = { region: { description: "Region" } }; }, 'Channel "orders" details changed'],
-    ["channel bindings", (d) => { d.channels[0].bindings = { kafka: { partitions: 3 } }; }, 'Channel "orders" details changed'],
+    ["channel parameters", (d) => { d.channels[0].protocols[0].parameters = { region: { description: "Region" } }; }, 'Channel "orders" kafka details changed'],
+    ["channel bindings", (d) => { d.channels[0].protocols[0].bindings = { partitions: 3 }; }, 'Channel "orders" kafka details changed'],
     ["message trait spec", (d) => { d.traits[0] = { key: "CloudEvents", kind: "MESSAGE", spec: { summary: "ce", tags: [{ name: "x" }] } }; }, 'Trait "CloudEvents" changed'],
     ["message trait bindings", (d) => { d.traits[0] = { key: "CloudEvents", kind: "MESSAGE", spec: { summary: "ce", bindings: { kafka: { schemaIdLocation: "header" } } } }; }, 'Trait "CloudEvents" changed'],
     ["operation trait spec", (d) => { d.traits[1] = { key: "Audited", kind: "OPERATION", spec: { summary: "audited", security: ["basic"] } }; }, 'Trait "Audited" changed'],

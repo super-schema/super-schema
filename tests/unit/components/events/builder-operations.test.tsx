@@ -57,7 +57,7 @@ function richDoc(): EventDocument {
   doc.messages.push({ key: "OrderUpdated", payload: PIN, traitKeys: [] }, { key: "RefundIssued", payload: PIN, traitKeys: [] });
   doc.channels[0].messageKeys = ["OrderCreated", "OrderUpdated"];
   doc.channels[1].messageKeys = ["RefundIssued"];
-  doc.channels.push({ key: "empty", address: "empty.v1", protocol: "kafka", serverKeys: [], format: "avro", messageKeys: [] });
+  doc.channels.push({ key: "empty", protocols: [{ address: "empty.v1", protocol: "kafka", serverKeys: [] }], format: "avro", messageKeys: [] });
   return doc;
 }
 
@@ -691,11 +691,11 @@ describe("Operations stay consistent with the other sections (review focus: refe
   });
 
   it("allowing another message in Channels makes it appear in the operation's checklist", () => {
-    const { probe } = renderBuilder({ doc: richDoc(), section: "channels", item: "refunds" });
-    fireEvent.click(box("channel-messages-option-OrderCreated"));
+    const { probe } = renderBuilder({ doc: richDoc(), section: "channels" });
+    fireEvent.click(box("channel-messages-option-RefundIssued"));
     click("outline-operations");
-    type(field("Channel"), "refunds");
-    expect(checklist("operation-messages")).toEqual(["RefundIssued", "OrderCreated"]);
+    type(field("Channel"), "orders");
+    expect(checklist("operation-messages")).toEqual(["OrderCreated", "OrderUpdated", "RefundIssued"]);
     expect(probe.draft.problems).toEqual([]);
   });
 

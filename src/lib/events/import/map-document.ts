@@ -15,7 +15,7 @@ import type { Reader } from "@/lib/events/document/parse-objects";
 import { parseEventDocument } from "@/lib/events/document/parse";
 import {
   SECURITY_SCHEME_TYPES,
-  type DocChannel, type DocChannelParameter, type DocComponents, type DocOperation, type DocSecurityScheme, type DocServer, type DocTrait,
+  type DocChannel, type DocChannelParameter, type DocChannelProtocol, type DocComponents, type DocOperation, type DocSecurityScheme, type DocServer, type DocTrait,
   type EventDocument,
 } from "@/lib/events/document/types";
 import { ANY_PROPERTIES, propertiesSet } from "@/lib/events/document/wording";
@@ -551,9 +551,14 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
     channelMessageKeys.set(key, channelMessages);
 
     channels.push({
-      key, address, protocol: channelProtocolName(protocolSource), serverKeys, bindings,
+      key,
+      // One box for the channel's own protocol, plus one per other protocol its bindings name (same address): a box holds one
+      // protocol's binding fields.
+      protocols: [channelProtocolName(protocolSource), ...otherBindingProtocols(bindings, channelProtocolName(protocolSource))].map((protocol, i) => compactBox({
+        protocol, address, serverKeys: i === 0 ? serverKeys : [], parameters, bindings: boxBindings(bindings, protocol),
+      })),
       title: field(node, "title", pointer, ax.str), summary: field(node, "summary", pointer, ax.str), description: field(node, "description", pointer, ax.str),
-      parameters, tags: listField(node, "tags", pointer, ax.tag), externalDocs: field(node, "externalDocs", pointer, ax.externalDocs), messageKeys,
+      tags: listField(node, "tags", pointer, ax.tag), externalDocs: field(node, "externalDocs", pointer, ax.externalDocs), messageKeys,
       extensions: extensionsOf(node, pointer, "a channel"),
     });
     sources.channels.push(pointer);
@@ -756,4 +761,25 @@ function mapDocument(raw: RawAsyncApi3, ctx: MapContext): Result<{ document: Eve
   }
   // nothing in the result may be shared with the file the caller still holds
   return ok({ document: structuredClone(parsed.data), warnings: sink.finish() });
+}
+
+/** A box without the optional members it does not set. */
+function compactBox(box: DocChannelProtocol): DocChannelProtocol {
+  const out: DocChannelProtocol = { protocol: box.protocol, address: box.address, serverKeys: box.serverKeys };
+  if (box.parameters) out.parameters = box.parameters;
+  if (box.bindings) out.bindings = box.bindings;
+  return out;
+}
+
+/** The binding fields of `protocol` from an AsyncAPI `bindings` object (keyed by protocol), without the version the resolver adds back. */
+function boxBindings(bindings: JsonObject | undefined, protocol: string): JsonObject | undefined {
+  const own = bindings && Object.entries(bindings).find(([key]) => channelProtocolName(key) === protocol)?.[1];
+  if (!own || typeof own !== "object" || Array.isArray(own)) return undefined;
+  const fields = Object.fromEntries(Object.entries(own).filter(([key]) => key !== "bindingVersion")) as JsonObject;
+  return Object.keys(fields).length > 0 ? fields : undefined;
+}
+
+/** The protocols a channel's `bindings` name besides `primary`, in order. */
+function otherBindingProtocols(bindings: JsonObject | undefined, primary: string): string[] {
+  return Object.keys(bindings ?? {}).map((key) => channelProtocolName(key)).filter((key, i, all) => key !== primary && all.indexOf(key) === i);
 }

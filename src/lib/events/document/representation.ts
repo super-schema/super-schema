@@ -12,6 +12,7 @@
 // carries the entity's own JSON Schema, not a draft-07 down-conversion of it (which Git delivery refuses).
 // A channel "carries" a message when it lists it in `messageKeys` or an operation / reply puts the message on it. Only local
 // channels count: an external channel brings its own rendered messages.
+import { primaryProtocol } from "./channel-protocols";
 import { formatSuffix, normalizeProfile } from "@/lib/event-specs/schema-format";
 import { requireTargetSpec } from "@/lib/schema-targets/spec-versions";
 import type { FormatProfile, JsonSchemaDialect, PayloadFormat } from "@/lib/event-specs/types";
@@ -148,12 +149,12 @@ export function createRepresentations(doc: EventDocument, entityFormats: EntityF
     const message: DocMessage | undefined = messageByKey.get(messageKey);
     if (message?.representation) return profileOfFormat(message.representation, channel);
     if (channel.format !== undefined) return explicitProfile(channel.format, channel);
-    if (!message) return profileOfFormat(protocolDefaultFormat(channel.protocol), channel);
+    if (!message) return profileOfFormat(protocolDefaultFormat(primaryProtocol(channel)), channel);
     const fromEntity = entityFormats.get(message.payload.entityId);
     if (fromEntity) return profileOfFormat(fromEntity, channel);
     // Auto: the protocol of the first channel WITHOUT a format that carries the message decides, for all of them.
     const decisive = carrierChannels(messageKey).find((c) => c.format === undefined) ?? channel;
-    return profileOfFormat(protocolDefaultFormat(decisive.protocol), channel);
+    return profileOfFormat(protocolDefaultFormat(primaryProtocol(decisive)), channel);
   };
 
   const channelProfile = (channelKey: string): FormatProfile | undefined => {
@@ -170,7 +171,7 @@ export function createRepresentations(doc: EventDocument, entityFormats: EntityF
     }
     let best: { profile: FormatProfile; count: number } | undefined;
     for (const entry of tally.values()) if (!best || entry.count > best.count) best = entry; // strict ">": the first listed wins a tie
-    return best?.profile ?? profileOfFormat(protocolDefaultFormat(channel.protocol), channel);
+    return best?.profile ?? profileOfFormat(protocolDefaultFormat(primaryProtocol(channel)), channel);
   };
 
   const headline = (messageKey: string): EffectiveRepresentation | undefined => {
@@ -196,10 +197,10 @@ export function createRepresentations(doc: EventDocument, entityFormats: EntityF
     }
     const first = channels[0];
     if (first) {
-      const format = protocolDefaultFormat(first.protocol);
+      const format = protocolDefaultFormat(primaryProtocol(first));
       return {
         format, ...dialectOf(format, first), source: "protocol",
-        reason: `Auto: ${protocolLabel(first.protocol)} channels default to ${FORMAT_LABELS[format]}`,
+        reason: `Auto: ${protocolLabel(primaryProtocol(first))} channels default to ${FORMAT_LABELS[format]}`,
       };
     }
     return {

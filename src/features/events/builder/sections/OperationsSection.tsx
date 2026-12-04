@@ -9,12 +9,13 @@
 //   Basics (action, channel, messages) · Reply · Operation properties (Trait) · Details (title, summary, description) · Bindings · Docs & tags · Security
 // A pane shows how many fields are set, keeps showing while switching operations, and shows by itself when it holds a problem. The key is generated: a placeholder until the user leaves the form, then named from the title or `${action}-${channel}`;
 // the "Identifier" is the only place it shows. The parser's own problems still show under the field they belong to.
+import { primaryProtocol } from "@/lib/events/document/channel-protocols";
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { JsonObject, OperationAction } from "@/lib/event-specs/types";
-import type { DocOperation, DocReplyAddress, DocumentProblem, EventDocument } from "@/lib/events/document/types";
+import type { DocChannel, DocOperation, DocReplyAddress, DocumentProblem, EventDocument } from "@/lib/events/document/types";
 import { TEMPLATES } from "@/lib/events/templates";
 import { autoRenameKey, leftForm, newKey } from "../auto-key";
 import { Field } from "../controls";
@@ -431,7 +432,7 @@ function OperationForm({ draft, options, index, operation, problems, context, pa
       id: "bindings", title: "Bindings", count: bindingCount(operation.bindings),
       body: (
           <BindingsForm
-            target="operation" suggestedProtocol={channels.find((c) => c.key === operation.channelKey)?.protocol} value={operation.bindings ?? {}}
+            target="operation" suggestedProtocol={operationChannelProtocol(channels, operation.channelKey)} value={operation.bindings ?? {}}
             idPrefix="operation-bindings" errors={problems} errorPrefix={`/operations/${index}/bindings`} onChange={changeBindings}
           />
       ),
@@ -473,4 +474,10 @@ function OperationForm({ draft, options, index, operation, problems, context, pa
       </div>
     </div>
   );
+}
+
+/** The first protocol of the operation's local channel, for the bindings form's preselected protocol. */
+function operationChannelProtocol(channels: readonly DocChannel[], key: string): string | undefined {
+  const channel = channels.find((c) => c.key === key);
+  return channel ? primaryProtocol(channel) || undefined : undefined;
 }

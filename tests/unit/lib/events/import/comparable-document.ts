@@ -14,7 +14,11 @@
 //  - ordering of every list that has no meaning in its order
 //  - with `serverLinks: false` (a file emitted without `channels.<c>.servers`): the channel → server links and the channel protocol, which
 //    the importer can only guess without them
+//  - the fan-out (`asEmitted`, applied by the TEST to the ORIGINAL only): the assembler publishes every channel box as its own AsyncAPI channel
+//    (keyed by box name, or `<channel>-<box>` with several channels) and every operation on it once per box (`<operation>-<box>`), so the
+//    importer can only ever return that flat shape. The original is renamed the same way before comparing; nothing else is relaxed
 //  - with `reachableOnly`: only what operations reach (the assembler emits nothing else)
+import { boxNames, fannedOperationKey } from "@/lib/events/document/channel-protocols";
 import { FORMAT_CONTENT_TYPES } from "@/lib/event-specs/schema-format";
 import type { DocChannel, DocMessage, DocTrait, EventDocument } from "@/lib/events/document/types";
 import type { FrozenTrait } from "@/lib/events/types";
@@ -39,6 +43,32 @@ const byKey = <T extends { key: string }>(a: T, b: T) => (a.key < b.key ? -1 : a
 const defined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 /** A copy of `value` without `keys`. */
 const omit = <T extends object>(value: T, ...keys: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(value).filter(([k]) => !keys.includes(k)));
+
+/**
+ * What the assembler publishes of `doc`, in event-document terms: one channel per box (key = box name in a one-channel document, else
+ * `<channel>-<box>`; each holds just that box), one operation per box (`<operation>-<box>`, its reply on the same box's channel, its
+ * bindings kept to that box's protocol). Use it on the ORIGINAL document of a round trip; the imported one is flat already.
+ */
+export function asEmitted(source: EventDocument): EventDocument {
+  const doc = structuredClone(source);
+  const only = doc.channels.length === 1;
+  const names = new Map(doc.channels.map((c) => [c.key, boxNames(c.protocols)]));
+  const keyOf = (channel: string, box: string) => (only ? box : `${channel}-${box}`);
+  const channels = doc.channels.flatMap((c) => c.protocols.map((box, i) => ({ ...c, key: keyOf(c.key, names.get(c.key)![i]), protocols: [box] })));
+  const operations = doc.operations.flatMap((o) => {
+    const boxes = names.get(o.channelKey);
+    if (!boxes) return [o];
+    return boxes.map((box, i) => {
+      const protocol = doc.channels.find((c) => c.key === o.channelKey)!.protocols[i].protocol.trim().toLowerCase();
+      const copy = { ...o, key: fannedOperationKey(o.key, box), channelKey: keyOf(o.channelKey, box) };
+      const bindings = o.bindings?.[protocol];
+      if (o.bindings) { if (bindings === undefined) delete copy.bindings; else copy.bindings = { [protocol]: bindings } as typeof o.bindings; }
+      if (o.reply?.channelKey !== undefined && names.has(o.reply.channelKey)) copy.reply = { ...o.reply, channelKey: keyOf(o.reply.channelKey, box) };
+      return copy;
+    });
+  });
+  return { ...doc, channels, operations };
+}
 
 /** What operations reach: their channels (and reply channels), the messages they put on them, the traits of both. */
 function reachable(doc: EventDocument): EventDocument {
@@ -137,9 +167,9 @@ export function comparableDocument(source: EventDocument, options: ComparableOpt
       externalDocs: s.externalDocs ?? (s.externalRef !== undefined ? { url: s.externalRef } : undefined),
     })),
     channels: [...doc.channels].sort(byKey).map((c: DocChannel) => defined({
-      ...omit(c, "origin", "format", "formatDialect", "serverKeys", "protocol", "messageKeys"),
+      ...omit(c, "origin", "format", "formatDialect", "protocols", "messageKeys"),
       messageKeys: [...c.messageKeys].sort(),
-      ...(serverLinks ? { serverKeys: [...c.serverKeys].sort(), protocol: c.protocol } : {}),
+      protocols: c.protocols.map((p) => (serverLinks ? { ...p, serverKeys: [...p.serverKeys].sort() } : omit(p, "serverKeys", "protocol"))),
     })),
     messages: [...doc.messages].sort(byKey).map((m) => defined({
       ...omit(m, "payload", "headers", "keyPin", "representation", "contentType", "bindings", ...(effective ? ["headerSources"] : [])),
