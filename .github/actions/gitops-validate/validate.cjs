@@ -8857,12 +8857,12 @@ function $constructor(name2, initializer3, proto, params) {
     inst._zod.traits.add(name2);
     initializer3(inst, def);
     if (initialized) {
-      const own2 = Object.getPrototypeOf(inst);
+      const own3 = Object.getPrototypeOf(inst);
       const ctorProto = inst._zod.constr.prototype;
-      let up = own2;
+      let up = own3;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target = up ?? own2;
+      const target = up ?? own3;
       if (!initialized.has(target)) {
         initialized.add(target);
         members(target, protoMembers);
@@ -10931,7 +10931,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject7 = isObject;
+  const isObject8 = isObject;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -10939,7 +10939,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject7(input2)) {
+    if (!isObject8(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -11075,7 +11075,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject7 = isObject;
+  const isObject8 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -11084,7 +11084,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject7(input2)) {
+    if (!isObject8(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -12220,20 +12220,20 @@ function leafPattern(schema) {
     return "(?!)";
   if (minimum !== void 0 || maximum !== void 0)
     return string({ minimum, maximum }).source;
-  const own2 = schema._zod.pattern;
-  return (isInt && own2 === number ? integer : own2)?.source;
+  const own3 = schema._zod.pattern;
+  return (isInt && own3 === number ? integer : own3)?.source;
 }
 function partPattern(schema) {
   const def = schema._zod.def;
-  const own2 = schema._zod.pattern?.source;
+  const own3 = schema._zod.pattern?.source;
   const inner = def.innerType ?? schema._zod.innerType;
   if (inner) {
     const before = inner._zod.pattern?.source;
     const after = partPattern(inner);
-    if (own2 && before && after && after !== before) {
-      return own2.replace(cleanRegex(before), () => cleanRegex(after));
+    if (own3 && before && after && after !== before) {
+      return own3.replace(cleanRegex(before), () => cleanRegex(after));
     }
-    return own2;
+    return own3;
   }
   if (def.options) {
     const sources = def.options.map(partPattern);
@@ -32535,7 +32535,7 @@ var PreviewSchema = external_exports.object({
   /** Publishing while an earlier delivery's PR is open: add a commit to that PR, or open a new one (the earlier run is no longer waited on). */
   pullRequest: external_exports.object({ mode: external_exports.enum(["append", "new"]), runId: identifier }).strict().optional()
 }).strict();
-var ExecuteSchema = external_exports.object({ runId: identifier, planHash: external_exports.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
+var ExecuteSchema = external_exports.object({ runId: identifier, planHash: external_exports.string().regex(/^sha256:[a-f0-9]{64}$/), acknowledgeOverwrites: external_exports.boolean().optional() }).strict();
 
 // src/lib/repository-layout/paths.ts
 var LOGICAL_DIR = ".superschema";
@@ -33410,10 +33410,10 @@ function validateTenant(tenant, configs, base, documents, known, root2) {
   }
   for (const file2 of productFiles) {
     for (const stage of file2.body.stages) if (!environments.has(stage.name)) report(file2.path, `Unknown environment ${stage.name}`);
-    const own2 = file2.body.workflows ?? {};
-    checkWorkflows(file2.path, own2);
+    const own3 = file2.body.workflows ?? {};
+    checkWorkflows(file2.path, own3);
     const chosen = file2.body.workflow;
-    if (chosen !== void 0 && !own2[chosen] && !workflows2?.body.workflows[chosen]) report(file2.path, `Unknown workflow ${chosen}`);
+    if (chosen !== void 0 && !own3[chosen] && !workflows2?.body.workflows[chosen]) report(file2.path, `Unknown workflow ${chosen}`);
   }
   const names = (defined, builtin) => builtin === void 0 ? void 0 : /* @__PURE__ */ new Set([...builtin, ...defined]);
   const classifications = names(Object.keys(governance?.body.classifications ?? {}), known?.classifications);
@@ -33663,6 +33663,25 @@ var SCHEMA_FORMATS = {
 };
 
 // src/lib/event-specs/effective-headers.ts
+function cloudEventsPrefix(protocol) {
+  switch (protocol) {
+    case "http":
+    case "https":
+    case "ws":
+    case "wss":
+      return "ce-";
+    case "amqp":
+    case "amqp1":
+      return "cloudEvents_";
+    case "mqtt":
+    case "mqtt5":
+      return "";
+    default:
+      return "ce_";
+  }
+}
+var KNOWN_PREFIXES = ["ce_", "ce-", "cloudEvents_"];
+var CONTENT_TYPE_HEADERS = ["content-type", "Content-Type"];
 function sourceFromExpression(expr) {
   const payload = /^\$message\.payload#(\/.*)$/.exec(expr);
   if (payload) return POINTER.test(payload[1]) ? { kind: "payload", pointer: payload[1] } : void 0;
@@ -33670,6 +33689,90 @@ function sourceFromExpression(expr) {
   if (expr === "$cloudEventsTimeSupplier") return { kind: "cloudevents", attribute: "time" };
   const name2 = expr.startsWith("$") ? expr.slice(1) : void 0;
   return name2 !== void 0 && SUPPLIER_NAME.test(name2) ? { kind: "supplier", name: name2 } : void 0;
+}
+
+// src/lib/events/import/header-lift.ts
+var EXPRESSION_KEY = "x-runtime-expression";
+var DERIVED_ATTRIBUTES = /* @__PURE__ */ new Set(["type", "source", "datacontenttype", "dataschema"]);
+var isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var omitKey = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+var own2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+var isAttribute = (name2) => CLOUDEVENTS_ATTRIBUTES.includes(name2);
+function unprefixed(name2, protocol) {
+  if (protocol !== void 0) {
+    const prefix2 = cloudEventsPrefix(protocol);
+    if (prefix2 === "") return isAttribute(name2) ? name2 : void 0;
+    return name2.startsWith(prefix2) && name2.length > prefix2.length ? name2.slice(prefix2.length) : void 0;
+  }
+  const prefix = KNOWN_PREFIXES.find((p) => name2.startsWith(p) && name2.length > p.length);
+  return prefix === void 0 ? void 0 : name2.slice(prefix.length);
+}
+function liftHeaderSources(schema, options) {
+  const props = schema.properties;
+  if (!isObject4(props)) return { schema, sources: {}, fromDefault: {} };
+  const envelopePrefix = (() => {
+    for (const [name2, def] of Object.entries(props)) {
+      const base = unprefixed(name2, options.protocol);
+      const expression = isObject4(def) ? def[EXPRESSION_KEY] : void 0;
+      const ce = base === "specversion" || typeof expression === "string" && sourceFromExpression(expression)?.kind === "cloudevents";
+      if (ce && base !== void 0) return name2.slice(0, name2.length - base.length);
+    }
+    return void 0;
+  })();
+  const envelopeAttribute = (name2) => {
+    if (envelopePrefix === void 0) return void 0;
+    if (CONTENT_TYPE_HEADERS.includes(name2)) return "datacontenttype";
+    const base = name2.startsWith(envelopePrefix) ? name2.slice(envelopePrefix.length) : void 0;
+    return base !== void 0 && isAttribute(base) ? base : void 0;
+  };
+  const outProps = {};
+  const sources = {};
+  const fromDefault = {};
+  const renamed = /* @__PURE__ */ new Map();
+  for (const [name2, def] of Object.entries(props)) {
+    let source;
+    let cleaned;
+    let usedDefault = false;
+    const attribute = envelopeAttribute(name2);
+    const base = attribute ?? unprefixed(name2, options.protocol);
+    if (isObject4(def)) {
+      const expression = def[EXPRESSION_KEY];
+      if (typeof expression === "string") {
+        source = sourceFromExpression(expression);
+        if (source) {
+          cleaned = omitKey(def, EXPRESSION_KEY);
+        }
+      } else if (options.defaults) {
+        if (base === "specversion" && def.const === "1.0") {
+          source = { kind: "cloudevents", attribute: "specversion" };
+          cleaned = def;
+        } else if (typeof def.default === "string") {
+          source = base !== void 0 && DERIVED_ATTRIBUTES.has(base) ? { kind: "cloudevents", attribute: base } : { kind: "constant", value: def.default };
+          cleaned = omitKey(def, "default");
+          usedDefault = true;
+        }
+      }
+    }
+    let target = name2;
+    if ((source?.kind === "cloudevents" || attribute !== void 0) && base !== void 0) {
+      if (base !== name2 && own2(props, base)) {
+        if (source?.kind === "cloudevents") {
+          source = void 0;
+          cleaned = void 0;
+          usedDefault = false;
+        }
+      } else target = base;
+    }
+    setOwn(outProps, target, cleaned ?? def);
+    renamed.set(name2, target);
+    if (source) {
+      setOwn(sources, target, source);
+      if (usedDefault && isObject4(def)) setOwn(fromDefault, target, def.default);
+    }
+  }
+  const out = { ...schema, properties: outProps };
+  if (Array.isArray(schema.required)) out.required = schema.required.map((r) => typeof r === "string" ? renamed.get(r) ?? r : r);
+  return { schema: out, sources, fromDefault };
 }
 
 // src/lib/repository-layout/event-inputs.ts
@@ -33681,8 +33784,8 @@ var EXTENSION_FORMATS = /* @__PURE__ */ new Set(["date-time", "uri", "uuid", "by
 var EXTENSION_KEYS = ["description", "type", "required", "enum", "pattern", "format", "minLength", "maxLength", "example"];
 var EXTENSION_NAME = /^[a-z][a-z0-9]+$/;
 var EXTENSION_NAME_RULE = "a CloudEvents extension name is 2\u201320 lowercase letters and digits, starting with a letter";
-var isObject4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var unprefixed = (name2) => name2.replace(/^ce_/i, "");
+var isObject5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var unprefixed2 = (name2) => name2.replace(/^ce_/i, "");
 function extensionPropertyIssues(name2, schema) {
   const found = [];
   if (!EXTENSION_NAME.test(name2) || name2.length > 20) found.push({ field: "name", message: EXTENSION_NAME_RULE });
@@ -33694,18 +33797,18 @@ function extensionPropertyIssues(name2, schema) {
 function becomesExtension(raw, sources) {
   const kind = sources?.[raw]?.kind;
   if (kind === "payload" || kind === "supplier") return false;
-  return !CORE_ATTRIBUTES.has(unprefixed(raw).toLowerCase());
+  return !CORE_ATTRIBUTES.has(unprefixed2(raw).toLowerCase());
 }
 function scanHeaderExtensions(headers, sources) {
-  const schema = isObject4(headers) ? headers : void 0;
-  const properties = isObject4(schema?.properties) ? schema.properties : {};
+  const schema = isObject5(headers) ? headers : void 0;
+  const properties = isObject5(schema?.properties) ? schema.properties : {};
   const required2 = new Set(Array.isArray(schema?.required) ? schema.required.filter((r) => typeof r === "string") : []);
   const extensions = {};
   const issues = [];
   for (const [raw, value] of Object.entries(properties)) {
-    const name2 = unprefixed(raw);
+    const name2 = unprefixed2(raw);
     if (!becomesExtension(raw, sources)) continue;
-    const p = isObject4(value) ? value : {};
+    const p = isObject5(value) ? value : {};
     const found = extensionPropertyIssues(name2, p);
     if (found.length) {
       issues.push(...found.map((f) => ({ header: raw, ...f })));
@@ -33735,21 +33838,21 @@ function headerExtensions(traitName, headers, sources) {
 var INPUT_EXTENSION = "x-superschema-input";
 var ENTITY_EXTENSION = "x-superschema-entity";
 var KEY_EXTENSION = "x-superschema-key";
-var isObject5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (isObject5(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+  if (isObject6(value)) return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
   return value;
 }
 function unrebase(value, pointer) {
   if (Array.isArray(value)) return value.map((v) => unrebase(v, pointer));
-  if (!isObject5(value)) return value;
+  if (!isObject6(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === "$ref" && typeof v === "string" && v.startsWith(`#${pointer}`) ? `#${v.slice(pointer.length + 1)}` : unrebase(v, pointer)]));
 }
 
 // src/lib/repository-layout/event-validate.ts
 var isEventLayoutPath = (path) => /(?:^|\/)[^/]+\/[^/]+\/(?:generated\/asyncapi\/[^/]+\.event\.yaml|[^/]+\.(?:schema\.(?:avsc|json)|metadata\.yaml|example\.yaml))$/.test(path);
-var isObject6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObject7 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 var formatOfFile = (name2) => name2.endsWith(".avsc") ? "avro" : "json-schema";
 function semver(label) {
@@ -33766,27 +33869,27 @@ function parseFile(file2, kind, issues) {
   }
 }
 function documentMessages(doc) {
-  const components = isObject6(doc.components) ? doc.components : {};
-  return isObject6(components.messages) ? components.messages : {};
+  const components = isObject7(doc.components) ? doc.components : {};
+  return isObject7(components.messages) ? components.messages : {};
 }
 function messageKey(name2, message) {
-  const key = isObject6(message) ? message[KEY_EXTENSION] : void 0;
+  const key = isObject7(message) ? message[KEY_EXTENSION] : void 0;
   return typeof key === "string" && key ? key : name2;
 }
 function checkVersion(root2, event, doc, byPath, issues) {
   const at = (rel) => `${root2}/${rel}`;
   const issue2 = (rel, message) => issues.push({ path: at(rel), message });
   const generatedPath = eventFileName(event);
-  const components = isObject6(doc.components) ? doc.components : {};
+  const components = isObject7(doc.components) ? doc.components : {};
   const messages = documentMessages(doc);
   const names = Object.keys(messages);
   if (!names.length) {
     issue2(generatedPath, "declares no messages");
     return;
   }
-  const channels = isObject6(doc.channels) ? Object.entries(doc.channels) : [];
+  const channels = isObject7(doc.channels) ? Object.entries(doc.channels) : [];
   for (const [channelName, channel] of channels) {
-    const refs = isObject6(channel) && isObject6(channel.messages) ? Object.values(channel.messages).map((m) => isObject6(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
+    const refs = isObject7(channel) && isObject7(channel.messages) ? Object.values(channel.messages).map((m) => isObject7(m) && typeof m.$ref === "string" ? m.$ref.split("/").at(-1) : "") : [];
     if (!same2([...refs].sort(), [...names].sort())) issue2(generatedPath, `channel ${channelName} carries ${refs.join(", ") || "no messages"}, not the event's messages ${names.join(", ")}`);
   }
   const named2 = /* @__PURE__ */ new Map();
@@ -33794,14 +33897,14 @@ function checkVersion(root2, event, doc, byPath, issues) {
   const many = names.length > 1;
   for (const name2 of names) {
     const message = messages[name2];
-    const input2 = isObject6(message) && isObject6(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
+    const input2 = isObject7(message) && isObject7(message[INPUT_EXTENSION]) ? message[INPUT_EXTENSION] : void 0;
     const payloadName = typeof input2?.payload === "string" ? input2.payload : void 0;
     if (!payloadName) {
       issue2(generatedPath, `message ${name2} has no ${INPUT_EXTENSION}.payload`);
       continue;
     }
-    const entity = isObject6(message) ? message[ENTITY_EXTENSION] : void 0;
-    if (entity !== void 0 && (!isObject6(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name2}: ${ENTITY_EXTENSION} needs name and version`);
+    const entity = isObject7(message) ? message[ENTITY_EXTENSION] : void 0;
+    if (entity !== void 0 && (!isObject7(entity) || typeof entity.name !== "string" || typeof entity.version !== "string")) issue2(generatedPath, `message ${name2}: ${ENTITY_EXTENSION} needs name and version`);
     for (const [role, file2] of Object.entries(input2)) {
       if (typeof file2 !== "string") continue;
       if (file2.includes("/")) {
@@ -33813,7 +33916,7 @@ function checkVersion(root2, event, doc, byPath, issues) {
       if (other) issue2(file2, `is named by messages ${other} and ${name2}; each input belongs to one message`);
       named2.set(file2, name2);
     }
-    const payload = isObject6(message) && isObject6(message.payload) ? message.payload : {};
+    const payload = isObject7(message) && isObject7(message.payload) ? message.payload : {};
     const schemaFormat = typeof payload.schemaFormat === "string" ? payload.schemaFormat : "";
     const declared = schemaFormat.startsWith("application/vnd.apache.avro") ? "avro" : schemaFormat === SCHEMA_FORMATS.jsonSchema202012 ? "json-schema" : void 0;
     if (!declared) issue2(generatedPath, `message ${name2} uses ${schemaFormat || "an untagged schema"}; event payloads are Avro or JSON Schema 2020-12`);
@@ -33826,7 +33929,7 @@ function checkVersion(root2, event, doc, byPath, issues) {
     }
     if (typeof input2.headers === "string") {
       const headers = parseFile(byPath.get(at(input2.headers)), "json", issues);
-      const prefixed = isObject6(headers) && isObject6(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
+      const prefixed = isObject7(headers) && isObject7(headers.properties) ? Object.keys(headers.properties).filter((p) => /^ce_/i.test(p)) : [];
       if (prefixed.length) issue2(input2.headers, `uses the ce_ prefix reserved for CloudEvents attributes: ${prefixed.join(", ")}`);
     }
   }
@@ -33841,26 +33944,27 @@ function checkVersion(root2, event, doc, byPath, issues) {
     issue2(metadataPath, "is missing");
     return;
   }
-  const traits = isObject6(components.messageTraits) ? components.messageTraits : {};
+  const traits = isObject7(components.messageTraits) ? components.messageTraits : {};
   const traitNames = new Set(names.flatMap((n) => {
     const m = messages[n];
-    return isObject6(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject6(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
+    return isObject7(m) && Array.isArray(m.traits) ? m.traits.map((t) => isObject7(t) && typeof t.$ref === "string" ? t.$ref.split("/").at(-1) : "").filter(Boolean) : [];
   }));
   const expected = {};
   for (const t of traitNames) {
     const trait = traits[t];
+    const lifted = isObject7(trait) && isObject7(trait.headers) ? liftHeaderSources(trait.headers, { defaults: false }) : void 0;
     try {
-      Object.assign(expected, headerExtensions(t, isObject6(trait) && isObject6(trait.headers) ? trait.headers : void 0, emittedSources(trait)));
+      Object.assign(expected, headerExtensions(t, lifted?.schema, lifted?.sources));
     } catch (e) {
       issue2(generatedPath, e.message);
     }
   }
-  const declaredExtensions = isObject6(metadata) && isObject6(metadata.cloudEvents) && isObject6(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
+  const declaredExtensions = isObject7(metadata) && isObject7(metadata.cloudEvents) && isObject7(metadata.cloudEvents.extensions) ? metadata.cloudEvents.extensions : {};
   if (!same2(declaredExtensions, expected)) issue2(metadataPath, `cloudEvents.extensions (${Object.keys(declaredExtensions).join(", ") || "none"}) do not match the message traits' headers (${Object.keys(expected).join(", ") || "none"})`);
-  const map2 = isObject6(metadata) && isObject6(metadata.messages) ? metadata.messages : void 0;
+  const map2 = isObject7(metadata) && isObject7(metadata.messages) ? metadata.messages : void 0;
   if (many) {
     const wanted = Object.fromEntries(names.map((n) => {
-      const input2 = isObject6(messages[n]) && isObject6(messages[n][INPUT_EXTENSION]) ? messages[n][INPUT_EXTENSION] : {};
+      const input2 = isObject7(messages[n]) && isObject7(messages[n][INPUT_EXTENSION]) ? messages[n][INPUT_EXTENSION] : {};
       let segment2;
       try {
         segment2 = messageSegment(messageKey(n, messages[n]));
@@ -33874,14 +33978,14 @@ function checkVersion(root2, event, doc, byPath, issues) {
   for (const [file2, name2] of named2) {
     if (!file2.endsWith(".example.yaml")) continue;
     const example = parseFile(byPath.get(at(file2)), "yaml", issues);
-    if (!isObject6(example)) {
+    if (!isObject7(example)) {
       if (byPath.has(at(file2))) issue2(file2, "must be a mapping (a logical CloudEvent)");
       continue;
     }
     if (typeof example.id !== "string" || !example.id) issue2(file2, `example of ${name2} needs an id`);
     if (!("data" in example)) issue2(file2, `example of ${name2} needs data`);
     for (const [ext, def] of Object.entries(expected)) {
-      const d = isObject6(def) ? def : {};
+      const d = isObject7(def) ? def : {};
       const value = example[ext];
       if (value === void 0) {
         if (d.required === true) issue2(file2, `example of ${name2} lacks the required extension ${ext}`);
@@ -33893,16 +33997,6 @@ function checkVersion(root2, event, doc, byPath, issues) {
     for (const attr of Object.keys(example)) if (/^ce_/i.test(attr)) issue2(file2, `attribute ${attr} keeps the ce_ wire prefix; examples use logical names`);
   }
 }
-function emittedSources(trait) {
-  const props = isObject6(trait) && isObject6(trait.headers) && isObject6(trait.headers.properties) ? trait.headers.properties : {};
-  const out = {};
-  for (const [name2, def] of Object.entries(props)) {
-    const expr = isObject6(def) ? def["x-runtime-expression"] : void 0;
-    const source = typeof expr === "string" ? sourceFromExpression(expr) : void 0;
-    if (source) Object.defineProperty(out, name2, { value: source, enumerable: true, writable: true, configurable: true });
-  }
-  return out;
-}
 function validateEventVersions(files) {
   const issues = [];
   const byPath = new Map(files.map((f) => [f.path, f]));
@@ -33913,9 +34007,9 @@ function validateEventVersions(files) {
     const [, parent, event, label] = m;
     const root2 = file2.path.slice(0, -(eventFileName(event).length + 1));
     const doc = parseFile(file2, "yaml", issues);
-    if (!isObject6(doc)) continue;
+    if (!isObject7(doc)) continue;
     const messages = documentMessages(doc);
-    if (!Object.values(messages).some((msg) => isObject6(msg) && isObject6(msg[INPUT_EXTENSION]))) continue;
+    if (!Object.values(messages).some((msg) => isObject7(msg) && isObject7(msg[INPUT_EXTENSION]))) continue;
     checkVersion(root2, event, doc, byPath, issues);
     versions.push({ root: root2, schemaDir: parent ? `${parent}/${event}` : event, event, label, keys: Object.entries(messages).map(([n, msg]) => messageKey(n, msg)) });
   }
