@@ -38,4 +38,22 @@ describe("matchRules", () => {
     expect(ops("add a field for the customer's loyalty tier")).toBeNull();
     expect(ops("rename foo to bar")).toBeNull();
   });
+  it.each(["email is broken", "fax is deprecated", "make email unique"])("does not guess a type from: %s", (p) => {
+    expect(ops(p)).toBeNull();
+  });
+  it("reads negated and synonym required phrases", () => {
+    expect(ops("amount is not required")).toEqual({ kind: "ops", ops: [{ op: "setRequired", field: "amount", required: false }] });
+    expect(ops("email is mandatory")).toEqual({ kind: "ops", ops: [{ op: "setRequired", field: "email", required: true }] });
+  });
+  it("ignores case and trailing punctuation", () => {
+    expect(ops("Make Email Required")).toEqual({ kind: "ops", ops: [{ op: "setRequired", field: "email", required: true }] });
+    expect(ops("undo.")).toEqual({ kind: "command", command: "undo" });
+  });
+  it("keeps filler words inside a rename target", () => {
+    expect(ops("rename email to field name")).toEqual({ kind: "ops", ops: [{ op: "renameField", field: "email", to: "field name" }] });
+  });
+  it("types a multi-word field reference", () => {
+    const d: EntityDraft = { ...draft, fields: [{ name: "emailAddress", type: "string", required: false }] };
+    expect(matchRules("make email address a number", d, SUPPORTED_TYPES)).toEqual({ kind: "ops", ops: [{ op: "setType", field: "emailAddress", type: "decimal" }] });
+  });
 });

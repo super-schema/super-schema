@@ -58,6 +58,41 @@ export function extractJsonFromResponse(raw: string): string {
   return raw.trim();
 }
 
+/** Common spoken and engine type aliases mapped to supported types. */
+const TYPE_ALIASES: Record<string, string> = {
+  str: "string",
+  text: "string",
+  varchar: "string",
+  char: "string",
+  int: "integer",
+  int32: "integer",
+  int64: "integer",
+  bigint: "integer",
+  smallint: "integer",
+  number: "decimal",
+  float: "decimal",
+  double: "decimal",
+  numeric: "decimal",
+  money: "decimal",
+  bool: "boolean",
+  datetime: "timestamp",
+  utcdatetime: "timestamp",
+  plaindateTime: "timestamp",
+  plaindate: "date",
+  localdate: "date",
+  object: "map",
+  json: "map",
+  ref: "reference",
+  foreignkey: "reference",
+  list: "array",
+};
+
+/** True when the word is a supported type or a known alias (so `normalizeType` is not just falling back to string). */
+export function isKnownTypeWord(word: string): boolean {
+  const w = word.toLowerCase().trim();
+  return (SUPPORTED_TYPES as readonly string[]).includes(w) || Object.hasOwn(TYPE_ALIASES, w);
+}
+
 /**
  * Normalize a type string to a supported type.
  * Returns the supported type if recognized, otherwise falls back to "string".
@@ -70,34 +105,5 @@ export function normalizeType(type: string): string {
     return normalized;
   }
 
-  // Common aliases
-  const typeAliases: Record<string, string> = {
-    str: "string",
-    text: "string",
-    varchar: "string",
-    char: "string",
-    int: "integer",
-    int32: "integer",
-    int64: "integer",
-    bigint: "integer",
-    smallint: "integer",
-    number: "decimal",
-    float: "decimal",
-    double: "decimal",
-    numeric: "decimal",
-    money: "decimal",
-    bool: "boolean",
-    datetime: "timestamp",
-    utcdatetime: "timestamp",
-    plaindateTime: "timestamp",
-    plaindate: "date",
-    localdate: "date",
-    object: "map",
-    json: "map",
-    ref: "reference",
-    foreignkey: "reference",
-    list: "array",
-  };
-
-  return typeAliases[normalized] ?? "string";
+  return TYPE_ALIASES[normalized] ?? "string";
 }
