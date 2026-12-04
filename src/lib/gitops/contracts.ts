@@ -172,7 +172,9 @@ export const AppSchema = z
   .strict();
 export const DraftSchema = z
   .object({
-    productId: id,
+    /** Required for product scope; a tenant-scope draft (Tenant/Domain level files) has none. */
+    productId: id.optional(),
+    scope: z.enum(["TENANT", "PRODUCT"]).optional(),
     document: CanonicalSchema,
     operation: z
       .enum(["CREATE", "UPDATE", "DELETE", "RENAME"])

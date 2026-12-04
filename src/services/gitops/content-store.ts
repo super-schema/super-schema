@@ -161,8 +161,24 @@ export class GitContentStore implements ContentStore {
     ctx: ServiceContext,
   ): Promise<ChangeSet> {
     const data = DraftSchema.parse(input),
-      p = await productFor(data.productId, ctx, "entity.write"),
-      { binding } = await bindingFor(data.productId);
+      tenantScoped = data.scope === "TENANT" || !data.productId;
+    if (!tenantScoped && !data.productId) throw new GitOpsError("A product draft needs a productId");
+    const p = tenantScoped ? null : await productFor(data.productId!, ctx, "entity.write"),
+      binding = tenantScoped
+        ? (await tenantScope(data.document.scope.tenantId, ctx)).binding
+        : (await bindingFor(data.productId!)).binding;
+    if (tenantScoped) {
+      // Tenant scope carries hierarchy level files only, and only those inside the tenant.
+      const d = data.document;
+      if (!LEVELS.has(d.kind)) throw new GitOpsError("Only Tenant, Domain and Product documents can be drafted at tenant scope");
+      const owns =
+        d.kind === "Tenant"
+          ? true
+          : d.kind === "Domain"
+            ? (await prisma.domain.count({ where: { id: d.id, tenantId: d.scope.tenantId } })) > 0
+            : (await prisma.product.count({ where: { id: d.id, domain: { tenantId: d.scope.tenantId } } })) > 0;
+      if (!owns) throw new GitOpsError("Draft does not belong to this tenant", "NOT_FOUND");
+    }
     if (!binding.indexedSha)
       throw new GitOpsError(
         "Merge and synchronize the bootstrap PR before editing this binding",
@@ -192,9 +208,10 @@ export class GitContentStore implements ContentStore {
       }
     }
     if (
-      doc.scope.tenantId !== p.domain.tenantId ||
-      (doc.scope.domainId && doc.scope.domainId !== p.domainId) ||
-      (doc.scope.productId && doc.scope.productId !== p.id)
+      p &&
+      (doc.scope.tenantId !== p.domain.tenantId ||
+        (doc.scope.domainId && doc.scope.domainId !== p.domainId) ||
+        (doc.scope.productId && doc.scope.productId !== p.id))
     )
       throw new GitOpsError(
         "Draft does not belong to this product or its shared scope",
@@ -204,7 +221,7 @@ export class GitContentStore implements ContentStore {
       throw new GitOpsError(
         "Edit a snapshot; use Promote to create a released version",
       );
-    const cs = await openSet({ tenantId: p.domain.tenantId, productId: p.id }, ctx);
+    const cs = await openSet({ tenantId: doc.scope.tenantId, productId: p?.id }, ctx);
     if (["MERGED", "CLOSED"].includes(cs.state))
       throw new GitOpsError("This change set is closed");
     const key = objectKey(doc),
@@ -490,7 +507,7 @@ export class GitContentStore implements ContentStore {
               "OUT_OF_DATE",
             );
           if (item.contentOverride === null) {
-            if (!old) continue;
+            if (!old) continue; // nothing to delete: a no-op
             candidate.delete(item.path);
             files.push({ path: item.path, content: null });
           } else {
@@ -525,6 +542,7 @@ export class GitContentStore implements ContentStore {
         candidate.set(item.path, { path: item.path, content });
         files.push({ path: item.path, content });
       }
+      if (!files.length) throw new GitOpsError("The change set has no changes");
       const external = (
         await prisma.gitCanonicalDocument.findMany({
           where: { tenantId: cs.tenantId, bindingId: { not: binding.id } },

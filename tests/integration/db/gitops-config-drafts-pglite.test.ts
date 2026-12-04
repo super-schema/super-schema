@@ -21,7 +21,7 @@ vi.mock("@/lib/db", () => ({
   ),
 }));
 import { projectionTransaction } from "@/lib/gitops/projection-transaction";
-import { GitContentStore, openSet } from "@/services/gitops/content-store";
+import { GitContentStore } from "@/services/gitops/content-store";
 import { saveConfigDraft, saveLevelDraft } from "@/services/gitops/config-drafts";
 import { synchronizeBinding } from "@/services/gitops/sync";
 import { getGitOpsWorkspace } from "@/services/gitops/workspace";
@@ -70,8 +70,8 @@ class Repository {
   }
 }
 let pg: PGlite, repo: Repository, store: GitContentStore;
-const ctx = (role = "ADMIN"): ServiceContext => ({
-  userId: "author",
+const ctx = (role = "ADMIN", userId = "author"): ServiceContext => ({
+  userId,
   userRole: "VIEWER",
   tenantId: "tenant",
   prisma: h.db,
@@ -183,10 +183,8 @@ describe("tenant-scoped configuration drafts", () => {
     const doc = validateDocument(row.document);
     const edited = (description: string) => ({ ...doc, spec: { ...doc.spec, record: { ...doc.spec.record, description } } });
     const productDraft = await saveLevelDraft(edited("from product") as never, ctx());
-    const tenantDraft = await openSet({ tenantId: "tenant" }, ctx());
-    await h.db.changeSetItem.create({
-      data: { changeSetId: tenantDraft.id, objectKey: "Product:product", objectKind: "Product", objectId: "product", operation: "UPDATE", path: PRODUCT_FILE, baseBlobSha: row.blobSha, baseDocument: row.document as never, document: edited("from tenant") as never },
-    });
+    const tenantDraft = await saveLevelDraft(edited("from tenant") as never, ctx(), { scope: "TENANT" });
+    expect(tenantDraft).toMatchObject({ scope: "TENANT", productId: null });
     const first = await store.submit(productDraft.id, "Product edit", "", ctx());
     repo.merge(first.prNumber!);
     await expect(store.submit(tenantDraft.id, "Tenant edit", "", ctx())).rejects.toMatchObject({ code: "OUT_OF_DATE" });
@@ -200,5 +198,38 @@ describe("tenant-scoped configuration drafts", () => {
     const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: null }, ctx());
     const ws = await getGitOpsWorkspace("tenant", "product", ctx());
     expect(ws.changeSets.map((c) => c.id)).toContain(cs.id);
+  });
+
+  it("saves Tenant and Domain level documents into the tenant change set", async () => {
+    for (const kind of ["Tenant", "Domain"]) {
+      const row = await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind } });
+      const doc = validateDocument(row.document);
+      const cs = await saveLevelDraft({ ...doc, spec: { ...doc.spec, record: { ...doc.spec.record, description: `edited ${kind}` } } } as never, ctx());
+      expect(cs).toMatchObject({ scope: "TENANT", productId: null });
+      const item = await h.db.changeSetItem.findFirstOrThrow({ where: { changeSetId: cs.id, objectKind: kind } });
+      expect(item.baseBlobSha).toBe(row.blobSha);
+    }
+    await expect(saveLevelDraft(validateDocument((await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind: "Tenant" } })).document), ctx("EDITOR"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("a tenant change set rejects a non-admin and a different author", async () => {
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Connections", body: null }, ctx());
+    for (const who of [ctx("EDITOR"), ctx("ADMIN", "other")]) {
+      const code = who.userId === "other" ? "NOT_FOUND" : "FORBIDDEN";
+      await expect(store.submit(cs.id, "t", "", who)).rejects.toMatchObject({ code });
+      await expect(store.refresh(cs.id, who)).rejects.toMatchObject({ code });
+      await expect(store.discard(cs.id, who)).rejects.toMatchObject({ code });
+    }
+    expect((await h.db.changeSet.findUniqueOrThrow({ where: { id: cs.id } })).state).toBe("DRAFT");
+  });
+
+  it("rejects deleting a file that is not in Git, at save and at submit", async () => {
+    await expect(saveConfigDraft({ tenantId: "tenant", kind: "Workflows", body: null }, ctx())).rejects.toThrow("There is no workflows.yaml to delete");
+    // A draft that creates the file may be deleted again; the resulting no-op is dropped at submit.
+    const body = { workflows: {} };
+    await saveConfigDraft({ tenantId: "tenant", kind: "Workflows", body }, ctx());
+    const cs = await saveConfigDraft({ tenantId: "tenant", kind: "Workflows", body: null }, ctx());
+    await expect(store.submit(cs.id, "t", "", ctx())).rejects.toThrow("The change set has no changes");
+    expect(repo.prs.size).toBe(0);
   });
 });

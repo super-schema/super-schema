@@ -37,6 +37,10 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
   const base = await prisma.gitConfigDocument.findUnique({ where: { bindingId_path: { bindingId: binding.id, path } } });
   const objectId = input.productId ?? input.tenantId;
   const objectKey = `Config:${input.kind}:${objectId}`;
+  if (content === null && !base) {
+    const pending = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: cs.id, objectKey } } });
+    if (pending?.operation !== "CREATE") throw new GitOpsError(`There is no ${path.split("/").at(-1)} to delete`);
+  }
   const fields = {
     operation: content === null ? "DELETE" : base ? "UPDATE" : "CREATE",
     path,
@@ -73,15 +77,20 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
   });
 }
 
-/** Stage a Tenant, Domain or Product level document (the existing content draft path; submit renders the level file). */
+/**
+ * Stage a Tenant, Domain or Product level document. Tenant and Domain documents go to the tenant-scope change set; a Product
+ * document goes to its product's, or to the tenant's when `scope: "TENANT"` (a tenant administrator editing level files).
+ */
 export function saveLevelDraft(
   document: CanonicalDocument,
   ctx: ServiceContext,
-  options: { productId?: string; revision?: number } = {},
+  options: { scope?: "TENANT" | "PRODUCT"; productId?: string; revision?: number } = {},
 ): Promise<ChangeSet> {
-  const productId = options.productId ?? document.scope.productId;
-  if (!productId) throw new GitOpsError("A level draft belongs to a product change set");
-  return new GitContentStore().saveDraft({ productId, document }, options.revision, ctx);
+  const tenantLevel = document.kind === "Tenant" || document.kind === "Domain";
+  const scope = tenantLevel ? "TENANT" : (options.scope ?? "PRODUCT");
+  const productId = scope === "TENANT" ? undefined : (options.productId ?? document.scope.productId);
+  if (scope === "PRODUCT" && !productId) throw new GitOpsError("A product level draft needs a productId");
+  return new GitContentStore().saveDraft({ productId, scope, document }, options.revision, ctx);
 }
 
 import { Prisma } from "@/generated/prisma/client";
