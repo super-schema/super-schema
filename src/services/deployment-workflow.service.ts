@@ -582,6 +582,8 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
       const label = bundle.versionLabel ?? String(input.version);
       if (label.endsWith("_snapshot")) return asError(snapshotBeyondFirstMessage(label, environment, workflow.environment));
       const previous = pipeline[position - 1];
+      // Git promotions are squashed from the commits tested on the environment before; regenerating and delivering would skip that selection.
+      if (methodOf(connection) === "git") return asError(`Promote v${label} to ${environment} from the Deployments tab: Git promotions carry the changes tested on ${previous}`);
       const there = await prisma.environmentDeployment.findFirst({ where: { eventSpecId: entity.id, environment: previous, eventSpecVersion: { sequence: input.version } }, select: { run: { select: { snapshot: true } } } });
       if (!there) return asError(`v${label} is not on ${previous} yet: promote it to ${previous} before ${environment}`);
       promotedCodegen = (there.run?.snapshot as unknown as PreparedPlan | undefined)?.settings?.codegen;

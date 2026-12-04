@@ -271,6 +271,14 @@ describe("promotion to production takes releases; the release keeps the first en
     expect(run.artifactVersionLabel).toBe("1.0.0");
   });
 
+  it("refuses to regenerate and deliver a Git promotion beyond the first environment; the Deployments tab squashes it", async () => {
+    const sc = await scope("git");
+    unwrap(await sc.publish());
+    unwrap(await promoteEvent(sc.event.id, sc.product.id, ctx));
+    await expect(previewDeployment({ kind: "event", id: sc.event.id, productId: sc.product.id }, { workflowId: sc.workflowId!, format: "asyncapi", version: 1, environment: "production", idempotencyKey: crypto.randomUUID() }, ctx))
+      .rejects.toThrow(/Promote v1\.0\.0 to production from the Deployments tab: Git promotions carry the changes tested on /);
+  });
+
   it("keeps the first environment on the snapshot it was delivered as after the release, still current", async () => {
     const sc = await scope("http");
     holder.deliver.mockResolvedValue({ outcome: "delivered", httpStatus: 200 });
