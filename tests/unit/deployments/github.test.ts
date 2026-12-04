@@ -142,6 +142,13 @@ describe("pull request health", () => {
     expect(health.checks).toEqual({ passed: 3, failed: 0, pending: 1, overall: "pending" });
     expect(health).toMatchObject({ state: "open", headSha: "h1", mergeCommitSha: null, mergeable: true, mergeableState: "clean" });
   });
+  it("reports when the PR was merged, null while it is not", async () => {
+    expect((await checks([]).prHealth(17)).mergedAt).toBeNull();
+    const merged = { ...pull, state: "closed", merged_at: "2026-12-02T09:00:00Z" };
+    h.call.mockImplementation(async (url: string) => (new URL(url).pathname.endsWith("/pulls/17") ? merged : { check_runs: [], statuses: [] }));
+    const client = new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" });
+    expect(await client.prHealth(17)).toMatchObject({ state: "merged", mergedAt: "2026-12-02T09:00:00Z" });
+  });
   it("counts neutral and skipped as passed, failure/cancelled/timed_out/action_required as failed", async () => {
     const runs = ["neutral", "skipped", "failure", "cancelled", "timed_out", "action_required"].map((conclusion) => ({ status: "completed", conclusion }));
     expect((await checks(runs).prHealth(17)).checks).toEqual({ passed: 2, failed: 4, pending: 0, overall: "failed" });

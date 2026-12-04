@@ -151,6 +151,8 @@ export interface ChecksSummary { passed: number; failed: number; pending: number
 export interface PullRequestHealth {
   state: PullRequestState; url: string; headSha: string; mergeCommitSha: string | null;
   mergeable: boolean | null; mergeableState: string | null; checks: ChecksSummary;
+  /** When GitHub merged the PR (its `merged_at`); null while it is not merged. */
+  mergedAt?: string | null;
 }
 export interface DeliveryReceipt {
   /** `pr-updated`: a commit added to an open PR of an earlier delivery (the publisher chose it over a new PR). */
@@ -159,7 +161,7 @@ export interface DeliveryReceipt {
   /** Git: the PR targets the deployer's own base branch, not the environment's: a dead end (its merge never counts, nothing is promoted from it). */
   customBaseBranch?: string;
   /** Git: what GitHub last said about the PR's checks and mergeability (stored by the PR confirmation, never by delivery). */
-  checks?: ChecksSummary; mergeable?: boolean | null; mergeableState?: string | null; headSha?: string; mergeCommitSha?: string | null;
+  checks?: ChecksSummary; mergeable?: boolean | null; mergeableState?: string | null; headSha?: string; mergeCommitSha?: string | null; mergedAt?: string | null;
   httpStatus?: number; correlationId?: string;
   registrations?: { path: string; subject: string; id: number; version: number }[];
 }

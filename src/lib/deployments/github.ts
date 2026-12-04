@@ -171,7 +171,7 @@ export class GitHubClient {
     const overall: ChecksSummary["overall"] = !readable ? "unknown" : failed ? "failed" : pending ? "pending" : passed ? "passed" : "none";
     return {
       state: pullRequestState(pr), url: pr.html_url, headSha: head, mergeCommitSha: pr.merge_commit_sha ?? null,
-      mergeable: pr.mergeable ?? null, mergeableState: pr.mergeable_state ?? null, checks: { passed, failed, pending, overall },
+      mergeable: pr.mergeable ?? null, mergeableState: pr.mergeable_state ?? null, checks: { passed, failed, pending, overall }, mergedAt: pr.merged_at ?? null,
     };
   }
   /**

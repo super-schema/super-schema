@@ -21,8 +21,8 @@ type OpenRun = NonNullable<Awaited<ReturnType<typeof prisma.deploymentRun.findFi
 
 /** The receipt with what GitHub last said about the PR: its state, checks and mergeability, which the board's status chips read. */
 export function receiptWithHealth(receipt: DeliveryReceipt, health: PullRequestHealth): DeliveryReceipt {
-  const { state, checks, mergeable, mergeableState, headSha, mergeCommitSha } = health;
-  return { ...receipt, state, checks, mergeable, mergeableState, headSha, mergeCommitSha };
+  const { state, checks, mergeable, mergeableState, headSha, mergeCommitSha, mergedAt } = health;
+  return { ...receipt, state, checks, mergeable, mergeableState, headSha, mergeCommitSha, mergedAt };
 }
 
 /** One run's check; never throws, so one bad run (GitHub, credentials, the database) never stops the others. */

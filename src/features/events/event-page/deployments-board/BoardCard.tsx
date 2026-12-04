@@ -16,12 +16,17 @@ function relativeTime(iso: string, now = Date.now()): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-/** The one-line detail under the label: check progress while the PR is open, who merged it and when once it is. */
+/**
+ * The one-line detail under the label: check progress while the PR is open; once it is in, who put it there and when. A Git PR is
+ * "merged" at GitHub's merge time; registry and API deliveries are never merged, so they say "delivered" at the run's creation.
+ */
 function detailLine(card: BoardCard): string | null {
   const { run, status } = card;
   const checks = run.receipt?.checks;
-  if (run.receipt?.state === "merged" || (run.method !== "git" && run.status === "SUCCEEDED")) {
-    return ["merged " + relativeTime(run.createdAt), run.actorName].filter(Boolean).join(" · ");
+  const by = (text: string) => [text, run.actorName].filter(Boolean).join(" · ");
+  if (run.method !== "git") return run.status === "SUCCEEDED" ? by(`delivered ${relativeTime(run.createdAt)}`) : null;
+  if (run.receipt?.state === "merged") {
+    return run.receipt.mergedAt ? by(`merged ${relativeTime(run.receipt.mergedAt)}`) : by(`delivered ${relativeTime(run.createdAt)}`);
   }
   if (status.tone !== "grey" && checks && checks.passed + checks.failed + checks.pending > 0) {
     return `${checks.passed}/${checks.passed + checks.failed + checks.pending} checks`;

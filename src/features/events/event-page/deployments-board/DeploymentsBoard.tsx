@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import ChevronRight from "lucide-react/icons/chevron-right";
 import Loader2 from "lucide-react/icons/loader-circle";
 import RefreshCw from "lucide-react/icons/refresh-cw";
@@ -13,6 +13,19 @@ import { getEventDeploymentWorkspaceAction } from "@/app/(dashboard)/schemas/[do
 import { defaultWorkflow, deliverableWorkflows, NoWorkflow, WorkflowMenu } from "../EventDeployments";
 import { BoardCardItem } from "./BoardCard";
 import { PromotionDialog } from "./PromotionDialog";
+
+/**
+ * Only the next column is enabled while dragging, so "nearest" would resolve any release (empty space, back on the origin) to it and a
+ * pointer drag could only be cancelled with Esc. A pointer drag must end inside the target (or overlap it); a keyboard drag has no
+ * pointer, so it moves to the nearest enabled column.
+ */
+export const collisionDetection: CollisionDetection = (args) => {
+  if (args.pointerCoordinates) {
+    const within = pointerWithin(args);
+    return within.length ? within : rectIntersection(args);
+  }
+  return closestCenter(args);
+};
 
 const columnId = (environment: string) => `column:${environment}`;
 
@@ -41,14 +54,17 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
   const [promoting, setPromoting] = useState<{ card: BoardCard; target: string } | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
 
+  // The number of the latest load: an answer overtaken by a newer load (poll, refresh, promotion) is dropped, never shown over it.
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const loadId = ++latestLoad.current;
     const r = await getEventDeploymentWorkspaceAction(eventId, productId);
+    if (loadId !== latestLoad.current) return;
     if ("error" in r) throw new Error(r.error);
     setData(r.data); setError(null);
   }, [eventId, productId]);
   useEffect(() => {
     // Loading updates state only after the server action resolves.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load().catch((e: Error) => setError(e.message));
   }, [load]);
 
@@ -89,7 +105,7 @@ export function DeploymentsBoard({ eventId, productId, eventName }: { eventId: s
       </div>
     </header>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {!workflow || !board ? <NoWorkflow data={data} /> : <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+    {!workflow || !board ? <NoWorkflow data={data} /> : <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex min-w-0 items-start gap-2 overflow-x-auto pb-2">
         {board.columns.map((column, index) => <Fragment key={column.environment}>
           {index > 0 && <ChevronRight className="mt-3 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}

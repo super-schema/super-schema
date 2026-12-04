@@ -10,7 +10,7 @@ vi.mock("@/features/events/event-page/deployments-board/PromotionDialog", () => 
   ),
 }));
 
-import { DeploymentsBoard, dropTarget } from "@/features/events/event-page/deployments-board/DeploymentsBoard";
+import { collisionDetection, DeploymentsBoard, dropTarget } from "@/features/events/event-page/deployments-board/DeploymentsBoard";
 import { buildPromotionBoard } from "@/lib/deployments/promotion-board";
 
 const run = (over: Record<string, unknown>) => ({
@@ -29,7 +29,8 @@ const workspace = (runs: unknown[]) => ({
   runs,
 }) as never;
 
-const merged = run({ id: "m", artifactVersion: 1, artifactVersionLabel: "1.0.0_snapshot", environment: "dev" });
+const mergedReceipt = { state: "merged", prNumber: 1, url: "https://example.com/pr/1", mergedAt: "2026-12-01T10:00:00Z", checks: { passed: 0, failed: 0, pending: 0, overall: "passed" }, mergeableState: "clean" };
+const merged = run({ id: "m", artifactVersion: 1, artifactVersionLabel: "1.0.0_snapshot", environment: "dev", receipt: mergedReceipt });
 const open = run({ id: "o", artifactVersion: 2, artifactVersionLabel: "1.1.0_snapshot", environment: "dev", receipt: { state: "open", prNumber: 9, url: "https://example.com/pr/9", checks: { passed: 2, failed: 0, pending: 1, overall: "pending" }, mergeableState: "unknown" } });
 const deadEnd = run({ id: "d", artifactVersion: 3, artifactVersionLabel: "1.2.0_snapshot", environment: "dev", receipt: { state: "open", prNumber: 5, url: "https://example.com/pr/5", customBaseBranch: "mine", checks: { passed: 0, failed: 0, pending: 0, overall: "passed" } } });
 
@@ -99,6 +100,43 @@ it("dropTarget accepts only the dragged card's next column", () => {
   expect(dropTarget(board, "1:dev", "column:dev")).toBeNull();
   expect(dropTarget(board, "2:dev", "column:staging")).toBeNull();
   expect(dropTarget(board, "1:dev", undefined)).toBeNull();
+});
+
+it("a pointer drag released over empty space opens no dialog", async () => {
+  load([merged]);
+  renderBoard();
+  const card = await screen.findByTestId("board-card-1-dev");
+  fireEvent.pointerDown(card, { clientX: 10, clientY: 10, button: 0, isPrimary: true, pointerId: 1 });
+  fireEvent.pointerMove(document, { clientX: 400, clientY: 400, isPrimary: true, pointerId: 1 });
+  await waitFor(() => expect(screen.getByTestId("board-column-staging").getAttribute("data-droppable")).toBe("true"));
+  fireEvent.pointerUp(document, { clientX: 400, clientY: 400, isPrimary: true, pointerId: 1 });
+  await waitFor(() => expect(screen.getByTestId("board-column-staging").getAttribute("data-droppable")).toBe("false"));
+  expect(screen.queryByTestId("promotion-dialog")).toBeNull();
+});
+
+it("pointer collisions need the pointer on a column; keyboard drags take the nearest enabled one", () => {
+  const rect = (left: number, top: number) => ({ left, top, right: left + 100, bottom: top + 100, width: 100, height: 100 });
+  const staging = { id: "column:staging", rect: { current: rect(200, 0) }, data: { current: {} }, disabled: false, node: { current: null } };
+  const base = { active: { id: "1:dev" }, collisionRect: rect(0, 0), droppableRects: new Map([["column:staging", rect(200, 0)]]), droppableContainers: [staging] } as never;
+  // Released on empty space, away from the card and the column: nothing to drop on.
+  expect(collisionDetection({ ...(base as object), collisionRect: rect(0, 300), pointerCoordinates: { x: 10, y: 350 } } as never)).toEqual([]);
+  expect(collisionDetection({ ...(base as object), pointerCoordinates: { x: 250, y: 50 } } as never).map((c) => c.id)).toEqual(["column:staging"]);
+  expect(collisionDetection({ ...(base as object), pointerCoordinates: null } as never).map((c) => c.id)).toEqual(["column:staging"]);
+});
+
+it("shows delivered, not merged, for a registry delivery, and GitHub's merge time for a merged PR", async () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const day = 86400000;
+  const registry = run({ id: "g", artifactVersion: 4, artifactVersionLabel: "1.3.0", environment: "dev", method: "registry", createdAt: ago(2 * day), receipt: { outcome: "registered" } });
+  const mergedLater = run({ id: "m2", artifactVersion: 5, artifactVersionLabel: "1.4.0", environment: "dev", createdAt: ago(5 * day), receipt: { ...mergedReceipt, mergedAt: ago(day) } });
+  const noMergedAt = run({ id: "m3", artifactVersion: 6, artifactVersionLabel: "1.5.0", environment: "dev", createdAt: ago(3 * day) });
+  load([registry, mergedLater, noMergedAt]);
+  renderBoard();
+  const text = async (id: string) => (await screen.findByTestId(id)).textContent ?? "";
+  expect(await text("board-card-4-dev")).toContain("delivered 2d ago · jsen");
+  expect(await text("board-card-4-dev")).not.toContain("merged");
+  expect(await text("board-card-5-dev")).toContain("merged 1d ago · jsen");
+  expect(await text("board-card-6-dev")).toContain("delivered 3d ago · jsen");
 });
 
 it("polls while a card is yellow and stops when none is", async () => {
