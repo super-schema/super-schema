@@ -2,6 +2,7 @@ import { createSign } from "node:crypto";
 import { safePath, validateFiles } from "./artifact";
 import { DeliveryError, type ArtifactFile, type ChecksSummary, type Credentials, type DeliveryReceipt, type PullRequestHealth, type PullRequestState } from "./contracts";
 import { externalJson } from "./http";
+import type { SourceCommit } from "./promotion-squash";
 
 interface GitHubPull { number: number; html_url: string; state: string; draft?: boolean; merged_at?: string | null; }
 /** GitHub reports only open/closed; merged and draft come from `merged_at` and `draft`. */
@@ -115,6 +116,29 @@ export class GitHubClient {
       if (batch.length < 100) return all;
     }
     throw new DeliveryError("Too many checks to read");
+  }
+  /** The PR's commits, oldest first (the order GitHub lists them in), read in full so a squash never misses a late commit. */
+  async pullCommits(number: number): Promise<{ sha: string; message: string; author: string; date: string }[]> {
+    const raw = await this.allPages<{ sha: string; commit: { message: string; author?: { name?: string; date?: string } | null } }>(`/pulls/${number}/commits`, (r) => r as never[] | undefined);
+    return raw.map((c) => ({ sha: c.sha, message: c.commit.message, author: c.commit.author?.name ?? "", date: c.commit.author?.date ?? "" }));
+  }
+  /** The files one commit changed (GitHub lists at most 300 per commit). */
+  async commitFiles(sha: string): Promise<SourceCommit["files"]> {
+    const result = await this.request<{ files?: { filename: string; status: string; previous_filename?: string }[] }>("GET", `/commits/${encodeURIComponent(sha)}`);
+    if (!result) throw new DeliveryError(`Commit ${sha} not found`);
+    return (result.files ?? []).map((f) => {
+      // GitHub also reports copied/changed/unchanged; for a squash they read as a write or a plain edit.
+      const status = f.status === "added" || f.status === "removed" || f.status === "renamed" ? f.status : f.status === "copied" ? "added" : "modified";
+      return f.previous_filename ? { path: f.filename, status, previousPath: f.previous_filename } : { path: f.filename, status };
+    });
+  }
+  /** A file's text at a commit, or null when it does not exist there. */
+  async fileAt(sha: string, path: string): Promise<string | null> {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const result = await this.request<{ content?: string; encoding?: string }>("GET", `/contents/${encoded}?ref=${encodeURIComponent(sha)}`, undefined, true);
+    if (!result) return null;
+    if (result.encoding !== "base64" || typeof result.content !== "string") throw new DeliveryError(`${path} cannot be read as a file`);
+    return Buffer.from(result.content.replace(/\s/g, ""), "base64").toString("utf8");
   }
   /**
    * The PR's state with its mergeability and the checks on its head commit. Checks are read on their own, so a token that cannot see them

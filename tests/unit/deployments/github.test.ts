@@ -238,3 +238,38 @@ describe("adding a commit to an open pull request", () => {
     await expect(append()).rejects.toThrow("PR #14 already has exactly these files");
   });
 });
+
+describe("promotion reads", () => {
+  const client = () => new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" });
+  it("pullCommits pages 100 at a time until a short page", async () => {
+    const mk = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ sha: `s${from + i}`, commit: { message: `m${from + i}`, author: { name: "Ann", date: "2026-01-01T00:00:00Z" } } }));
+    const seen: string[] = [];
+    h.call.mockImplementation(async (url: string) => {
+      const u = new URL(url); seen.push(u.pathname + u.search);
+      return u.searchParams.get("page") === "1" ? mk(100, 0) : mk(2, 100);
+    });
+    const commits = await client().pullCommits(7);
+    expect(seen).toEqual(["/repos/acme/contracts/pulls/7/commits?per_page=100&page=1", "/repos/acme/contracts/pulls/7/commits?per_page=100&page=2"]);
+    expect(commits).toHaveLength(102);
+    expect(commits[0]).toEqual({ sha: "s0", message: "m0", author: "Ann", date: "2026-01-01T00:00:00Z" });
+  });
+  it("commitFiles maps filename, status and previous_filename", async () => {
+    h.call.mockImplementation(async (url: string) => {
+      expect(new URL(url).pathname).toBe("/repos/acme/contracts/commits/abc");
+      return { files: [{ filename: "a.yaml", status: "modified" }, { filename: "b.yaml", status: "renamed", previous_filename: "c.yaml" }] };
+    });
+    expect(await client().commitFiles("abc")).toEqual([{ path: "a.yaml", status: "modified" }, { path: "b.yaml", status: "renamed", previousPath: "c.yaml" }]);
+  });
+  it("fileAt reads the base64 content at a ref and returns null on 404", async () => {
+    h.call.mockImplementation(async (url: string, _m: string, _h: unknown, _b: unknown, allow404?: boolean) => {
+      const u = new URL(url);
+      expect(allow404).toBe(true);
+      if (u.pathname.endsWith("missing.yaml")) return null;
+      expect(u.pathname).toBe("/repos/acme/contracts/contents/dir/a%20b.yaml");
+      expect(u.searchParams.get("ref")).toBe("abc");
+      return { content: Buffer.from("hello").toString("base64"), encoding: "base64" };
+    });
+    expect(await client().fileAt("abc", "dir/a b.yaml")).toBe("hello");
+    expect(await client().fileAt("abc", "dir/missing.yaml")).toBeNull();
+  });
+});
