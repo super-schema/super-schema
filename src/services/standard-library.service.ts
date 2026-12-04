@@ -23,6 +23,7 @@ import { buildPlan, summarize, type ExistingLibrary, type ImportPlan, type Impor
 import { readImportFiles, type ImportFileInput, type ImportTables } from "@/lib/enterprise-import/read";
 import { LibraryFieldsSchema, type LibraryField } from "@/lib/enterprise-import/types";
 import type { StandardTemplate } from "@/lib/schema-standards/types";
+import { isGitStorage } from "@/services/deployments/config-in-git";
 import { createDomainRow } from "@/services/domain-row.service";
 import { IMPORT_TRANSACTION_OPTIONS } from "@/services/imported-entities";
 import { err, ok, type Result, type ServiceError } from "@/types/result";
@@ -88,6 +89,17 @@ const notFound = <T>(): Result<T> =>
   err({ code: "NOT_FOUND", message: "Library not found", suggestedFix: "Refresh the page and try again." });
 
 /** The tenant the caller works in: the one the action put in the context, else the one in view. */
+const GIT_IMPORT_REFUSED = {
+  code: "CONFLICT",
+  message: "Enterprise import is not available for tenants that store configuration in Git; add the entries to dictionary.yaml in a pull request",
+  suggestedFix: "Edit .config/dictionary.yaml in the tenant's repository.",
+};
+/** The import writes dictionary rows, which a Git tenant keeps in dictionary.yaml: it is refused before anything is read or written. */
+const storesInGit = async (ctx: ServiceContext, tenantId: string): Promise<boolean> => {
+  const tenant = await ctx.prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } });
+  return !!tenant && isGitStorage(tenant);
+};
+
 const tenantOf = async (ctx: ServiceContext): Promise<string> => ctx.tenantId ?? (await getActiveTenantId());
 
 /** A refusal raised inside the import transaction: the transaction rolls back and the caller gets the refusal. */
@@ -351,6 +363,7 @@ export async function previewEnterpriseImport(
 ): Promise<Result<EnterpriseImportOutcome>> {
   const tenantId = await tenantOf(ctx);
   if (!ctxCan(ctx, "tenant.admin", { tenantId })) return forbidden();
+  if (await storesInGit(ctx, tenantId)) return err(GIT_IMPORT_REFUSED);
   const parsed = parseOptions(options);
   if (!parsed.success) return parsed;
   const tables = await readImportFiles(files);
@@ -373,6 +386,7 @@ export async function applyEnterpriseImport(
 ): Promise<Result<EnterpriseImportOutcome>> {
   const tenantId = await tenantOf(ctx);
   if (!ctxCan(ctx, "tenant.admin", { tenantId })) return forbidden();
+  if (await storesInGit(ctx, tenantId)) return err(GIT_IMPORT_REFUSED);
   // Parsing is pure and can be long for a large file: it happens before the transaction, which only reads the state, plans and writes.
   const parsed = parseOptions(options);
   if (!parsed.success) return parsed;

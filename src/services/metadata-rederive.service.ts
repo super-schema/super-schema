@@ -53,7 +53,7 @@ export async function loadDerivationContext(
   if (!tenantId) return null;
   const listed = await listMetadataAttributes(tenantId, "field", db);
   if (!listed.success || listed.data.length === 0) return null;
-  const custom = await loadCustomClassMap(db);
+  const custom = await loadCustomClassMap(tenantId, db);
   const policy = scope ? await scopePolicy(scope, db) : null;
   return { defs: policy ? resolveDefinitionsForDomain(listed.data, policy) : listed.data, custom };
 }
@@ -161,7 +161,7 @@ async function rederiveLocked(tx: RederiveDb, ids: string[]): Promise<Set<string
   if (ids.length === 0) return touched;
   const rows = (await tx.field.findMany({ where: { id: { in: ids } }, select: FIELD_SELECT })) as unknown as FieldRow[];
   if (rows.length === 0) return touched;
-  const custom = await loadCustomClassMap(tx);
+  const customByTenant = new Map<string, ReadonlyMap<string, number>>();
   const defsByTenant = new Map<string, MetadataAttributeDefinition[]>();
   const defsByDomain = new Map<string, MetadataAttributeDefinition[]>();
   for (const field of rows) {
@@ -176,7 +176,8 @@ async function rederiveLocked(tx: RederiveDb, ids: string[]): Promise<Set<string
     const domain = field.entity.domain ?? field.entity.product?.domain ?? null;
     const domainKey = `${tenantId}:${field.entity.domainId ?? field.entity.product?.domainId ?? ""}`;
     if (!defsByDomain.has(domainKey)) defsByDomain.set(domainKey, resolveDefinitionsForDomain(tenantDefs, asPolicy(domain?.policyTemplate)));
-    const next = recomputeFieldAttributes(field, defsByDomain.get(domainKey)!, custom);
+    if (!customByTenant.has(tenantId)) customByTenant.set(tenantId, await loadCustomClassMap(tenantId, tx));
+    const next = recomputeFieldAttributes(field, defsByDomain.get(domainKey)!, customByTenant.get(tenantId)!);
     if (next === field.decorators) continue;
     await tx.field.update({ where: { id: field.id }, data: { decorators: next as unknown as Prisma.InputJsonValue } });
     touched.add(field.entityId);

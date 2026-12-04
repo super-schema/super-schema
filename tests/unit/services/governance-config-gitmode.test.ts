@@ -22,6 +22,7 @@ vi.mock("@/services/gitops/content-store", () => ({ tenantBinding: async (tenant
 vi.mock("@/services/governance/codegen-packages-in-git", () => ({ draftSchemaPackage: h.codegen }));
 vi.mock("@/lib/webhook-transport", async (orig) => ({ ...(await orig<typeof import("@/lib/webhook-transport")>()), refuseEndpointUrl: vi.fn(async () => null) }));
 vi.mock("@/lib/gitops/canonical", async (orig) => ({ ...(await orig<typeof import("@/lib/gitops/canonical")>()), validateDocument: (d: unknown) => d }));
+vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: async () => "git" }));
 // Rederiving field values reads a lot of unrelated rows; a Git draft changes none, and the database-backed path is not under test here.
 vi.mock("@/services/metadata-rederive.service", () => ({ rederiveTenant: vi.fn(async () => undefined) }));
 
@@ -32,7 +33,9 @@ import { createEndpoint, deleteEndpoint, updateEndpoint } from "@/services/webho
 import { updateTenantDetails, updateTenantSchemaPolicy } from "@/services/tenant-details.service";
 import { saveEventAuthoringConfiguration } from "@/services/events/event-authoring.service";
 import { saveCodegenPackageOverride } from "@/services/codegen-packages.service";
-import { getClassificationLevels } from "@/services/classification-taxonomy.service";
+import { getClassificationLevels, updateClassification, deleteClassification } from "@/services/classification-taxonomy.service";
+import { loadCustomClassMap } from "@/services/classification-scale.service";
+import { applyEnterpriseImport, previewEnterpriseImport } from "@/services/standard-library.service";
 import { getProductTiers } from "@/services/product.service";
 import { METADATA_PACKS } from "@/lib/metadata-attributes/packs";
 
@@ -289,5 +292,49 @@ describe("tenant tiers and classification levels override built-ins of the same 
     await seed(() => h.db.productTier.createMany({ data: [{ name: "TIER_1", description: "mine", tenantId: "git" }, { name: "GOLD", tenantId: "git" }, { name: "THEIRS", tenantId: "db" }] }));
     const tiers = asData<{ name: string; description: string }[]>(await getProductTiers(ctx()));
     expect(tiers.map((t) => [t.name, t.description]).sort()).toEqual([["GOLD", ""], ["TIER_1", "mine"], ["TIER_2", ""]]);
+  });
+});
+
+describe("platform-level writers keep away from a Git tenant's rows", () => {
+  const level = (name: string, classNumber: number, tenantId: string | null) => ({ name, classNumber, tenantId, displayColor: "#1", bgColor: "#2", textColor: "#3" });
+  const REFUSED = "This classification level belongs to a tenant and is managed in its governance.yaml";
+
+  it("update and delete of a tenant's classification level are refused; a built-in still works", async () => {
+    await h.db.classificationLevel.deleteMany({ where: { tenantId: null } });
+    const builtin = await h.db.classificationLevel.create({ data: { ...level("CUSTOM", 2, null), isSystem: false } });
+    await seed(() => h.db.classificationLevel.create({ data: { id: "mine", ...level("SECRET", 1, "git") } }));
+    const update = await updateClassification({ id: "mine", description: "x" }, ctx());
+    expect(update).toMatchObject({ success: false, error: { message: REFUSED } });
+    expect(await deleteClassification("mine", ctx())).toMatchObject({ success: false, error: { message: REFUSED } });
+    expect(await h.db.classificationLevel.count({ where: { id: "mine" } })).toBe(1);
+    expect(await updateClassification({ id: builtin.id, description: "changed" }, ctx())).toMatchObject({ success: true });
+    expect(await deleteClassification(builtin.id, ctx())).toMatchObject({ success: true });
+  });
+
+  it("each tenant's derived class values use its own level of the same name", async () => {
+    await h.db.classificationLevel.deleteMany({ where: { tenantId: null } });
+    await seed(() => h.db.classificationLevel.createMany({ data: [level("VAULT", 4, "git"), level("VAULT", 2, "db")] }));
+    expect((await loadCustomClassMap("git")).get("VAULT")).toBe(4);
+    expect((await loadCustomClassMap("db")).get("VAULT")).toBe(2);
+    await h.db.classificationLevel.create({ data: { ...level("SHARED", 3, null), isSystem: false } });
+    expect((await loadCustomClassMap("db")).get("SHARED")).toBe(3);
+    expect((await loadCustomClassMap(undefined)).has("VAULT")).toBe(false);
+  });
+
+  it("enterprise import is refused up front in a Git tenant, and not in a database tenant", async () => {
+    for (const run of [applyEnterpriseImport, previewEnterpriseImport]) {
+      const r = await run(ctx(), [], {});
+      expect(r).toMatchObject({ success: false, error: { code: "CONFLICT", message: expect.stringContaining("add the entries to dictionary.yaml in a pull request") } });
+    }
+    expect(await h.db.fieldDictionaryEntry.count()).toBe(0);
+    const other = await previewEnterpriseImport(ctx("db"), [], {});
+    expect(JSON.stringify(other)).not.toContain("dictionary.yaml");
+  });
+
+  it("a slug change is refused in a Git tenant; the name alone still drafts", async () => {
+    const r = await updateTenantDetails("git", { name: "Acme", description: "", expectedSlug: "git", slug: "acme" }, ctx());
+    expect(r).toMatchObject({ success: false, error: { message: "The tenant slug names its folder in Git; rename it by moving the folder in a pull request" } });
+    expect(h.saveLevel).not.toHaveBeenCalled();
+    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "git" } })).slug).toBe("git");
   });
 });

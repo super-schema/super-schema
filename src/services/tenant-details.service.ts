@@ -94,6 +94,7 @@ export async function updateTenantDetails(tenantId: string, input: unknown, ctx:
   if (newSlug && !ctxCan(ctx, "platform.admin"))
     return err({ code: "FORBIDDEN", message: "Only a platform administrator can change a tenant's slug." });
   const git = isGitStorage((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { contentStorage: true } })) ?? { contentStorage: null });
+  if (git && newSlug) return err({ code: "CONFLICT", message: "The tenant slug names its folder in Git; rename it by moving the folder in a pull request" });
   try {
     const result = await prisma.$transaction(async (tx): Promise<Result<SavedTenantDetails>> => {
       // Row lock: serializes with other edits and with Git deployment previews, which take a share lock before recording a run.

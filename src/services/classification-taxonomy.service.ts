@@ -99,6 +99,14 @@ export async function _getClassificationStore(): Promise<ClassificationLevel[]> 
 // getClassificationLevels — all levels, sorted by sortOrder (all users)
 // ---------------------------------------------------------------------------
 
+/** The platform page edits built-ins only; a tenant's own levels are lines of its governance.yaml. */
+const tenantOwned = () =>
+  err({
+    code: "FORBIDDEN",
+    message: "This classification level belongs to a tenant and is managed in its governance.yaml",
+    suggestedFix: "Change it in the tenant's repository.",
+  });
+
 export async function getClassificationLevels(
   ctx: ServiceContext,
   tenantId: string | undefined = ctx.tenantId
@@ -203,6 +211,8 @@ export async function updateClassification(
     });
   }
 
+  if (typeof existing.tenantId === "string") return tenantOwned();
+
   if (
     existing.isSystem &&
     parsed.data.classNumber !== undefined &&
@@ -281,6 +291,8 @@ export async function deleteClassification(
       suggestedFix: "Verify the classification ID.",
     });
   }
+
+  if (typeof level.tenantId === "string") return tenantOwned();
 
   // Block deletion of system defaults
   if (level.isSystem) {
