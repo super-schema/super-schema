@@ -57,6 +57,9 @@ export type WebhookEndpoint = {
 /** What every answer but the creation carries: the endpoint WITHOUT its signing secret (KD-027: the secret is shown once). */
 export type WebhookEndpointSummary = Omit<WebhookEndpoint, "secret">;
 
+/** An endpoint as the store holds it (test helper): the signing secret opened, or null with the name of the tenant secret (`secretRef`) that signs instead. */
+export type StoredWebhookEndpoint = WebhookEndpointSummary & { secret: string | null; secretRef: string | null };
+
 export type WebhookDelivery = {
   id: string;
   endpointId: string;

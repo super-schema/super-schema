@@ -21,6 +21,7 @@ import {
   type CreateWebhookEndpointInput,
   type UpdateWebhookEndpointInput,
   type WebhookEndpoint,
+  type StoredWebhookEndpoint,
   type WebhookEndpointSummary,
   type WebhookDelivery,
   type WebhookPayload,
@@ -38,7 +39,7 @@ export async function _resetStore(): Promise<void> {
 }
 
 /** Exposed for testing — returns the raw endpoint store. */
-export async function _getEndpoints(): Promise<WebhookEndpoint[]> {
+export async function _getEndpoints(): Promise<StoredWebhookEndpoint[]> {
   const rows = await prisma.webhookEndpoint.findMany();
   return rows.map(toWebhookEndpoint);
 }
@@ -101,9 +102,11 @@ function toEndpointSummary(row: EndpointRow): WebhookEndpointSummary {
   return { id, url, events, active, createdBy, tenantId, createdAt, updatedAt };
 }
 
-/** The whole endpoint with its signing secret opened: for the test helper of the store. Throws when the stored secret cannot be opened. */
-function toWebhookEndpoint(row: EndpointRow): WebhookEndpoint {
-  return { ...toEndpointSummary(row), secret: openSecret(requireSecret(row), SIGNING_SECRET) };
+/** The whole endpoint for the test helper of the store: the signing secret opened, or for an endpoint with a `secretRef` the name only (no value). Throws when a stored secret cannot be opened. */
+function toWebhookEndpoint(row: EndpointRow): StoredWebhookEndpoint {
+  const secretRef = row.secretRef ?? null;
+  if (secretRef !== null) return { ...toEndpointSummary(row), secret: null, secretRef };
+  return { ...toEndpointSummary(row), secret: openSecret(requireSecret(row), SIGNING_SECRET), secretRef };
 }
 
 function toWebhookDelivery(row: {

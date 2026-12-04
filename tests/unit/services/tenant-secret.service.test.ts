@@ -91,6 +91,14 @@ describe("tenant secret store", () => {
     await expect(setTenantSecret(T, "ok", "", admin)).rejects.toMatchObject({ code: "SECRET_VALUE_EMPTY" });
   });
 
+  it("deleting a secret that a connection uses succeeds, and the connection then fails with SECRET_MISSING", async () => {
+    await setTenantSecret(T, "in-use", TOKEN, admin);
+    const connection = await h.db.deploymentConnection.create({ data: { tenantId: T, name: "prod-git", method: "git", config: {}, credentialRef: "in-use", createdBy: "u1" } });
+    await deleteTenantSecret(T, "in-use", admin);
+    await expect(credentialsOf(connection, "u1")).rejects.toMatchObject({ message: 'Secret "in-use" is not set for this tenant', code: "SECRET_MISSING" });
+    expect((await h.db.deploymentConnection.findUniqueOrThrow({ where: { id: connection.id } })).credentialRef).toBe("in-use");
+  });
+
   it("delete removes the secret", async () => {
     await setTenantSecret(T, "gone", "v", admin);
     await deleteTenantSecret(T, "gone", admin);

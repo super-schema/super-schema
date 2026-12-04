@@ -20,7 +20,7 @@ vi.mock("@/services/tenant-secret.service", () => ({
   resolveTenantSecret: vi.fn(async (tenantId: string, name: string) => `${tenantId}:${name}:value`),
 }));
 
-import { computeHmacSignature, dispatchEvent } from "@/services/webhook.service";
+import { _getEndpoints, computeHmacSignature, dispatchEvent } from "@/services/webhook.service";
 
 const payload = { event: "governance.request.created" as const, timestamp: "2025-01-01T00:00:00Z", data: { tenantId: "tenant-1" } };
 const endpoint = (over: Record<string, unknown>) => ({
@@ -53,5 +53,12 @@ describe("webhook signing with secretRef", () => {
     await dispatchEvent(payload);
     expect(connection).not.toHaveBeenCalled();
     expect(store.deliveries[0]).toMatchObject({ statusCode: null, error: expect.stringContaining("belongs to no tenant") });
+  });
+
+  it("_getEndpoints returns a secretRef endpoint with the name and no value", async () => {
+    store.endpoints = [endpoint({ secretRef: "hook-key" })];
+    const [found] = await _getEndpoints();
+    expect(found).toMatchObject({ id: "whep_1", secret: null, secretRef: "hook-key" });
+    expect(JSON.stringify(found)).not.toContain("value");
   });
 });
