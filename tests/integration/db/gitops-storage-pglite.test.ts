@@ -705,6 +705,29 @@ describe("GitOps on actual migrated PGlite tables", () => {
     expect(ui.documents.length).toBeGreaterThan(0);
   });
 
+  it("projects hierarchy rows from level files and resolves a product's tier by name", async () => {
+    await bootstrap();
+    const tier = await h.db.productTier.upsert({ where: { name: "TIER_1" }, create: { name: "TIER_1" }, update: {} });
+    const head = () => repo.commits.get(repo.heads.get("main")!)!;
+    const paths = {
+      tenant: "storage/contracts/tenant/tenant.tenant.yaml",
+      domain: "storage/contracts/tenant/identity/identity.domain.yaml",
+      product: "storage/contracts/tenant/identity/accounts/accounts.product.yaml",
+    };
+    for (const p of Object.values(paths)) expect(head().has(p)).toBe(true);
+    expect(head().get(paths.product)).toMatch(/^id: product$/m);
+    expect([...head().keys()].some((p) => p.includes(".superschema/accounts.superschema.yaml"))).toBe(false);
+    const level = head().get(paths.product)!;
+    repo.handEdit(paths.product, /^tier:/m.test(level) ? level.replace(/^tier:.*$/m, "tier: TIER_1") : `${level.trimEnd()}\ntier: TIER_1\n`);
+    await synchronizeBinding("binding", async () => repo);
+    expect(await h.db.indexError.count({ where: { bindingId: "binding" } })).toBe(0);
+    expect((await h.db.product.findUniqueOrThrow({ where: { id: "product" } })).tierId).toBe(tier.id);
+    expect((await h.db.domain.findUniqueOrThrow({ where: { id: "domain" } })).slug).toBe("identity");
+    expect((await h.db.tenant.findUniqueOrThrow({ where: { id: "tenant" } })).slug).toBe("tenant");
+    const stored = await h.db.gitCanonicalDocument.findFirstOrThrow({ where: { kind: "Product", objectId: "product" } });
+    expect(stored.path).toBe(paths.product);
+  });
+
   it("does not create tenants when repository verification fails or the caller lacks platform access", async () => {
     await expect(onboardTenant({ name: "Forbidden" }, ctx())).rejects.toThrow(
       "Platform administrator",

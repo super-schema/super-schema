@@ -109,8 +109,3 @@ export function sharedTypePath(root: string | undefined, owner: { tenant: string
   if (!dir) throw new Error(`${kind} is not a shared type kind`);
   return `${ownerDir(root, owner)}/${LOGICAL_DIR}/${dir}/${schemaSeg(slug)}/${contractVersion.parse(version)}/${slug}.superschema.yaml`;
 }
-/** Logical (canonical) document of a level: `<level dir>/.superschema/<slug>.superschema.yaml`. */
-export function levelLogicalPath(root: string | undefined, owner: { tenant: string; domain?: string | null; product?: string | null }): string {
-  const slug = owner.product ?? owner.domain ?? owner.tenant;
-  return `${ownerDir(root, owner)}/${LOGICAL_DIR}/${slug}.superschema.yaml`;
-}

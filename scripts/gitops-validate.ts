@@ -3,7 +3,7 @@ import { resolve, relative, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { basePath } from "../src/lib/gitops/contracts";
-import { validateRepository, isCanonicalPath } from "../src/lib/gitops/canonical";
+import { isSourcePath, readSourceFiles } from "../src/lib/gitops/source-files";
 import { isEventLayoutPath, validateEventVersions } from "../src/lib/repository-layout/event-validate";
 const args = parseArgs({
   options: {
@@ -21,10 +21,10 @@ const git = (...argv: string[]) =>
     encoding: "utf8",
     maxBuffer: 100 * 1024 * 1024,
   });
-// Canonical documents, and the event version files whose consistency rules are checked (event-validate.ts).
+// Canonical documents, level files, and the event version files whose consistency rules are checked (event-validate.ts).
 const select = (path: string) =>
   path.startsWith(root ? `${root}/` : "") &&
-  (isCanonicalPath(path) || isEventLayoutPath(path));
+  (isSourcePath(root, path) || isEventLayoutPath(path));
 function committed(ref: string) {
   const sha = git(
     "rev-parse",
@@ -68,9 +68,9 @@ const eventBase = process.env.GITHUB_EVENT_PATH
       .pull_request?.base?.sha as string | undefined)
   : undefined;
 const baseRef = args.values["base-ref"] || eventBase;
-const canonicalOnly = <T extends { path: string }>(files: T[]) => files.filter((f) => isCanonicalPath(f.path));
-const previous = baseRef ? canonicalOnly(committed(baseRef)) : [];
-const result = validateRepository(canonicalOnly(current), root, previous);
+const sourceOnly = <T extends { path: string }>(files: T[]) => files.filter((f) => isSourcePath(root, f.path));
+const previous = baseRef ? sourceOnly(committed(baseRef)) : [];
+const result = readSourceFiles(root, sourceOnly(current), previous);
 result.errors.push(...validateEventVersions(current.filter((f) => isEventLayoutPath(f.path))));
 if (!result.documents.some((d) => d.document.kind === "Tenant"))
   result.errors.push({

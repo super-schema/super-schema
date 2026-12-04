@@ -105,7 +105,6 @@ export const CanonicalSchema = z
       )
       .default([]),
     deleted: z.boolean().optional(),
-    configuration: jsonRecord.optional(),
   })
   .strict();
 export type CanonicalDocument = z.infer<typeof CanonicalSchema>;

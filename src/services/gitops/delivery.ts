@@ -1,5 +1,6 @@
 import { cacheGitArtifact } from "./artifact-cache";
 import { createHash } from "node:crypto";
+import { dirname } from "node:path/posix";
 import { prisma } from "@/lib/db";
 import type { ServiceContext } from "@/types/service-context";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
@@ -16,8 +17,9 @@ import {
   objectKey,
   rootedPath,
   validateDocument,
-  validateRepository,
 } from "@/lib/gitops/canonical";
+import { isLevelFilePath } from "@/lib/gitops/level-documents";
+import { readSourceFiles } from "@/lib/gitops/source-files";
 import { renderCanonicalArtifact } from "@/lib/gitops/render";
 import { artifactTargetFiles } from "@/lib/repository-layout";
 import {
@@ -249,10 +251,7 @@ export async function synchronizeOwners(
   ).map((d) => validateDocument(d.document));
   const lines = docs
     .filter((d) => d.owners.length)
-    .map(
-      (d) =>
-        `/${canonicalPath(binding.basePath, d).replace(/\.superschema\/[^/]+\.superschema\.yaml$/, "")} ${d.owners.join(" ")}`,
-    );
+    .map((d) => `/${dirname(canonicalPath(binding.basePath, d))}/ ${d.owners.join(" ")}`);
   // GitHub does not load nested CODEOWNERS. Folder bindings receive a fragment; no file outside the configured root is touched.
   const path = rootedPath(
     binding.basePath,
@@ -371,10 +370,13 @@ export async function promoteEnvironment(
       sourceSha,
       (p) =>
         p.startsWith(prefix) &&
-        isCanonicalPath(p),
+        (isCanonicalPath(p) || isLevelFilePath(binding.basePath, p)),
     );
+  // Level files need their parents to be read, so the whole tree is parsed once and looked up by path.
+  const owners = (files: typeof sourceFiles) => new Map(readSourceFiles(binding.basePath, files).documents.map((x) => [x.path, x.document]));
+  const sourceOwners = owners(sourceFiles);
   const selected = sourceFiles.filter((f) => {
-    const d = validateRepository([f], binding.basePath).documents[0]?.document;
+    const d = sourceOwners.get(f.path);
     return (
       d &&
       (d.scope.productId === productId ||
@@ -386,8 +388,9 @@ export async function promoteEnvironment(
     baseSha,
     (p) =>
       p.startsWith(prefix) &&
-      isCanonicalPath(p),
+      (isCanonicalPath(p) || isLevelFilePath(binding.basePath, p)),
   );
+  const baselineOwners = owners(baseline);
   const candidate = new Map(
     baseline.map((f) => [f.path, { path: f.path, content: f.content }]),
   );
@@ -395,7 +398,7 @@ export async function promoteEnvironment(
   // Promotion replaces the product's canonical tree. Leaving the old snapshot beside
   // its release would make the target environment invalid and resurrect stale content.
   const removed = baseline.filter((f) => {
-    const d = validateRepository([f], binding.basePath).documents[0]?.document;
+    const d = baselineOwners.get(f.path);
     return (
       d &&
       !selectedPaths.has(f.path) &&
@@ -406,9 +409,9 @@ export async function promoteEnvironment(
   });
   for (const file of removed) candidate.delete(file.path);
   for (const file of selected) candidate.set(file.path, file);
-  const validation = validateRepository(
-    [...candidate.values()],
+  const validation = readSourceFiles(
     binding.basePath,
+    [...candidate.values()],
     baseline,
   );
   if (validation.errors.length)

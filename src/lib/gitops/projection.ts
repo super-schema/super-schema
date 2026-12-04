@@ -134,7 +134,7 @@ export async function exportProduct(
 ): Promise<CanonicalDocument[]> {
   const product = await db.product.findUniqueOrThrow({
     where: { id: productId },
-    include: { domain: { include: { tenant: true } } },
+    include: { domain: { include: { tenant: true } }, tier: true },
   });
   const scope: Scope = {
     tenantId: product.domain.tenantId,
@@ -160,7 +160,7 @@ export async function exportProduct(
         domainSlug: scope.domainSlug,
       },
     ],
-    ["Product", product, scope],
+    ["Product", { ...product, tierName: product.tier?.name }, scope],
   ];
   const docs: CanonicalDocument[] = hierarchy.map(([kind, row, s]) =>
     validateDocument({
@@ -179,21 +179,6 @@ export async function exportProduct(
   if (settings) {
     const manifest = docs.find((d) => d.kind === "Product")!;
     manifest.owners = settings.owners;
-    manifest.configuration = JSON.parse(
-      JSON.stringify({
-        owners: settings.owners,
-        stages: settings.stages,
-        targets: settings.targets,
-        ...(settings.repositoryUrl
-          ? { repositoryUrl: settings.repositoryUrl }
-          : {}),
-        ...(settings.installationId
-          ? { installationId: settings.installationId }
-          : {}),
-        ...(settings.branch ? { branch: settings.branch } : {}),
-        ...(settings.basePath !== null ? { basePath: settings.basePath } : {}),
-      }),
-    );
   }
   for (const kind of [
     "Entity",
@@ -390,6 +375,12 @@ export async function rebuildProjection(
           d.spec.record,
           ROW_FIELDS[d.kind],
         );
+        if (d.kind === "Product") {
+          // A level file names its tier; the row keeps the id. An unknown name leaves the product untiered.
+          const tierName = data.tierName;
+          delete data.tierName;
+          data.tierId = typeof tierName === "string" ? ((await tx.productTier.findUnique({ where: { name: tierName }, select: { id: true } }))?.id ?? null) : null;
+        }
         if (d.kind === "Tenant" && data.id !== d.scope.tenantId)
           throw new GitOpsError(
             "Tenant manifest identity does not match its binding",

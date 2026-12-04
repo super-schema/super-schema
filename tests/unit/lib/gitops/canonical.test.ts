@@ -6,7 +6,6 @@ import {
   blobHash,
   parseCanonical,
   serializeDocument,
-  validateRepository as validateTree,
   promoteDocument,
 } from "@/lib/gitops/canonical";
 import {
@@ -14,6 +13,8 @@ import {
   GitOpsError,
   type CanonicalDocument,
 } from "@/lib/gitops/contracts";
+import { readSourceFiles } from "@/lib/gitops/source-files";
+import { renderLevelDocument } from "@/lib/gitops/level-documents";
 import { mergeDocuments } from "@/lib/gitops/merge";
 import {
   contentStorage,
@@ -66,9 +67,9 @@ const doc = (): CanonicalDocument => ({
   },
 });
 function validateRepository(
-  files: Parameters<typeof validateTree>[0],
+  files: { path: string; content: string }[],
   root: string,
-  previous: Parameters<typeof validateTree>[2] = [],
+  previous: { path: string; content: string }[] = [],
 ) {
   const scope = doc().scope;
   const hierarchy: CanonicalDocument[] = [
@@ -114,15 +115,15 @@ function validateRepository(
       },
     },
   ];
-  return validateTree(
+  return readSourceFiles(
+    root,
     [
       ...hierarchy.map((d) => ({
         path: canonicalPath(root, d),
-        content: serializeDocument(d),
+        content: renderLevelDocument(d),
       })),
       ...files,
     ],
-    root,
     previous,
   );
 }
@@ -169,20 +170,48 @@ describe("canonical Git content and root ownership", () => {
       ).toEqual([]);
     },
   );
-  it("places every kind on the positional layout with canonical documents under .superschema", () => {
+  it("places every kind on the positional layout; levels are level files, other documents sit under .superschema", () => {
     const base = doc();
     const level = (kind: "Tenant" | "Domain" | "Product", scope: Partial<CanonicalDocument["scope"]>, name: string): CanonicalDocument =>
       ({ ...base, kind, version: undefined, stage: undefined, id: scope.productId ?? scope.domainId ?? "t", scope: { tenantId: "t", tenantSlug: "tenant", ...scope }, spec: { record: { name, slug: name.toLowerCase() }, children: {} } });
-    expect(canonicalPath("schemas", level("Tenant", {}, "Tenant"))).toBe("schemas/tenant/.superschema/tenant.superschema.yaml");
-    expect(canonicalPath("schemas", level("Domain", { domainId: "d", domainSlug: "identity" }, "Identity"))).toBe("schemas/tenant/identity/.superschema/identity.superschema.yaml");
-    expect(canonicalPath("schemas", level("Product", { domainId: "d", domainSlug: "identity", productId: "p", productSlug: "accounts" }, "Accounts"))).toBe("schemas/tenant/identity/accounts/.superschema/accounts.superschema.yaml");
+    expect(canonicalPath("schemas", level("Tenant", {}, "Tenant"))).toBe("schemas/tenant/tenant.tenant.yaml");
+    expect(canonicalPath("schemas", level("Domain", { domainId: "d", domainSlug: "identity" }, "Identity"))).toBe("schemas/tenant/identity/identity.domain.yaml");
+    expect(canonicalPath("schemas", level("Product", { domainId: "d", domainSlug: "identity", productId: "p", productSlug: "accounts" }, "Accounts"))).toBe("schemas/tenant/identity/accounts/accounts.product.yaml");
     expect(canonicalPath("schemas", { ...base, kind: "Event", spec: { ...base.spec, record: { name: "AccountOpened" } } })).toBe("schemas/tenant/identity/accounts/AccountOpened/1.0.0_snapshot/.superschema/AccountOpened.superschema.yaml");
     expect(canonicalPath("schemas", { ...base, kind: "Enum", spec: { ...base.spec, record: { name: "Currency" } } })).toBe("schemas/tenant/identity/accounts/.superschema/enums/Currency/1.0.0_snapshot/Currency.superschema.yaml");
     const tenantEntity = { ...base, scope: { tenantId: "t", tenantSlug: "tenant" } };
     expect(canonicalPath("", tenantEntity)).toBe("tenant/.superschema/entities/account/1.0.0_snapshot/account.superschema.yaml");
   });
+  it("canonicalPath of a Product is its level file", () => {
+    const product = doc();
+    const level: CanonicalDocument = { ...product, kind: "Product", version: undefined, stage: undefined, id: "p", scope: { ...product.scope, productId: "p", productSlug: "cards", domainSlug: "payments", tenantSlug: "acme" }, spec: { record: { name: "Cards" }, children: {} } };
+    expect(canonicalPath("schemas", level)).toBe("schemas/acme/payments/cards/cards.product.yaml");
+  });
+  it("reports a retired hierarchy file", () => {
+    const result = readSourceFiles("schemas", [{ path: "schemas/acme/.superschema/acme.superschema.yaml", content: "kind: Tenant" }]);
+    expect(result.errors).toContainEqual({ path: "schemas/acme/.superschema/acme.superschema.yaml", message: "Retired layout file; remove it (hierarchy identity lives in the level file)" });
+    expect(result.documents).toEqual([]);
+  });
+  it("reports files under <base>/environments", () => {
+    const path = "schemas/environments/cards/dev.yaml";
+    expect(readSourceFiles("schemas", [{ path, content: "x: 1" }]).errors.map((e) => e.path)).toEqual([path]);
+    expect(readSourceFiles("", [{ path: "environments/dev.yaml", content: "x: 1" }]).errors).toHaveLength(1);
+  });
+  it("reads level files into hierarchy documents", () => {
+    const files = [
+      { path: "schemas/acme/acme.tenant.yaml", content: "id: t1\nname: Acme\n" },
+      { path: "schemas/acme/payments/payments.domain.yaml", content: "id: d1\nname: Payments\n" },
+      { path: "schemas/acme/payments/cards/cards.product.yaml", content: "id: p1\nname: Cards\ntier: TIER_1\n" },
+    ];
+    const result = readSourceFiles("schemas", files);
+    expect(result.errors).toEqual([]);
+    expect(result.documents.map((d) => d.document.kind)).toEqual(["Tenant", "Domain", "Product"]);
+  });
+  it("ignores level files as canonical documents", () => {
+    expect(isCanonicalPath("schemas/acme/acme.tenant.yaml")).toBe(false);
+    expect(isCanonicalPath("schemas/acme/.superschema/acme.superschema.yaml")).toBe(false);
+  });
   it("recognizes canonical files and nothing else", () => {
-    expect(isCanonicalPath("schemas/tenant/.superschema/tenant.superschema.yaml")).toBe(true);
     expect(isCanonicalPath("t/i/a/account/1.0.0/.superschema/account.superschema.yaml")).toBe(true);
     expect(isCanonicalPath("t/i/a/.superschema/enums/currency/1.0.0/currency.superschema.yaml")).toBe(true);
     for (const p of ["schemas/tenant/tenant.tenant.yaml", "t/i/a/account/account.yaml", "t/i/a/account/1.0.0/generated/asyncapi/account.event.yaml", "t/i/a/account/1.0.0/account.example.yaml", "domains/identity/domain.yaml", "x/superschema.yaml"])

@@ -502,7 +502,6 @@ export async function saveProductSettings(
       for (const stage of data.stages) await remote.base(stage.branch);
       const document = validateDocument(canonical.document);
       document.owners = data.owners;
-      document.configuration = json(data) as never;
       const { GitContentStore } = await import("./content-store");
       return new GitContentStore(provider).saveDraft(
         { productId, document },

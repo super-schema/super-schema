@@ -6,7 +6,6 @@ import type { ServiceContext } from "@/types/service-context";
 import { minimumVersion } from "@/lib/gitops/versioning";
 import {
   canonicalPath,
-  isCanonicalPath,
   compareVersion,
   equal,
   objectKey,
@@ -17,8 +16,9 @@ import {
   serializeDocument,
   stableVersionId,
   validateDocument,
-  validateRepository,
 } from "@/lib/gitops/canonical";
+import { isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
+import { renderLevelDocument } from "@/lib/gitops/level-documents";
 import {
   DraftSchema,
   ProductSettingsSchema,
@@ -50,6 +50,8 @@ async function productFor(id: string, ctx: ServiceContext, action: ActionId) {
   return product;
 }
 
+/** Hierarchy documents are stored as level files, not canonical documents. */
+const LEVELS = new Set<ObjectKind>(["Tenant", "Domain", "Product"]);
 const actionFor = (kind: ObjectKind): ActionId =>
   kind === "Entity"
     ? "entity.write"
@@ -433,7 +435,7 @@ export class GitContentStore implements ContentStore {
         sha,
         (path) =>
           path.startsWith(prefix) &&
-          isCanonicalPath(path),
+          isSourcePath(binding.basePath, path),
       );
       const candidate = new Map(
         base.map((f) => [f.path, { path: f.path, content: f.content }]),
@@ -449,6 +451,8 @@ export class GitContentStore implements ContentStore {
             `Draft ${item.objectId} is out of date; refresh before submitting`,
             "OUT_OF_DATE",
           );
+        // A level file already in Git is the source of truth for its level; bootstrap keeps it as it is.
+        if (cs.kind === "BOOTSTRAP" && old && LEVELS.has(d.kind)) continue;
         if (
           cs.kind === "BOOTSTRAP" &&
           old &&
@@ -461,7 +465,7 @@ export class GitContentStore implements ContentStore {
           candidate.delete(item.oldPath);
           files.push({ path: item.oldPath, content: null });
         }
-        const content = item.contentOverride ?? serializeDocument(d);
+        const content = item.contentOverride ?? (LEVELS.has(d.kind) ? renderLevelDocument(d, old?.content) : serializeDocument(d));
         candidate.set(item.path, { path: item.path, content });
         files.push({ path: item.path, content });
       }
@@ -478,9 +482,9 @@ export class GitContentStore implements ContentStore {
             productId: d.scope.productId,
           }),
         );
-      const validation = validateRepository(
-        [...candidate.values()],
+      const validation = readSourceFiles(
         binding.basePath,
+        [...candidate.values()],
         base,
         external,
       );
@@ -555,7 +559,7 @@ export class GitContentStore implements ContentStore {
       sha,
       (path) =>
         path.startsWith(binding.basePath ? `${binding.basePath}/` : "") &&
-        isCanonicalPath(path),
+        isSourcePath(binding.basePath, path),
     );
     const pr = cs.prNumber ? await remote.pullRequest(cs.prNumber) : null;
     const branchFiles =
@@ -564,7 +568,7 @@ export class GitContentStore implements ContentStore {
             pr.headSha,
             (p) =>
               p.startsWith(binding.basePath ? `${binding.basePath}/` : "") &&
-              isCanonicalPath(p),
+              isSourcePath(binding.basePath, p),
           )
         : null;
     return prisma.$transaction(async (tx) => {

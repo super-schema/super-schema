@@ -9,11 +9,11 @@ import type { Prisma, TenantGitBinding } from "@/generated/prisma/client";
 import { openSecret } from "@/lib/crypto/secret-box";
 import { parseRepository } from "@/lib/deployments/github";
 import {
-  validateRepository,
   validateDocument,
   objectKey,
 } from "@/lib/gitops/canonical";
-import { MODELS, objectIdentity, isCanonicalPath } from "@/lib/gitops/canonical";
+import { MODELS, objectIdentity } from "@/lib/gitops/canonical";
+import { isSourcePath, readSourceFiles } from "@/lib/gitops/source-files";
 import { GitOpsError } from "@/lib/gitops/contracts";
 import { rebuildProjection } from "@/lib/gitops/projection";
 import { verifyWebhook } from "@/lib/gitops/provider";
@@ -75,7 +75,7 @@ export async function synchronizeBinding(
         sha,
         (p) =>
           p.startsWith(prefix) &&
-          isCanonicalPath(p),
+          isSourcePath(binding.basePath, p),
       );
       const previous = await prisma.gitCanonicalDocument.findMany({
         where: { bindingId: id },
@@ -97,9 +97,9 @@ export async function synchronizeBinding(
           where: { tenantId: binding.tenantId, bindingId: { not: id } },
         })
       ).map((d) => validateDocument(d.document));
-      const result = validateRepository(
-        files,
+      const result = readSourceFiles(
         binding.basePath,
+        files,
         previous.map((p) => ({ path: p.path, content: p.content })),
         external,
       );
@@ -238,40 +238,6 @@ export async function synchronizeBinding(
               >
             )[model];
             await table.deleteMany({ where: { id: removed.objectId } });
-          }
-          for (const manifest of selected.filter(
-            (f) =>
-              f.document.kind === "Product" &&
-              f.document.configuration &&
-              (force || changed.some((c) => c.path === f.path)),
-          )) {
-            const d = manifest.document,
-              c = d.configuration!;
-            await tx.productGitSettings.upsert({
-              where: { productId: d.id },
-              create: {
-                productId: d.id,
-                tenantId: binding.tenantId,
-                bindingId: id,
-                sourceSha: sha,
-                owners: d.owners,
-                stages: json(c.stages),
-                targets: json(c.targets ?? []),
-              },
-              update: {
-                owners: d.owners,
-                stages: json(c.stages),
-                targets: json(c.targets ?? []),
-                revision: { increment: 1 },
-              },
-            });
-            await enqueueJob(
-              id,
-              "DEFAULT_WORKFLOW",
-              `workflow:${id}:${sha}:${d.id}`,
-              { productId: d.id },
-              tx,
-            );
           }
           for (const item of await tx.changeSetItem.findMany({
             where: {

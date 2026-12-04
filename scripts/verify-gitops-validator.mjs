@@ -54,43 +54,6 @@ try {
     });
     const files = [
       [
-        "tenant/.superschema/tenant.superschema.yaml",
-        doc(
-          "Tenant",
-          "tenant",
-          { tenantId: "tenant", tenantSlug: "tenant" },
-          { id: "tenant", name: "Tenant", slug: "tenant" },
-        ),
-      ],
-      [
-        "tenant/identity/.superschema/identity.superschema.yaml",
-        doc(
-          "Domain",
-          "domain",
-          {
-            tenantId: "tenant",
-            tenantSlug: "tenant",
-            domainId: "domain",
-            domainSlug: "identity",
-          },
-          {
-            id: "domain",
-            tenantId: "tenant",
-            name: "Identity",
-            slug: "identity",
-          },
-        ),
-      ],
-      [
-        "tenant/identity/accounts/.superschema/accounts.superschema.yaml",
-        doc("Product", "product", scope, {
-          id: "product",
-          domainId: "domain",
-          name: "Accounts",
-          slug: "accounts",
-        }),
-      ],
-      [
         "tenant/identity/accounts/account/1.0.0/.superschema/account.superschema.yaml",
         {
           ...doc("Entity", "account", scope, {
@@ -106,14 +69,24 @@ try {
         },
       ],
     ];
+    // The hierarchy is level files carrying the ids.
+    const levels = [
+      ["tenant/tenant.tenant.yaml", "id: tenant\nname: Tenant\n"],
+      ["tenant/identity/identity.domain.yaml", "id: domain\nname: Identity\n"],
+      ["tenant/identity/accounts/accounts.product.yaml", "id: product\nname: Accounts\n"],
+    ];
+    for (const [path, text] of levels) {
+      const absolute = join(repo, root, path);
+      mkdirSync(dirname(absolute), { recursive: true });
+      writeFileSync(absolute, text);
+    }
     for (const [path, document] of files) {
       const absolute = join(repo, root, path);
       mkdirSync(dirname(absolute), { recursive: true });
       writeFileSync(absolute, JSON.stringify(document, null, 2) + "\n");
     }
-    // Outside the root, and a physical level file inside it: neither is a canonical document.
+    // Outside the root: not read.
     if (root) writeFileSync(join(repo, "entity.yaml"), "invalid: [");
-    writeFileSync(join(repo, root, "tenant/tenant.tenant.yaml"), "version: 1.0.0\nkind: Tenant\nname: Tenant\n");
     // Event versions: 1 → 2 → 1 messages, matched by key (a removed message needs a major version, which 2.0.0 is).
     const events = "tenant/identity/accounts";
     const writeAll = (entries) => entries.forEach(([path, content]) => { const absolute = join(repo, root, path); mkdirSync(dirname(absolute), { recursive: true }); writeFileSync(absolute, content); });

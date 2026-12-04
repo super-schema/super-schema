@@ -5,13 +5,13 @@ import {
 import { parseEventDocument } from "@/lib/events/document/parse";
 import { readFieldReference } from "@/lib/references/entity-reference";
 import { minimumVersion } from "./versioning";
-import { levelLogicalPath, logicalSourceName, sharedTypePath, versionDir } from "@/lib/repository-layout/paths";
+import { logicalSourceName, sharedTypePath, versionDir } from "@/lib/repository-layout/paths";
 import { LAYOUT_NAME, layoutName, layoutNameProblem } from "@/lib/repository-layout/layout-name";
+import { levelFilePath } from "./level-documents";
 import { createHash } from "node:crypto";
 import { parseDocument, stringify } from "yaml";
 import {
   CanonicalSchema,
-  ProductSettingsSchema,
   GitOpsError,
   type CanonicalDocument,
   type ObjectKind,
@@ -56,7 +56,7 @@ export const ROW_FIELDS: Record<ObjectKind, readonly string[]> = {
     "name",
     "slug",
     "description",
-    "tierId",
+    "tierName",
     "ownerTeam",
     "engineeringLead",
     "manager",
@@ -334,25 +334,31 @@ export function documentSlug(d: CanonicalDocument): string {
 }
 /**
  * Positional layout (docs/superpowers/specs/2026-11-18-repository-layout-alignment-design.md): canonical documents are logical
- * artefacts, so they always live under a `.superschema/` directory.
- *   Tenant/Domain/Product: `<level dir>/.superschema/<slug>.superschema.yaml`
+ * artefacts, so they always live under a `.superschema/` directory, except the hierarchy levels, which are level files.
+ *   Tenant/Domain/Product: `<level dir>/<slug>.<level>.yaml` (level-documents.ts)
  *   product-scoped Entity/Event: `<product dir>/<slug>/<version>/.superschema/<slug>.superschema.yaml`
  *   every other kind, and entities/events without a product: `<owner dir>/.superschema/<kinds>/<slug>/<version>/<slug>.superschema.yaml`
  */
 export function canonicalPath(base: string, d: CanonicalDocument, slug: string = documentSlug(d)): string {
   const { tenantSlug: tenant, domainSlug: domain, productSlug: product } = d.scope;
-  if (d.kind === "Tenant") return levelLogicalPath(base, { tenant });
-  if (d.kind === "Domain") return levelLogicalPath(base, { tenant, domain });
-  if (d.kind === "Product") return levelLogicalPath(base, { tenant, domain, product });
+  if (d.kind === "Tenant") return levelFilePath(base, { tenant });
+  if (d.kind === "Domain") return levelFilePath(base, { tenant, domain });
+  if (d.kind === "Product") return levelFilePath(base, { tenant, domain, product });
   if (!d.version) throw new GitOpsError(`A ${d.kind} document needs a version`);
   if ((d.kind === "Entity" || d.kind === "Event") && domain && product)
     return `${versionDir(base, { tenant, domain, product, schema: slug }, d.version)}/${logicalSourceName(slug, "superschema")}`;
   return sharedTypePath(base, { tenant, domain, product }, d.kind, slug, d.version);
 }
-/** A canonical document file: `…/.superschema/…/<slug>.superschema.yaml`. Level files, payloads and generated files never match. */
+/** `<dir>/.superschema/<dir>.superschema.yaml`: the retired hierarchy file of a level (a version directory never repeats its schema slug). */
+const HIERARCHY_SHAPE = /(?:^|\/)([^/]+)\/\.superschema\/([^/]+)\.superschema\.yaml$/;
+export const isRetiredHierarchyPath = (path: string): boolean => {
+  const m = HIERARCHY_SHAPE.exec(path);
+  return !!m && m[1] === m[2];
+};
+/** A canonical document file: `…/.superschema/…/<slug>.superschema.yaml`. Level files, retired hierarchy files, payloads and generated files never match. */
 export const isCanonicalPath = (path: string): boolean => {
   const m = /(?:^|\/)\.superschema\/(?:[^/]+\/)*([^/]+)\.superschema\.yaml$/.exec(path);
-  return !!m && LAYOUT_NAME.test(m[1]);
+  return !!m && LAYOUT_NAME.test(m[1]) && !isRetiredHierarchyPath(path);
 };
 /** The slug a stored path carries for `d`, when it is laid out like `d` under another slug (a renamed released object). */
 function storedSlug(base: string, d: CanonicalDocument, path: string): string | undefined {
@@ -391,15 +397,6 @@ export function validateDocument(input: unknown): CanonicalDocument {
           ...(ref.pinnedVersion ? { version: ref.pinnedVersion } : {}),
         });
     }
-  if (d.configuration) {
-    if (d.kind !== "Product")
-      throw new GitOpsError(
-        "Only product manifests carry workflow configuration",
-      );
-    ProductSettingsSchema.parse(d.configuration);
-    if (!equal(d.owners, d.configuration.owners ?? []))
-      throw new GitOpsError("Product owners and workflow owners must agree");
-  }
   if (
     (d.kind === "Tenant" && (d.id !== d.scope.tenantId || d.scope.domainId)) ||
     (d.kind === "Domain" && (d.id !== d.scope.domainId || d.scope.productId)) ||

@@ -33,9 +33,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/yaml/dist/nodes/identity.js
+// ../../../node_modules/yaml/dist/nodes/identity.js
 var require_identity = __commonJS({
-  "node_modules/yaml/dist/nodes/identity.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/identity.js"(exports2) {
     "use strict";
     var ALIAS = /* @__PURE__ */ Symbol.for("yaml.alias");
     var DOC = /* @__PURE__ */ Symbol.for("yaml.document");
@@ -90,9 +90,9 @@ var require_identity = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/visit.js
+// ../../../node_modules/yaml/dist/visit.js
 var require_visit = __commonJS({
-  "node_modules/yaml/dist/visit.js"(exports2) {
+  "../../../node_modules/yaml/dist/visit.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var BREAK = /* @__PURE__ */ Symbol("break visit");
@@ -248,9 +248,9 @@ var require_visit = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/doc/directives.js
+// ../../../node_modules/yaml/dist/doc/directives.js
 var require_directives = __commonJS({
-  "node_modules/yaml/dist/doc/directives.js"(exports2) {
+  "../../../node_modules/yaml/dist/doc/directives.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var visit2 = require_visit();
@@ -419,9 +419,9 @@ var require_directives = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/doc/anchors.js
+// ../../../node_modules/yaml/dist/doc/anchors.js
 var require_anchors = __commonJS({
-  "node_modules/yaml/dist/doc/anchors.js"(exports2) {
+  "../../../node_modules/yaml/dist/doc/anchors.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var visit2 = require_visit();
@@ -489,9 +489,9 @@ var require_anchors = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/doc/applyReviver.js
+// ../../../node_modules/yaml/dist/doc/applyReviver.js
 var require_applyReviver = __commonJS({
-  "node_modules/yaml/dist/doc/applyReviver.js"(exports2) {
+  "../../../node_modules/yaml/dist/doc/applyReviver.js"(exports2) {
     "use strict";
     function applyReviver(reviver, obj, key, val) {
       if (val && typeof val === "object") {
@@ -539,9 +539,9 @@ var require_applyReviver = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/toJS.js
+// ../../../node_modules/yaml/dist/nodes/toJS.js
 var require_toJS = __commonJS({
-  "node_modules/yaml/dist/nodes/toJS.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/toJS.js"(exports2) {
     "use strict";
     var identity = require_identity();
     function toJS(value, arg, ctx) {
@@ -569,9 +569,9 @@ var require_toJS = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/Node.js
+// ../../../node_modules/yaml/dist/nodes/Node.js
 var require_Node = __commonJS({
-  "node_modules/yaml/dist/nodes/Node.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/Node.js"(exports2) {
     "use strict";
     var applyReviver = require_applyReviver();
     var identity = require_identity();
@@ -610,9 +610,9 @@ var require_Node = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/Alias.js
+// ../../../node_modules/yaml/dist/nodes/Alias.js
 var require_Alias = __commonJS({
-  "node_modules/yaml/dist/nodes/Alias.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/Alias.js"(exports2) {
     "use strict";
     var anchors = require_anchors();
     var visit2 = require_visit();
@@ -728,9 +728,9 @@ var require_Alias = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/Scalar.js
+// ../../../node_modules/yaml/dist/nodes/Scalar.js
 var require_Scalar = __commonJS({
-  "node_modules/yaml/dist/nodes/Scalar.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/Scalar.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Node = require_Node();
@@ -758,9 +758,9 @@ var require_Scalar = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/doc/createNode.js
+// ../../../node_modules/yaml/dist/doc/createNode.js
 var require_createNode = __commonJS({
-  "node_modules/yaml/dist/doc/createNode.js"(exports2) {
+  "../../../node_modules/yaml/dist/doc/createNode.js"(exports2) {
     "use strict";
     var Alias = require_Alias();
     var identity = require_identity();
@@ -833,9 +833,9 @@ var require_createNode = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/Collection.js
+// ../../../node_modules/yaml/dist/nodes/Collection.js
 var require_Collection = __commonJS({
-  "node_modules/yaml/dist/nodes/Collection.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/Collection.js"(exports2) {
     "use strict";
     var createNode = require_createNode();
     var identity = require_identity();
@@ -976,9 +976,9 @@ var require_Collection = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyComment.js
+// ../../../node_modules/yaml/dist/stringify/stringifyComment.js
 var require_stringifyComment = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyComment.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyComment.js"(exports2) {
     "use strict";
     var stringifyComment = (str) => str.replace(/^(?!$)(?: $)?/gm, "#");
     function indentComment(comment, indent) {
@@ -993,9 +993,9 @@ var require_stringifyComment = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/stringify/foldFlowLines.js
+// ../../../node_modules/yaml/dist/stringify/foldFlowLines.js
 var require_foldFlowLines = __commonJS({
-  "node_modules/yaml/dist/stringify/foldFlowLines.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/foldFlowLines.js"(exports2) {
     "use strict";
     var FOLD_FLOW = "flow";
     var FOLD_BLOCK = "block";
@@ -1129,9 +1129,9 @@ ${indent}${text2.slice(fold + 1, end2)}`;
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyString.js
+// ../../../node_modules/yaml/dist/stringify/stringifyString.js
 var require_stringifyString = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyString.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyString.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var foldFlowLines = require_foldFlowLines();
@@ -1412,9 +1412,9 @@ ${indent}`);
   }
 });
 
-// node_modules/yaml/dist/stringify/stringify.js
+// ../../../node_modules/yaml/dist/stringify/stringify.js
 var require_stringify = __commonJS({
-  "node_modules/yaml/dist/stringify/stringify.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringify.js"(exports2) {
     "use strict";
     var anchors = require_anchors();
     var identity = require_identity();
@@ -1503,7 +1503,7 @@ var require_stringify = __commonJS({
         props.push(doc.directives.tagString(tag));
       return props.join(" ");
     }
-    function stringify3(item, ctx, onComment, onChompKeep) {
+    function stringify4(item, ctx, onComment, onChompKeep) {
       if (identity.isPair(item))
         return item.toString(ctx, onComment, onChompKeep);
       if (identity.isAlias(item)) {
@@ -1532,17 +1532,17 @@ var require_stringify = __commonJS({
 ${ctx.indent}${str}`;
     }
     exports2.createStringifyContext = createStringifyContext;
-    exports2.stringify = stringify3;
+    exports2.stringify = stringify4;
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyPair.js
+// ../../../node_modules/yaml/dist/stringify/stringifyPair.js
 var require_stringifyPair = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyPair.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyPair.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
-    var stringify3 = require_stringify();
+    var stringify4 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyPair({ key, value }, ctx, onComment, onChompKeep) {
       const { allNullValues, doc, indent, indentStep, options: { commentString, indentSeq, simpleKeys } } = ctx;
@@ -1564,7 +1564,7 @@ var require_stringifyPair = __commonJS({
       });
       let keyCommentDone = false;
       let chompKeep = false;
-      let str = stringify3.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
+      let str = stringify4.stringify(key, ctx, () => keyCommentDone = true, () => chompKeep = true);
       if (!explicitKey && !ctx.inFlow && str.length > 1024) {
         if (simpleKeys)
           throw new Error("With simple keys, single line scalar must not span more than 1024 characters");
@@ -1616,7 +1616,7 @@ ${indent}:`;
         ctx.indent = ctx.indent.substring(2);
       }
       let valueCommentDone = false;
-      const valueStr = stringify3.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
+      const valueStr = stringify4.stringify(value, ctx, () => valueCommentDone = true, () => chompKeep = true);
       let ws = " ";
       if (keyComment || vsb || vcb) {
         ws = vsb ? "\n" : "";
@@ -1669,9 +1669,9 @@ ${ctx.indent}`;
   }
 });
 
-// node_modules/yaml/dist/log.js
+// ../../../node_modules/yaml/dist/log.js
 var require_log = __commonJS({
-  "node_modules/yaml/dist/log.js"(exports2) {
+  "../../../node_modules/yaml/dist/log.js"(exports2) {
     "use strict";
     var node_process = require("process");
     function debug(logLevel, ...messages) {
@@ -1691,9 +1691,9 @@ var require_log = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/merge.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/merge.js
 var require_merge = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/merge.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/merge.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -1751,13 +1751,13 @@ var require_merge = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/addPairToJSMap.js
+// ../../../node_modules/yaml/dist/nodes/addPairToJSMap.js
 var require_addPairToJSMap = __commonJS({
-  "node_modules/yaml/dist/nodes/addPairToJSMap.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/addPairToJSMap.js"(exports2) {
     "use strict";
     var log = require_log();
     var merge2 = require_merge();
-    var stringify3 = require_stringify();
+    var stringify4 = require_stringify();
     var identity = require_identity();
     var toJS = require_toJS();
     function addPairToJSMap(ctx, map2, { key, value }) {
@@ -1793,7 +1793,7 @@ var require_addPairToJSMap = __commonJS({
       if (typeof jsKey !== "object")
         return String(jsKey);
       if (identity.isNode(key) && ctx?.doc) {
-        const strCtx = stringify3.createStringifyContext(ctx.doc, {});
+        const strCtx = stringify4.createStringifyContext(ctx.doc, {});
         strCtx.anchors = /* @__PURE__ */ new Set();
         for (const node2 of ctx.anchors.keys())
           strCtx.anchors.add(node2.anchor);
@@ -1815,9 +1815,9 @@ var require_addPairToJSMap = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/Pair.js
+// ../../../node_modules/yaml/dist/nodes/Pair.js
 var require_Pair = __commonJS({
-  "node_modules/yaml/dist/nodes/Pair.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/Pair.js"(exports2) {
     "use strict";
     var createNode = require_createNode();
     var stringifyPair = require_stringifyPair();
@@ -1855,17 +1855,17 @@ var require_Pair = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyCollection.js
+// ../../../node_modules/yaml/dist/stringify/stringifyCollection.js
 var require_stringifyCollection = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyCollection.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyCollection.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify3 = require_stringify();
+    var stringify4 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyCollection(collection, ctx, options) {
       const flow = ctx.inFlow ?? collection.flow;
-      const stringify4 = flow ? stringifyFlowCollection : stringifyBlockCollection;
-      return stringify4(collection, ctx, options);
+      const stringify5 = flow ? stringifyFlowCollection : stringifyBlockCollection;
+      return stringify5(collection, ctx, options);
     }
     function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, flowChars, itemIndent, onChompKeep, onComment }) {
       const { indent, options: { commentString } } = ctx;
@@ -1890,7 +1890,7 @@ var require_stringifyCollection = __commonJS({
           }
         }
         chompKeep = false;
-        let str2 = stringify3.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
+        let str2 = stringify4.stringify(item, itemCtx, () => comment2 = null, () => chompKeep = true);
         if (comment2)
           str2 += stringifyComment.lineComment(str2, itemIndent, commentString(comment2));
         if (chompKeep && comment2)
@@ -1957,7 +1957,7 @@ ${indent}${line}` : "\n";
         }
         if (comment)
           reqNewline = true;
-        let str = stringify3.stringify(item, itemCtx, () => comment = null);
+        let str = stringify4.stringify(item, itemCtx, () => comment = null);
         reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
         if (i < items.length - 1) {
           str += ",";
@@ -2006,9 +2006,9 @@ ${indent}${end}`;
   }
 });
 
-// node_modules/yaml/dist/nodes/YAMLMap.js
+// ../../../node_modules/yaml/dist/nodes/YAMLMap.js
 var require_YAMLMap = __commonJS({
-  "node_modules/yaml/dist/nodes/YAMLMap.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/YAMLMap.js"(exports2) {
     "use strict";
     var stringifyCollection = require_stringifyCollection();
     var addPairToJSMap = require_addPairToJSMap();
@@ -2150,9 +2150,9 @@ var require_YAMLMap = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/common/map.js
+// ../../../node_modules/yaml/dist/schema/common/map.js
 var require_map = __commonJS({
-  "node_modules/yaml/dist/schema/common/map.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/common/map.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var YAMLMap = require_YAMLMap();
@@ -2172,9 +2172,9 @@ var require_map = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/nodes/YAMLSeq.js
+// ../../../node_modules/yaml/dist/nodes/YAMLSeq.js
 var require_YAMLSeq = __commonJS({
-  "node_modules/yaml/dist/nodes/YAMLSeq.js"(exports2) {
+  "../../../node_modules/yaml/dist/nodes/YAMLSeq.js"(exports2) {
     "use strict";
     var createNode = require_createNode();
     var stringifyCollection = require_stringifyCollection();
@@ -2288,9 +2288,9 @@ var require_YAMLSeq = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/common/seq.js
+// ../../../node_modules/yaml/dist/schema/common/seq.js
 var require_seq = __commonJS({
-  "node_modules/yaml/dist/schema/common/seq.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/common/seq.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var YAMLSeq = require_YAMLSeq();
@@ -2310,9 +2310,9 @@ var require_seq = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/common/string.js
+// ../../../node_modules/yaml/dist/schema/common/string.js
 var require_string = __commonJS({
-  "node_modules/yaml/dist/schema/common/string.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/common/string.js"(exports2) {
     "use strict";
     var stringifyString = require_stringifyString();
     var string4 = {
@@ -2329,9 +2329,9 @@ var require_string = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/common/null.js
+// ../../../node_modules/yaml/dist/schema/common/null.js
 var require_null = __commonJS({
-  "node_modules/yaml/dist/schema/common/null.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/common/null.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var nullTag = {
@@ -2347,9 +2347,9 @@ var require_null = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/core/bool.js
+// ../../../node_modules/yaml/dist/schema/core/bool.js
 var require_bool = __commonJS({
-  "node_modules/yaml/dist/schema/core/bool.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/core/bool.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var boolTag = {
@@ -2371,9 +2371,9 @@ var require_bool = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyNumber.js
+// ../../../node_modules/yaml/dist/stringify/stringifyNumber.js
 var require_stringifyNumber = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyNumber.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyNumber.js"(exports2) {
     "use strict";
     function stringifyNumber({ format, minFractionDigits, tag, value }) {
       if (typeof value === "bigint")
@@ -2398,9 +2398,9 @@ var require_stringifyNumber = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/core/float.js
+// ../../../node_modules/yaml/dist/schema/core/float.js
 var require_float = __commonJS({
-  "node_modules/yaml/dist/schema/core/float.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/core/float.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
@@ -2444,9 +2444,9 @@ var require_float = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/core/int.js
+// ../../../node_modules/yaml/dist/schema/core/int.js
 var require_int = __commonJS({
-  "node_modules/yaml/dist/schema/core/int.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/core/int.js"(exports2) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
@@ -2489,9 +2489,9 @@ var require_int = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/core/schema.js
+// ../../../node_modules/yaml/dist/schema/core/schema.js
 var require_schema = __commonJS({
-  "node_modules/yaml/dist/schema/core/schema.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/core/schema.js"(exports2) {
     "use strict";
     var map2 = require_map();
     var _null4 = require_null();
@@ -2517,9 +2517,9 @@ var require_schema = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/json/schema.js
+// ../../../node_modules/yaml/dist/schema/json/schema.js
 var require_schema2 = __commonJS({
-  "node_modules/yaml/dist/schema/json/schema.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/json/schema.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var map2 = require_map();
@@ -2584,9 +2584,9 @@ var require_schema2 = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/binary.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/binary.js
 var require_binary = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/binary.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/binary.js"(exports2) {
     "use strict";
     var node_buffer = require("buffer");
     var Scalar = require_Scalar();
@@ -2650,9 +2650,9 @@ var require_binary = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/pairs.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/pairs.js
 var require_pairs = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/pairs.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/pairs.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -2728,9 +2728,9 @@ ${cn.comment}` : item.comment;
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/omap.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/omap.js
 var require_omap = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/omap.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/omap.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var toJS = require_toJS();
@@ -2806,9 +2806,9 @@ var require_omap = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/bool.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/bool.js
 var require_bool2 = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/bool.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/bool.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     function boolStringify({ value, source }, ctx) {
@@ -2838,9 +2838,9 @@ var require_bool2 = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/float.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/float.js
 var require_float2 = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/float.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/float.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var stringifyNumber = require_stringifyNumber();
@@ -2887,9 +2887,9 @@ var require_float2 = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/int.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/int.js
 var require_int2 = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/int.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/int.js"(exports2) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     var intIdentify = (value) => typeof value === "bigint" || Number.isInteger(value);
@@ -2966,9 +2966,9 @@ var require_int2 = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/set.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/set.js
 var require_set = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/set.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/set.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -3055,9 +3055,9 @@ var require_set = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/timestamp.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/timestamp.js
 var require_timestamp = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/timestamp.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/timestamp.js"(exports2) {
     "use strict";
     var stringifyNumber = require_stringifyNumber();
     function parseSexagesimal(str, asBigInt) {
@@ -3143,9 +3143,9 @@ var require_timestamp = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/yaml-1.1/schema.js
+// ../../../node_modules/yaml/dist/schema/yaml-1.1/schema.js
 var require_schema3 = __commonJS({
-  "node_modules/yaml/dist/schema/yaml-1.1/schema.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/yaml-1.1/schema.js"(exports2) {
     "use strict";
     var map2 = require_map();
     var _null4 = require_null();
@@ -3187,9 +3187,9 @@ var require_schema3 = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/tags.js
+// ../../../node_modules/yaml/dist/schema/tags.js
 var require_tags = __commonJS({
-  "node_modules/yaml/dist/schema/tags.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/tags.js"(exports2) {
     "use strict";
     var map2 = require_map();
     var _null4 = require_null();
@@ -3281,9 +3281,9 @@ var require_tags = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/schema/Schema.js
+// ../../../node_modules/yaml/dist/schema/Schema.js
 var require_Schema = __commonJS({
-  "node_modules/yaml/dist/schema/Schema.js"(exports2) {
+  "../../../node_modules/yaml/dist/schema/Schema.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var map2 = require_map();
@@ -3313,12 +3313,12 @@ var require_Schema = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/stringify/stringifyDocument.js
+// ../../../node_modules/yaml/dist/stringify/stringifyDocument.js
 var require_stringifyDocument = __commonJS({
-  "node_modules/yaml/dist/stringify/stringifyDocument.js"(exports2) {
+  "../../../node_modules/yaml/dist/stringify/stringifyDocument.js"(exports2) {
     "use strict";
     var identity = require_identity();
-    var stringify3 = require_stringify();
+    var stringify4 = require_stringify();
     var stringifyComment = require_stringifyComment();
     function stringifyDocument(doc, options) {
       const lines = [];
@@ -3333,7 +3333,7 @@ var require_stringifyDocument = __commonJS({
       }
       if (hasDirectives)
         lines.push("---");
-      const ctx = stringify3.createStringifyContext(doc, options);
+      const ctx = stringify4.createStringifyContext(doc, options);
       const { commentString } = ctx.options;
       if (doc.commentBefore) {
         if (lines.length !== 1)
@@ -3355,7 +3355,7 @@ var require_stringifyDocument = __commonJS({
           contentComment = doc.contents.comment;
         }
         const onChompKeep = contentComment ? void 0 : () => chompKeep = true;
-        let body = stringify3.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
+        let body = stringify4.stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
         if (contentComment)
           body += stringifyComment.lineComment(body, "", commentString(contentComment));
         if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
@@ -3363,7 +3363,7 @@ var require_stringifyDocument = __commonJS({
         } else
           lines.push(body);
       } else {
-        lines.push(stringify3.stringify(doc.contents, ctx));
+        lines.push(stringify4.stringify(doc.contents, ctx));
       }
       if (doc.directives?.docEnd) {
         if (doc.comment) {
@@ -3393,9 +3393,9 @@ var require_stringifyDocument = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/doc/Document.js
+// ../../../node_modules/yaml/dist/doc/Document.js
 var require_Document = __commonJS({
-  "node_modules/yaml/dist/doc/Document.js"(exports2) {
+  "../../../node_modules/yaml/dist/doc/Document.js"(exports2) {
     "use strict";
     var Alias = require_Alias();
     var Collection = require_Collection();
@@ -3702,9 +3702,9 @@ var require_Document = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/errors.js
+// ../../../node_modules/yaml/dist/errors.js
 var require_errors = __commonJS({
-  "node_modules/yaml/dist/errors.js"(exports2) {
+  "../../../node_modules/yaml/dist/errors.js"(exports2) {
     "use strict";
     var YAMLError = class extends Error {
       constructor(name, pos, code, message) {
@@ -3767,9 +3767,9 @@ ${pointer}
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-props.js
+// ../../../node_modules/yaml/dist/compose/resolve-props.js
 var require_resolve_props = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-props.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-props.js"(exports2) {
     "use strict";
     function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIndent, startOnNewline }) {
       let spaceBefore = false;
@@ -3901,9 +3901,9 @@ var require_resolve_props = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/util-contains-newline.js
+// ../../../node_modules/yaml/dist/compose/util-contains-newline.js
 var require_util_contains_newline = __commonJS({
-  "node_modules/yaml/dist/compose/util-contains-newline.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/util-contains-newline.js"(exports2) {
     "use strict";
     function containsNewline(key) {
       if (!key)
@@ -3943,9 +3943,9 @@ var require_util_contains_newline = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/util-flow-indent-check.js
+// ../../../node_modules/yaml/dist/compose/util-flow-indent-check.js
 var require_util_flow_indent_check = __commonJS({
-  "node_modules/yaml/dist/compose/util-flow-indent-check.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/util-flow-indent-check.js"(exports2) {
     "use strict";
     var utilContainsNewline = require_util_contains_newline();
     function flowIndentCheck(indent, fc, onError) {
@@ -3961,9 +3961,9 @@ var require_util_flow_indent_check = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/util-map-includes.js
+// ../../../node_modules/yaml/dist/compose/util-map-includes.js
 var require_util_map_includes = __commonJS({
-  "node_modules/yaml/dist/compose/util-map-includes.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/util-map-includes.js"(exports2) {
     "use strict";
     var identity = require_identity();
     function mapIncludes(ctx, items, search) {
@@ -3977,9 +3977,9 @@ var require_util_map_includes = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-block-map.js
+// ../../../node_modules/yaml/dist/compose/resolve-block-map.js
 var require_resolve_block_map = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-block-map.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-block-map.js"(exports2) {
     "use strict";
     var Pair = require_Pair();
     var YAMLMap = require_YAMLMap();
@@ -4085,9 +4085,9 @@ var require_resolve_block_map = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-block-seq.js
+// ../../../node_modules/yaml/dist/compose/resolve-block-seq.js
 var require_resolve_block_seq = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-block-seq.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-block-seq.js"(exports2) {
     "use strict";
     var YAMLSeq = require_YAMLSeq();
     var resolveProps = require_resolve_props();
@@ -4136,9 +4136,9 @@ var require_resolve_block_seq = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-end.js
+// ../../../node_modules/yaml/dist/compose/resolve-end.js
 var require_resolve_end = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-end.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-end.js"(exports2) {
     "use strict";
     function resolveEnd(end, offset, reqSpace, onError) {
       let comment = "";
@@ -4179,9 +4179,9 @@ var require_resolve_end = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-flow-collection.js
+// ../../../node_modules/yaml/dist/compose/resolve-flow-collection.js
 var require_resolve_flow_collection = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-flow-collection.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-flow-collection.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Pair = require_Pair();
@@ -4373,9 +4373,9 @@ var require_resolve_flow_collection = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/compose-collection.js
+// ../../../node_modules/yaml/dist/compose/compose-collection.js
 var require_compose_collection = __commonJS({
-  "node_modules/yaml/dist/compose/compose-collection.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/compose-collection.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -4438,9 +4438,9 @@ var require_compose_collection = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-block-scalar.js
+// ../../../node_modules/yaml/dist/compose/resolve-block-scalar.js
 var require_resolve_block_scalar = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-block-scalar.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-block-scalar.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     function resolveBlockScalar(ctx, scalar, onError) {
@@ -4621,9 +4621,9 @@ var require_resolve_block_scalar = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/resolve-flow-scalar.js
+// ../../../node_modules/yaml/dist/compose/resolve-flow-scalar.js
 var require_resolve_flow_scalar = __commonJS({
-  "node_modules/yaml/dist/compose/resolve-flow-scalar.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/resolve-flow-scalar.js"(exports2) {
     "use strict";
     var Scalar = require_Scalar();
     var resolveEnd = require_resolve_end();
@@ -4842,9 +4842,9 @@ var require_resolve_flow_scalar = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/compose-scalar.js
+// ../../../node_modules/yaml/dist/compose/compose-scalar.js
 var require_compose_scalar = __commonJS({
-  "node_modules/yaml/dist/compose/compose-scalar.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/compose-scalar.js"(exports2) {
     "use strict";
     var identity = require_identity();
     var Scalar = require_Scalar();
@@ -4923,9 +4923,9 @@ var require_compose_scalar = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/util-empty-scalar-position.js
+// ../../../node_modules/yaml/dist/compose/util-empty-scalar-position.js
 var require_util_empty_scalar_position = __commonJS({
-  "node_modules/yaml/dist/compose/util-empty-scalar-position.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/util-empty-scalar-position.js"(exports2) {
     "use strict";
     function emptyScalarPosition(offset, before, pos) {
       if (before) {
@@ -4953,9 +4953,9 @@ var require_util_empty_scalar_position = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/compose-node.js
+// ../../../node_modules/yaml/dist/compose/compose-node.js
 var require_compose_node = __commonJS({
-  "node_modules/yaml/dist/compose/compose-node.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/compose-node.js"(exports2) {
     "use strict";
     var Alias = require_Alias();
     var identity = require_identity();
@@ -5059,9 +5059,9 @@ var require_compose_node = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/compose-doc.js
+// ../../../node_modules/yaml/dist/compose/compose-doc.js
 var require_compose_doc = __commonJS({
-  "node_modules/yaml/dist/compose/compose-doc.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/compose-doc.js"(exports2) {
     "use strict";
     var Document = require_Document();
     var composeNode = require_compose_node();
@@ -5102,9 +5102,9 @@ var require_compose_doc = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/compose/composer.js
+// ../../../node_modules/yaml/dist/compose/composer.js
 var require_composer = __commonJS({
-  "node_modules/yaml/dist/compose/composer.js"(exports2) {
+  "../../../node_modules/yaml/dist/compose/composer.js"(exports2) {
     "use strict";
     var node_process = require("process");
     var directives = require_directives();
@@ -5310,9 +5310,9 @@ ${end.comment}` : end.comment;
   }
 });
 
-// node_modules/yaml/dist/parse/cst-scalar.js
+// ../../../node_modules/yaml/dist/parse/cst-scalar.js
 var require_cst_scalar = __commonJS({
-  "node_modules/yaml/dist/parse/cst-scalar.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/cst-scalar.js"(exports2) {
     "use strict";
     var resolveBlockScalar = require_resolve_block_scalar();
     var resolveFlowScalar = require_resolve_flow_scalar();
@@ -5495,11 +5495,11 @@ var require_cst_scalar = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/parse/cst-stringify.js
+// ../../../node_modules/yaml/dist/parse/cst-stringify.js
 var require_cst_stringify = __commonJS({
-  "node_modules/yaml/dist/parse/cst-stringify.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/cst-stringify.js"(exports2) {
     "use strict";
-    var stringify3 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
+    var stringify4 = (cst) => "type" in cst ? stringifyToken(cst) : stringifyItem(cst);
     function stringifyToken(token) {
       switch (token.type) {
         case "block-scalar": {
@@ -5552,13 +5552,13 @@ var require_cst_stringify = __commonJS({
         res += stringifyToken(value);
       return res;
     }
-    exports2.stringify = stringify3;
+    exports2.stringify = stringify4;
   }
 });
 
-// node_modules/yaml/dist/parse/cst-visit.js
+// ../../../node_modules/yaml/dist/parse/cst-visit.js
 var require_cst_visit = __commonJS({
-  "node_modules/yaml/dist/parse/cst-visit.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/cst-visit.js"(exports2) {
     "use strict";
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
@@ -5618,9 +5618,9 @@ var require_cst_visit = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/parse/cst.js
+// ../../../node_modules/yaml/dist/parse/cst.js
 var require_cst = __commonJS({
-  "node_modules/yaml/dist/parse/cst.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/cst.js"(exports2) {
     "use strict";
     var cstScalar = require_cst_scalar();
     var cstStringify = require_cst_stringify();
@@ -5720,9 +5720,9 @@ var require_cst = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/parse/lexer.js
+// ../../../node_modules/yaml/dist/parse/lexer.js
 var require_lexer = __commonJS({
-  "node_modules/yaml/dist/parse/lexer.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/lexer.js"(exports2) {
     "use strict";
     var cst = require_cst();
     function isEmpty(ch) {
@@ -6309,9 +6309,9 @@ var require_lexer = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/parse/line-counter.js
+// ../../../node_modules/yaml/dist/parse/line-counter.js
 var require_line_counter = __commonJS({
-  "node_modules/yaml/dist/parse/line-counter.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/line-counter.js"(exports2) {
     "use strict";
     var LineCounter = class {
       constructor() {
@@ -6340,9 +6340,9 @@ var require_line_counter = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/parse/parser.js
+// ../../../node_modules/yaml/dist/parse/parser.js
 var require_parser = __commonJS({
-  "node_modules/yaml/dist/parse/parser.js"(exports2) {
+  "../../../node_modules/yaml/dist/parse/parser.js"(exports2) {
     "use strict";
     var node_process = require("process");
     var cst = require_cst();
@@ -7214,9 +7214,9 @@ var require_parser = __commonJS({
   }
 });
 
-// node_modules/yaml/dist/public-api.js
+// ../../../node_modules/yaml/dist/public-api.js
 var require_public_api = __commonJS({
-  "node_modules/yaml/dist/public-api.js"(exports2) {
+  "../../../node_modules/yaml/dist/public-api.js"(exports2) {
     "use strict";
     var composer = require_composer();
     var Document = require_Document();
@@ -7244,7 +7244,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument3(source, options = {}) {
+    function parseDocument4(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7263,14 +7263,14 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse4(src, reviver, options) {
+    function parse5(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument3(src, options);
+      const doc = parseDocument4(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7282,7 +7282,7 @@ var require_public_api = __commonJS({
       }
       return doc.toJS(Object.assign({ reviver: _reviver }, options));
     }
-    function stringify3(value, replacer, options) {
+    function stringify4(value, replacer, options) {
       let _replacer = null;
       if (typeof replacer === "function" || Array.isArray(replacer)) {
         _replacer = replacer;
@@ -7304,16 +7304,16 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports2.parse = parse4;
+    exports2.parse = parse5;
     exports2.parseAllDocuments = parseAllDocuments;
-    exports2.parseDocument = parseDocument3;
-    exports2.stringify = stringify3;
+    exports2.parseDocument = parseDocument4;
+    exports2.stringify = stringify4;
   }
 });
 
-// node_modules/yaml/dist/index.js
+// ../../../node_modules/yaml/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/yaml/dist/index.js"(exports2) {
+  "../../../node_modules/yaml/dist/index.js"(exports2) {
     "use strict";
     var composer = require_composer();
     var Document = require_Document();
@@ -7369,7 +7369,7 @@ var import_node_path = require("node:path");
 var import_node_child_process = require("node:child_process");
 var import_node_util = require("node:util");
 
-// node_modules/zod/v4/classic/external.js
+// ../../../node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -7632,7 +7632,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// node_modules/zod/v4/core/index.js
+// ../../../node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -7949,7 +7949,7 @@ __export(core_exports2, {
   withParser: () => withParser
 });
 
-// node_modules/zod/v4/core/util.js
+// ../../../node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -8805,7 +8805,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// node_modules/zod/v4/core/core.js
+// ../../../node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -8927,7 +8927,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// node_modules/zod/v4/core/errors.js
+// ../../../node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -9119,7 +9119,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 
-// node_modules/zod/v4/core/parse.js
+// ../../../node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -9227,18 +9227,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result2.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse4 = _parse(_Err);
+  const parse5 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse4(schema, value, ctx, finalizeParams(fn, _params));
+    return parse5(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse4 = _parse(_Err);
+  const parse5 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse4(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse5(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -9279,7 +9279,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// node_modules/zod/v4/core/regexes.js
+// ../../../node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
@@ -9451,7 +9451,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// node_modules/zod/v4/core/checks.js
+// ../../../node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -9927,7 +9927,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/zod/v4/core/doc.js
+// ../../../node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args2 = [], closed = {}) {
     this.content = [];
@@ -9968,14 +9968,14 @@ ${content.join("\n")}
   }
 };
 
-// node_modules/zod/v4/core/versions.js
+// ../../../node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
   patch: 7
 };
 
-// node_modules/zod/v4/core/schemas.js
+// ../../../node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -10733,7 +10733,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse4 = inst._zod.parse;
+  const parse5 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -10747,7 +10747,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse4(payload, ctx);
+    return parse5(payload, ctx);
   };
 }
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
@@ -12417,7 +12417,7 @@ function handleRefineResult(result2, payload, input2, inst) {
   }
 }
 
-// node_modules/zod/v4/core/memoizer.js
+// ../../../node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -12694,7 +12694,7 @@ function isBackEdge(ctx, value) {
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
-// node_modules/zod/v4/locales/index.js
+// ../../../node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -12762,7 +12762,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// node_modules/zod/v4/locales/ar.js
+// ../../../node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0641", verb: "\u0623\u0646 \u064A\u062D\u0648\u064A" },
@@ -12874,7 +12874,7 @@ function ar_default() {
   };
 }
 
-// node_modules/zod/v4/locales/az.js
+// ../../../node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmal\u0131d\u0131r" },
@@ -12985,7 +12985,7 @@ function az_default() {
   };
 }
 
-// node_modules/zod/v4/locales/be.js
+// ../../../node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -13154,7 +13154,7 @@ function be_default() {
   };
 }
 
-// node_modules/zod/v4/locales/bg.js
+// ../../../node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0430", verb: "\u0434\u0430 \u0441\u044A\u0434\u044A\u0440\u0436\u0430" },
@@ -13280,7 +13280,7 @@ function bg_default() {
   };
 }
 
-// node_modules/zod/v4/locales/bn.js
+// ../../../node_modules/zod/v4/locales/bn.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "\u0985\u0995\u09CD\u09B7\u09B0", verb: "\u09A5\u09BE\u0995\u09A4\u09C7 \u09B9\u09AC\u09C7" },
@@ -13394,7 +13394,7 @@ function bn_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ca.js
+// ../../../node_modules/zod/v4/locales/ca.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "car\xE0cters", verb: "contenir" },
@@ -13508,7 +13508,7 @@ function ca_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ckb.js
+// ../../../node_modules/zod/v4/locales/ckb.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "\u067E\u06CC\u062A", verb: "\u0628\u06CE\u062A" },
@@ -13641,7 +13641,7 @@ function ckb_default() {
   };
 }
 
-// node_modules/zod/v4/locales/cs.js
+// ../../../node_modules/zod/v4/locales/cs.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "znak\u016F", verb: "m\xEDt" },
@@ -13758,7 +13758,7 @@ function cs_default() {
   };
 }
 
-// node_modules/zod/v4/locales/da.js
+// ../../../node_modules/zod/v4/locales/da.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -13879,7 +13879,7 @@ function da_default() {
   };
 }
 
-// node_modules/zod/v4/locales/de.js
+// ../../../node_modules/zod/v4/locales/de.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -13993,7 +13993,7 @@ function de_default() {
   };
 }
 
-// node_modules/zod/v4/locales/el.js
+// ../../../node_modules/zod/v4/locales/el.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "\u03C7\u03B1\u03C1\u03B1\u03BA\u03C4\u03AE\u03C1\u03B5\u03C2", verb: "\u03BD\u03B1 \u03AD\u03C7\u03B5\u03B9" },
@@ -14106,7 +14106,7 @@ function el_default() {
   };
 }
 
-// node_modules/zod/v4/locales/en.js
+// ../../../node_modules/zod/v4/locales/en.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -14231,7 +14231,7 @@ function en_default() {
   };
 }
 
-// node_modules/zod/v4/locales/eo.js
+// ../../../node_modules/zod/v4/locales/eo.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -14346,7 +14346,7 @@ function eo_default() {
   };
 }
 
-// node_modules/zod/v4/locales/es.js
+// ../../../node_modules/zod/v4/locales/es.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -14483,7 +14483,7 @@ function es_default() {
   };
 }
 
-// node_modules/zod/v4/locales/fa.js
+// ../../../node_modules/zod/v4/locales/fa.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "\u06A9\u0627\u0631\u0627\u06A9\u062A\u0631", verb: "\u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F" },
@@ -14603,7 +14603,7 @@ function fa_default() {
   };
 }
 
-// node_modules/zod/v4/locales/fi.js
+// ../../../node_modules/zod/v4/locales/fi.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "merkki\xE4", subject: "merkkijonon" },
@@ -14721,7 +14721,7 @@ function fi_default() {
   };
 }
 
-// node_modules/zod/v4/locales/fr.js
+// ../../../node_modules/zod/v4/locales/fr.js
 var error17 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -14851,7 +14851,7 @@ function fr_default() {
   };
 }
 
-// node_modules/zod/v4/locales/fr-CA.js
+// ../../../node_modules/zod/v4/locales/fr-CA.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -14964,7 +14964,7 @@ function fr_CA_default() {
   };
 }
 
-// node_modules/zod/v4/locales/gu.js
+// ../../../node_modules/zod/v4/locales/gu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "\u0A85\u0A95\u0ACD\u0AB7\u0AB0", verb: "\u0AB9\u0ACB\u0AB5\u0ABE \u0A9C\u0ACB\u0A88\u0A8F" },
@@ -15078,7 +15078,7 @@ function gu_default() {
   };
 }
 
-// node_modules/zod/v4/locales/he.js
+// ../../../node_modules/zod/v4/locales/he.js
 var error20 = () => {
   const TypeNames = {
     string: { label: "\u05DE\u05D7\u05E8\u05D5\u05D6\u05EA", gender: "f" },
@@ -15280,7 +15280,7 @@ function he_default() {
   };
 }
 
-// node_modules/zod/v4/locales/hi.js
+// ../../../node_modules/zod/v4/locales/hi.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "\u0905\u0915\u094D\u0937\u0930", verb: "\u0930\u0916\u0928\u0947 \u0915\u0947 \u0932\u093F\u090F" },
@@ -15392,7 +15392,7 @@ function hi_default() {
   };
 }
 
-// node_modules/zod/v4/locales/hr.js
+// ../../../node_modules/zod/v4/locales/hr.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -15519,7 +15519,7 @@ function hr_default() {
   };
 }
 
-// node_modules/zod/v4/locales/hu.js
+// ../../../node_modules/zod/v4/locales/hu.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -15633,7 +15633,7 @@ function hu_default() {
   };
 }
 
-// node_modules/zod/v4/locales/hy.js
+// ../../../node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count, one, many) {
   return Math.abs(count) === 1 ? one : many;
 }
@@ -15792,7 +15792,7 @@ function hy_default() {
   };
 }
 
-// node_modules/zod/v4/locales/id.js
+// ../../../node_modules/zod/v4/locales/id.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -15904,7 +15904,7 @@ function id_default() {
   };
 }
 
-// node_modules/zod/v4/locales/is.js
+// ../../../node_modules/zod/v4/locales/is.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "a\xF0 hafa" },
@@ -16019,7 +16019,7 @@ function is_default() {
   };
 }
 
-// node_modules/zod/v4/locales/it.js
+// ../../../node_modules/zod/v4/locales/it.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -16133,7 +16133,7 @@ function it_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ja.js
+// ../../../node_modules/zod/v4/locales/ja.js
 var error28 = () => {
   const Sizable = {
     string: { unit: "\u6587\u5B57", verb: "\u3067\u3042\u308B" },
@@ -16246,7 +16246,7 @@ function ja_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ka.js
+// ../../../node_modules/zod/v4/locales/ka.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "\u10E1\u10D8\u10DB\u10D1\u10DD\u10DA\u10DD", verb: "\u10E3\u10DC\u10D3\u10D0 \u10E8\u10D4\u10D8\u10EA\u10D0\u10D5\u10D3\u10D4\u10E1" },
@@ -16364,7 +16364,7 @@ function ka_default() {
   };
 }
 
-// node_modules/zod/v4/locales/km.js
+// ../../../node_modules/zod/v4/locales/km.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "\u178F\u17BD\u17A2\u1780\u17D2\u179F\u179A", verb: "\u1782\u17BD\u179A\u1798\u17B6\u1793" },
@@ -16480,12 +16480,12 @@ function km_default() {
   };
 }
 
-// node_modules/zod/v4/locales/kh.js
+// ../../../node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// node_modules/zod/v4/locales/kn.js
+// ../../../node_modules/zod/v4/locales/kn.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "\u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CC1", verb: "\u0CB9\u0CCA\u0C82\u0CA6\u0CB2\u0CC1" },
@@ -16601,7 +16601,7 @@ function kn_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ko.js
+// ../../../node_modules/zod/v4/locales/ko.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "\uBB38\uC790", verb: "to have" },
@@ -16718,7 +16718,7 @@ function ko_default() {
   };
 }
 
-// node_modules/zod/v4/locales/lt.js
+// ../../../node_modules/zod/v4/locales/lt.js
 var capitalizeFirstCharacter = (text2) => {
   return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
@@ -16926,7 +16926,7 @@ function lt_default() {
   };
 }
 
-// node_modules/zod/v4/locales/mk.js
+// ../../../node_modules/zod/v4/locales/mk.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "\u0437\u043D\u0430\u0446\u0438", verb: "\u0434\u0430 \u0438\u043C\u0430\u0430\u0442" },
@@ -17041,7 +17041,7 @@ function mk_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ms.js
+// ../../../node_modules/zod/v4/locales/ms.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -17154,7 +17154,7 @@ function ms_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ne.js
+// ../../../node_modules/zod/v4/locales/ne.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "\u0905\u0915\u094D\u0937\u0930", verb: "\u0939\u0941\u0928\u0941\u092A\u0930\u094D\u091B" },
@@ -17266,7 +17266,7 @@ function ne_default() {
   };
 }
 
-// node_modules/zod/v4/locales/nl.js
+// ../../../node_modules/zod/v4/locales/nl.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -17382,7 +17382,7 @@ function nl_default() {
   };
 }
 
-// node_modules/zod/v4/locales/nn.js
+// ../../../node_modules/zod/v4/locales/nn.js
 var error38 = () => {
   const Sizable = {
     string: { unit: "teikn", verb: "\xE5 ha" },
@@ -17496,7 +17496,7 @@ function nn_default() {
   };
 }
 
-// node_modules/zod/v4/locales/no.js
+// ../../../node_modules/zod/v4/locales/no.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "\xE5 ha" },
@@ -17610,7 +17610,7 @@ function no_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ota.js
+// ../../../node_modules/zod/v4/locales/ota.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmal\u0131d\u0131r" },
@@ -17725,7 +17725,7 @@ function ota_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ps.js
+// ../../../node_modules/zod/v4/locales/ps.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "\u062A\u0648\u06A9\u064A", verb: "\u0648\u0644\u0631\u064A" },
@@ -17845,7 +17845,7 @@ function ps_default() {
   };
 }
 
-// node_modules/zod/v4/locales/pl.js
+// ../../../node_modules/zod/v4/locales/pl.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "znak\xF3w", verb: "mie\u0107" },
@@ -17960,7 +17960,7 @@ function pl_default() {
   };
 }
 
-// node_modules/zod/v4/locales/pt.js
+// ../../../node_modules/zod/v4/locales/pt.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -18104,7 +18104,7 @@ function pt_default() {
   };
 }
 
-// node_modules/zod/v4/locales/pt-BR.js
+// ../../../node_modules/zod/v4/locales/pt-BR.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -18249,7 +18249,7 @@ function pt_BR_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ro.js
+// ../../../node_modules/zod/v4/locales/ro.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "s\u0103 aib\u0103" },
@@ -18372,7 +18372,7 @@ function ro_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ru.js
+// ../../../node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count, one, few, many) {
   const absCount = Math.abs(count);
   const lastDigit = absCount % 10;
@@ -18541,7 +18541,7 @@ function ru_default() {
   };
 }
 
-// node_modules/zod/v4/locales/sk.js
+// ../../../node_modules/zod/v4/locales/sk.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "ma\u0165" },
@@ -18658,7 +18658,7 @@ function sk_default() {
   };
 }
 
-// node_modules/zod/v4/locales/sl.js
+// ../../../node_modules/zod/v4/locales/sl.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -18773,7 +18773,7 @@ function sl_default() {
   };
 }
 
-// node_modules/zod/v4/locales/sv.js
+// ../../../node_modules/zod/v4/locales/sv.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -18889,7 +18889,7 @@ function sv_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ta.js
+// ../../../node_modules/zod/v4/locales/ta.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "\u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BCD\u0B95\u0BB3\u0BCD", verb: "\u0B95\u0BCA\u0BA3\u0BCD\u0B9F\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95 \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD" },
@@ -19005,7 +19005,7 @@ function ta_default() {
   };
 }
 
-// node_modules/zod/v4/locales/tg.js
+// ../../../node_modules/zod/v4/locales/tg.js
 var error51 = () => {
   const Sizable = {
     string: { unit: "\u0430\u043B\u043E\u043C\u0430\u0442", verb: "\u0434\u043E\u0448\u0442\u0430 \u0431\u043E\u0448\u0430\u0434" },
@@ -19122,7 +19122,7 @@ function tg_default() {
   };
 }
 
-// node_modules/zod/v4/locales/th.js
+// ../../../node_modules/zod/v4/locales/th.js
 var error52 = () => {
   const Sizable = {
     string: { unit: "\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23", verb: "\u0E04\u0E27\u0E23\u0E21\u0E35" },
@@ -19238,7 +19238,7 @@ function th_default() {
   };
 }
 
-// node_modules/zod/v4/locales/tk.js
+// ../../../node_modules/zod/v4/locales/tk.js
 var error53 = () => {
   const Sizable = {
     string: { unit: "simwol", verb: "bolmaly" },
@@ -19346,7 +19346,7 @@ function tk_default() {
   };
 }
 
-// node_modules/zod/v4/locales/tr.js
+// ../../../node_modules/zod/v4/locales/tr.js
 var error54 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmal\u0131" },
@@ -19457,7 +19457,7 @@ function tr_default() {
   };
 }
 
-// node_modules/zod/v4/locales/uk.js
+// ../../../node_modules/zod/v4/locales/uk.js
 var error55 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432", verb: "\u043C\u0430\u0442\u0438\u043C\u0435" },
@@ -19571,12 +19571,12 @@ function uk_default() {
   };
 }
 
-// node_modules/zod/v4/locales/ua.js
+// ../../../node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// node_modules/zod/v4/locales/ur.js
+// ../../../node_modules/zod/v4/locales/ur.js
 var error56 = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0648\u0641", verb: "\u06C1\u0648\u0646\u0627" },
@@ -19692,7 +19692,7 @@ function ur_default() {
   };
 }
 
-// node_modules/zod/v4/locales/uz.js
+// ../../../node_modules/zod/v4/locales/uz.js
 var error57 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo\u2018lishi kerak" },
@@ -19806,7 +19806,7 @@ function uz_default() {
   };
 }
 
-// node_modules/zod/v4/locales/vi.js
+// ../../../node_modules/zod/v4/locales/vi.js
 var error58 = () => {
   const Sizable = {
     string: { unit: "k\xFD t\u1EF1", verb: "c\xF3" },
@@ -19920,7 +19920,7 @@ function vi_default() {
   };
 }
 
-// node_modules/zod/v4/locales/zh-CN.js
+// ../../../node_modules/zod/v4/locales/zh-CN.js
 var error59 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u7B26", verb: "\u5305\u542B" },
@@ -20035,7 +20035,7 @@ function zh_CN_default() {
   };
 }
 
-// node_modules/zod/v4/locales/zh-TW.js
+// ../../../node_modules/zod/v4/locales/zh-TW.js
 var error60 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u5143", verb: "\u64C1\u6709" },
@@ -20148,7 +20148,7 @@ function zh_TW_default() {
   };
 }
 
-// node_modules/zod/v4/locales/yo.js
+// ../../../node_modules/zod/v4/locales/yo.js
 var error61 = () => {
   const Sizable = {
     string: { unit: "\xE0mi", verb: "n\xED" },
@@ -20261,7 +20261,7 @@ function yo_default() {
   };
 }
 
-// node_modules/zod/v4/core/registries.js
+// ../../../node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -20311,7 +20311,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// node_modules/zod/v4/core/compile.js
+// ../../../node_modules/zod/v4/core/compile.js
 var INVALID = /* @__PURE__ */ Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = /* @__PURE__ */ Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
@@ -21921,7 +21921,7 @@ function generateTransformCheck(doc, ctx, schema, accessor) {
   return accessor;
 }
 
-// node_modules/zod/v4/core/api.js
+// ../../../node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -22980,7 +22980,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// node_modules/zod/v4/core/to-json-schema.js
+// ../../../node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
@@ -23510,7 +23510,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// node_modules/zod/v4/core/json-schema-processors.js
+// ../../../node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
   if (agg[key] === void 0 || value > agg[key])
     agg[key] = value;
@@ -24022,8 +24022,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record3 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record3);
+  for (const record4 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record4);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -24258,7 +24258,7 @@ function toJSONSchema(input2, params) {
   return finalize(ctx, input2);
 }
 
-// node_modules/zod/v4/core/json-schema-generator.js
+// ../../../node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -24336,10 +24336,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// node_modules/zod/v4/core/json-schema.js
+// ../../../node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// node_modules/zod/v4/classic/schemas.js
+// ../../../node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -24520,7 +24520,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// node_modules/zod/v4/classic/checks.js
+// ../../../node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -24555,7 +24555,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// node_modules/zod/v4/classic/errors.js
+// ../../../node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
   Object.defineProperty(proto, key, {
@@ -24601,7 +24601,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
   Parent: Error
 });
 
-// node_modules/zod/v4/classic/parse.js
+// ../../../node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -24615,7 +24615,7 @@ var safeDecode2 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/zod/v4/classic/schemas.js
+// ../../../node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -26080,7 +26080,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/zod/v4/classic/compat.js
+// ../../../node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -26106,7 +26106,7 @@ var ZodFirstPartyTypeKind;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind2) {
 })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
 
-// node_modules/zod/v4/classic/iso.js
+// ../../../node_modules/zod/v4/classic/iso.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -26131,7 +26131,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/zod/v4/classic/from-json-schema.js
+// ../../../node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -26864,7 +26864,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/zod/v4/core/visit.js
+// ../../../node_modules/zod/v4/core/visit.js
 var RESOLVING = /* @__PURE__ */ Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
@@ -27019,7 +27019,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// node_modules/zod/v4/classic/deep-partial.js
+// ../../../node_modules/zod/v4/classic/deep-partial.js
 function deepPartial(schema) {
   return visit(schema, {
     object: (s) => s.partial(),
@@ -27031,7 +27031,7 @@ function deepPartial(schema) {
   });
 }
 
-// node_modules/zod/v4/classic/in-out.js
+// ../../../node_modules/zod/v4/classic/in-out.js
 function withChecks(side, checks) {
   if (!checks?.length)
     return side;
@@ -27061,7 +27061,7 @@ function output(schema) {
   });
 }
 
-// node_modules/zod/v4/classic/coerce.js
+// ../../../node_modules/zod/v4/classic/coerce.js
 var coerce_exports = {};
 __export(coerce_exports, {
   bigint: () => bigint3,
@@ -27145,8 +27145,7 @@ var CanonicalSchema = external_exports.object({
       role: external_exports.enum(["FIELD", "PAYLOAD", "HEADERS", "KEY", "MESSAGE"]).optional()
     }).strict()
   ).default([]),
-  deleted: external_exports.boolean().optional(),
-  configuration: jsonRecord.optional()
+  deleted: external_exports.boolean().optional()
 }).strict();
 var StageSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(100),
@@ -27274,6 +27273,2869 @@ function reservedWording(name, subject) {
 }
 function reservedKeyMessage(key) {
   return reservedWording(key, "key");
+}
+
+// src/lib/events/templates/bindings.generated.ts
+var GENERATED_BINDINGS = {
+  "amqp": {
+    "channel": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "is",
+          "label": "Is",
+          "kind": "enum",
+          "help": "Defines what type of channel is it. Can be either 'queue' or 'routingKey' (default).",
+          "example": "routingKey",
+          "options": [
+            {
+              "value": "queue",
+              "label": "Queue"
+            },
+            {
+              "value": "routingKey",
+              "label": "Routing key"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "exchange",
+          "label": "Exchange",
+          "kind": "object",
+          "help": "When is=routingKey, this object defines the exchange properties.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "help": "The name of the exchange. It MUST NOT exceed 255 characters long.",
+              "example": "myExchange",
+              "group": "basics"
+            },
+            {
+              "key": "type",
+              "label": "Type",
+              "kind": "enum",
+              "help": "The type of the exchange. Can be either 'topic', 'direct', 'fanout', 'default' or 'headers'.",
+              "example": "topic",
+              "options": [
+                {
+                  "value": "topic",
+                  "label": "Topic"
+                },
+                {
+                  "value": "direct",
+                  "label": "Direct"
+                },
+                {
+                  "value": "fanout",
+                  "label": "Fanout"
+                },
+                {
+                  "value": "default",
+                  "label": "Default"
+                },
+                {
+                  "value": "headers",
+                  "label": "Headers"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "durable",
+              "label": "Durable",
+              "kind": "boolean",
+              "help": "Whether the exchange should survive broker restarts or not.",
+              "example": "true",
+              "group": "basics"
+            },
+            {
+              "key": "autoDelete",
+              "label": "Auto delete",
+              "kind": "boolean",
+              "help": "Whether the exchange should be deleted when the last queue is unbound from it.",
+              "example": "false",
+              "group": "basics"
+            },
+            {
+              "key": "vhost",
+              "label": "Vhost",
+              "kind": "text",
+              "help": "The virtual host of the exchange. Defaults to '/'.",
+              "example": "/",
+              "default": "/",
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "queue",
+          "label": "Queue",
+          "kind": "object",
+          "help": "When is=queue, this object defines the queue properties.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "help": "The name of the queue. It MUST NOT exceed 255 characters long.",
+              "group": "basics"
+            },
+            {
+              "key": "durable",
+              "label": "Durable",
+              "kind": "boolean",
+              "help": "Whether the queue should survive broker restarts or not.",
+              "group": "basics"
+            },
+            {
+              "key": "exclusive",
+              "label": "Exclusive",
+              "kind": "boolean",
+              "help": "Whether the queue should be used only by one connection or not.",
+              "group": "basics"
+            },
+            {
+              "key": "autoDelete",
+              "label": "Auto delete",
+              "kind": "boolean",
+              "help": "Whether the queue should be deleted when the last consumer unsubscribes.",
+              "group": "basics"
+            },
+            {
+              "key": "vhost",
+              "label": "Vhost",
+              "kind": "text",
+              "help": "The virtual host of the queue. Defaults to '/'.",
+              "default": "/",
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "expiration",
+          "label": "Expiration",
+          "kind": "integer",
+          "help": "TTL (Time-To-Live) for the message. It MUST be greater than or equal to zero.",
+          "example": "100000",
+          "group": "basics"
+        },
+        {
+          "key": "userId",
+          "label": "User ID",
+          "kind": "text",
+          "help": "Identifies the user who has sent the message.",
+          "example": "guest",
+          "group": "basics"
+        },
+        {
+          "key": "cc",
+          "label": "Cc",
+          "kind": "stringList",
+          "help": "The routing keys the message should be routed to at the time of publishing.",
+          "example": "user.logs",
+          "group": "basics"
+        },
+        {
+          "key": "priority",
+          "label": "Priority",
+          "kind": "integer",
+          "help": "A priority for the message.",
+          "example": "10",
+          "group": "basics"
+        },
+        {
+          "key": "deliveryMode",
+          "label": "Delivery mode",
+          "kind": "integer",
+          "help": "Delivery mode of the message. Its value MUST be either 1 (transient) or 2 (persistent).",
+          "example": "2",
+          "group": "more"
+        },
+        {
+          "key": "mandatory",
+          "label": "Mandatory",
+          "kind": "boolean",
+          "help": "Whether the message is mandatory or not.",
+          "example": "false",
+          "group": "more"
+        },
+        {
+          "key": "bcc",
+          "label": "Bcc",
+          "kind": "stringList",
+          "help": "Like cc but consumers will not receive this information.",
+          "example": "external.audit",
+          "group": "more"
+        },
+        {
+          "key": "timestamp",
+          "label": "Timestamp",
+          "kind": "boolean",
+          "help": "Whether the message should include a timestamp or not.",
+          "example": "true",
+          "group": "more"
+        },
+        {
+          "key": "ack",
+          "label": "Ack",
+          "kind": "boolean",
+          "help": "Whether the consumer should ack the message or not.",
+          "example": "false",
+          "group": "more"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "contentEncoding",
+          "label": "Content encoding",
+          "kind": "text",
+          "help": "A MIME encoding for the message content.",
+          "example": "gzip",
+          "group": "basics"
+        },
+        {
+          "key": "messageType",
+          "label": "Message type",
+          "kind": "text",
+          "help": "Application-specific message type.",
+          "example": "user.signup",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "anypointmq": {
+    "channel": {
+      "version": "0.0.1",
+      "fields": [
+        {
+          "key": "destination",
+          "label": "Destination",
+          "kind": "text",
+          "help": "The destination (queue or exchange) name for this channel. SHOULD only be specified if the channel name differs from the actual destination name, such as when the channel name is not a valid destination name in Anypoint MQ.",
+          "example": "user-signup-exchg",
+          "group": "basics"
+        },
+        {
+          "key": "destinationType",
+          "label": "Destination type",
+          "kind": "enum",
+          "help": "The type of destination. SHOULD be specified to document the messaging model (publish/subscribe, point-to-point, strict message ordering) supported by this channel.",
+          "example": "exchange",
+          "default": "queue",
+          "options": [
+            {
+              "value": "exchange",
+              "label": "Exchange"
+            },
+            {
+              "value": "queue",
+              "label": "Queue"
+            },
+            {
+              "value": "fifo-queue",
+              "label": "Fifo queue"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.0.1",
+      "fields": [
+        {
+          "key": "headers",
+          "label": "Headers",
+          "kind": "json",
+          "help": "A Schema object containing the definitions for Anypoint MQ-specific headers (protocol headers). This schema MUST be of type 'object' and have a 'properties' key. Examples of Anypoint MQ protocol headers are 'messageId' and 'messageGroupId'.",
+          "example": '{"type":"object","properties":{"messageId":{"type":"string"}}}',
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "googlepubsub": {
+    "channel": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "labels",
+          "label": "Labels",
+          "kind": "keyValue",
+          "help": "Labels attached to the topic, as names and values.",
+          "example": '{"label1":"value1","label2":"value2"}',
+          "group": "more"
+        },
+        {
+          "key": "messageRetentionDuration",
+          "label": "Message retention duration",
+          "kind": "text",
+          "help": "How long Pub/Sub keeps published messages, as a duration such as 86400s.",
+          "placeholder": "86400s",
+          "example": "86400s",
+          "group": "more"
+        },
+        {
+          "key": "messageStoragePolicy",
+          "label": "Message storage policy",
+          "kind": "object",
+          "help": "Restricts the regions where Pub/Sub may store messages.",
+          "fields": [
+            {
+              "key": "allowedPersistenceRegions",
+              "label": "Allowed regions",
+              "kind": "stringList",
+              "help": "Regions where messages may be stored, for example us-central1.",
+              "example": "us-central1, us-east1",
+              "group": "basics"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "schemaSettings",
+          "label": "Schema settings",
+          "kind": "object",
+          "required": true,
+          "help": "The Pub/Sub schema that messages on this topic are validated against.",
+          "fields": [
+            {
+              "key": "encoding",
+              "label": "Encoding",
+              "kind": "text",
+              "required": true,
+              "help": "How messages are encoded against the schema: json or binary.",
+              "example": "json",
+              "suggestions": [
+                "json",
+                "binary"
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "firstRevisionId",
+              "label": "First revision ID",
+              "kind": "text",
+              "help": "The oldest schema revision that messages may use.",
+              "group": "more"
+            },
+            {
+              "key": "lastRevisionId",
+              "label": "Last revision ID",
+              "kind": "text",
+              "help": "The newest schema revision that messages may use.",
+              "group": "more"
+            },
+            {
+              "key": "name",
+              "label": "Schema name",
+              "kind": "text",
+              "required": true,
+              "help": "The full resource name of the schema.",
+              "placeholder": "projects/my-project/schemas/my-schema",
+              "example": "projects/your-project-id/schemas/your-schema",
+              "group": "basics"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "attributes",
+          "label": "Attributes",
+          "kind": "keyValue",
+          "help": "Names and values attached to each message.",
+          "group": "more"
+        },
+        {
+          "key": "orderingKey",
+          "label": "Ordering key",
+          "kind": "text",
+          "help": "Messages that share an ordering key are delivered in the order they were published.",
+          "group": "basics"
+        },
+        {
+          "key": "schema",
+          "label": "Schema",
+          "kind": "object",
+          "help": "The Pub/Sub schema the message payload follows.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Schema name",
+              "kind": "text",
+              "required": true,
+              "help": "The full resource name of the schema.",
+              "placeholder": "projects/my-project/schemas/my-schema",
+              "example": "projects/your-project-id/schemas/your-avro-schema-id",
+              "group": "basics"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "http": {
+    "operation": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "method",
+          "label": "Method",
+          "kind": "enum",
+          "help": "When 'type' is 'request', this is the HTTP method, otherwise it MUST be ignored. Its value MUST be one of 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'CONNECT', and 'TRACE'.",
+          "options": [
+            {
+              "value": "GET",
+              "label": "GET"
+            },
+            {
+              "value": "PUT",
+              "label": "PUT"
+            },
+            {
+              "value": "POST",
+              "label": "POST"
+            },
+            {
+              "value": "PATCH",
+              "label": "PATCH"
+            },
+            {
+              "value": "DELETE",
+              "label": "DELETE"
+            },
+            {
+              "value": "HEAD",
+              "label": "HEAD"
+            },
+            {
+              "value": "OPTIONS",
+              "label": "OPTIONS"
+            },
+            {
+              "value": "CONNECT",
+              "label": "CONNECT"
+            },
+            {
+              "value": "TRACE",
+              "label": "TRACE"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "query",
+          "label": "Query",
+          "kind": "json",
+          "help": "A Schema object containing the definitions for each query parameter. This schema MUST be of type 'object' and have a properties key.",
+          "example": '{"type":"object","required":["companyId"],"properties":{"companyId":{"type":"number","minimum":1,"description":"The Id of the company."}},"additionalProperties":false}',
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "headers",
+          "label": "Headers",
+          "kind": "json",
+          "help": "A Schema object containing the definitions for HTTP-specific headers. This schema MUST be of type 'object' and have a 'properties' key.",
+          "example": '{"type":"object","properties":{"Content-Type":{"type":"string","enum":["application/json"]}}}',
+          "group": "basics"
+        },
+        {
+          "key": "statusCode",
+          "label": "Status code",
+          "kind": "integer",
+          "help": "The HTTP response status code according to RFC 9110. `statusCode` is only relevant for messages referenced by the Operation Reply Object, as it defines the status code for the response. In all other cases, this value can be safely ignored.",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "ibmmq": {
+    "server": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "groupId",
+          "label": "Group ID",
+          "kind": "text",
+          "help": "Defines a logical group of IBM MQ server objects. This is necessary to specify multi-endpoint configurations used in high availability deployments. If omitted, the server object is not part of a group.",
+          "example": "PRODCLSTR1",
+          "group": "basics"
+        },
+        {
+          "key": "ccdtQueueManagerName",
+          "label": "Ccdt queue manager name",
+          "kind": "text",
+          "help": "The name of the IBM MQ queue manager to bind to in the CCDT file.",
+          "default": "*",
+          "group": "basics"
+        },
+        {
+          "key": "cipherSpec",
+          "label": "Cipher spec",
+          "kind": "text",
+          "help": "The recommended cipher specification used to establish a TLS connection between the client and the IBM MQ queue manager.",
+          "example": "ANY_TLS12_OR_HIGHER",
+          "group": "basics"
+        },
+        {
+          "key": "multiEndpointServer",
+          "label": "Multi endpoint server",
+          "kind": "boolean",
+          "help": "If 'multiEndpointServer' is 'true' then multiple connections can be workload balanced and applications should not make assumptions as to where messages are processed.",
+          "default": false,
+          "group": "basics"
+        },
+        {
+          "key": "heartBeatInterval",
+          "label": "Heart beat interval",
+          "kind": "integer",
+          "help": "The recommended value (in seconds) for the heartbeat sent to the queue manager during periods of inactivity. A value of zero means that no heart beats are sent.",
+          "default": 300,
+          "group": "more"
+        }
+      ]
+    },
+    "channel": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "destinationType",
+          "label": "Destination type",
+          "kind": "enum",
+          "help": "Defines the type of AsyncAPI channel.",
+          "example": "topic",
+          "default": "topic",
+          "options": [
+            {
+              "value": "topic",
+              "label": "Topic"
+            },
+            {
+              "value": "queue",
+              "label": "Queue"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "queue",
+          "label": "Queue",
+          "kind": "object",
+          "help": "Defines the properties of a queue.",
+          "fields": [
+            {
+              "key": "objectName",
+              "label": "Object name",
+              "kind": "text",
+              "required": true,
+              "help": "Defines the name of the IBM MQ queue associated with the channel.",
+              "group": "basics"
+            },
+            {
+              "key": "isPartitioned",
+              "label": "Is partitioned",
+              "kind": "boolean",
+              "help": "Defines if the queue is a cluster queue and therefore partitioned. If 'true', a binding option MAY be specified when accessing the queue. More information on binding options can be found on this page in the IBM MQ Knowledge Center.",
+              "default": false,
+              "group": "more"
+            },
+            {
+              "key": "exclusive",
+              "label": "Exclusive",
+              "kind": "boolean",
+              "help": "Specifies if it is recommended to open the queue exclusively.",
+              "default": false,
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "topic",
+          "label": "Topic",
+          "kind": "object",
+          "help": "Defines the properties of a topic.",
+          "fields": [
+            {
+              "key": "string",
+              "label": "String",
+              "kind": "text",
+              "help": "The value of the IBM MQ topic string to be used.",
+              "group": "basics"
+            },
+            {
+              "key": "objectName",
+              "label": "Object name",
+              "kind": "text",
+              "help": "The name of the IBM MQ topic object.",
+              "example": "myTopicName",
+              "group": "basics"
+            },
+            {
+              "key": "durablePermitted",
+              "label": "Durable permitted",
+              "kind": "boolean",
+              "help": "Defines if the subscription may be durable.",
+              "default": true,
+              "group": "basics"
+            },
+            {
+              "key": "lastMsgRetained",
+              "label": "Last msg retained",
+              "kind": "boolean",
+              "help": "Defines if the last message published will be made available to new subscriptions.",
+              "default": false,
+              "group": "basics"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "maxMsgLength",
+          "label": "Max msg length",
+          "kind": "integer",
+          "help": "The maximum length of the physical message (in bytes) accepted by the Topic or Queue. Messages produced that are greater in size than this value may fail to be delivered.",
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "type",
+          "label": "Type",
+          "kind": "enum",
+          "help": "The type of the message.",
+          "example": "string",
+          "default": "string",
+          "options": [
+            {
+              "value": "string",
+              "label": "String"
+            },
+            {
+              "value": "jms",
+              "label": "JMS"
+            },
+            {
+              "value": "binary",
+              "label": "Binary"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "headers",
+          "label": "Headers",
+          "kind": "text",
+          "help": "Defines the IBM MQ message headers to include with this message. More than one header can be specified as a comma separated list. Supporting information on IBM MQ message formats can be found on this page in the IBM MQ Knowledge Center.",
+          "group": "basics"
+        },
+        {
+          "key": "description",
+          "label": "Description",
+          "kind": "text",
+          "help": "Provides additional information for application developers: describes the message type or format.",
+          "group": "basics"
+        },
+        {
+          "key": "expiry",
+          "label": "Expiry",
+          "kind": "integer",
+          "help": "The recommended setting the client should use for the TTL (Time-To-Live) of the message. This is a period of time expressed in milliseconds and set by the application that puts the message.",
+          "default": 0,
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "jms": {
+    "server": {
+      "version": "0.0.1",
+      "fields": [
+        {
+          "key": "jmsConnectionFactory",
+          "label": "JMS connection factory",
+          "kind": "text",
+          "required": true,
+          "help": "The classname of the ConnectionFactory implementation for the JMS Provider.",
+          "example": "org.apache.activemq.ActiveMQConnectionFactory",
+          "group": "basics"
+        },
+        {
+          "key": "properties",
+          "label": "Properties",
+          "kind": "list",
+          "help": "Additional properties to set on the JMS ConnectionFactory implementation for the JMS Provider.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "help": "The name of a property",
+              "group": "basics"
+            },
+            {
+              "key": "value",
+              "label": "Value",
+              "kind": "json",
+              "required": true,
+              "help": "The name of a property",
+              "group": "basics"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "clientID",
+          "label": "Client ID",
+          "kind": "text",
+          "help": "A client identifier for applications that use this JMS connection factory. If the Client ID Policy is set to 'Restricted' (the default), then configuring a Client ID on the ConnectionFactory prevents more than one JMS client from using a\u2026",
+          "example": "my-application-1",
+          "group": "more"
+        }
+      ]
+    },
+    "channel": {
+      "version": "0.0.1",
+      "fields": [
+        {
+          "key": "destination",
+          "label": "Destination",
+          "kind": "text",
+          "help": "The destination (queue) name for this channel. SHOULD only be specified if the channel name differs from the actual destination name, such as when the channel name is not a valid destination name according to the JMS Provider.",
+          "example": "user-signed-up",
+          "group": "basics"
+        },
+        {
+          "key": "destinationType",
+          "label": "Destination type",
+          "kind": "enum",
+          "help": "The type of destination. SHOULD be specified to document the messaging model (point-to-point, or strict message ordering) supported by this channel.",
+          "example": "fifo-queue",
+          "default": "queue",
+          "options": [
+            {
+              "value": "queue",
+              "label": "Queue"
+            },
+            {
+              "value": "fifo-queue",
+              "label": "Fifo queue"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.0.1",
+      "fields": [
+        {
+          "key": "headers",
+          "label": "Headers",
+          "kind": "json",
+          "help": "A Schema object containing the definitions for JMS headers (protocol headers). This schema MUST be of type 'object' and have a 'properties' key. Examples of JMS protocol headers are 'JMSMessageID', 'JMSTimestamp', and 'JMSCorrelationID'.",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "kafka": {
+    "server": {
+      "version": "0.5.0",
+      "fields": [
+        {
+          "key": "schemaRegistryUrl",
+          "label": "Schema registry URL",
+          "kind": "text",
+          "help": "Address of the schema registry used when producing messages, if you use one.",
+          "placeholder": "https://schema-registry.example.com",
+          "example": "https://my-schema-registry.com",
+          "group": "basics"
+        },
+        {
+          "key": "schemaRegistryVendor",
+          "label": "Schema registry vendor",
+          "kind": "text",
+          "help": "Which registry product and serializer library clients should use.",
+          "example": "confluent",
+          "suggestions": [
+            "confluent",
+            "apicurio"
+          ],
+          "group": "basics"
+        }
+      ]
+    },
+    "channel": {
+      "version": "0.5.0",
+      "fields": [
+        {
+          "key": "topic",
+          "label": "Topic name",
+          "kind": "text",
+          "help": "The Kafka topic, when it differs from the channel address.",
+          "example": "my-specific-topic",
+          "group": "basics"
+        },
+        {
+          "key": "partitions",
+          "label": "Partitions",
+          "kind": "integer",
+          "help": "How many partitions the topic has.",
+          "example": "20",
+          "group": "basics"
+        },
+        {
+          "key": "replicas",
+          "label": "Replicas",
+          "kind": "integer",
+          "help": "How many copies of each partition the cluster keeps (the replication factor).",
+          "example": "3",
+          "group": "basics"
+        },
+        {
+          "key": "topicConfiguration",
+          "label": "Topic settings",
+          "kind": "object",
+          "help": "Kafka topic settings that matter to the people producing or consuming this topic.",
+          "fields": [
+            {
+              "key": "cleanup.policy",
+              "label": "Cleanup policy",
+              "kind": "stringList",
+              "help": "Whether old records are deleted, compacted (only the latest record per key is kept), or both.",
+              "suggestions": [
+                "compact",
+                "delete"
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "retention.ms",
+              "label": "Retention (ms)",
+              "kind": "integer",
+              "help": "How long records are kept, in milliseconds. -1 keeps them forever.",
+              "group": "basics"
+            },
+            {
+              "key": "retention.bytes",
+              "label": "Retention (bytes)",
+              "kind": "integer",
+              "help": "How much data each partition keeps before old records are removed. -1 means no limit.",
+              "group": "basics"
+            },
+            {
+              "key": "delete.retention.ms",
+              "label": "Delete retention (ms)",
+              "kind": "integer",
+              "help": "How long deletion markers are kept on a compacted topic, in milliseconds.",
+              "group": "more"
+            },
+            {
+              "key": "max.message.bytes",
+              "label": "Max message size (bytes)",
+              "kind": "integer",
+              "help": "The largest record the topic accepts, in bytes.",
+              "group": "basics"
+            },
+            {
+              "key": "confluent.key.schema.validation",
+              "label": "Validate key schema (Confluent)",
+              "kind": "boolean",
+              "help": "Whether the broker checks message keys against the registered schema. Confluent only.",
+              "group": "more"
+            },
+            {
+              "key": "confluent.key.subject.name.strategy",
+              "label": "Key subject name strategy (Confluent)",
+              "kind": "text",
+              "help": "How the key schema's registry subject is named. Confluent only.",
+              "group": "more"
+            },
+            {
+              "key": "confluent.value.schema.validation",
+              "label": "Validate value schema (Confluent)",
+              "kind": "boolean",
+              "help": "Whether the broker checks message values against the registered schema. Confluent only.",
+              "group": "more"
+            },
+            {
+              "key": "confluent.value.subject.name.strategy",
+              "label": "Value subject name strategy (Confluent)",
+              "kind": "text",
+              "help": "How the value schema's registry subject is named. Confluent only.",
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.5.0",
+      "fields": [
+        {
+          "key": "groupId",
+          "label": "Consumer group ID",
+          "kind": "json",
+          "help": "Identifies the consumer group. Written as a JSON Schema, so a fixed name looks like the example.",
+          "example": '{"type":"string","enum":["myGroupId"]}',
+          "group": "basics"
+        },
+        {
+          "key": "clientId",
+          "label": "Client ID",
+          "kind": "json",
+          "help": "Identifies this consumer inside its group. Written as a JSON Schema, so a fixed name looks like the example.",
+          "example": '{"type":"string","enum":["myClientId"]}',
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.5.0",
+      "fields": [
+        {
+          "key": "key",
+          "label": "Message key",
+          "kind": "json",
+          "help": "The schema of the record key, written as JSON Schema.",
+          "example": '{"type":"string","enum":["myKey"]}',
+          "group": "basics"
+        },
+        {
+          "key": "schemaIdLocation",
+          "label": "Schema ID location",
+          "kind": "enum",
+          "help": "Where the schema registry's schema ID travels: in a header or in the payload.",
+          "example": "payload",
+          "options": [
+            {
+              "value": "header",
+              "label": "Header"
+            },
+            {
+              "value": "payload",
+              "label": "Payload"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "schemaIdPayloadEncoding",
+          "label": "Schema ID encoding",
+          "kind": "text",
+          "help": "When the ID is in the payload: the number of bytes, or a vendor value such as apicurio-new.",
+          "example": "apicurio-new",
+          "suggestions": [
+            "confluent",
+            "apicurio-legacy",
+            "apicurio-new"
+          ],
+          "group": "more"
+        },
+        {
+          "key": "schemaLookupStrategy",
+          "label": "Schema lookup strategy",
+          "kind": "text",
+          "help": "The naming strategy class used to find the schema in the registry. Leave empty for the vendor default.",
+          "example": "TopicIdStrategy",
+          "suggestions": [
+            "TopicIdStrategy",
+            "RecordIdStrategy",
+            "TopicRecordIdStrategy"
+          ],
+          "group": "more"
+        }
+      ]
+    }
+  },
+  "mqtt": {
+    "server": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "clientId",
+          "label": "Client ID",
+          "kind": "text",
+          "help": "The client identifier.",
+          "example": "guest",
+          "group": "basics"
+        },
+        {
+          "key": "cleanSession",
+          "label": "Clean session",
+          "kind": "boolean",
+          "help": "Whether to create a persistent connection or not. When 'false', the connection will be persistent. This is called clean start in MQTTv5.",
+          "example": "true",
+          "group": "basics"
+        },
+        {
+          "key": "lastWill",
+          "label": "Last will",
+          "kind": "object",
+          "help": "Last Will and Testament configuration.",
+          "fields": [
+            {
+              "key": "topic",
+              "label": "Topic",
+              "kind": "text",
+              "help": "The topic where the Last Will and Testament message will be sent.",
+              "example": "/last-wills",
+              "group": "basics"
+            },
+            {
+              "key": "qos",
+              "label": "QoS",
+              "kind": "integer",
+              "help": "Defines how hard the broker/client will try to ensure that the Last Will and Testament message is received. Its value MUST be either 0, 1 or 2.",
+              "example": "2",
+              "group": "basics"
+            },
+            {
+              "key": "message",
+              "label": "Message",
+              "kind": "text",
+              "help": "Last Will message.",
+              "example": "Guest gone offline.",
+              "group": "basics"
+            },
+            {
+              "key": "retain",
+              "label": "Retain",
+              "kind": "boolean",
+              "help": "Whether the broker should retain the Last Will and Testament message or not.",
+              "example": "false",
+              "group": "basics"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "keepAlive",
+          "label": "Keep alive",
+          "kind": "integer",
+          "help": "Interval in seconds of the longest period of time the broker and the client can endure without sending a message.",
+          "example": "60",
+          "group": "basics"
+        },
+        {
+          "key": "sessionExpiryInterval",
+          "label": "Session expiry interval",
+          "kind": "integer",
+          "help": "Interval time in seconds or a Schema Object containing the definition of the interval. The broker maintains a session for a disconnected client until this interval expires.",
+          "example": "120",
+          "group": "more"
+        },
+        {
+          "key": "maximumPacketSize",
+          "label": "Maximum packet size",
+          "kind": "integer",
+          "help": "Number of bytes or a Schema Object representing the Maximum Packet Size the Client is willing to accept.",
+          "example": "1024",
+          "group": "more"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "qos",
+          "label": "QoS",
+          "kind": "integer",
+          "help": "Defines the Quality of Service (QoS) levels for the message flow between client and server. Its value MUST be either 0 (At most once delivery), 1 (At least once delivery), or 2 (Exactly once delivery).",
+          "example": "2",
+          "group": "basics"
+        },
+        {
+          "key": "retain",
+          "label": "Retain",
+          "kind": "boolean",
+          "help": "Whether the broker should retain the message or not.",
+          "example": "true",
+          "group": "basics"
+        },
+        {
+          "key": "messageExpiryInterval",
+          "label": "Message expiry interval",
+          "kind": "integer",
+          "help": "Lifetime of the message in seconds",
+          "example": "60",
+          "group": "basics"
+        }
+      ]
+    },
+    "message": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "payloadFormatIndicator",
+          "label": "Payload format indicator",
+          "kind": "integer",
+          "help": "1 indicates that the payload is UTF-8 encoded character data. 0 indicates that the payload format is unspecified.",
+          "default": 0,
+          "group": "basics"
+        },
+        {
+          "key": "correlationData",
+          "label": "Correlation data",
+          "kind": "json",
+          "help": "Correlation Data is used by the sender of the request message to identify which request the response message is for when it is received.",
+          "group": "basics"
+        },
+        {
+          "key": "contentType",
+          "label": "Content type",
+          "kind": "text",
+          "help": "String describing the content type of the message payload. This should not conflict with the contentType field of the associated AsyncAPI Message object.",
+          "group": "basics"
+        },
+        {
+          "key": "responseTopic",
+          "label": "Response topic",
+          "kind": "text",
+          "help": "The topic (channel URI) to be used for a response message.",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "nats": {
+    "operation": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "queue",
+          "label": "Queue",
+          "kind": "text",
+          "help": "Defines the name of the queue to use. It MUST NOT exceed 255 characters.",
+          "example": "MyCustomQueue",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "pulsar": {
+    "server": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "tenant",
+          "label": "Tenant",
+          "kind": "text",
+          "help": "The Pulsar tenant. When left empty, public is assumed.",
+          "placeholder": "public",
+          "example": "contoso",
+          "group": "basics"
+        }
+      ]
+    },
+    "channel": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "namespace",
+          "label": "Namespace",
+          "kind": "text",
+          "required": true,
+          "help": "The Pulsar namespace this topic belongs to.",
+          "example": "ns1",
+          "group": "basics"
+        },
+        {
+          "key": "persistence",
+          "label": "Persistence",
+          "kind": "enum",
+          "required": true,
+          "help": "Whether messages are stored durably (persistent) or only kept in memory (non-persistent).",
+          "example": "persistent",
+          "options": [
+            {
+              "value": "persistent",
+              "label": "Persistent"
+            },
+            {
+              "value": "non-persistent",
+              "label": "Non persistent"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "compaction",
+          "label": "Compaction threshold (MB)",
+          "kind": "integer",
+          "help": "The topic compaction threshold, in megabytes.",
+          "example": "1000",
+          "group": "more"
+        },
+        {
+          "key": "geo-replication",
+          "label": "Geo-replication clusters",
+          "kind": "stringList",
+          "help": "The clusters the topic is replicated to.",
+          "example": "us-west, us-east",
+          "group": "more"
+        },
+        {
+          "key": "retention",
+          "label": "Retention",
+          "kind": "object",
+          "help": "How long and how much data the topic keeps after messages are acknowledged.",
+          "fields": [
+            {
+              "key": "time",
+              "label": "Retention time (minutes)",
+              "kind": "integer",
+              "help": "Minutes to keep messages. 0 turns retention off.",
+              "example": "15",
+              "group": "basics"
+            },
+            {
+              "key": "size",
+              "label": "Retention size (MB)",
+              "kind": "integer",
+              "help": "Megabytes to keep. 0 turns retention off.",
+              "example": "1000",
+              "group": "basics"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "ttl",
+          "label": "Message TTL (seconds)",
+          "kind": "integer",
+          "help": "Seconds after which unacknowledged messages expire.",
+          "example": "360",
+          "group": "more"
+        },
+        {
+          "key": "deduplication",
+          "label": "Deduplication",
+          "kind": "boolean",
+          "help": "Whether the topic discards duplicate messages.",
+          "example": "true",
+          "group": "more"
+        }
+      ]
+    }
+  },
+  "ros2": {
+    "server": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "domainId",
+          "label": "Domain ID",
+          "kind": "integer",
+          "help": "All ROS 2 nodes use domain ID 0 by default. To prevent interference between different groups of computers running ROS 2 on the same network, a group can be set with a unique domain ID.",
+          "example": "0",
+          "group": "basics"
+        },
+        {
+          "key": "rmwImplementation",
+          "label": "Rmw implementation",
+          "kind": "text",
+          "help": "Specifies the ROS 2 middleware implementation to be used. This determines the underlying middleware implementation that handles communication.",
+          "example": "rmw_fastrtps_cpp",
+          "group": "basics"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "node",
+          "label": "Node",
+          "kind": "text",
+          "required": true,
+          "help": "The name of the ROS 2 node that implements this operation.",
+          "example": "/turtlesim",
+          "group": "basics"
+        },
+        {
+          "key": "qosPolicies",
+          "label": "QoS policies",
+          "kind": "object",
+          "fields": [
+            {
+              "key": "deadline",
+              "label": "Deadline",
+              "kind": "integer",
+              "help": "The expected maximum amount of time between subsequent messages being published to a topic. -1 means infinite.",
+              "example": "-1",
+              "group": "basics"
+            },
+            {
+              "key": "durability",
+              "label": "Durability",
+              "kind": "enum",
+              "help": "Persistence specification that determines message availability for late-joining subscribers",
+              "example": "volatile",
+              "options": [
+                {
+                  "value": "transient_local",
+                  "label": "Transient local"
+                },
+                {
+                  "value": "volatile",
+                  "label": "Volatile"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "history",
+              "label": "History",
+              "kind": "enum",
+              "help": "Policy parameter that defines the maximum number of samples maintained in the middleware queue",
+              "example": "unknown",
+              "options": [
+                {
+                  "value": "keep_last",
+                  "label": "Keep last"
+                },
+                {
+                  "value": "keep_all",
+                  "label": "Keep all"
+                },
+                {
+                  "value": "unknown",
+                  "label": "Unknown"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "leaseDuration",
+              "label": "Lease duration",
+              "kind": "integer",
+              "help": "The maximum period of time a publisher has to indicate that it is alive before the system considers it to have lost liveliness. -1 means infinite.",
+              "example": "-1",
+              "group": "basics"
+            },
+            {
+              "key": "lifespan",
+              "label": "Lifespan",
+              "kind": "integer",
+              "help": "The maximum amount of time between the publishing and the reception of a message without the message being considered stale or expired. -1 means infinite.",
+              "example": "-1",
+              "group": "more"
+            },
+            {
+              "key": "liveliness",
+              "label": "Liveliness",
+              "kind": "enum",
+              "help": "Defines the mechanism by which the system monitors and determines the operational status of communication entities within the network.",
+              "example": "automatic",
+              "options": [
+                {
+                  "value": "automatic",
+                  "label": "Automatic"
+                },
+                {
+                  "value": "manual",
+                  "label": "Manual"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "reliability",
+              "label": "Reliability",
+              "kind": "enum",
+              "help": "Specifies the communication guarantee model that determines whether message delivery confirmation between publisher and subscriber is required.",
+              "example": "reliable",
+              "options": [
+                {
+                  "value": "best_effort",
+                  "label": "Best effort"
+                },
+                {
+                  "value": "realiable",
+                  "label": "Realiable"
+                }
+              ],
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "role",
+          "label": "Role",
+          "kind": "enum",
+          "required": true,
+          "help": "Specifies the ROS 2 type of the node for this operation.",
+          "example": "subscriber",
+          "options": [
+            {
+              "value": "publisher",
+              "label": "Publisher"
+            },
+            {
+              "value": "action_client",
+              "label": "Action client"
+            },
+            {
+              "value": "service_client",
+              "label": "Service client"
+            },
+            {
+              "value": "subscriber",
+              "label": "Subscriber"
+            },
+            {
+              "value": "action_server",
+              "label": "Action server"
+            },
+            {
+              "value": "service_server",
+              "label": "Service server"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "sns": {
+    "channel": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "kind": "text",
+          "required": true,
+          "help": "The name of the topic. Can be different from the channel name to allow flexibility around AWS resource naming limitations.",
+          "example": "my-sns-topic",
+          "group": "basics"
+        },
+        {
+          "key": "ordering",
+          "label": "Ordering",
+          "kind": "object",
+          "help": "By default, we assume an unordered SNS topic. This field allows configuration of a FIFO SNS Topic.",
+          "fields": [
+            {
+              "key": "type",
+              "label": "Type",
+              "kind": "enum",
+              "required": true,
+              "help": "Defines the type of SNS Topic.",
+              "options": [
+                {
+                  "value": "standard",
+                  "label": "Standard"
+                },
+                {
+                  "value": "FIFO",
+                  "label": "FIFO"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "contentBasedDeduplication",
+              "label": "Content based deduplication",
+              "kind": "boolean",
+              "help": "True to turn on de-duplication of messages for a channel.",
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "policy",
+          "label": "Policy",
+          "kind": "object",
+          "help": "The security policy for the SNS Topic.",
+          "fields": [
+            {
+              "key": "statements",
+              "label": "Statements",
+              "kind": "list",
+              "required": true,
+              "help": "An array of statement objects, each of which controls a permission for this topic",
+              "fields": [
+                {
+                  "key": "effect",
+                  "label": "Effect",
+                  "kind": "enum",
+                  "required": true,
+                  "options": [
+                    {
+                      "value": "Allow",
+                      "label": "Allow"
+                    },
+                    {
+                      "value": "Deny",
+                      "label": "Deny"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "principal",
+                  "label": "Principal",
+                  "kind": "json",
+                  "required": true,
+                  "help": "The AWS account(s) or resource ARN(s) that this statement applies to.",
+                  "group": "basics"
+                },
+                {
+                  "key": "action",
+                  "label": "Action",
+                  "kind": "json",
+                  "required": true,
+                  "help": "The SNS permission(s) being allowed or denied e.g. sns:Publish",
+                  "group": "basics"
+                },
+                {
+                  "key": "resource",
+                  "label": "Resource",
+                  "kind": "json",
+                  "help": "The resource(s) that this policy applies to.",
+                  "group": "more"
+                },
+                {
+                  "key": "condition",
+                  "label": "Condition",
+                  "kind": "keyValue",
+                  "help": "Specific circumstances under which the policy grants permission",
+                  "group": "more"
+                }
+              ],
+              "group": "basics"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "tags",
+          "label": "Tags",
+          "kind": "keyValue",
+          "help": "Key-value pairs that represent AWS tags on the topic.",
+          "group": "more"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.2.0",
+      "fields": [
+        {
+          "key": "topic",
+          "label": "Topic",
+          "kind": "object",
+          "help": "Often we can assume that the SNS Topic is the channel name-we provide this field in case the you need to supply the ARN, or the Topic name is not the channel name in the AsyncAPI document.",
+          "fields": [
+            {
+              "key": "url",
+              "label": "URL",
+              "kind": "text",
+              "help": "The endpoint is a URL.",
+              "group": "basics"
+            },
+            {
+              "key": "email",
+              "label": "Email",
+              "kind": "text",
+              "help": "The endpoint is an email address.",
+              "group": "basics"
+            },
+            {
+              "key": "phone",
+              "label": "Phone",
+              "kind": "text",
+              "help": "The endpoint is a phone number.",
+              "group": "basics"
+            },
+            {
+              "key": "arn",
+              "label": "ARN",
+              "kind": "text",
+              "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+              "group": "basics"
+            },
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+              "example": "someTopic",
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        },
+        {
+          "key": "consumers",
+          "label": "Consumers",
+          "kind": "list",
+          "required": true,
+          "help": "The protocols that listen to this topic and their endpoints.",
+          "fields": [
+            {
+              "key": "protocol",
+              "label": "Protocol",
+              "kind": "enum",
+              "required": true,
+              "help": "The protocol that this endpoint receives messages by.",
+              "options": [
+                {
+                  "value": "http",
+                  "label": "HTTP"
+                },
+                {
+                  "value": "https",
+                  "label": "Https"
+                },
+                {
+                  "value": "email",
+                  "label": "Email"
+                },
+                {
+                  "value": "email-json",
+                  "label": "Email json"
+                },
+                {
+                  "value": "sms",
+                  "label": "Sms"
+                },
+                {
+                  "value": "sqs",
+                  "label": "SQS"
+                },
+                {
+                  "value": "application",
+                  "label": "Application"
+                },
+                {
+                  "value": "lambda",
+                  "label": "Lambda"
+                },
+                {
+                  "value": "firehose",
+                  "label": "Firehose"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "endpoint",
+              "label": "Endpoint",
+              "kind": "object",
+              "required": true,
+              "help": "The endpoint messages are delivered to.",
+              "fields": [
+                {
+                  "key": "url",
+                  "label": "URL",
+                  "kind": "text",
+                  "help": "The endpoint is a URL.",
+                  "group": "basics"
+                },
+                {
+                  "key": "email",
+                  "label": "Email",
+                  "kind": "text",
+                  "help": "The endpoint is an email address.",
+                  "group": "basics"
+                },
+                {
+                  "key": "phone",
+                  "label": "Phone",
+                  "kind": "text",
+                  "help": "The endpoint is a phone number.",
+                  "group": "basics"
+                },
+                {
+                  "key": "arn",
+                  "label": "ARN",
+                  "kind": "text",
+                  "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+                  "group": "basics"
+                },
+                {
+                  "key": "name",
+                  "label": "Name",
+                  "kind": "text",
+                  "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+                  "group": "more"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "filterPolicy",
+              "label": "Filter policy",
+              "kind": "json",
+              "help": "Only receive a subset of messages from the channel, determined by this policy. Depending on the FilterPolicyScope, a map of either a message attribute or message body to an array of possible matches.",
+              "group": "more"
+            },
+            {
+              "key": "filterPolicyScope",
+              "label": "Filter policy scope",
+              "kind": "enum",
+              "help": "Determines whether the FilterPolicy applies to MessageAttributes or MessageBody.",
+              "default": "MessageAttributes",
+              "options": [
+                {
+                  "value": "MessageAttributes",
+                  "label": "Message attributes"
+                },
+                {
+                  "value": "MessageBody",
+                  "label": "Message body"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "rawMessageDelivery",
+              "label": "Raw message delivery",
+              "kind": "boolean",
+              "required": true,
+              "help": "If true AWS SNS attributes are removed from the body, and for SQS, SNS message attributes are copied to SQS message attributes. If false the SNS attributes are included in the body.",
+              "group": "basics"
+            },
+            {
+              "key": "redrivePolicy",
+              "label": "Redrive policy",
+              "kind": "object",
+              "help": "Prevent poison pill messages by moving un-processable messages to an SQS dead letter queue.",
+              "fields": [
+                {
+                  "key": "deadLetterQueue",
+                  "label": "Dead letter queue",
+                  "kind": "object",
+                  "required": true,
+                  "help": "The SQS queue to use as a dead letter queue (DLQ).",
+                  "fields": [
+                    {
+                      "key": "url",
+                      "label": "URL",
+                      "kind": "text",
+                      "help": "The endpoint is a URL.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "email",
+                      "label": "Email",
+                      "kind": "text",
+                      "help": "The endpoint is an email address.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "phone",
+                      "label": "Phone",
+                      "kind": "text",
+                      "help": "The endpoint is a phone number.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "arn",
+                      "label": "ARN",
+                      "kind": "text",
+                      "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "name",
+                      "label": "Name",
+                      "kind": "text",
+                      "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+                      "group": "more"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "maxReceiveCount",
+                  "label": "Max receive count",
+                  "kind": "integer",
+                  "help": "The number of times a message is delivered to the source queue before being moved to the dead-letter queue.",
+                  "default": 10,
+                  "group": "more"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "deliveryPolicy",
+              "label": "Delivery policy",
+              "kind": "object",
+              "help": "Policy for retries to HTTP. The parameter is for that SNS Subscription and overrides any policy on the SNS Topic.",
+              "fields": [
+                {
+                  "key": "minDelayTarget",
+                  "label": "Min delay target",
+                  "kind": "integer",
+                  "help": "The minimum delay for a retry in seconds.",
+                  "group": "basics"
+                },
+                {
+                  "key": "maxDelayTarget",
+                  "label": "Max delay target",
+                  "kind": "integer",
+                  "help": "The maximum delay for a retry in seconds.",
+                  "group": "basics"
+                },
+                {
+                  "key": "numRetries",
+                  "label": "Num retries",
+                  "kind": "integer",
+                  "help": "The total number of retries, including immediate, pre-backoff, backoff, and post-backoff retries.",
+                  "group": "basics"
+                },
+                {
+                  "key": "numNoDelayRetries",
+                  "label": "Num no delay retries",
+                  "kind": "integer",
+                  "help": "The number of immediate retries (with no delay).",
+                  "group": "basics"
+                },
+                {
+                  "key": "numMinDelayRetries",
+                  "label": "Num min delay retries",
+                  "kind": "integer",
+                  "help": "The number of immediate retries (with delay).",
+                  "group": "more"
+                },
+                {
+                  "key": "numMaxDelayRetries",
+                  "label": "Num max delay retries",
+                  "kind": "integer",
+                  "help": "The number of post-backoff phase retries, with the maximum delay between retries.",
+                  "group": "more"
+                },
+                {
+                  "key": "backoffFunction",
+                  "label": "Backoff function",
+                  "kind": "enum",
+                  "help": "The algorithm for backoff between retries.",
+                  "options": [
+                    {
+                      "value": "arithmetic",
+                      "label": "Arithmetic"
+                    },
+                    {
+                      "value": "exponential",
+                      "label": "Exponential"
+                    },
+                    {
+                      "value": "geometric",
+                      "label": "Geometric"
+                    },
+                    {
+                      "value": "linear",
+                      "label": "Linear"
+                    }
+                  ],
+                  "group": "more"
+                },
+                {
+                  "key": "maxReceivesPerSecond",
+                  "label": "Max receives per second",
+                  "kind": "integer",
+                  "help": "The maximum number of deliveries per second, per subscription.",
+                  "group": "more"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "displayName",
+              "label": "Display name",
+              "kind": "text",
+              "help": "The display name to use with an SNS subscription",
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "deliveryPolicy",
+          "label": "Delivery policy",
+          "kind": "object",
+          "help": "Policy for retries to HTTP. The field is the default for HTTP receivers of the SNS Topic which may be overridden by a specific consumer.",
+          "fields": [
+            {
+              "key": "minDelayTarget",
+              "label": "Min delay target",
+              "kind": "integer",
+              "help": "The minimum delay for a retry in seconds.",
+              "group": "basics"
+            },
+            {
+              "key": "maxDelayTarget",
+              "label": "Max delay target",
+              "kind": "integer",
+              "help": "The maximum delay for a retry in seconds.",
+              "group": "basics"
+            },
+            {
+              "key": "numRetries",
+              "label": "Num retries",
+              "kind": "integer",
+              "help": "The total number of retries, including immediate, pre-backoff, backoff, and post-backoff retries.",
+              "group": "basics"
+            },
+            {
+              "key": "numNoDelayRetries",
+              "label": "Num no delay retries",
+              "kind": "integer",
+              "help": "The number of immediate retries (with no delay).",
+              "group": "basics"
+            },
+            {
+              "key": "numMinDelayRetries",
+              "label": "Num min delay retries",
+              "kind": "integer",
+              "help": "The number of immediate retries (with delay).",
+              "group": "more"
+            },
+            {
+              "key": "numMaxDelayRetries",
+              "label": "Num max delay retries",
+              "kind": "integer",
+              "help": "The number of post-backoff phase retries, with the maximum delay between retries.",
+              "group": "more"
+            },
+            {
+              "key": "backoffFunction",
+              "label": "Backoff function",
+              "kind": "enum",
+              "help": "The algorithm for backoff between retries.",
+              "options": [
+                {
+                  "value": "arithmetic",
+                  "label": "Arithmetic"
+                },
+                {
+                  "value": "exponential",
+                  "label": "Exponential"
+                },
+                {
+                  "value": "geometric",
+                  "label": "Geometric"
+                },
+                {
+                  "value": "linear",
+                  "label": "Linear"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "maxReceivesPerSecond",
+              "label": "Max receives per second",
+              "kind": "integer",
+              "help": "The maximum number of deliveries per second, per subscription.",
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        }
+      ]
+    }
+  },
+  "solace": {
+    "server": {
+      "version": "0.4.0",
+      "fields": [
+        {
+          "key": "msgVpn",
+          "label": "Msg vpn",
+          "kind": "text",
+          "help": "The name of the Virtual Private Network to connect to on the Solace broker.",
+          "example": "ProdVPN",
+          "group": "basics"
+        },
+        {
+          "key": "clientName",
+          "label": "Client name",
+          "kind": "text",
+          "help": "A unique client name to use to register to the appliance. If specified, it must be a valid Topic name, and a maximum of 160 bytes in length when encoded as UTF-8.",
+          "group": "basics"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.4.0",
+      "fields": [
+        {
+          "key": "destinations",
+          "label": "Destinations",
+          "kind": "list",
+          "help": "The list of Solace destinations referenced in the operation.",
+          "fields": [
+            {
+              "key": "deliveryMode",
+              "label": "Delivery mode",
+              "kind": "enum",
+              "options": [
+                {
+                  "value": "direct",
+                  "label": "Direct"
+                },
+                {
+                  "value": "persistent",
+                  "label": "Persistent"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "destinationType",
+              "label": "Destination type",
+              "kind": "enum",
+              "help": "If the type is queue, then the subscriber can bind to the queue. The queue subscribes to the given topicSubscriptions. If no topicSubscriptions are provied, the queue will subscribe to the topic as represented by the channel name.",
+              "options": [
+                {
+                  "value": "queue",
+                  "label": "Queue"
+                },
+                {
+                  "value": "topic",
+                  "label": "Topic"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "queue",
+              "label": "Queue",
+              "kind": "object",
+              "fields": [
+                {
+                  "key": "name",
+                  "label": "Name",
+                  "kind": "text",
+                  "help": "The name of the queue",
+                  "group": "basics"
+                },
+                {
+                  "key": "topicSubscriptions",
+                  "label": "Topic subscriptions",
+                  "kind": "stringList",
+                  "help": "The list of topics that the queue subscribes to.",
+                  "group": "basics"
+                },
+                {
+                  "key": "accessType",
+                  "label": "Access type",
+                  "kind": "enum",
+                  "options": [
+                    {
+                      "value": "exclusive",
+                      "label": "Exclusive"
+                    },
+                    {
+                      "value": "nonexclusive",
+                      "label": "Nonexclusive"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "maxTtl",
+                  "label": "Max TTL",
+                  "kind": "text",
+                  "help": "The maximum TTL to apply to messages to be spooled.",
+                  "group": "basics"
+                },
+                {
+                  "key": "maxMsgSpoolUsage",
+                  "label": "Max msg spool usage",
+                  "kind": "text",
+                  "help": "The maximum amount of message spool that the given queue may use",
+                  "group": "more"
+                }
+              ],
+              "group": "basics"
+            },
+            {
+              "key": "topicSubscriptions",
+              "label": "Topic subscriptions",
+              "kind": "stringList",
+              "help": "The list of topics that the client subscribes to.",
+              "group": "basics"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "timeToLive",
+          "label": "Time to live",
+          "kind": "integer",
+          "help": "Interval in milliseconds or a Schema Object containing the definition of the lifetime of the message.",
+          "group": "basics"
+        },
+        {
+          "key": "priority",
+          "label": "Priority",
+          "kind": "integer",
+          "help": "The valid priority value range is 0-255 with 0 as the lowest priority and 255 as the highest or a Schema Object containing the definition of the priority.",
+          "group": "basics"
+        },
+        {
+          "key": "dmqEligible",
+          "label": "Dmq eligible",
+          "kind": "boolean",
+          "help": "Set the message to be eligible to be moved to a Dead Message Queue. The default value is false.",
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "sqs": {
+    "channel": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "queue",
+          "label": "Queue",
+          "kind": "object",
+          "required": true,
+          "help": "A definition of the queue that will be used as the channel.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "help": "The name of the queue. When an SNS Operation Binding Object references an SQS queue by name, the identifier should be the one in this field.",
+              "example": "myQueue",
+              "group": "basics"
+            },
+            {
+              "key": "fifoQueue",
+              "label": "Fifo queue",
+              "kind": "boolean",
+              "required": true,
+              "help": "Is this a FIFO queue?",
+              "example": "true",
+              "default": false,
+              "group": "basics"
+            },
+            {
+              "key": "deduplicationScope",
+              "label": "Deduplication scope",
+              "kind": "enum",
+              "help": "Specifies whether message deduplication occurs at the message group or queue level. Valid values are messageGroup and queue (default).",
+              "example": "messageGroup",
+              "default": "queue",
+              "options": [
+                {
+                  "value": "queue",
+                  "label": "Queue"
+                },
+                {
+                  "value": "messageGroup",
+                  "label": "Message group"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "fifoThroughputLimit",
+              "label": "Fifo throughput limit",
+              "kind": "enum",
+              "help": "Specifies whether the FIFO queue throughput quota applies to the entire queue or per message group. Valid values are perQueue (default) and perMessageGroupId.",
+              "example": "perMessageGroupId",
+              "default": "perQueue",
+              "options": [
+                {
+                  "value": "perQueue",
+                  "label": "Per queue"
+                },
+                {
+                  "value": "perMessageGroupId",
+                  "label": "Per message group ID"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "deliveryDelay",
+              "label": "Delivery delay",
+              "kind": "integer",
+              "help": "The number of seconds to delay before a message sent to the queue can be received. used to create a delay queue.",
+              "example": "15",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "visibilityTimeout",
+              "label": "Visibility timeout",
+              "kind": "integer",
+              "help": "The length of time, in seconds, that a consumer locks a message - hiding it from reads - before it is unlocked and can be read again.",
+              "example": "60",
+              "default": 30,
+              "group": "more"
+            },
+            {
+              "key": "receiveMessageWaitTime",
+              "label": "Receive message wait time",
+              "kind": "integer",
+              "help": "Determines if the queue uses short polling or long polling. Set to zero the queue reads available messages and returns immediately.",
+              "example": "0",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "messageRetentionPeriod",
+              "label": "Message retention period",
+              "kind": "integer",
+              "help": "How long to retain a message on the queue in seconds, unless deleted.",
+              "example": "86400",
+              "default": 345600,
+              "group": "more"
+            },
+            {
+              "key": "redrivePolicy",
+              "label": "Redrive policy",
+              "kind": "object",
+              "help": "Prevent poison pill messages by moving un-processable messages to an SQS dead letter queue.",
+              "fields": [
+                {
+                  "key": "deadLetterQueue",
+                  "label": "Dead letter queue",
+                  "kind": "object",
+                  "required": true,
+                  "help": "The SQS queue to use as a dead letter queue (DLQ).",
+                  "fields": [
+                    {
+                      "key": "arn",
+                      "label": "ARN",
+                      "kind": "text",
+                      "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+                      "example": "arn:aws:SQS:eu-west-1:0000000:123456789",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "name",
+                      "label": "Name",
+                      "kind": "text",
+                      "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+                      "group": "basics"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "maxReceiveCount",
+                  "label": "Max receive count",
+                  "kind": "integer",
+                  "help": "The number of times a message is delivered to the source queue before being moved to the dead-letter queue.",
+                  "example": "15",
+                  "default": 10,
+                  "group": "more"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "policy",
+              "label": "Policy",
+              "kind": "object",
+              "help": "The security policy for the SQS Queue",
+              "fields": [
+                {
+                  "key": "statements",
+                  "label": "Statements",
+                  "kind": "list",
+                  "required": true,
+                  "help": "An array of statement objects, each of which controls a permission for this queue.",
+                  "fields": [
+                    {
+                      "key": "effect",
+                      "label": "Effect",
+                      "kind": "enum",
+                      "required": true,
+                      "options": [
+                        {
+                          "value": "Allow",
+                          "label": "Allow"
+                        },
+                        {
+                          "value": "Deny",
+                          "label": "Deny"
+                        }
+                      ],
+                      "group": "basics"
+                    },
+                    {
+                      "key": "principal",
+                      "label": "Principal",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The AWS account(s) or resource ARN(s) that this statement applies to.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "action",
+                      "label": "Action",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The SQS permission(s) being allowed or denied e.g. sqs:ReceiveMessage",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "resource",
+                      "label": "Resource",
+                      "kind": "json",
+                      "help": "The resource(s) that this policy applies to.",
+                      "group": "more"
+                    },
+                    {
+                      "key": "condition",
+                      "label": "Condition",
+                      "kind": "keyValue",
+                      "help": "Specific circumstances under which the policy grants permission",
+                      "group": "more"
+                    }
+                  ],
+                  "group": "basics"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "tags",
+              "label": "Tags",
+              "kind": "keyValue",
+              "help": "Key-value pairs that represent AWS tags on the queue.",
+              "example": '{"owner":"AsyncAPI.NET","platform":"AsyncAPIOrg"}',
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "deadLetterQueue",
+          "label": "Dead letter queue",
+          "kind": "object",
+          "help": "A definition of the queue that will be used for un-processable messages.",
+          "fields": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "help": "The name of the queue. When an SNS Operation Binding Object references an SQS queue by name, the identifier should be the one in this field.",
+              "example": "myQueue_error",
+              "group": "basics"
+            },
+            {
+              "key": "fifoQueue",
+              "label": "Fifo queue",
+              "kind": "boolean",
+              "required": true,
+              "help": "Is this a FIFO queue?",
+              "default": false,
+              "group": "basics"
+            },
+            {
+              "key": "deduplicationScope",
+              "label": "Deduplication scope",
+              "kind": "enum",
+              "help": "Specifies whether message deduplication occurs at the message group or queue level. Valid values are messageGroup and queue (default).",
+              "default": "queue",
+              "options": [
+                {
+                  "value": "queue",
+                  "label": "Queue"
+                },
+                {
+                  "value": "messageGroup",
+                  "label": "Message group"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "fifoThroughputLimit",
+              "label": "Fifo throughput limit",
+              "kind": "enum",
+              "help": "Specifies whether the FIFO queue throughput quota applies to the entire queue or per message group. Valid values are perQueue (default) and perMessageGroupId.",
+              "default": "perQueue",
+              "options": [
+                {
+                  "value": "perQueue",
+                  "label": "Per queue"
+                },
+                {
+                  "value": "perMessageGroupId",
+                  "label": "Per message group ID"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "deliveryDelay",
+              "label": "Delivery delay",
+              "kind": "integer",
+              "help": "The number of seconds to delay before a message sent to the queue can be received. used to create a delay queue.",
+              "example": "0",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "visibilityTimeout",
+              "label": "Visibility timeout",
+              "kind": "integer",
+              "help": "The length of time, in seconds, that a consumer locks a message - hiding it from reads - before it is unlocked and can be read again.",
+              "example": "0",
+              "default": 30,
+              "group": "more"
+            },
+            {
+              "key": "receiveMessageWaitTime",
+              "label": "Receive message wait time",
+              "kind": "integer",
+              "help": "Determines if the queue uses short polling or long polling. Set to zero the queue reads available messages and returns immediately.",
+              "example": "0",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "messageRetentionPeriod",
+              "label": "Message retention period",
+              "kind": "integer",
+              "help": "How long to retain a message on the queue in seconds, unless deleted.",
+              "example": "604800",
+              "default": 345600,
+              "group": "more"
+            },
+            {
+              "key": "redrivePolicy",
+              "label": "Redrive policy",
+              "kind": "object",
+              "help": "Prevent poison pill messages by moving un-processable messages to an SQS dead letter queue.",
+              "fields": [
+                {
+                  "key": "deadLetterQueue",
+                  "label": "Dead letter queue",
+                  "kind": "object",
+                  "required": true,
+                  "help": "The SQS queue to use as a dead letter queue (DLQ).",
+                  "fields": [
+                    {
+                      "key": "arn",
+                      "label": "ARN",
+                      "kind": "text",
+                      "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "name",
+                      "label": "Name",
+                      "kind": "text",
+                      "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+                      "group": "basics"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "maxReceiveCount",
+                  "label": "Max receive count",
+                  "kind": "integer",
+                  "help": "The number of times a message is delivered to the source queue before being moved to the dead-letter queue.",
+                  "default": 10,
+                  "group": "more"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "policy",
+              "label": "Policy",
+              "kind": "object",
+              "help": "The security policy for the SQS Queue",
+              "fields": [
+                {
+                  "key": "statements",
+                  "label": "Statements",
+                  "kind": "list",
+                  "required": true,
+                  "help": "An array of statement objects, each of which controls a permission for this queue.",
+                  "fields": [
+                    {
+                      "key": "effect",
+                      "label": "Effect",
+                      "kind": "enum",
+                      "required": true,
+                      "options": [
+                        {
+                          "value": "Allow",
+                          "label": "Allow"
+                        },
+                        {
+                          "value": "Deny",
+                          "label": "Deny"
+                        }
+                      ],
+                      "group": "basics"
+                    },
+                    {
+                      "key": "principal",
+                      "label": "Principal",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The AWS account(s) or resource ARN(s) that this statement applies to.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "action",
+                      "label": "Action",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The SQS permission(s) being allowed or denied e.g. sqs:ReceiveMessage",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "resource",
+                      "label": "Resource",
+                      "kind": "json",
+                      "help": "The resource(s) that this policy applies to.",
+                      "group": "more"
+                    },
+                    {
+                      "key": "condition",
+                      "label": "Condition",
+                      "kind": "keyValue",
+                      "help": "Specific circumstances under which the policy grants permission",
+                      "group": "more"
+                    }
+                  ],
+                  "group": "basics"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "tags",
+              "label": "Tags",
+              "kind": "keyValue",
+              "help": "Key-value pairs that represent AWS tags on the queue.",
+              "group": "more"
+            }
+          ],
+          "group": "more"
+        }
+      ]
+    },
+    "operation": {
+      "version": "0.3.0",
+      "fields": [
+        {
+          "key": "queues",
+          "label": "Queues",
+          "kind": "list",
+          "required": true,
+          "help": "Queue objects that are either the endpoint for an SNS Operation Binding Object, or the deadLetterQueue of the SQS Operation Binding Object.",
+          "fields": [
+            {
+              "key": "$ref",
+              "label": "Ref",
+              "kind": "text",
+              "help": "Allows for an external definition of a queue. The referenced structure MUST be in the format of a Queue. If there are conflicts between the referenced definition and this Queue's definition, the behavior is undefined.",
+              "group": "more"
+            },
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "help": "The name of the queue. When an SNS Operation Binding Object references an SQS queue by name, the identifier should be the one in this field.",
+              "group": "basics"
+            },
+            {
+              "key": "fifoQueue",
+              "label": "Fifo queue",
+              "kind": "boolean",
+              "help": "Is this a FIFO queue?",
+              "default": false,
+              "group": "more"
+            },
+            {
+              "key": "deduplicationScope",
+              "label": "Deduplication scope",
+              "kind": "enum",
+              "help": "Specifies whether message deduplication occurs at the message group or queue level. Valid values are messageGroup and queue (default).",
+              "default": "queue",
+              "options": [
+                {
+                  "value": "queue",
+                  "label": "Queue"
+                },
+                {
+                  "value": "messageGroup",
+                  "label": "Message group"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "fifoThroughputLimit",
+              "label": "Fifo throughput limit",
+              "kind": "enum",
+              "help": "Specifies whether the FIFO queue throughput quota applies to the entire queue or per message group. Valid values are perQueue (default) and perMessageGroupId.",
+              "default": "perQueue",
+              "options": [
+                {
+                  "value": "perQueue",
+                  "label": "Per queue"
+                },
+                {
+                  "value": "perMessageGroupId",
+                  "label": "Per message group ID"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "deliveryDelay",
+              "label": "Delivery delay",
+              "kind": "integer",
+              "help": "The number of seconds to delay before a message sent to the queue can be received. Used to create a delay queue.",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "visibilityTimeout",
+              "label": "Visibility timeout",
+              "kind": "integer",
+              "help": "The length of time, in seconds, that a consumer locks a message - hiding it from reads - before it is unlocked and can be read again.",
+              "default": 30,
+              "group": "more"
+            },
+            {
+              "key": "receiveMessageWaitTime",
+              "label": "Receive message wait time",
+              "kind": "integer",
+              "help": "Determines if the queue uses short polling or long polling. Set to zero the queue reads available messages and returns immediately.",
+              "default": 0,
+              "group": "more"
+            },
+            {
+              "key": "messageRetentionPeriod",
+              "label": "Message retention period",
+              "kind": "integer",
+              "help": "How long to retain a message on the queue in seconds, unless deleted.",
+              "default": 345600,
+              "group": "more"
+            },
+            {
+              "key": "redrivePolicy",
+              "label": "Redrive policy",
+              "kind": "object",
+              "help": "Prevent poison pill messages by moving un-processable messages to an SQS dead letter queue.",
+              "fields": [
+                {
+                  "key": "deadLetterQueue",
+                  "label": "Dead letter queue",
+                  "kind": "object",
+                  "required": true,
+                  "help": "The SQS queue to use as a dead letter queue (DLQ).",
+                  "fields": [
+                    {
+                      "key": "arn",
+                      "label": "ARN",
+                      "kind": "text",
+                      "help": "The target is an ARN. For example, for SQS, the identifier may be an ARN, which will be of the form: arn:aws:sqs:{region}:{account-id}:{queueName}",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "name",
+                      "label": "Name",
+                      "kind": "text",
+                      "help": "The endpoint is identified by a name, which corresponds to an identifying field called 'name' of a binding for that protocol on this publish Operation Object.",
+                      "group": "basics"
+                    }
+                  ],
+                  "group": "basics"
+                },
+                {
+                  "key": "maxReceiveCount",
+                  "label": "Max receive count",
+                  "kind": "integer",
+                  "help": "The number of times a message is delivered to the source queue before being moved to the dead-letter queue.",
+                  "default": 10,
+                  "group": "more"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "policy",
+              "label": "Policy",
+              "kind": "object",
+              "help": "The security policy for the SQS Queue",
+              "fields": [
+                {
+                  "key": "statements",
+                  "label": "Statements",
+                  "kind": "list",
+                  "required": true,
+                  "help": "An array of statement objects, each of which controls a permission for this queue.",
+                  "fields": [
+                    {
+                      "key": "effect",
+                      "label": "Effect",
+                      "kind": "enum",
+                      "required": true,
+                      "options": [
+                        {
+                          "value": "Allow",
+                          "label": "Allow"
+                        },
+                        {
+                          "value": "Deny",
+                          "label": "Deny"
+                        }
+                      ],
+                      "group": "basics"
+                    },
+                    {
+                      "key": "principal",
+                      "label": "Principal",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The AWS account(s) or resource ARN(s) that this statement applies to.",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "action",
+                      "label": "Action",
+                      "kind": "json",
+                      "required": true,
+                      "help": "The SQS permission(s) being allowed or denied e.g. sqs:ReceiveMessage",
+                      "group": "basics"
+                    },
+                    {
+                      "key": "resource",
+                      "label": "Resource",
+                      "kind": "json",
+                      "help": "The resource(s) that this policy applies to.",
+                      "group": "more"
+                    },
+                    {
+                      "key": "condition",
+                      "label": "Condition",
+                      "kind": "keyValue",
+                      "help": "Specific circumstances under which the policy grants permission",
+                      "group": "more"
+                    }
+                  ],
+                  "group": "basics"
+                }
+              ],
+              "group": "more"
+            },
+            {
+              "key": "tags",
+              "label": "Tags",
+              "kind": "keyValue",
+              "help": "Key-value pairs that represent AWS tags on the queue.",
+              "group": "more"
+            }
+          ],
+          "group": "basics"
+        }
+      ]
+    }
+  },
+  "ws": {
+    "channel": {
+      "version": "0.1.0",
+      "fields": [
+        {
+          "key": "method",
+          "label": "Method",
+          "kind": "enum",
+          "help": "The HTTP method to use when establishing the connection. Its value MUST be either 'GET' or 'POST'.",
+          "example": "POST",
+          "options": [
+            {
+              "value": "GET",
+              "label": "GET"
+            },
+            {
+              "value": "POST",
+              "label": "POST"
+            }
+          ],
+          "group": "basics"
+        },
+        {
+          "key": "query",
+          "label": "Query",
+          "kind": "json",
+          "help": "A Schema object containing the definitions for each query parameter. This schema MUST be of type 'object' and have a 'properties' key.",
+          "group": "basics"
+        },
+        {
+          "key": "headers",
+          "label": "Headers",
+          "kind": "json",
+          "help": "A Schema object containing the definitions of the HTTP headers to use when establishing the connection. This schema MUST be of type 'object' and have a 'properties' key.",
+          "group": "basics"
+        }
+      ]
+    }
+  }
+};
+
+// src/lib/events/templates/bindings.ts
+var BINDING_PROTOCOLS = Object.keys(GENERATED_BINDINGS);
+
+// src/lib/events/document/channel-protocols.ts
+var normal = (protocol) => protocol.trim().toLowerCase();
+function boxNames(protocols) {
+  const seen = /* @__PURE__ */ new Map();
+  return protocols.map((p) => {
+    const base = normal(p.protocol) || "channel";
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}-${n}`;
+  });
 }
 
 // src/lib/events/document/wording.ts
@@ -27408,7 +30270,7 @@ function createObjectReaders(bad) {
     });
     return out;
   };
-  const record3 = (item) => (v, at) => {
+  const record4 = (item) => (v, at) => {
     if (v === void 0 || v === null) return void 0;
     if (!isBag(v)) {
       bad(at, `${leaf(at)} must be an object`);
@@ -27571,7 +30433,7 @@ function createObjectReaders(bad) {
     jsonObject,
     shape,
     list,
-    record: record3,
+    record: record4,
     externalDocs,
     tag,
     tags,
@@ -27587,8 +30449,8 @@ function createObjectReaders(bad) {
     securitySchemes,
     traitSpec,
     /** Parameters of a channel and variables of a server: maps keyed by the `{name}` they fill. */
-    parameters: record3(parameter),
-    variables: record3(serverVariable)
+    parameters: record4(parameter),
+    variables: record4(serverVariable)
   };
 }
 
@@ -27845,7 +30707,7 @@ function createReaders(bad) {
     bad(`${pointer}/${key}`, `${key} must be an object`);
     return void 0;
   };
-  const record3 = (src, key, pointer) => {
+  const record4 = (src, key, pointer) => {
     const v = src[key];
     if (v === void 0 || v === null) return void 0;
     if (!isBag(v)) {
@@ -27941,7 +30803,7 @@ function createReaders(bad) {
     }
     return Object.keys(out).length > 0 ? out : void 0;
   };
-  return { item, array: array2, opt, req, obj, record: record3, list, pin, origin, docKey, extensions };
+  return { item, array: array2, opt, req, obj, record: record4, list, pin, origin, docKey, extensions };
 }
 function parseEventDocument(value) {
   const problems = [];
@@ -28016,28 +30878,17 @@ function parseEventDocument(value) {
       })
     };
   });
-  const channels = r.array(value, "channels", "").map((raw, i) => {
-    const p = `/channels/${i}`;
-    const c = r.item(raw, p, "channel");
-    const { key, keyOk } = r.docKey(c, p);
-    const protocol = r.req(c, "protocol", p) ?? "";
-    const format = optionalEnum(FORMATS, c.format, `${p}/format`, "format");
-    let formatDialect;
-    if (c.formatDialect !== void 0 && c.formatDialect !== null) {
-      formatDialect = oneOf(DIALECTS, c.formatDialect);
-      if (format && format !== "json-schema") {
-        bad(`${p}/formatDialect`, "formatDialect applies to the json-schema format only");
-        formatDialect = void 0;
-      } else if (!formatDialect) bad(`${p}/formatDialect`, `formatDialect must be one of ${DIALECTS.join(", ")}`);
-    }
-    const parameters = ax.read(c, "parameters", p, ax.parameters);
-    const parametersShapeOk = c.parameters === void 0 || c.parameters === null || isBag(c.parameters);
-    const definedParameters = isBag(c.parameters) ? c.parameters : void 0;
+  const readProtocol = (raw, p) => {
+    const e = r.item(raw, p, "protocol entry");
+    const protocol = r.req(e, "protocol", p) ?? "";
+    const parameters = ax.read(e, "parameters", p, ax.parameters);
+    const parametersShapeOk = e.parameters === void 0 || e.parameters === null || isBag(e.parameters);
+    const definedParameters = isBag(e.parameters) ? e.parameters : void 0;
     let address = null;
-    if (c.address !== void 0 && c.address !== null) {
-      if (typeof c.address !== "string") bad(`${p}/address`, "address must be a string or null");
-      else if (c.address.trim() !== "") {
-        address = c.address.trim();
+    if (e.address !== void 0 && e.address !== null) {
+      if (typeof e.address !== "string") bad(`${p}/address`, "address must be a string or null");
+      else if (e.address.trim() !== "") {
+        address = e.address.trim();
         let emptyReported = false;
         const missing = /* @__PURE__ */ new Set();
         for (const m of address.matchAll(/\{([^{}]*)\}/g)) {
@@ -28054,21 +30905,44 @@ function parseEventDocument(value) {
         }
       }
     }
+    return compact({
+      protocol,
+      address,
+      parameters,
+      serverKeys: r.list(e, "serverKeys", p),
+      bindings: r.obj(e, "bindings", p)
+    });
+  };
+  const channels = r.array(value, "channels", "").map((raw, i) => {
+    const p = `/channels/${i}`;
+    const c = r.item(raw, p, "channel");
+    const { key, keyOk } = r.docKey(c, p);
+    const protocols = Array.isArray(c.protocols) ? c.protocols.map((e, j) => readProtocol(e, `${p}/protocols/${j}`)) : [];
+    if (!Array.isArray(c.protocols)) bad(`${p}/protocols`, "protocols must be a list");
+    else if (protocols.length === 0) bad(`${p}/protocols`, "A channel needs at least one protocol");
+    boxNames(protocols).forEach((name, j, all) => {
+      if (all.indexOf(name) !== j) bad(`${p}/protocols/${j}/protocol`, `Two protocols of this channel would both be published as "${name}"`);
+    });
+    const format = optionalEnum(FORMATS, c.format, `${p}/format`, "format");
+    let formatDialect;
+    if (c.formatDialect !== void 0 && c.formatDialect !== null) {
+      formatDialect = oneOf(DIALECTS, c.formatDialect);
+      if (format && format !== "json-schema") {
+        bad(`${p}/formatDialect`, "formatDialect applies to the json-schema format only");
+        formatDialect = void 0;
+      } else if (!formatDialect) bad(`${p}/formatDialect`, `formatDialect must be one of ${DIALECTS.join(", ")}`);
+    }
     return {
       keyOk,
       value: compact({
         key,
-        address,
-        protocol,
-        serverKeys: r.list(c, "serverKeys", p),
-        bindings: r.obj(c, "bindings", p),
+        protocols,
         origin: r.origin(c, p),
         format,
         formatDialect,
         title: r.opt(c, "title", p),
         summary: r.opt(c, "summary", p),
         description: r.opt(c, "description", p),
-        parameters,
         tags: ax.read(c, "tags", p, ax.tags),
         externalDocs: ax.read(c, "externalDocs", p, ax.externalDocs),
         messageKeys: r.list(c, "messageKeys", p),
@@ -28263,9 +31137,9 @@ function parseEventDocument(value) {
   });
   channels.forEach((e, i) => {
     const p = `/channels/${i}`;
-    e.value.serverKeys.forEach((k, j) => {
-      if (!serverKeys.has(k)) bad(`${p}/serverKeys/${j}`, `Unknown server "${k}"`);
-    });
+    e.value.protocols.forEach((entry, j) => entry.serverKeys.forEach((k, n) => {
+      if (!serverKeys.has(k)) bad(`${p}/protocols/${j}/serverKeys/${n}`, `Unknown server "${k}"`);
+    }));
     e.value.messageKeys.forEach((k, j) => {
       if (!messageish.has(k)) bad(`${p}/messageKeys/${j}`, `Unknown message "${k}"`);
     });
@@ -29426,14 +32300,12 @@ function optionsSchema(fields) {
   }
   return external_exports.object(shape).strict();
 }
-var text = (key, label, value, help) => ({ key, label, kind: "text", default: value, help });
 var pkg = (key, label, language, source = "event") => ({ key, label, kind: "text", default: "", format: "package", package: { language, source }, help: "Leave empty to derive it from the schema's place in the hierarchy." });
 var select = (key, label, choices, help) => ({ key, label, kind: "select", choices, default: choices[0], help });
 var pojo = (key, label, value) => flag(`jsonschema2pojo.${key}`, label, value);
 var flag = (key, label, value) => ({ key, label, kind: "boolean", default: value });
-var server = text("server", "Server", "", "Server name from the contract's servers; leave empty when it has none.");
-var template = (id2, label, language, artifact, version2, fields, category = "code") => ({ id: `asyncapi-${id2}`, label, language, category, engine: "asyncapi-template", artifact, version: version2, fields });
-var modelina = (language, label, fields = []) => ({ id: `modelina-${language}`, label: `${label} models \xB7 Modelina`, language: label, category: "models", engine: "modelina", artifact: language, version: MODELINA_VERSION, fields });
+var template = (id2, label, language, flavor, artifact, version2, fields, category = "code") => ({ id: `asyncapi-${id2}`, label, language, ...flavor ? { flavor } : {}, category, engine: "asyncapi-template", artifact, version: version2, fields });
+var modelina = (language, label, fields = []) => ({ id: `modelina-${language}`, label: `${label} models \xB7 Modelina`, language: label, flavor: "Plain models", category: "models", engine: "modelina", artifact: language, version: MODELINA_VERSION, fields });
 var MODELINA_VERSION = "5.10.1";
 var ZENWAVE_VERSION = "2.8.1";
 var SCS_PLUGIN = "io.zenwave360.sdk.plugins.SpringCloudStreams3Plugin";
@@ -29443,22 +32315,14 @@ var POJO_OPTIONS = ["includeToString", "includeHashcodeAndEquals", "useJakartaVa
 var CODE_GENERATOR_ID = "code";
 var LEGACY_IDS = { "zenwave-spring-cloud-streams": CODE_GENERATOR_ID, "zenwave-jsonschema-pojo": CODE_GENERATOR_ID };
 var DEFINITIONS = [
-  template("nodejs", "Node.js", "Node.js", "@asyncapi/nodejs-template", "3.0.4", [server]),
-  template("nodejs-ws", "Node.js WebSockets", "Node.js", "@asyncapi/nodejs-ws-template", "0.10.0", [server]),
-  template("java-spring", "Java Spring Boot", "Java", "@asyncapi/java-spring-template", "1.6.0", [pkg("javaPackage", "Java package", "java")]),
-  template("java-spring-cloud-stream", "Java Spring Cloud Stream", "Java", "@asyncapi/java-spring-cloud-stream-template", "0.13.0", [pkg("javaPackage", "Java package", "java")]),
-  template("python-paho", "Python Paho MQTT", "Python", "@asyncapi/python-paho-template", "0.2.13", []),
-  template("go-watermill", "Go Watermill", "Go", "@asyncapi/go-watermill-template", "0.2.75", [text("moduleName", "Go module", "example.com/events")]),
-  template("dotnet-rabbitmq", ".NET RabbitMQ", "C#", "@asyncapi/dotnet-rabbitmq-template", "1.0.0", [server]),
-  template("ts-nats", "TypeScript NATS", "TypeScript", "@asyncapi/ts-nats-template", "0.10.3", []),
-  template("html", "HTML documentation", "HTML", "@asyncapi/html-template", "3.0.0", [flag("singleFile", "Single file", true)], "docs"),
-  template("markdown", "Markdown documentation", "Markdown", "@asyncapi/markdown-template", "1.6.6", [], "docs"),
+  template("markdown", "Markdown documentation", "Markdown", void 0, "@asyncapi/markdown-template", "1.6.6", [], "docs"),
   // The code generator: payload model classes (JSON Schema: each shared entity in its owner's package; Avro: in its Avro namespace) plus the Spring Cloud Stream
   // producers and consumers that import them, from one selection. Built on the ZenWave SDK, which stays an implementation detail.
   {
     id: CODE_GENERATOR_ID,
-    label: "Code generator",
+    label: "Java code generation",
     language: "Java",
+    flavor: "Spring Cloud Stream + models",
     category: "code",
     engine: "zenwave",
     artifact: SCS_PLUGIN,
@@ -29486,12 +32350,14 @@ var DEFINITIONS = [
   modelina("java", "Java", [pkg("packageName", "Package", "java"), select("collectionType", "Collection type", ["List", "Array"]), flag("jackson", "Jackson annotations", true), flag("constraints", "Bean Validation constraints", true), flag("commonMethods", "equals(), hashCode() and toString()", true)]),
   modelina("python", "Python"),
   modelina("go", "Go", [pkg("packageName", "Package", "go")]),
-  modelina("csharp", "C#", [pkg("packageName", "Namespace", "csharp"), select("collectionType", "Collection type", ["Array", "List"]), flag("autoImplementedProperties", "Auto-implemented properties", true)]),
   modelina("kotlin", "Kotlin", [pkg("packageName", "Package", "kotlin"), select("collectionType", "Collection type", ["List", "Array"])]),
-  modelina("rust", "Rust"),
-  modelina("php", "PHP", [pkg("packageName", "Namespace", "php")])
+  modelina("rust", "Rust")
 ];
-var VERIFIED = /* @__PURE__ */ new Set([CODE_GENERATOR_ID]);
+var VERIFIED = /* @__PURE__ */ new Set([
+  CODE_GENERATOR_ID,
+  "asyncapi-markdown",
+  ...["typescript", "java", "python", "go", "kotlin", "rust"].map((language) => `modelina-${language}`)
+]);
 var CATALOG = DEFINITIONS.map((d) => ({ ...d, options: optionsSchema(d.fields), verified: VERIFIED.has(d.id) }));
 var BY_ID = new Map(CATALOG.map((e) => [e.id, e]));
 function canonicalCodegenId(id2) {
@@ -29502,9 +32368,7 @@ function canonicalCodegenId(id2) {
 var RESERVED = {
   java: new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null var record yield".split(" ")),
   kotlin: new Set("as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while".split(" ")),
-  csharp: /* @__PURE__ */ new Set(),
-  go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" ")),
-  php: /* @__PURE__ */ new Set()
+  go: new Set("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" "))
 };
 
 // src/lib/codegen/settings.ts
@@ -29677,6 +32541,13 @@ function schemaDir(root2, id2) {
 function versionDir(root2, id2, version2) {
   return `${schemaDir(root2, id2)}/${contractVersion.parse(version2)}`;
 }
+function levelFilePath(root2, level, id2) {
+  if (level === "tenant") return `${tenantDir(root2, id2)}/${id2.tenant}.tenant.yaml`;
+  if (!id2.domain) throw new Error("A domain level file needs a domain");
+  if (level === "domain") return `${domainDir(root2, { tenant: id2.tenant, domain: id2.domain })}/${id2.domain}.domain.yaml`;
+  if (!id2.product) throw new Error("A product level file needs a product");
+  return `${productDir(root2, { tenant: id2.tenant, domain: id2.domain, product: id2.product })}/${id2.product}.product.yaml`;
+}
 var eventFileName = (schema) => `${GENERATED_DIR}/asyncapi/${schema}.event.yaml`;
 var messageSegment = (key) => layoutName(key);
 var eventMetadataFileName = (event) => `${event}.metadata.yaml`;
@@ -29706,14 +32577,121 @@ function sharedTypePath(root2, owner, kind, slug2, version2) {
   if (!dir) throw new Error(`${kind} is not a shared type kind`);
   return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${dir}/${schemaSeg(slug2)}/${contractVersion.parse(version2)}/${slug2}.superschema.yaml`;
 }
-function levelLogicalPath(root2, owner) {
-  const slug2 = owner.product ?? owner.domain ?? owner.tenant;
-  return `${ownerDir(root2, owner)}/${LOGICAL_DIR}/${slug2}.superschema.yaml`;
+
+// src/lib/gitops/level-documents.ts
+var import_yaml2 = __toESM(require_dist());
+
+// src/lib/repository-layout/level-files.ts
+var import_yaml = __toESM(require_dist());
+
+// src/lib/gitops/level-documents.ts
+var KIND = { tenant: "Tenant", domain: "Domain", product: "Product" };
+var LEVELS = ["tenant", "domain", "product"];
+function locate(base, path) {
+  const prefix = base ? `${base}/` : "";
+  if (prefix && !path.startsWith(prefix)) return void 0;
+  const parts = path.slice(prefix.length).split("/");
+  if (parts.length < 2 || parts.length > 4) return void 0;
+  const level = LEVELS[parts.length - 2];
+  const dirs = parts.slice(0, -1);
+  if (dirs.some((d) => !d)) return void 0;
+  if (parts[parts.length - 1] !== `${dirs[dirs.length - 1]}.${level}.yaml`) return void 0;
+  return { level, owner: { tenant: dirs[0], domain: dirs[1], product: dirs[2] } };
+}
+function isLevelFilePath(base, path) {
+  return locate(base, path) !== void 0;
+}
+function levelFilePath2(base, owner) {
+  const level = owner.product ? "product" : owner.domain ? "domain" : "tenant";
+  return levelFilePath(base || void 0, level, owner);
+}
+var text = (v) => typeof v === "string" && v.trim() ? v : void 0;
+var compact2 = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== void 0 && v !== null && v !== ""));
+function record3(level, raw, id2, slug2) {
+  const owners = raw.owners && typeof raw.owners === "object" ? raw.owners : {};
+  const base = { id: id2, name: text(raw.name) ?? slug2, slug: slug2, description: text(raw.description) };
+  if (level === "tenant") return compact2(base);
+  if (level === "domain") return compact2({ ...base, policyTemplate: raw.policyTemplate });
+  return compact2({
+    ...base,
+    tierName: text(raw.tier),
+    ownerTeam: text(owners.team),
+    engineeringLead: text(owners.engineeringLead),
+    manager: text(owners.manager),
+    teamEmails: raw.teamEmails,
+    compatibilityMode: raw.compatibilityMode
+  });
+}
+function parseLevelFiles(base, files) {
+  const documents = [];
+  const errors = [];
+  const byDir = /* @__PURE__ */ new Map();
+  const located = files.flatMap((f) => {
+    const l = locate(base, f.path);
+    return l ? [{ ...f, ...l }] : [];
+  });
+  const dirOf = (path) => path.split("/").slice(0, -1).join("/");
+  for (const level of LEVELS) {
+    for (const f of located.filter((l) => l.level === level)) {
+      const fail = (message) => void errors.push({ path: f.path, message });
+      let raw;
+      try {
+        raw = (0, import_yaml2.parse)(f.content);
+      } catch (e) {
+        fail(`Level file is not valid YAML: ${e.message}`);
+        continue;
+      }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        fail("Level file must be a mapping");
+        continue;
+      }
+      const data = raw;
+      const id2 = text(data.id);
+      if (!id2) {
+        fail("Level file needs an id");
+        continue;
+      }
+      const { tenant, domain: domain2, product } = f.owner;
+      const parent = level === "tenant" ? void 0 : byDir.get(dirOf(dirOf(f.path)));
+      if (level !== "tenant" && !parent) {
+        fail("Parent level file is missing");
+        continue;
+      }
+      const scope = { ...parent?.scope ?? { tenantId: id2, tenantSlug: tenant } };
+      if (level === "domain") {
+        scope.domainId = id2;
+        scope.domainSlug = domain2;
+      }
+      if (level === "product") {
+        scope.productId = id2;
+        scope.productSlug = product;
+      }
+      const rec = record3(level, data, id2, level === "tenant" ? tenant : level === "domain" ? domain2 : product);
+      if (level === "domain") rec.tenantId = scope.tenantId;
+      if (level === "product") rec.domainId = scope.domainId;
+      const parsed = CanonicalSchema.safeParse({
+        apiVersion: "superschema.io/v1",
+        kind: KIND[level],
+        id: id2,
+        scope,
+        owners: Array.isArray(data.codeowners) ? data.codeowners : [],
+        references: [],
+        spec: { record: rec, children: {} }
+      });
+      if (!parsed.success) {
+        fail(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+        continue;
+      }
+      byDir.set(dirOf(f.path), parsed.data);
+      documents.push({ path: f.path, content: f.content, document: parsed.data });
+    }
+  }
+  return { documents, errors };
 }
 
 // src/lib/gitops/canonical.ts
 var import_node_crypto = require("node:crypto");
-var import_yaml = __toESM(require_dist());
+var import_yaml3 = __toESM(require_dist());
 var ROW_FIELDS = {
   Tenant: ["id", "name", "slug", "description"],
   Domain: ["id", "tenantId", "name", "slug", "description", "policyTemplate"],
@@ -29723,7 +32701,7 @@ var ROW_FIELDS = {
     "name",
     "slug",
     "description",
-    "tierId",
+    "tierName",
     "ownerTeam",
     "engineeringLead",
     "manager",
@@ -29930,15 +32908,6 @@ var CHILDREN = {
     }
   }
 };
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).toSorted(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, stable(v)])
-    );
-  return value;
-}
-var equal = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 var objectKey = (d) => `${d.kind}:${d.id}:${d.version ?? ""}`;
 var objectIdentity = (d) => `${d.kind}:${d.id}`;
 function versionParts(label) {
@@ -29966,17 +32935,22 @@ function documentSlug(d) {
 }
 function canonicalPath(base, d, slug2 = documentSlug(d)) {
   const { tenantSlug: tenant, domainSlug: domain2, productSlug: product } = d.scope;
-  if (d.kind === "Tenant") return levelLogicalPath(base, { tenant });
-  if (d.kind === "Domain") return levelLogicalPath(base, { tenant, domain: domain2 });
-  if (d.kind === "Product") return levelLogicalPath(base, { tenant, domain: domain2, product });
+  if (d.kind === "Tenant") return levelFilePath2(base, { tenant });
+  if (d.kind === "Domain") return levelFilePath2(base, { tenant, domain: domain2 });
+  if (d.kind === "Product") return levelFilePath2(base, { tenant, domain: domain2, product });
   if (!d.version) throw new GitOpsError(`A ${d.kind} document needs a version`);
   if ((d.kind === "Entity" || d.kind === "Event") && domain2 && product)
     return `${versionDir(base, { tenant, domain: domain2, product, schema: slug2 }, d.version)}/${logicalSourceName(slug2, "superschema")}`;
   return sharedTypePath(base, { tenant, domain: domain2, product }, d.kind, slug2, d.version);
 }
+var HIERARCHY_SHAPE = /(?:^|\/)([^/]+)\/\.superschema\/([^/]+)\.superschema\.yaml$/;
+var isRetiredHierarchyPath = (path) => {
+  const m = HIERARCHY_SHAPE.exec(path);
+  return !!m && m[1] === m[2];
+};
 var isCanonicalPath = (path) => {
   const m = /(?:^|\/)\.superschema\/(?:[^/]+\/)*([^/]+)\.superschema\.yaml$/.exec(path);
-  return !!m && LAYOUT_NAME.test(m[1]);
+  return !!m && LAYOUT_NAME.test(m[1]) && !isRetiredHierarchyPath(path);
 };
 function storedSlug(base, d, path) {
   const file2 = path.split("/").pop() ?? "";
@@ -30005,15 +32979,6 @@ function validateDocument(input2) {
           ...ref.pinnedVersion ? { version: ref.pinnedVersion } : {}
         });
     }
-  if (d.configuration) {
-    if (d.kind !== "Product")
-      throw new GitOpsError(
-        "Only product manifests carry workflow configuration"
-      );
-    ProductSettingsSchema.parse(d.configuration);
-    if (!equal(d.owners, d.configuration.owners ?? []))
-      throw new GitOpsError("Product owners and workflow owners must agree");
-  }
   if (d.kind === "Tenant" && (d.id !== d.scope.tenantId || d.scope.domainId) || d.kind === "Domain" && (d.id !== d.scope.domainId || d.scope.productId) || d.kind === "Product" && d.id !== d.scope.productId)
     throw new GitOpsError(
       "Hierarchy manifest identity does not match its scope"
@@ -30065,7 +33030,7 @@ function validateDocument(input2) {
 function parseCanonical(text2) {
   if (Buffer.byteLength(text2) > 5 * 1024 * 1024)
     throw new GitOpsError("Canonical document exceeds 5 MiB");
-  const parsed = (0, import_yaml.parseDocument)(text2, { uniqueKeys: true, strict: true });
+  const parsed = (0, import_yaml3.parseDocument)(text2, { uniqueKeys: true, strict: true });
   if (parsed.errors.length)
     throw new GitOpsError(
       parsed.errors.map((e) => e.message).join("; ").slice(0, 2e3)
@@ -30202,8 +33167,31 @@ function validateRepository(files, base, previous2 = [], external = []) {
   return { documents, errors };
 }
 
+// src/lib/gitops/source-files.ts
+var RETIRED = "Retired layout file; remove it (hierarchy identity lives in the level file)";
+var retiredEnvironments = (base, path) => path.startsWith(base ? `${base}/environments/` : "environments/");
+var isSourcePath = (base, path) => isCanonicalPath(path) || isLevelFilePath(base, path) || isRetiredHierarchyPath(path) || retiredEnvironments(base, path);
+function readSourceFiles(base, files, previous2 = [], external = []) {
+  const errors = [];
+  const levels = [];
+  const canonical2 = [];
+  for (const f of files) {
+    if (isRetiredHierarchyPath(f.path) || retiredEnvironments(base, f.path)) errors.push({ path: f.path, message: RETIRED });
+    else if (isLevelFilePath(base, f.path)) levels.push(f);
+    else if (isCanonicalPath(f.path)) canonical2.push(f);
+  }
+  const parsed = parseLevelFiles(base, levels);
+  const result2 = validateRepository(
+    canonical2,
+    base,
+    previous2.filter((f) => isCanonicalPath(f.path)),
+    [...external, ...parsed.documents.map((d) => d.document)]
+  );
+  return { documents: [...parsed.documents, ...result2.documents], errors: [...parsed.errors, ...errors, ...result2.errors] };
+}
+
 // src/lib/repository-layout/event-validate.ts
-var import_yaml3 = __toESM(require_dist());
+var import_yaml5 = __toESM(require_dist());
 
 // src/lib/schema-targets/spec-versions.ts
 var SPECS = {
@@ -30301,7 +33289,7 @@ function sourceFromExpression(expr) {
 }
 
 // src/lib/repository-layout/event-inputs.ts
-var import_yaml2 = __toESM(require_dist());
+var import_yaml4 = __toESM(require_dist());
 
 // src/lib/repository-layout/cloudevents-extensions.ts
 var CORE_ATTRIBUTES = /* @__PURE__ */ new Set(["specversion", "id", "source", "type", "time", "subject", "dataschema", "datacontenttype", "partitionkey"]);
@@ -30387,7 +33375,7 @@ function semver(label) {
 function parseFile(file2, kind, issues) {
   if (!file2) return void 0;
   try {
-    return kind === "json" ? JSON.parse(file2.content) : (0, import_yaml3.parse)(file2.content);
+    return kind === "json" ? JSON.parse(file2.content) : (0, import_yaml5.parse)(file2.content);
   } catch (e) {
     issues.push({ path: file2.path, message: `is not valid ${kind === "json" ? "JSON" : "YAML"}: ${e.message}` });
     return void 0;
@@ -30585,7 +33573,7 @@ var git = (...argv) => (0, import_node_child_process.execFileSync)("git", argv, 
   encoding: "utf8",
   maxBuffer: 100 * 1024 * 1024
 });
-var select2 = (path) => path.startsWith(root ? `${root}/` : "") && (isCanonicalPath(path) || isEventLayoutPath(path));
+var select2 = (path) => path.startsWith(root ? `${root}/` : "") && (isSourcePath(root, path) || isEventLayoutPath(path));
 function committed(ref) {
   const sha = git(
     "rev-parse",
@@ -30615,9 +33603,9 @@ var current = args.values["current-ref"] ? committed(args.values["current-ref"])
 });
 var eventBase = process.env.GITHUB_EVENT_PATH ? JSON.parse((0, import_node_fs.readFileSync)(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request?.base?.sha : void 0;
 var baseRef = args.values["base-ref"] || eventBase;
-var canonicalOnly = (files) => files.filter((f) => isCanonicalPath(f.path));
-var previous = baseRef ? canonicalOnly(committed(baseRef)) : [];
-var result = validateRepository(canonicalOnly(current), root, previous);
+var sourceOnly = (files) => files.filter((f) => isSourcePath(root, f.path));
+var previous = baseRef ? sourceOnly(committed(baseRef)) : [];
+var result = readSourceFiles(root, sourceOnly(current), previous);
 result.errors.push(...validateEventVersions(current.filter((f) => isEventLayoutPath(f.path))));
 if (!result.documents.some((d) => d.document.kind === "Tenant"))
   result.errors.push({
