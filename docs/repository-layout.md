@@ -14,6 +14,7 @@ Code: `src/lib/repository-layout/`.
       <domain>.domain.yaml                     # domain-level configuration (only when configured)
       <product>/
         <product>.product.yaml                 # product-level configuration (only when configured)
+        .config/access.yaml                    # roles a person needs to change the product (only when configured)
         <schema>/
           <schema>.yaml                        # schema-level overrides (only when configured)
           <version>[_snapshot]/
@@ -86,6 +87,11 @@ override is left; every other key — hand edits, other tools — is kept), and 
 | `<domain>.domain.yaml` | `name`, `description`, `policyTemplate` | `policyTemplate` |
 | `<product>.product.yaml` | `name`, `description`, `owners` (`team`, `engineeringLead`, `manager`), `tier` | `owners`, `tier` |
 | `<schema>/<schema>.yaml` | `codegen.packages` | `codegen.packages`; for an entity always (`kind: Entity`) |
+
+`<product>/.config/access.yaml` is not a level file: it is the product's required IAM roles (`apiVersion: superschema.io/v1`,
+`kind: ProductAccess`, `requiredRoles`), written only when the list is not empty and read by the organization's own pull
+request check. In database mode every deployment PR for the product writes or deletes it; in Git mode it is edited through a
+change set or by hand. See [access-roles.md](access-roles.md).
 
 An entity's `<schema>.yaml`, and one for each referenced entity's contract, is always written with `kind: Entity`: Event Schema
 Central reads a schema directory without one as a topic. A referenced entity's existing file is left as it is.

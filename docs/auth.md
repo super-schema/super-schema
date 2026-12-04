@@ -233,6 +233,10 @@ These follow from the roles (`docs/auth-ops.md`, "Roles at a glance"). They are 
   author's and the steward's rights, and an administrator holds everything. A read-only audit role would be a separate role outside the ladder, which is a policy
   change with its own tests (`tests/unit/lib/access/policy.test.ts`; `docs/testing/access-control.md`).
 
+## Product access roles are a separate thing
+
+The roles above decide what a signed-in user may do inside Super Schema. A product can also list IAM roles that people must hold to change it in Git (`.config/access.yaml`); those are checked by your organization's own pull request script, not by Super Schema. Both apply and neither implies the other. See [`access-roles.md`](access-roles.md).
+
 ## Where it is in the code
 
 `src/lib/auth/providers.ts` (the table, the settings, the checks, the startup refusal), `src/lib/auth/provider-signin.ts` (the pure decision), `src/lib/auth/provider-callback.ts`

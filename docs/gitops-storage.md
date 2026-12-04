@@ -394,6 +394,8 @@ The action also derives the base SHA from the pull-request event if `base-ref` i
 The same run checks every event version directory written with input files (the messages of its `generated/asyncapi/<event>.event.yaml` name their inputs in `x-superschema-input`):
 the payload inputs match the payloads embedded in `generated/asyncapi/<event>.event.yaml`, each input belongs to exactly one message, `<event>.metadata.yaml` matches the message traits' headers (with a message map when there are several messages), at most one channel and one protocol, one payload format, no `ce_`-prefixed application headers, and examples carry their required extensions with allowed values. Across the versions of one event, messages are matched by key (`x-superschema-key`, else the message name): removing one needs a new major version, adding one at least a new minor version. Example payloads are not validated against their schema here; Event Schema Central validates them. Versions delivered before the input-file layout are skipped. Rules: `docs/superpowers/specs/2026-11-18-event-version-inputs-design.md`.
 
+A product can also list the IAM roles a person needs to change it (`<product>/.config/access.yaml`). Super Schema does not enforce them; a second bundled action, `gitops-access-context`, describes the PR for a check script your organization writes. See [access-roles.md](access-roles.md).
+
 ## Recovery and operations
 
 Use **Rebuild projection from Git** to reapply validated canonical content without creating duplicate versions or changing stable version IDs. The database is still required for users, bindings, private drafts, encrypted credentials and delivery/job receipts; back it up. Rebuilding content is not a substitute for restoring those operational records.
