@@ -13,7 +13,7 @@ import { workflowPipeline } from "@/lib/deployments/environments";
 import { branchDate } from "@/lib/deployments/git-branch";
 import { GitHubClient } from "@/lib/deployments/github";
 import { generatedGitPrTitle } from "@/lib/deployments/pr-title";
-import { hotPatches, pickSquash, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
+import { hotPatches, leftoverLabel, pickSquash, promotedBaseline, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import type { ServiceContext } from "@/types/service-context";
 import { assertQueueable, gitDeliveryTarget, PREVIEW_TTL_MS, queueDeployment, reusableGitPreview, runView, subjectFor, subjectWhere, workflowWhere, type DeploymentSubject } from "../deployment-workflow.service";
@@ -144,6 +144,11 @@ export async function previewPromotion(subject: DeploymentSubject, input: Target
     files.push({ path: pick.path, content });
   }
   if (found.releasedFrom) ({ files, deletions } = relabel(files, deletions, found.releasedFrom, found.releaseLabel));
+  if (found.releasedFrom) {
+    // The squash may differ from its source only by the label replacements; a mention relabel left alone would release content that still names the snapshot.
+    const leftover = leftoverLabel(files, deletions, found.releasedFrom);
+    if (leftover) return refuse(`The promotion still mentions ${found.releasedFrom} in ${leftover}; it cannot be released as ${found.releaseLabel}`);
+  }
   if (!files.length) return refuse("The promotion contains no file changes");
   try { validateFiles(files); } catch (e) { return refuse(e instanceof Error ? e.message : "The promotion's files are not valid"); }
 
@@ -164,9 +169,9 @@ export async function previewPromotion(subject: DeploymentSubject, input: Target
   if (fileChanges.every((f) => f.status === "unchanged")) return refuse("The promotion contains no file changes");
 
   // Files someone edited on the target since the last promotion wrote them; the PR replaces them, so the promoter must agree first.
-  const last = await prisma.environmentDeployment.findFirst({ where: { eventSpecId: entity.id, environment: input.environment }, orderBy: { recordedAt: "desc" }, select: { run: { select: { snapshot: true } } } });
-  const lastFiles = (last?.run?.snapshot as unknown as PreparedPlan | undefined)?.files;
-  const patched = hotPatches([...wanted], current, lastFiles ? new Map(lastFiles.map((f) => [f.path, f.content])) : null);
+  // A path's baseline is what the newest recorded promotion that wrote it left there; a later promotion of other files says nothing about it.
+  const recorded = await prisma.environmentDeployment.findMany({ where: { eventSpecId: entity.id, environment: input.environment, runId: { not: null } }, orderBy: { recordedAt: "desc" }, select: { run: { select: { snapshot: true } } } });
+  const patched = hotPatches([...wanted], current, promotedBaseline(recorded.flatMap((r) => (r.run ? [r.run.snapshot as unknown as PreparedPlan] : []))));
 
   const { settings, bundle } = newest.plan;
   const validation = [`Promotes ${selectedCommits.length} ${selectedCommits.length === 1 ? "commit" : "commits"} of v${found.label} from ${c.sourceEnvironment}`];

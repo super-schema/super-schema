@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hotPatches, pickSquash, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
+import { hotPatches, pickSquash, promotedBaseline, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
 
 const commit = (sha: string, files: SourceCommit["files"]): SourceCommit => ({ sha, message: sha, author: "a", date: "2026-01-01T00:00:00Z", prNumber: 1, files });
 const mod = (path: string) => ({ path, status: "modified" as const });
@@ -37,6 +37,10 @@ describe("relabel", () => {
     expect(r.files[0]).toEqual({ path: "orders/1.2.0/a.yaml", content: "version: 1.2.0\nother: 1.2.0_snapshotx\n" });
     expect(r.deletions).toEqual(["orders/1.2.0/old.yaml"]);
   });
+  it("does not rewrite a label that is the tail of a longer token or version", () => {
+    const r = relabel([{ path: "p", content: "x1.2.0_snapshot 11.2.0_snapshot a.1.2.0_snapshot (1.2.0_snapshot)" }], [], "1.2.0_snapshot", "1.2.0");
+    expect(r.files[0].content).toBe("x1.2.0_snapshot 11.2.0_snapshot a.1.2.0_snapshot (1.2.0)");
+  });
   it("treats the dots in a label literally", () => {
     expect(relabel([{ path: "p", content: "1x2x0" }], [], "1.2.0", "9").files[0].content).toBe("1x2x0");
   });
@@ -48,5 +52,19 @@ describe("hotPatches", () => {
   it("lists paths whose target content differs from what the last promotion wrote; none without a last promotion", () => {
     expect(hotPatches(["a", "b", "c", "d"], now, last)).toEqual([{ path: "a", before: "new", promoted: "old" }, { path: "c", before: "extra", promoted: "" }]);
     expect(hotPatches(["a", "b"], now, null)).toEqual([]);
+  });
+});
+
+describe("promotedBaseline", () => {
+  const plan = (files: Record<string, string>, deleted: string[] = []) => ({ files: Object.entries(files).map(([path, content]) => ({ path, content })), fileChanges: deleted.map((path) => ({ path, status: "deleted" as const })) });
+  it("is null without a recorded promotion", () => {
+    expect(promotedBaseline([])).toBeNull();
+  });
+  it("takes each path from the newest plan that wrote it, so a later plan on other files leaves it alone", () => {
+    const base = promotedBaseline([plan({ t: "t2" }), plan({ s: "s1", t: "t1" })])!;
+    expect(Object.fromEntries(base)).toEqual({ s: "s1", t: "t2" });
+  });
+  it("a path the newest plan deleted has no baseline, even when an older plan wrote it", () => {
+    expect(promotedBaseline([plan({}, ["s"]), plan({ s: "s1" })])!.has("s")).toBe(false);
   });
 });

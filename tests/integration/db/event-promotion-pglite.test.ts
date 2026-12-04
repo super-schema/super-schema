@@ -179,6 +179,12 @@ describe("the squashed plan", () => {
     await expect(previewPromotion(subject, target("staging", ["c1"]), ctx())).rejects.toThrow("The promotion contains no file changes");
   });
 
+  it("refuses a squash that still mentions the snapshot label where relabel leaves it alone", async () => {
+    await devDelivery();
+    h.at.c2[PAYLOAD] = "payload tagged x1.2.0_snapshot";
+    await expect(previewPromotion(subject, target("staging", ["c1", "c2"]), ctx())).rejects.toThrow(`The promotion still mentions 1.2.0_snapshot in ${REL}/payload.avsc; it cannot be released as 1.2.0`);
+  });
+
   it("refuses squash paths that collide with the target's tree", async () => {
     await devDelivery();
     const preview = () => previewPromotion(subject, target("staging", ["c1"]), ctx());
@@ -217,6 +223,22 @@ describe("the squashed plan", () => {
     expect(h.promote).not.toHaveBeenCalled();
     expect((await h.db.eventSpecVersion.findUniqueOrThrow({ where: { id: versionId } })).stage).toBe("SNAPSHOT");
     await expect(confirmPromotion(subject, { runId: run.id, planHash: run.planHash, acknowledgeOverwrites: true }, ctx())).resolves.toMatchObject({ status: "QUEUED" });
+  });
+
+  it("compares each path with the newest promotion that wrote it, not only with the newest run", async () => {
+    await devDelivery();
+    const v1 = await addVersion(1, 0, "RELEASED", nextSequence++), v2 = await addVersion(1, 1, "RELEASED", nextSequence++);
+    const first = await addRun("staging", "1.0.0", { ...planOf("staging", "1.0.0", [LEVEL]), files: [{ path: LEVEL, content: "level as promoted" }] }, { version: v1.id, prNumber: 4, at: -20_000 });
+    const second = await addRun("staging", "1.1.0", { ...planOf("staging", "1.1.0", ["other.txt"]), files: [{ path: "other.txt", content: "t" }] }, { version: v2.id, prNumber: 5, at: -10_000 });
+    const record = (versionRowId: string, runId: string, recordedAt: number) => h.db.environmentDeployment.create({ data: { tenantId: "tenant", eventSpecId: "event", eventSpecVersionId: versionRowId, environment: "staging", source: "RUN", runId, recordedBy: "actor", recordedAt: new Date(Date.now() + recordedAt) } });
+    await record(v1.id, first.id, -20_000); await record(v2.id, second.id, -10_000);
+    // Nobody touched the shared file on staging: the second promotion simply did not write it.
+    h.target = { [LEVEL]: "level as promoted" };
+    expect((await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx())).plan.promotion!.hotPatches).toEqual([]);
+    // A real edit moves the branch tip, which is what keeps an earlier preview from being reused; the mock's tip is fixed, so drop it.
+    await h.db.deploymentRun.deleteMany({ where: { status: "PREVIEWED" } });
+    h.target = { [LEVEL]: "edited on staging" };
+    expect((await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx())).plan.promotion!.hotPatches).toEqual([{ path: LEVEL, before: "edited on staging", promoted: "level as promoted" }]);
   });
 });
 
