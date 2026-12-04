@@ -1,0 +1,51 @@
+name: Super Schema access context
+description: Write a credential-free JSON access context (touched products, required roles, people) for a pull request. Never decides access.
+inputs:
+  root:
+    description: Repository-relative storage root; empty means the whole repository.
+    required: false
+    default: ''
+  base-ref:
+    description: Base commit. Defaults to the pull request base SHA.
+    required: false
+    default: ''
+  head-ref:
+    description: Head commit. Defaults to the pull request head SHA.
+    required: false
+    default: ''
+  output:
+    description: Path of the JSON file to write. Defaults to access-context.json in the runner temp directory.
+    required: false
+    default: ''
+  github-token:
+    description: Token used only to list pull request commits (logins, signatures). Without it the context is incomplete.
+    required: false
+    default: ''
+  app-bot-login:
+    description: Login of the Super Schema GitHub App bot whose verified commits may carry actor trailers.
+    required: false
+    default: ''
+outputs:
+  context-path:
+    description: Path of the written access context JSON.
+    value: ${{ steps.context.outputs.context-path }}
+  restricted:
+    description: "true when any touched product requires roles."
+    value: ${{ steps.context.outputs.restricted }}
+  complete:
+    description: "true when commit logins, signatures and the PR author were all available."
+    value: ${{ steps.context.outputs.complete }}
+runs:
+  using: composite
+  steps:
+    - id: context
+      shell: bash
+      env:
+        INPUT_ROOT: ${{ inputs.root }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_APP_BOT_LOGIN: ${{ inputs.app-bot-login }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: node "$ACTION_PATH/access-context.cjs"

@@ -53,7 +53,9 @@
     "gitops:dev": "node scripts/gitops-dev.mjs",
     "gitops:config": "esbuild scripts/gitops-config.ts --bundle --platform=node --format=esm --packages=external --alias:server-only=./scripts/stubs/server-only.cjs --outfile=node_modules/.cache/gitops-config.mjs --log-level=warning && node node_modules/.cache/gitops-config.mjs",
     "gitops:build-validator": "esbuild scripts/gitops-validate.ts --bundle --platform=node --format=cjs --outfile=.github/actions/gitops-validate/validate.cjs --log-level=warning",
-    "gitops:validate": "node .github/actions/gitops-validate/validate.cjs"
+    "gitops:validate": "node .github/actions/gitops-validate/validate.cjs",
+    "gitops:build-access-context": "esbuild scripts/gitops-access-context.ts --bundle --platform=node --format=cjs --outfile=.github/actions/gitops-access-context/access-context.cjs --log-level=warning",
+    "gitops:access-context": "node .github/actions/gitops-access-context/access-context.cjs"
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "^16.0.5",

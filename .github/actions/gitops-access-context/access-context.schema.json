@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Super Schema access context (version 1)",
+  "type": "object",
+  "required": ["version", "repository", "root", "pullRequest", "restricted", "requiredRoles", "products", "people", "commits", "complete", "warnings"],
+  "properties": {
+    "version": { "const": 1 },
+    "repository": { "type": "string" },
+    "root": { "type": "string" },
+    "pullRequest": {
+      "type": "object",
+      "required": ["number", "baseSha", "headSha", "author"],
+      "properties": {
+        "number": { "type": "integer" },
+        "baseSha": { "type": "string" },
+        "headSha": { "type": "string" },
+        "author": {
+          "type": ["object", "null"],
+          "required": ["login", "id", "type"],
+          "properties": { "login": { "type": "string" }, "id": { "type": "integer" }, "type": { "type": "string" } }
+        }
+      }
+    },
+    "restricted": { "type": "boolean" },
+    "requiredRoles": { "type": "array", "items": { "type": "string" } },
+    "products": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "tenant", "domain", "product", "accessFile", "rolesFrom", "requiredRoles", "changedPaths"],
+        "properties": {
+          "path": { "type": "string" },
+          "tenant": { "type": "string" },
+          "domain": { "type": "string" },
+          "product": { "type": "string" },
+          "accessFile": { "type": "string" },
+          "rolesFrom": { "enum": ["base", "head", "none"] },
+          "requiredRoles": { "type": "array", "items": { "type": "string" } },
+          "changedPaths": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["login", "email", "sources"],
+        "properties": {
+          "login": { "type": ["string", "null"] },
+          "email": { "type": ["string", "null"] },
+          "sources": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sha", "author", "committer", "verified", "actor"],
+        "properties": {
+          "sha": { "type": "string" },
+          "author": { "$ref": "#/$defs/identity" },
+          "committer": { "$ref": "#/$defs/identity" },
+          "verified": { "type": ["boolean", "null"] },
+          "actor": {
+            "type": ["object", "null"],
+            "required": ["login", "email", "trusted"],
+            "properties": {
+              "login": { "type": ["string", "null"] },
+              "email": { "type": ["string", "null"] },
+              "trusted": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "complete": { "type": "boolean" },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "required": ["name", "email", "login"],
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "email": { "type": ["string", "null"] },
+        "login": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
