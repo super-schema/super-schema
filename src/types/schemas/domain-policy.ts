@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EventPlatformSchema } from "./event-platform";
 import { RetentionPolicySchema } from "./retention-policy.schema";
 import { FieldCompletenessPolicySchema } from "./field-completeness-policy";
 import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
@@ -53,6 +54,8 @@ export const PolicyTemplateSchema = z
     compatibility: z.enum(COMPATIBILITY_MODES).optional(),
     /** A MAJOR release of this domain's entities and events needs an approved governance request first (overrides the tenant default). */
     requireMajorApproval: z.boolean().optional(),
+    /** The messaging platform this domain's events are delivered on: how the builder writes a suggested channel address. */
+    eventPlatform: EventPlatformSchema.optional(),
     /** Per attribute key: this domain's `requiredWhen` override and default value. */
     metadataAttributes: z
       .record(

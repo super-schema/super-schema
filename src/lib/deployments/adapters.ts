@@ -216,6 +216,23 @@ export async function deliverPrepared(id: string, method: DeploymentMethod, plan
 }
 
 /** First unused `<schema>-<version>-<date>[-n]` branch, so a second delivery the same day never reuses another run's branch. */
+/**
+ * A stored Git preview still matches the repository: the commit it was diffed against is still the base branch head, a branch it fell back
+ * from (or the custom base it would create) is still missing, and its PR branch is still free. A PR append is never reused.
+ */
+export async function gitPreviewStillCurrent(plan: PreparedPlan, requestedBaseBranch: string, credentials: Credentials): Promise<boolean> {
+  if (!plan.baseSha || !plan.branch || plan.pullRequest) return false;
+  const client = new GitHubClient(plan.connectionConfig.url, credentials);
+  if (plan.createBaseBranch) {
+    if (!plan.customBaseBranch || await client.branchExists(plan.customBaseBranch)) return false;
+    if (await client.base(plan.createBaseBranch.from) !== plan.baseSha) return false;
+  } else {
+    if (plan.connectionConfig.baseBranch !== requestedBaseBranch && await client.branchExists(requestedBaseBranch)) return false;
+    if (await client.base(plan.connectionConfig.baseBranch) !== plan.baseSha) return false;
+  }
+  return !(await client.branchExists(plan.branch));
+}
+
 async function availableBranch(client: GitHubClient, input: { schema: string; contractVersion: string; date: string }): Promise<string> {
   for (let attempt = 1; attempt <= 50; attempt++) {
     const name = deliveryBranchName({ ...input, attempt });

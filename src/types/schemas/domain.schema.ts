@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EventPlatformSchema } from "./event-platform";
 import { FieldCompletenessPolicySchema } from "./field-completeness-policy";
 import { COMPATIBILITY_MODES } from "@/lib/compatibility/types";
 
@@ -21,6 +22,8 @@ export const PolicyTemplateSchema = z
     // The schema policy keys the admin schema (domain-policy.ts) declares: a parse here must not drop them.
     compatibility: z.enum(COMPATIBILITY_MODES).optional(),
     requireMajorApproval: z.boolean().optional(),
+    /** The messaging platform this domain's events are delivered on: how the builder writes a suggested channel address. */
+    eventPlatform: EventPlatformSchema.optional(),
   })
   .partial();
 

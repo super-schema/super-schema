@@ -7,6 +7,7 @@
 // Leaving with unsaved edits asks first (`useLeaveGuard` + `UnsavedChangesDialog`); tab and section switches never do.
 // The AsyncAPI code of the unsaved draft lives in the shell's right Detail Panel (see the "Code panel" block below).
 import { eventSpecLabel } from "@/features/events/spec-label";
+import { channelNamingOf } from "@/lib/events/authoring";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, FileCode2, Loader2, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Trash2, X } from "lucide-react";
@@ -109,7 +110,14 @@ function EventPageBody({ data }: { data: EventPageData }) {
     void refreshPublishStatus();
   }, [router, refreshPublishStatus]);
   const draft = useEventDraft({ event, productId, saveDocument: updateEventDocumentAction, onSaved });
-  const builderOptions = useMemo(() => ({ entityOptions, libraryTraits, metadataAttributes, eventAuthoring: data.eventAuthoring, scope: { tenantSlug, domainId, domainSlug, productId, productSlug } }), [entityOptions, libraryTraits, metadataAttributes, data.eventAuthoring, tenantSlug, domainId, domainSlug, productId, productSlug]);
+  const builderOptions = useMemo(() => ({
+    entityOptions, libraryTraits, metadataAttributes, eventAuthoring: data.eventAuthoring, scope: { tenantSlug, domainId, domainSlug, productId, productSlug },
+    // The channel address a new channel starts with: the tenant's convention, written for the domain's platform.
+    channelNaming: {
+      convention: channelNamingOf(data.eventAuthoring), platform: data.eventPlatform,
+      scope: { tenant: tenantSlug, domain: domainSlug, product: productSlug, eventName: event.name },
+    },
+  }), [entityOptions, libraryTraits, metadataAttributes, data.eventAuthoring, data.eventPlatform, tenantSlug, domainId, domainSlug, productId, productSlug, event.name]);
 
   // ----- leaving with unsaved edits -----
   // Stops guarding once the event is deleted: the page pushes `listHref` itself, and what is unsaved belongs to an event that is gone.

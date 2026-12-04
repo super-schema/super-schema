@@ -20,7 +20,7 @@ import { freezeArtifact, digest } from "@/lib/deployments/artifact";
 import { entityPolicy, eventPolicy } from "@/services/compatibility-policy.service";
 import { loadSchemaVersions, loadTargetVersions } from "@/services/schema-versions.store";
 import { isProductionEnvironment, snapshotBeyondFirstMessage, snapshotInProductionMessage, workflowPipeline } from "@/lib/deployments/environments";
-import { prepareDelivery, deliverPrepared } from "@/lib/deployments/adapters";
+import { prepareDelivery, deliverPrepared, gitPreviewStillCurrent } from "@/lib/deployments/adapters";
 import { authHeaders } from "@/lib/deployments/http";
 import { GitHubClient, parseRepository } from "@/lib/deployments/github";
 import { deploymentLifecycleNote, parseDeprecation } from "@/lib/events/lifecycle";
@@ -461,7 +461,7 @@ async function eventCodegen(event: { id: string; productId: string | null }, seq
   };
 }
 
-export async function previewDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<{ run: RunView; plan: PreparedPlan }> {
+export async function previewDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<{ run: RunView; plan: PreparedPlan; reused?: true }> {
   const entity = await subjectFor(subject, ctx, "deploy.run");
   const entityId = entity.id;
   const input = PreviewSchema.parse(raw);
@@ -607,25 +607,80 @@ export async function previewDeployment(subject: DeploymentSubject, raw: unknown
     supersedesRunId = earlier.id;
     if (input.pullRequest.mode === "append") appendTo = { prNumber: receipt.prNumber, branch: receipt.branch };
   }
-  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}), ...(customBase ? { customBase } : {}), ...(appendTo ? { appendTo } : {}) }, await credentialsOf(connection, ctx.userId, config.url));
+  // The version this run delivers: copied into environment_deployments once the delivery is confirmed.
+  const deliveredVersion = entity.subjectKind === "event"
+    ? { eventSpecVersionId: (await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entity.id, sequence: input.version }, select: { id: true } }))?.id ?? null }
+    : { entityVersionId: (await prisma.entityVersion.findFirst({ where: { entityId: entity.id, sequence: version!.entityVersion }, select: { id: true } }))?.id ?? null };
+  const credentials = await credentialsOf(connection, ctx.userId, config.url);
+  // A Git preview is reused when nothing that shapes it changed (see previewFingerprint) and the repository still matches; a PR append
+  // depends on the open PR's head, so it is always prepared afresh.
+  const previewFingerprint = methodOf(connection) === "git" && !input.pullRequest
+    ? digest({ connectionId: connection.id, connectionRevision: connection.revision, workflowId: workflow.id, workflowRevision: workflow.revision, gitOpsRevision: gitOps?.revision ?? null, format, environment, bundle, config, settings, codegen: codegen ? { selection: codegen.selection, sourceDateEpoch: codegen.sourceDateEpoch } : null, fallbackBaseBranch: fallbackBaseBranch ?? null, customBase: customBase ?? null, notes: [...registryNotes, codegenNote ?? null, lifecycleWarning ?? null], deliveredVersion })
+    : undefined;
+  if (previewFingerprint) {
+    const reused = await reusableGitPreview(entity, { workflowId: workflow.id, connectionId: connection.id, environment, artifactVersion: bundle.version }, previewFingerprint, config.baseBranch, credentials, ctx);
+    if (reused) return reused;
+  }
+  const plan = await prepareDelivery({ id, method: methodOf(connection), bundle, config, settings, revision: workflow.revision, environment, ...(codegen ? { codegen } : {}), ...(fallbackBaseBranch ? { fallbackBaseBranch } : {}), ...(customBase ? { customBase } : {}), ...(appendTo ? { appendTo } : {}) }, credentials);
   if (supersedesRunId) plan.supersedesRunId = supersedesRunId;
   if(gitOps)plan.gitOpsRevision=gitOps.revision;
   plan.validation.push(...registryNotes);
   if (codegenNote) plan.validation.push(codegenNote);
   if (lifecycleWarning) plan.validation.push(lifecycleWarning);
   plan.requestHash = requestHash;
-  // The version this run delivers: copied into environment_deployments once the delivery is confirmed.
-  const deliveredVersion = entity.subjectKind === "event"
-    ? { eventSpecVersionId: (await prisma.eventSpecVersion.findFirst({ where: { eventSpecId: entity.id, sequence: input.version }, select: { id: true } }))?.id ?? null }
-    : { entityVersionId: (await prisma.entityVersion.findFirst({ where: { entityId: entity.id, sequence: version!.entityVersion }, select: { id: true } }))?.id ?? null };
+  if (previewFingerprint) plan.previewFingerprint = previewFingerprint;
   const row = await prisma.$transaction(async (tx) => {
     // The plan froze paths, packages and namespaces from the tenant slug. A slug change (tenant-details.service) locks the tenant row
     // and refuses while previews are pending; sharing that lock here means a preview either lands before it (and blocks it) or sees the new slug.
     const [tenant] = await tx.$queryRaw<{ slug: string }[]>`SELECT slug FROM "tenants" WHERE id=${entity.tenantId} FOR SHARE`;
     if (tenant?.slug !== entity.tenant.slug) asError("The tenant slug changed while this deployment was prepared; preview it again");
-    return tx.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), ...deliveredVersion, workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+    return tx.deploymentRun.create({ data: { id, tenantId: entity.tenantId, ...subjectWhere(entity), ...deliveredVersion, workflowId: workflow.id, connectionId: connection.id, connectionRevision: connection.revision, method: connection.method, format, artifactVersion: bundle.version, artifactVersionLabel: bundle.versionLabel, environment, snapshot: json(plan), planHash: digest(plan), idempotencyKey: input.idempotencyKey, createdBy: ctx.userId, expiresAt: new Date(Date.now() + PREVIEW_TTL_MS) } });
   });
   return { run: runView(row), plan };
+}
+
+const PREVIEW_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * The deployer's newest stored Git preview with the same fingerprint, when the repository still matches it (gitPreviewStillCurrent):
+ * returned instead of generating the code and diff again, its expiry renewed. Any doubt (a tampered snapshot, an unreachable repository)
+ * prepares afresh.
+ */
+async function reusableGitPreview(
+  entity: { id: string; subjectKind: "entity" | "event"; tenantId: string; tenant: { slug: string } },
+  scope: { workflowId: string; connectionId: string; environment: string; artifactVersion: number },
+  fingerprint: string, requestedBaseBranch: string, credentials: Credentials, ctx: ServiceContext,
+): Promise<{ run: RunView; plan: PreparedPlan; reused: true } | null> {
+  const match = await prisma.deploymentRun.findFirst({
+    where: { tenantId: entity.tenantId, ...subjectWhere(entity), ...scope, method: "git", status: "PREVIEWED", createdBy: ctx.userId, snapshot: { path: ["previewFingerprint"], equals: fingerprint } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!match || digest(match.snapshot) !== match.planHash) return null;
+  const plan = match.snapshot as unknown as PreparedPlan;
+  try { if (!(await gitPreviewStillCurrent(plan, requestedBaseBranch, credentials))) return null; } catch { return null; }
+  const row = await prisma.$transaction(async (tx) => {
+    // The same tenant-slug lock as a new preview (previewDeployment): renewing makes this a pending preview again.
+    const [tenant] = await tx.$queryRaw<{ slug: string }[]>`SELECT slug FROM "tenants" WHERE id=${entity.tenantId} FOR SHARE`;
+    if (tenant?.slug !== entity.tenant.slug) return null;
+    const { count } = await tx.deploymentRun.updateMany({ where: { id: match.id, status: "PREVIEWED" }, data: { expiresAt: new Date(Date.now() + PREVIEW_TTL_MS) } });
+    return count ? tx.deploymentRun.findUnique({ where: { id: match.id } }) : null;
+  });
+  return row ? { run: runView(row), plan, reused: true } : null;
+}
+
+/**
+ * Discards the deployer's stored Git preview and every identical one (same fingerprint), so the next preview generates from scratch. A
+ * preview writes nothing to the repository, so this deletes only the stored review; a run that was queued or delivered is never touched.
+ */
+export async function discardDeploymentPreview(subject: DeploymentSubject, runId: string, ctx: ServiceContext): Promise<{ discarded: number }> {
+  const entity = await subjectFor(subject, ctx, "deploy.run");
+  const mine = { tenantId: entity.tenantId, ...subjectWhere(entity), createdBy: ctx.userId, status: "PREVIEWED" };
+  if (typeof runId !== "string" || !runId || runId.length > 100) return asError("Preview not found");
+  const run = await prisma.deploymentRun.findFirst({ where: { ...mine, id: runId }, select: { id: true, snapshot: true } });
+  if (!run) return asError("This preview was already discarded or delivered");
+  const fingerprint = (run.snapshot as unknown as PreparedPlan).previewFingerprint;
+  const { count } = await prisma.deploymentRun.deleteMany({ where: fingerprint ? { ...mine, OR: [{ id: run.id }, { snapshot: { path: ["previewFingerprint"], equals: fingerprint } }] } : { ...mine, id: run.id } });
+  return { discarded: count };
 }
 
 export async function queueDeployment(subject: DeploymentSubject, raw: unknown, ctx: ServiceContext): Promise<RunView> {

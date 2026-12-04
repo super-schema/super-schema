@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import ArrowUpRight from "lucide-react/icons/arrow-up-right";
 import GitBranch from "lucide-react/icons/git-branch";
 import GitMerge from "lucide-react/icons/git-merge";
@@ -8,9 +8,13 @@ import GitPullRequest from "lucide-react/icons/git-pull-request";
 import GitPullRequestClosed from "lucide-react/icons/git-pull-request-closed";
 import GitPullRequestDraft from "lucide-react/icons/git-pull-request-draft";
 import Loader2 from "lucide-react/icons/loader-circle";
+import Maximize2 from "lucide-react/icons/maximize-2";
+import Minimize2 from "lucide-react/icons/minimize-2";
 import Pencil from "lucide-react/icons/pencil";
 import RefreshCw from "lucide-react/icons/refresh-cw";
 import Send from "lucide-react/icons/send";
+import Trash2 from "lucide-react/icons/trash-2";
+import History from "lucide-react/icons/history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -55,16 +59,65 @@ export function PrStatusBadge({ state }: { state: PullRequestState }) {
   return <Badge variant={status.variant} data-testid="deployment-pr-status"><status.Icon data-icon="inline-start" />PR {status.label}</Badge>;
 }
 
-/** The reviewed plan: exactly what will be written, nothing written until the deployer confirms. */
-export function DeploymentPreviewDialog({ preview, busy, error, canRun, onCancel, onExecute }: {
-  preview: { run: RunView; plan: PreparedPlan } | null; busy: string | null; error: string | null; canRun: boolean;
+type DialogSize = { width: number; height: number };
+const MIN_PREVIEW_SIZE: DialogSize = { width: 480, height: 360 };
+const VIEWPORT_GUTTER = 16;
+
+/**
+ * The preview dialog's size: null is the default (max-w-5xl, content height up to 90vh); dragging the corner handle or maximizing sets an
+ * explicit size, kept across opens. The dialog is centred, so the handle grows it by twice the pointer's travel to stay under the pointer.
+ * `--preview-h` carries the height to the file tree and editor so they grow with it.
+ */
+function useResizableDialog() {
+  const [size, setSize] = useState<DialogSize | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const clamp = (w: number, h: number): DialogSize => ({
+    width: Math.round(Math.max(MIN_PREVIEW_SIZE.width, Math.min(w, window.innerWidth - VIEWPORT_GUTTER))),
+    height: Math.round(Math.max(MIN_PREVIEW_SIZE.height, Math.min(h, window.innerHeight - VIEWPORT_GUTTER))),
+  });
+  const onHandlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.parentElement?.getBoundingClientRect();
+    if (!box || e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, width: box.width, height: box.height };
+    setMaximized(false);
+    const move = (ev: PointerEvent) => setSize(clamp(start.width + 2 * (ev.clientX - start.x), start.height + 2 * (ev.clientY - start.y)));
+    const up = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+  const shown = maximized ? { width: window.innerWidth - VIEWPORT_GUTTER, height: window.innerHeight - VIEWPORT_GUTTER } : size;
+  const style = shown
+    ? ({ width: shown.width, height: shown.height, maxWidth: `calc(100vw - ${VIEWPORT_GUTTER}px)`, maxHeight: `calc(100vh - ${VIEWPORT_GUTTER}px)`, "--preview-h": `${shown.height}px` } as CSSProperties)
+    : undefined;
+  return { style, maximized, toggleMaximized: () => setMaximized((m) => !m), reset: () => { setSize(null); setMaximized(false); }, onHandlePointerDown };
+}
+
+/** The reviewed plan: exactly what will be written, nothing written until the deployer confirms. Resizable from its corner, or maximized. */
+export function DeploymentPreviewDialog({ preview, busy, error, canRun, onCancel, onExecute, onDiscard, onRegenerate }: {
+  preview: { run: RunView; plan: PreparedPlan; reused?: boolean } | null; busy: string | null; error: string | null; canRun: boolean;
   onCancel: () => void; onExecute: (run: RunView) => void;
+  /** Deletes the stored preview (nothing was written to the repository) and closes the review. */
+  onDiscard?: (run: RunView) => void;
+  /** Discards the stored preview and prepares it again from scratch (fresh code generation and diff). */
+  onRegenerate?: (run: RunView) => void;
 }) {
+  const resize = useResizableDialog();
   return <Dialog open={!!preview} onOpenChange={(open) => { if (!open && !busy) onCancel(); }}>
-    {preview && <DialogContent className="sm:max-w-5xl max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" data-testid="deployment-preview">
-      <DialogHeader>
+    {preview && <DialogContent className="sm:max-w-5xl max-h-[90vh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden" style={resize.style} data-testid="deployment-preview">
+      <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="absolute top-2 right-10" aria-label={resize.maximized ? "Restore size" : "Maximize"} aria-pressed={resize.maximized} data-testid="deployment-preview-maximize" onClick={resize.toggleMaximized} />}>{resize.maximized ? <Minimize2 /> : <Maximize2 />}</TooltipTrigger><TooltipContent>{resize.maximized ? "Restore size" : "Maximize"}</TooltipContent></Tooltip>
+      <div aria-hidden="true" title="Drag to resize; double-click to reset" data-testid="deployment-preview-resize" onPointerDown={resize.onHandlePointerDown} onDoubleClick={resize.reset}
+        className="absolute right-0 bottom-0 z-10 hidden size-4 cursor-nwse-resize touch-none rounded-br-xl bg-[linear-gradient(135deg,transparent_50%,var(--color-border)_50%,var(--color-border)_60%,transparent_60%,transparent_70%,var(--color-border)_70%,var(--color-border)_80%,transparent_80%)] sm:block" />
+      <DialogHeader className="pr-16">
         <DialogTitle className="flex flex-wrap items-center gap-2">Review {preview.run.method === "git" ? "Git PR" : preview.run.method === "registry" ? "schema registration" : "API delivery"}<Badge variant="info">{preview.run.environment}</Badge></DialogTitle>
         <DialogDescription>Validated against the pinned destination. Nothing is written until you confirm.</DialogDescription>
+        {preview.reused && <p role="status" data-testid="deployment-preview-reused" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <History className="size-3.5" aria-hidden="true" />Reused the preview from {new Date(preview.run.createdAt).toLocaleString()}: nothing changed since, and the base branch is at the same commit.
+          {onRegenerate && <Button variant="link" size="xs" className="h-auto p-0" disabled={!!busy} data-testid="deployment-preview-regenerate" onClick={() => onRegenerate(preview.run)}>{busy === "regenerate" ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}Regenerate</Button>}
+        </p>}
       </DialogHeader>
       <div className="min-h-0 min-w-0 overflow-y-auto">
         {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
@@ -77,6 +130,7 @@ export function DeploymentPreviewDialog({ preview, busy, error, canRun, onCancel
         </div>}
       </div>
       <DialogFooter>
+        {onDiscard && preview.run.status === "PREVIEWED" && <Tooltip><TooltipTrigger render={<Button variant="ghost" className="sm:mr-auto" disabled={!!busy} data-testid="deployment-preview-discard" onClick={() => onDiscard(preview.run)} />}>{busy === "discard" ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Trash2 data-icon="inline-start" />}Discard preview</TooltipTrigger><TooltipContent>Delete this stored preview so the next one generates from scratch. Nothing was written to the repository.</TooltipContent></Tooltip>}
         <Button variant="outline" disabled={!!busy} onClick={onCancel}>Cancel</Button>
         <Button disabled={!!busy || !canRun || (preview.run.method === "git" && preview.plan.fileChanges?.every((file) => file.status === "unchanged"))} data-testid="deployment-execute" onClick={() => onExecute(preview.run)}>{busy === "execute" ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Send data-icon="inline-start" />}{preview.run.method === "git" ? "Create Git PR" : preview.run.method === "registry" ? "Register schema" : "Send to API"}</Button>
       </DialogFooter>

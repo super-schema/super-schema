@@ -26,6 +26,7 @@ import { PropertiesSection } from "./sections/PropertiesSection";
 import { ServersSection } from "./sections/ServersSection";
 import type { BuilderSection } from "./sections";
 import type { DraftState } from "./use-event-draft";
+import type { ChannelNamingContext } from "@/lib/events/channel-naming";
 
 /**
  * A trait of the Tenant / Domain library that an event can use (`traits[].libraryTraitId`). `level` is where it is defined ("Enterprise", "Domain · Payments").
@@ -92,6 +93,8 @@ export interface BuilderOptions {
   entityOptions: EntityOption[]; libraryTraits: LibraryTraitOption[]; scope?: BuilderScope;
   /** The tenant's metadata attribute dictionary: what the "Metadata" section of a channel, message or operation offers. Absent = none. */
   metadataAttributes?: MetadataAttributeDefinition[];
+  /** The tenant's naming convention, the domain's platform and the event's scope: how a channel's address is suggested. Absent = no suggestion. */
+  channelNaming?: ChannelNamingContext;
 }
 
 export interface SectionProps {

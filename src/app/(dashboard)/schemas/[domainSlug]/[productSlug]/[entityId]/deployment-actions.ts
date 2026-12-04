@@ -26,6 +26,7 @@ export async function verifyDeploymentConnectionAction(entityId: string, id: str
 export async function importLegacyGitConnectionAction(entityId: string, id: string) { return call(entityId, "deploy.configure", (ctx) => workflows.importLegacyGitConnection(entityId, id, ctx)); }
 export async function saveDeploymentWorkflowAction(entityId: string, input: unknown) { return call(entityId, "deploy.run", (ctx) => workflows.saveDeploymentWorkflow(entityId, input, ctx)); }
 export async function previewDeploymentAction(entityId: string, input: unknown) { return call(entityId, "deploy.run", (ctx) => workflows.previewDeployment(entityId, input, ctx)); }
+export async function discardDeploymentPreviewAction(entityId: string, runId: string) { return call(entityId, "deploy.run", (ctx) => workflows.discardDeploymentPreview(entityId, runId, ctx)); }
 export async function executeDeploymentAction(entityId: string, input: unknown) {
   return call(entityId, "deploy.run", async (ctx) => {
     const result = await workflows.queueDeployment(entityId, input, ctx);

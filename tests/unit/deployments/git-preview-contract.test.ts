@@ -5,7 +5,7 @@ import { DeliveryError, WorkflowSettingsSchema } from "@/lib/deployments/contrac
 const h = vi.hoisted(() => ({ branchExists: vi.fn(), verify: vi.fn(), base: vi.fn(), tree: vi.fn(), readFiles: vi.fn(), deliver: vi.fn(), ensureBranch: vi.fn(), event: vi.fn() }));
 vi.mock("@/lib/deployments/github", () => ({ GitHubClient: class { branchExists = h.branchExists; verify = h.verify; base = h.base; tree = h.tree; readFiles = h.readFiles; deliver = h.deliver; ensureBranch = h.ensureBranch; } }));
 vi.mock("@/lib/deployments/event-contract", () => ({ prepareEventContract: h.event }));
-import { deliverPrepared, prepareDelivery } from "@/lib/deployments/adapters";
+import { deliverPrepared, gitPreviewStillCurrent, prepareDelivery } from "@/lib/deployments/adapters";
 const entity = { id: "account", name: "Account", tenant: "tenant", domain: "identity", product: "accounts", schema: "account" };
 const bundle = () => freezeArtifact(entity, "avro", { version: 3, status: "published", output: '{"type":"record","name":"Account","fields":[]}', entityVersion: 2, generatedAt: "2026-11-10" });
 const files = [{ path: "product-manifest.json", content: '{"version":2}\n' }];
@@ -246,5 +246,33 @@ describe("generated code in Git PR plans", () => {
     runner.run.mockClear();
     await prepareGeneric(bundle());
     expect(runner.run).not.toHaveBeenCalled();
+  });
+});
+
+describe("gitPreviewStillCurrent: a stored preview is reused only while the repository matches it", () => {
+  const creds = { authType: "none" } as const;
+  it("is current while the base head and the free PR branch are unchanged", async () => {
+    const plan = await prepare();
+    expect(await gitPreviewStillCurrent(plan, "main", creds)).toBe(true);
+    expect(h.base).toHaveBeenLastCalledWith("main");
+  });
+  it("is stale once the base branch moved or the PR branch was taken", async () => {
+    const plan = await prepare();
+    h.base.mockResolvedValueOnce("newer-sha");
+    expect(await gitPreviewStillCurrent(plan, "main", creds)).toBe(false);
+    h.branchExists.mockImplementation(async (b: string) => b === plan.branch);
+    expect(await gitPreviewStillCurrent(plan, "main", creds)).toBe(false);
+  });
+  it("is stale once the branch it fell back from exists, or the custom base it would create exists", async () => {
+    const plan = await prepare();
+    h.branchExists.mockImplementation(async (b: string) => b === "staging");
+    expect(await gitPreviewStillCurrent({ ...plan, connectionConfig: { ...plan.connectionConfig, baseBranch: "main" } }, "staging", creds)).toBe(false);
+    h.branchExists.mockImplementation(async (b: string) => b === "my-base");
+    expect(await gitPreviewStillCurrent({ ...plan, customBaseBranch: "my-base", createBaseBranch: { from: "main" } }, "my-base", creds)).toBe(false);
+  });
+  it("never reuses a PR append, or a plan without a base commit", async () => {
+    const plan = await prepare();
+    expect(await gitPreviewStillCurrent({ ...plan, pullRequest: { number: 3, headSha: "h" } }, "main", creds)).toBe(false);
+    expect(await gitPreviewStillCurrent({ ...plan, baseSha: undefined }, "main", creds)).toBe(false);
   });
 });

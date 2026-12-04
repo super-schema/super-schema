@@ -7,9 +7,9 @@ import type { ServiceContext } from "@/types/service-context";
 import type { PreparedPlan } from "@/lib/deployments/contracts";
 
 // Deliveries record the version they put on an environment (spec 2026-11-26-publish-is-deploy-design.md §When a record is written).
-const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), prStatus: vi.fn(), credentialUsers: [] as string[], failRecordFor: null as string | null }));
+const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), current: vi.fn(), prStatus: vi.fn(), credentialUsers: [] as string[], failRecordFor: null as string | null }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_t, p) { const v = Reflect.get(h.db, p); return typeof v === "function" ? v.bind(h.db) : v; } }) }));
-vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
+vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver, gitPreviewStillCurrent: h.current }));
 vi.mock("@/lib/deployments/github", async (original) => ({
   ...(await original<typeof import("@/lib/deployments/github")>()),
   GitHubClient: class { prStatus(n: number) { return h.prStatus(n); } },
@@ -25,7 +25,7 @@ vi.mock("@/services/deployments/environment-deployments", async (original) => {
     return actual.recordEnvironmentDeployment(...args);
   } };
 });
-import { previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
+import { discardDeploymentPreview, previewDeployment, processDeploymentRun, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow } from "@/services/deployment-workflow.service";
 import { confirmPullRequest, confirmPullRequests, refreshSubjectPullRequests } from "@/services/deployments/pr-confirmation";
 import { insertVersion } from "@/services/schema-versions.store";
 
@@ -43,7 +43,7 @@ afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (origina
 
 let entityVersionId: string;
 beforeEach(async () => {
-  h.prepare.mockReset(); h.deliver.mockReset(); h.prStatus.mockReset(); h.credentialUsers = []; h.failRecordFor = null;
+  h.prepare.mockReset(); h.deliver.mockReset(); h.current.mockReset(); h.current.mockResolvedValue(false); h.prStatus.mockReset(); h.credentialUsers = []; h.failRecordFor = null;
   for (const remove of [() => h.db.environmentDeployment.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.schemaVersionRecord.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()]) await remove();
   await h.db.user.upsert({ where: { id: "actor" }, update: {}, create: { id: "actor", email: "actor@example.test" } });
   await h.db.tenant.create({ data: { id: "tenant", name: "T", slug: "t", deploymentEnvironments: ["development", "staging"], deploymentTargetMethods: { avro: ["git", "http", "registry"] } } });
@@ -250,3 +250,64 @@ function failingCopy(run: Awaited<ReturnType<typeof deliver>>) {
   for (const key of ["id", "createdAt", "updatedAt", "receipt"]) delete copy[key];
   return copy as Omit<typeof run, "id" | "createdAt" | "updatedAt" | "receipt" | "snapshot"> & { snapshot: object };
 }
+
+describe("an unchanged Git preview is reused, and a discarded one is generated again", () => {
+  async function gitWorkflow() {
+    const connection = await saveDeploymentConnection("root", { name: "Contracts", method: "git", config: { url: "https://github.com/acme/contracts" }, credentials: { authType: "bearer", token: "t" } }, ctx());
+    return (await saveDeploymentWorkflow("root", { name: "git", connectionId: connection.id, format: "avro", environment: "development", settings: {} }, ctx())).id;
+  }
+  const preview = (workflowId: string, variables?: Record<string, unknown>) => previewDeployment("root", { workflowId, version: 1, idempotencyKey: crypto.randomUUID(), ...(variables ? { variables } : {}) }, ctx());
+
+  it("returns the stored preview with a renewed expiry when nothing changed and the repository still matches", async () => {
+    const workflowId = await gitWorkflow();
+    const first = await preview(workflowId);
+    await h.db.deploymentRun.update({ where: { id: first.run.id }, data: { expiresAt: new Date(Date.now() - 60000) } });
+    h.current.mockResolvedValue(true);
+    const second = await preview(workflowId);
+    expect(second.reused).toBe(true);
+    expect(second.run.id).toBe(first.run.id);
+    expect(second.run.planHash).toBe(first.run.planHash);
+    expect(Date.parse(second.run.expiresAt)).toBeGreaterThan(Date.now() + 25 * 60000);
+    expect(h.prepare).toHaveBeenCalledTimes(1);
+    // The renewed preview still delivers: its plan hash is unchanged.
+    await expect(queueDeployment("root", { runId: second.run.id, planHash: second.run.planHash }, ctx())).resolves.toMatchObject({ id: first.run.id });
+  });
+
+  it("prepares afresh when the repository moved, or when anything that shapes the preview changed", async () => {
+    const workflowId = await gitWorkflow();
+    const first = await preview(workflowId);
+    const moved = await preview(workflowId);
+    expect(moved.reused).toBeUndefined();
+    expect(moved.run.id).not.toBe(first.run.id);
+    h.current.mockResolvedValue(true);
+    const retitled = await preview(workflowId, { title: "Another PR title" });
+    expect(retitled.reused).toBeUndefined();
+    expect(h.prepare).toHaveBeenCalledTimes(3);
+  });
+
+  it("never reuses another deployer's preview", async () => {
+    const workflowId = await gitWorkflow();
+    const first = await preview(workflowId);
+    await h.db.user.upsert({ where: { id: "colleague" }, update: {}, create: { id: "colleague", email: "colleague@example.test" } });
+    await h.db.deploymentRun.update({ where: { id: first.run.id }, data: { createdBy: "colleague" } });
+    h.current.mockResolvedValue(true);
+    expect((await preview(workflowId)).run.id).not.toBe(first.run.id);
+  });
+
+  it("discard deletes the preview and identical ones, never another preview or a delivered run, and the next preview is generated", async () => {
+    const workflowId = await gitWorkflow();
+    const first = await preview(workflowId);
+    const twin = await preview(workflowId);
+    const other = await preview(workflowId, { title: "Another PR title" });
+    const delivered = await h.db.deploymentRun.create({ data: { ...(await h.db.deploymentRun.findUniqueOrThrow({ where: { id: first.run.id } })), id: "delivered", idempotencyKey: crypto.randomUUID(), status: "SUCCEEDED", snapshot: (await h.db.deploymentRun.findUniqueOrThrow({ where: { id: first.run.id } })).snapshot as object, receipt: undefined } });
+    expect(await discardDeploymentPreview("root", first.run.id, ctx())).toEqual({ discarded: 2 });
+    const left = (await h.db.deploymentRun.findMany({ select: { id: true } })).map((r) => r.id).sort();
+    expect(left).toEqual([other.run.id, delivered.id].sort());
+    expect(left).not.toContain(twin.run.id);
+    await expect(discardDeploymentPreview("root", "delivered", ctx())).rejects.toThrow(/already discarded or delivered/);
+    h.current.mockResolvedValue(true);
+    const again = await preview(workflowId);
+    expect(again.reused).toBeUndefined();
+    expect(h.prepare).toHaveBeenCalledTimes(4);
+  });
+});

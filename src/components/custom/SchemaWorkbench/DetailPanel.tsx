@@ -18,6 +18,8 @@ interface DetailPanelProps {
   format?: string | null;
   /** The file's path, when the text is a file: picks the editor and its highlighting by the name, and `format` is ignored. */
   path?: string;
+  /** The editor box's height classes (default a fixed 420px), e.g. one that grows with a resizable dialog. */
+  editorClassName?: string;
 }
 
 /** Past either limit the changed-line diff is skipped (the panel stays editable): it would stall typing on a huge schema. */
@@ -39,7 +41,7 @@ export function boundedDiff(baseline: string, value: string): LineDiff | "skippe
  * textarea over a coloured layer; a file given by `path` in CodeMirror with the grammar of its name (TypeSpec still on the layer). With a `baseline` the changed lines get a red background so imported schemas show what the user
  * touched. The diff is computed from a deferred copy of the text, so typing is never blocked by it.
  */
-export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, format, path, label = "Detail Panel" }: DetailPanelProps) {
+export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, format, path, label = "Detail Panel", editorClassName = "h-[420px]" }: DetailPanelProps) {
   const deferred = useDeferredValue(value);
   const result = useMemo(
     () => (baseline !== undefined ? boundedDiff(baseline, deferred) : null),
@@ -78,7 +80,7 @@ export function DetailPanel({ value, onChange, baseline, readOnly, placeholder, 
         )}
       </div>
 
-      <div className="h-[420px]">
+      <div className={editorClassName}>
         {kind.kind === "codemirror" ? (
           <JsonEditor
             id="detail-panel-textarea"

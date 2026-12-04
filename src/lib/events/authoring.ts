@@ -1,4 +1,5 @@
 import type { BuilderSection } from "@/lib/navigation/asset-href";
+import { CHANNEL_NAME_CASES, DEFAULT_CHANNEL_NAMING, type ChannelNameCase, type ChannelNamingConvention } from "@/lib/events/channel-naming";
 
 /** Tenant controls for the event builder. Stored definitions are never removed by these switches. */
 export interface EventAuthoringConfiguration {
@@ -8,19 +9,36 @@ export interface EventAuthoringConfiguration {
   serversTooltip?: string;
   channelsTooltip?: string;
   schemaBasePath?: string;
+  /** How a new channel's address is suggested (absent = `DEFAULT_CHANNEL_NAMING`). A suggestion only: authors may override it. */
+  channelNaming?: ChannelNamingConvention;
 }
 
 export const DEFAULT_EVENT_AUTHORING: Readonly<EventAuthoringConfiguration> = Object.freeze({ servers: false, channels: false });
 
 export function normalizeEventAuthoring(value: unknown): EventAuthoringConfiguration {
   const source = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const channelNaming = normalizeChannelNaming(source.channelNaming);
   return {
     servers: source.servers === true, channels: source.channels === true,
     ...(typeof source.apis === "boolean" ? { apis: source.apis } : {}),
     ...(typeof source.serversTooltip === "string" ? { serversTooltip: source.serversTooltip.trim() } : {}),
     ...(typeof source.channelsTooltip === "string" ? { channelsTooltip: source.channelsTooltip.trim() } : {}),
     ...(typeof source.schemaBasePath === "string" ? { schemaBasePath: source.schemaBasePath.trim().replace(/\/+$/, "") } : {}),
+    ...(channelNaming ? { channelNaming } : {}),
   };
+}
+
+function normalizeChannelNaming(value: unknown): ChannelNamingConvention | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const source = value as Record<string, unknown>;
+  if (typeof source.template !== "string" || source.template.trim() === "") return undefined;
+  const eventNameCase = (CHANNEL_NAME_CASES as readonly unknown[]).includes(source.eventNameCase) ? source.eventNameCase as ChannelNameCase : DEFAULT_CHANNEL_NAMING.eventNameCase;
+  return { template: source.template.trim(), eventNameCase };
+}
+
+/** The tenant's channel naming convention, or the default when it has none. */
+export function channelNamingOf(configuration: EventAuthoringConfiguration | undefined): ChannelNamingConvention {
+  return configuration?.channelNaming ?? { ...DEFAULT_CHANNEL_NAMING };
 }
 
 export function eventSectionTooltip(section: BuilderSection, label: string, configuration: EventAuthoringConfiguration): string {

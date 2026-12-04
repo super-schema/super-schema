@@ -53,4 +53,18 @@ describe("TenantEventSettings", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save event settings");
     expect(screen.getByRole("button", { name: "Save event settings" })).toBeEnabled();
   });
+  it("edits the channel naming convention with a live preview and refuses an unusable template", async () => {
+    h.save.mockImplementation(async (input) => ({ success: true, data: input }));
+    render(<TenantEventSettings initial={initial} />);
+    expect(screen.getByTestId("channel-naming-preview-pulsar")).toHaveTextContent("persistent://compliance/onescm/scm-case-closed");
+    expect(screen.getByTestId("channel-naming-preview-kafka")).toHaveTextContent("compliance.onescm.scm-case-closed");
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "{domain}/{product}" } });
+    expect(screen.getByTestId("channel-naming-problem")).toHaveTextContent("{event_name}");
+    expect(screen.getByRole("button", { name: "Save event settings" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Template"), { target: { value: "{tenant}/{domain}/{event_name}" } });
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "snake" } });
+    expect(screen.getByTestId("channel-naming-preview-kafka")).toHaveTextContent("acme.compliance.scm_case_closed");
+    fireEvent.click(screen.getByRole("button", { name: "Save event settings" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith({ servers: false, channels: false, channelNaming: { template: "{tenant}/{domain}/{event_name}", eventNameCase: "snake" } }));
+  });
 });

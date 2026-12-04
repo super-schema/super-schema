@@ -86,12 +86,12 @@ export function GitPrPreview({ plan }: { plan: PreparedPlan }) {
           <Input aria-label="Filter paths" placeholder="Filter paths…" className="h-7 text-xs" value={filter} onChange={(e) => setFilter(e.target.value)} />
           {plan.fileChanges && <label className="flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={changedOnly} onChange={(e) => setChangedOnly(e.target.checked)} />Changed only</label>}
         </div>}
-        {shownTree.length ? <ul className="flex max-h-[36rem] flex-col overflow-y-auto" data-testid="git-file-tree">{shownTree.map((node) => renderNode(node, 0))}</ul> : <p className="px-1 text-xs text-muted-foreground">No files match.</p>}
+        {shownTree.length ? <ul className="flex max-h-[max(36rem,calc(var(--preview-h,0px)-16rem))] flex-col overflow-y-auto" data-testid="git-file-tree">{shownTree.map((node) => renderNode(node, 0))}</ul> : <p className="px-1 text-xs text-muted-foreground">No files match.</p>}
       </nav>
       {selected && <div className="flex min-w-0 flex-col gap-3 p-3">
         <div className="flex min-w-0 items-start justify-between gap-2"><p className="min-w-0 font-mono text-xs" data-testid="git-selected-path" title={selected.path}><PathText path={selected.path} emphasizeName /></p><Button variant="ghost" size="sm" onClick={async () => { try { await navigator.clipboard.writeText(selected.content); toast.success("File content copied"); } catch { toast.error("Could not copy file content"); } }}><Copy data-icon="inline-start" />Copy</Button></div>
         <Tabs defaultValue="content" className="min-w-0"><TabsList aria-label="File preview"><TabsTrigger value="content">Content</TabsTrigger><TabsTrigger value="changes" disabled={!change}>Changes</TabsTrigger></TabsList>
-          <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly path={selected.path} /></TabsContent>
+          <TabsContent value="content"><DetailPanel key={selected.path} label="Proposed file content" value={selected.content} onChange={unchanged} readOnly path={selected.path} editorClassName="h-[max(420px,calc(var(--preview-h,0px)-24rem))]" /></TabsContent>
           <TabsContent value="changes" className="min-w-0">
             {change && diff ? <>
               <FileDiffTable path={selected.path} before={change.before ?? ""} after={selected.content} diff={diff} />

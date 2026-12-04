@@ -16,9 +16,12 @@ import { loadEntityOptions, loadTraitOptions, type LibraryTraitSource } from "@/
 import { resolveProductRoute } from "@/features/events/route-scope";
 import type { Crumb } from "@/features/events/shared/EventBreadcrumb";
 import type { EntityOption } from "@/features/events/shared/EntityPinPicker";
+import { parseEventPlatform, type EventPlatform } from "@/types/schemas/event-platform";
 
 export interface EventPageData {
   eventAuthoring?: EventAuthoringConfiguration;
+  /** The domain's event platform (policy template): how a new channel's address and bindings are suggested. Absent = not set. */
+  eventPlatform?: EventPlatform;
   event: EventDetail;
   /** The route's product (tenant-scoped): what every draft call passes as the owner. */
   productId: string;
@@ -108,13 +111,18 @@ export async function loadEventPage(params: {
     enterprise: can(assignments, "trait.read", { tenantId: route.tenantId }),
     domain: can(assignments, "trait.read", { tenantId: route.tenantId, domainId: route.domain.id }),
   };
-  const [entityOptions, messageTraits, operationTraits, eventAuthoring, compatibilityPolicy] = await Promise.all([
+  const [entityOptions, messageTraits, operationTraits, eventAuthoring, compatibilityPolicy, domainRow] = await Promise.all([
     loadEntityOptions(route.tenantId, readableWhere(assignments, "entity.read", route.tenantId)),
     loadTraitOptions(libraryScope, "MESSAGE", readTraits),
     loadTraitOptions(libraryScope, "OPERATION", readTraits),
     loadEventAuthoringConfiguration(route.tenantId),
     eventPolicy(prisma, row.id),
+    prisma.domain.findUnique({ where: { id: route.domain.id }, select: { policyTemplate: true } }),
   ]);
+  const policyTemplate = domainRow?.policyTemplate;
+  const eventPlatform = policyTemplate !== null && typeof policyTemplate === "object" && !Array.isArray(policyTemplate)
+    ? parseEventPlatform((policyTemplate as Record<string, unknown>).eventPlatform)
+    : undefined;
   const metadataAttributes = await loadDictionary(route.tenantId);
   const libraryTraits = [
     ...messageTraits.map((t) => libraryOption(t, "MESSAGE")),
@@ -136,6 +144,7 @@ export async function loadEventPage(params: {
   return {
     event: detail.data,
     eventAuthoring,
+    ...(eventPlatform ? { eventPlatform } : {}),
     productId: route.product.id,
     domainId: route.domain.id,
     tenantSlug: route.tenantSlug,

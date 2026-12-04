@@ -17,7 +17,7 @@ import { WorkflowSettingsSchema, workflowTargets, type DeploymentMethod, type De
 import { DeploymentField as Field, DeploymentChoice as Choice, DEPLOYMENT_METHODS, targetLabel, targetOptions, deploymentVariables, WorkflowVariablesFields } from "@/components/custom/deployments/DeploymentFields";
 import { TargetVersionMatrix } from "@/components/custom/deployments/TargetVersionMatrix";
 import { BaseBranch, DeliveryRunRow, DeploymentPreviewDialog } from "@/components/custom/deployments/DeliveryParts";
-import { getDeploymentWorkspaceAction, previewDeploymentAction, executeDeploymentAction, refreshDeploymentReceiptAction } from "../deployment-actions";
+import { getDeploymentWorkspaceAction, previewDeploymentAction, discardDeploymentPreviewAction, executeDeploymentAction, refreshDeploymentReceiptAction } from "../deployment-actions";
 import { EntityDeploymentsTab } from "./EntityDeploymentsTab";
 
 // An entity's Deployments tab: per-format targets, a free choice of version, workflow and environment. Events have their own
@@ -79,7 +79,7 @@ function MethodDeployment({ entityId, entityName, method, format, version, data,
   const [titleEdited, setTitleEdited] = useState(false);
   const [baseBranchOverride, setBaseBranchOverride] = useState("");
   const [referenceJson, setReferenceJson] = useState("{}");
-  const [preview, setPreview] = useState<{ run: RunView; plan: PreparedPlan } | null>(null);
+  const [preview, setPreview] = useState<{ run: RunView; plan: PreparedPlan; reused?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const revision = useRef(0);
@@ -134,6 +134,11 @@ function MethodDeployment({ entityId, entityName, method, format, version, data,
     if ("error" in r) throw new Error(r.error);
     setPreview(r.data); await load();
   }
+  async function discard(run: RunView) {
+    const r = await discardDeploymentPreviewAction(entityId, run.id);
+    if ("error" in r) throw new Error(r.error);
+    setPreview(null); await load();
+  }
   async function execute(run: RunView) {
     const r = await executeDeploymentAction(entityId, { runId: run.id, planHash: run.planHash });
     if ("error" in r) throw new Error(r.error);
@@ -150,7 +155,7 @@ function MethodDeployment({ entityId, entityName, method, format, version, data,
       {error && !preview && <p role="alert" className="break-words rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
       <Button className="self-end" disabled={!workflow || !selectedAvailable || !connections.some((c) => c.id === connectionId) || !data.environments.includes(environment) || !deploymentMethodsFor(format, data.targetMethods).includes(method)} onClick={() => void action("preview", prepare)}>{busy === "preview" && <Loader2 className="animate-spin" data-icon="inline-start" />}Validate and preview</Button>
     </fieldset>
-    <DeploymentPreviewDialog preview={preview} busy={busy} error={error} canRun={data.canRun} onCancel={() => setPreview(null)} onExecute={(run) => void action("execute", () => execute(run))} />
+    <DeploymentPreviewDialog preview={preview} busy={busy} error={error} canRun={data.canRun} onCancel={() => setPreview(null)} onExecute={(run) => void action("execute", () => execute(run))} onDiscard={(run) => void action("discard", async () => { await discard(run); toast.success("Preview discarded"); })} onRegenerate={(run) => void action("regenerate", async () => { await discard(run); await prepare(); })} />
     <section className="flex min-w-0 flex-col gap-3" aria-label="Delivery history"><h3 className="text-sm font-semibold">Delivery history</h3>
       {!runs.length && <p className="text-sm text-muted-foreground">No delivery runs yet. Select a product workflow, validate it, then execute the preview.</p>}
       <div className="flex flex-col gap-2">{runs.map((run) => <DeliveryRunRow key={run.id} run={run} busy={busy} canRun={data.canRun}

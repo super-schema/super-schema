@@ -36,7 +36,7 @@ import { DEPLOYMENT_METHODS, WorkflowVariablesFields, deploymentVariables } from
 import { DeliveryRunRow, DeploymentPreviewDialog } from "@/components/custom/deployments/DeliveryParts";
 import { CodegenPicker } from "@/components/custom/deployments/CodegenPicker";
 import { CodegenPackagesPanel } from "@/components/custom/deployments/CodegenPackagesPanel";
-import { getEventDeploymentWorkspaceAction, previewEventDeploymentAction, executeEventDeploymentAction, refreshEventDeploymentReceiptAction, getEventCodegenPackagesAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions";
+import { getEventDeploymentWorkspaceAction, previewEventDeploymentAction, discardEventDeploymentPreviewAction, executeEventDeploymentAction, refreshEventDeploymentReceiptAction, getEventCodegenPackagesAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-deployment-actions";
 import { promoteEventAction } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/event-actions";
 
 /**
@@ -421,7 +421,7 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
   const [editingVersion, setEditingVersion] = useState(false);
   const [connectionId, setConnectionId] = useState(connection.id);
   // A preview is for the base branch it was made with: changing the branch on the tab shows no stale preview.
-  const [preview, setPreview] = useState<{ run: RunView; plan: PreparedPlan; branch: string } | null>(null);
+  const [preview, setPreview] = useState<{ run: RunView; plan: PreparedPlan; reused?: boolean; branch: string } | null>(null);
   const shownPreview = preview && preview.branch === branchOverride ? preview : null;
   const custom = method === "git" && !!branchOverride && branchOverride !== destination?.branch;
   const later = pipeline.slice(pipeline.indexOf(environment) + 1);
@@ -457,6 +457,11 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
     if (ticket !== revision.current) return;
     if ("error" in r) throw new Error(r.error);
     setPreview({ ...r.data, branch }); await load();
+  }
+  async function discard(run: RunView) {
+    const r = await discardEventDeploymentPreviewAction(eventId, productId, run.id);
+    if ("error" in r) throw new Error(r.error);
+    setPreview(null); await load();
   }
   async function execute(run: RunView) {
     const r = await executeEventDeploymentAction(eventId, productId, { runId: run.id, planHash: run.planHash });
@@ -497,6 +502,6 @@ function DeliveryForm({ eventId, productId, eventName, data, workflow, pipeline,
     {busy === "preview" && codegenActive && offeredCodegen.length > 0 && <ul role="status" aria-label="Code generation progress" className="flex flex-col gap-1 text-sm text-muted-foreground">{offeredCodegen.map((s) => <li key={s.generatorId} className="flex items-center gap-2"><Loader2 className="size-3.5 animate-spin" aria-hidden="true" />Generating {data.codeGenerators?.find((g) => g.id === s.generatorId)?.label ?? s.generatorId}…</li>)}</ul>}
     {error && !shownPreview && <p role="alert" className="break-words rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
     <Button className="self-end" onClick={() => void action("preview", prepare)}>{busy === "preview" && <Loader2 className="animate-spin" data-icon="inline-start" />}{mode === "deliver" ? "Validate and preview" : `Preview promotion to ${environment}`}</Button>
-    <DeploymentPreviewDialog preview={shownPreview} busy={busy} error={error} canRun={data.canRun} onCancel={() => setPreview(null)} onExecute={(run) => void action("execute", () => execute(run))} />
+    <DeploymentPreviewDialog preview={shownPreview} busy={busy} error={error} canRun={data.canRun} onCancel={() => setPreview(null)} onExecute={(run) => void action("execute", () => execute(run))} onDiscard={(run) => void action("discard", async () => { await discard(run); toast.success("Preview discarded"); })} onRegenerate={(run) => void action("regenerate", async () => { await discard(run); await prepare(); })} />
   </fieldset>;
 }

@@ -47,4 +47,19 @@ describe("tenant event authoring settings", () => {
     expect(await saveEventAuthoringConfiguration("tenant-a", { servers: false, channels: false, schemaBasePath }, ctx)).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
     expect(h.update).not.toHaveBeenCalled();
   });
+  it("persists the channel naming convention and reads it back", async () => {
+    const channelNaming = { template: " {domain}/{product}/{event_name} ", eventNameCase: "snake" };
+    const result = await saveEventAuthoringConfiguration("tenant-a", { servers: false, channels: true, channelNaming }, ctx);
+    expect(result).toMatchObject({ success: true, data: { channelNaming: { template: "{domain}/{product}/{event_name}", eventNameCase: "snake" } } });
+    h.findUnique.mockResolvedValue({ eventAuthoring: { servers: false, channels: true, channelNaming: { template: "{domain}/{event_name}", eventNameCase: "bogus" } } });
+    expect((await loadEventAuthoringConfiguration("tenant-a")).channelNaming).toEqual({ template: "{domain}/{event_name}", eventNameCase: "kebab" });
+  });
+  it.each([
+    { template: "{domain}/{product}", eventNameCase: "kebab" },
+    { template: "{domain}/{team}/{event_name}", eventNameCase: "kebab" },
+    { template: "{domain}/{event_name}", eventNameCase: "SCREAMING" },
+  ])("rejects an unusable channel naming convention %j", async (channelNaming) => {
+    expect(await saveEventAuthoringConfiguration("tenant-a", { servers: false, channels: false, channelNaming }, ctx)).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+    expect(h.update).not.toHaveBeenCalled();
+  });
 });

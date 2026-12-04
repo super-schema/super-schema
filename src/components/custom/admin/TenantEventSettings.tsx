@@ -7,7 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import type { EventAuthoringConfiguration } from "@/lib/events/authoring";
+import { NativeSelect } from "@/components/ui/native-select";
+import { channelNamingOf, type EventAuthoringConfiguration } from "@/lib/events/authoring";
+import {
+  CHANNEL_NAME_CASE_LABELS, CHANNEL_NAME_CASES, CHANNEL_NAMING_TOKENS, DEFAULT_CHANNEL_NAMING, renderChannelAddress, templateProblem,
+  type ChannelNameCase, type ChannelNamingConvention,
+} from "@/lib/events/channel-naming";
 import { saveEventAuthoringAction } from "@/app/(dashboard)/admin/tenant/events/actions";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 
@@ -17,6 +22,10 @@ const EDITORS = [
   { key: "channels", label: "Channels", description: "Allow authors to define channel addresses and message routing." },
 ] as const;
 
+/** What the preview renders the template with. */
+const PREVIEW_SCOPE = { tenant: "acme", domain: "compliance", product: "onescm", eventName: "ScmCaseClosed" };
+const PREVIEW_PROTOCOLS = [["pulsar", "Pulsar"], ["kafka", "Kafka"], ["mqtt", "MQTT"], ["amqp", "AMQP"]] as const;
+
 export function TenantEventSettings({ initial }: { initial: EventAuthoringConfiguration }) {
   const router = useRouter();
   const invalidateDomainsTree = useInvalidateDomainsTree();
@@ -25,6 +34,11 @@ export function TenantEventSettings({ initial }: { initial: EventAuthoringConfig
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = JSON.stringify(saved) !== JSON.stringify(configuration);
+  const naming = channelNamingOf(configuration);
+  const namingProblem = templateProblem(naming.template);
+  function setNaming(patch: Partial<ChannelNamingConvention>) {
+    setConfiguration((current) => ({ ...current, channelNaming: { ...channelNamingOf(current), ...patch } }));
+  }
 
   async function save() {
     setBusy(true);
@@ -78,8 +92,47 @@ export function TenantEventSettings({ initial }: { initial: EventAuthoringConfig
           <FieldDescription id="event-schema-base-path-description">Prefixes CloudEvents schema links. Leave empty to start with /schema/.</FieldDescription>
         </Field>
       </FieldGroup>
+      <fieldset className="flex flex-col gap-4 rounded-lg border border-border p-4" data-testid="channel-naming-settings">
+        <legend className="px-1 text-body font-medium text-foreground">Channel naming</legend>
+        <p className="text-body-small text-muted-foreground">
+          New channels start with an address built from this template, written the way each domain&apos;s platform expects it. Authors can
+          override it; a channel that differs is flagged in the builder.
+        </p>
+        <Field data-invalid={namingProblem ? true : undefined}>
+          <FieldLabel htmlFor="channel-naming-template">Template</FieldLabel>
+          <Input id="channel-naming-template" value={naming.template} disabled={busy} maxLength={200} aria-invalid={namingProblem ? true : undefined}
+            aria-describedby="channel-naming-template-description"
+            onChange={(event) => { const template = event.currentTarget.value; setNaming({ template }); }} />
+          <FieldDescription id="channel-naming-template-description">
+            Segments separated by /. Placeholders: {CHANNEL_NAMING_TOKENS.map((t) => `{${t}}`).join(", ")}. Default {DEFAULT_CHANNEL_NAMING.template}.
+          </FieldDescription>
+          {namingProblem && <p role="alert" data-testid="channel-naming-problem" className="text-sm text-destructive">{namingProblem}</p>}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="channel-naming-case">Event name</FieldLabel>
+          <NativeSelect id="channel-naming-case" value={naming.eventNameCase} disabled={busy}
+            onChange={(event) => setNaming({ eventNameCase: event.currentTarget.value as ChannelNameCase })}>
+            {CHANNEL_NAME_CASES.map((c) => <option key={c} value={c}>{CHANNEL_NAME_CASE_LABELS[c]}</option>)}
+          </NativeSelect>
+          <FieldDescription>How {"{event_name}"} is written. Domain and product slugs are already lowercase.</FieldDescription>
+        </Field>
+        {!namingProblem && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md bg-muted/40 p-3 text-body-small" data-testid="channel-naming-preview">
+            {PREVIEW_PROTOCOLS.map(([protocol, label]) => {
+              const rendered = renderChannelAddress(naming, PREVIEW_SCOPE, protocol);
+              return (
+                <div key={protocol} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-mono break-all text-foreground" data-testid={`channel-naming-preview-${protocol}`}>{rendered.ok ? rendered.address : rendered.message}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        )}
+        <p className="text-caption text-muted-foreground">Preview for event ScmCaseClosed in domain compliance, product onescm. Each domain sets its platform under Domains → policy template.</p>
+      </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="button" disabled={busy || !dirty} onClick={() => void save()} className="self-end">{busy ? "Saving…" : "Save event settings"}</Button>
+      <Button type="button" disabled={busy || !dirty || Boolean(namingProblem)} onClick={() => void save()} className="self-end">{busy ? "Saving…" : "Save event settings"}</Button>
     </section>
   );
 }

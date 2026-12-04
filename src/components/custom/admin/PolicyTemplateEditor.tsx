@@ -5,6 +5,7 @@ import type { PolicyTemplate, CompletenessRequirements, CompletenessRequirement 
 import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attribute";
 import { AttributeValueEditor } from "@/components/custom/metadata/AttributeValueEditor";
 import { FieldCompletenessPolicyEditor } from "./FieldCompletenessPolicyEditor";
+import { EventPlatformEditor } from "./EventPlatformEditor";
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -184,6 +185,16 @@ export function PolicyTemplateEditor({ value, attributeDefinitions = [], onChang
           <option value="no">Not required</option>
         </NativeSelect>
       </div>
+
+      {/* Event platform: how the event builder suggests channels for this domain */}
+      <EventPlatformEditor
+        value={draft.eventPlatform}
+        onChange={(eventPlatform) => {
+          const next = { ...draft, eventPlatform };
+          if (!eventPlatform) delete next.eventPlatform;
+          setDraft(next);
+        }}
+      />
 
       {/* Naming Conventions */}
       <div className="space-y-space-2">

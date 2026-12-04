@@ -177,6 +177,8 @@ export interface PreparedPlan {
   fileChanges?: { path: string; status: "added" | "modified" | "unchanged" | "deleted"; before?: string }[];
   validation: string[];
   requestHash?: string;
+  /** Git: digest of everything that shaped this preview (artifact, settings, codegen, revisions, destination); an identical later preview reuses it. */
+  previewFingerprint?: string;
 }
 export interface ConnectionView {
   id: string; name: string; method: DeploymentMethod; config: ConnectionConfig; revision: number; active: boolean;

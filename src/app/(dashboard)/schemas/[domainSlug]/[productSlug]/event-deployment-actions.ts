@@ -32,6 +32,10 @@ export async function getEventDeploymentWorkspaceAction(eventId: string, product
 export async function previewEventDeploymentAction(eventId: string, productId: string, input: unknown) {
   return call(productId, "deploy.run", (ctx) => workflows.previewDeployment({ kind: "event", id: eventId, productId }, input, ctx));
 }
+/** Discards the caller's stored Git preview (and identical ones) so the next preview regenerates; nothing was written to the repository. */
+export async function discardEventDeploymentPreviewAction(eventId: string, productId: string, runId: string) {
+  return call(productId, "deploy.run", (ctx) => workflows.discardDeploymentPreview({ kind: "event", id: eventId, productId }, runId, ctx));
+}
 export async function executeEventDeploymentAction(eventId: string, productId: string, input: unknown) {
   return call(productId, "deploy.run", async (ctx) => {
     const result = await workflows.queueDeployment({ kind: "event", id: eventId, productId }, input, ctx);
