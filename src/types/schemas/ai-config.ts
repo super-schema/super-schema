@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-/** Custom providers speak OpenAI-compatible Chat Completions at an exact endpoint. */
-export const AI_PROVIDER_IDS = ["ollama", "vllm", "custom"] as const;
+/** `builtin` is the on-device engine (no server, no base URL). Custom providers speak OpenAI-compatible Chat Completions at an exact endpoint. */
+export const AI_PROVIDER_IDS = ["builtin", "ollama", "vllm", "custom"] as const;
 const blankAsNull = (value: unknown) => value === undefined || (typeof value === "string" && value.trim() === "") ? null : value;
 const httpUrl = z.string().trim().max(2048).refine((value) => {
   try { return ["http:", "https:"].includes(new URL(value).protocol); } catch { return false; }

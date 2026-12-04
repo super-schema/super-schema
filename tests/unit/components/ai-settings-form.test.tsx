@@ -5,7 +5,7 @@ import "@testing-library/jest-dom/vitest";
 const h = vi.hoisted(() => ({ getAiSettingsAction: vi.fn(), updateAiSettingsAction: vi.fn(), testAiConnectionAction: vi.fn() }));
 vi.mock("@/app/(dashboard)/admin/actions", () => h);
 import { AiSettingsForm } from "@/components/custom/admin/AiSettingsForm";
-const view = { stored: { provider: null, baseUrl: null, model: null }, effective: null, apiKeyConfigured: false, envHint: { providerEnv: null, baseUrlEnv: null, modelEnv: null } };
+const view = { stored: { provider: null, baseUrl: null, model: null }, effective: { provider: "builtin", baseUrl: null, model: null, source: "default" }, apiKeyConfigured: false, envHint: { providerEnv: null, baseUrlEnv: null, modelEnv: null } };
 beforeEach(() => {
   vi.clearAllMocks();
   h.getAiSettingsAction.mockResolvedValue({ data: view });

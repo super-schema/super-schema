@@ -1,11 +1,13 @@
 /**
  * AI Configuration Service — where the AI provider, base URL and model come from, and the admin's page for them (Admin > AI).
  *
- * Resolution, in order (`resolveAiConfig`):
+ * Resolution, in order (`resolveAiEngine`; `resolveAiConfig` is its server half, null when the engine is builtin):
+ *   0. a stored override whose provider is `builtin` (the on-device engine): it wins over everything, even an environment provider;
  *   1. the stored override (the `ai_config` row), when it names a provider AND a base URL: it wins entirely (its model, else AI_MODEL, else llama3);
  *   2. the environment: AI_PROVIDER with AI_BASE_URL;
  *   3. the standard names of the providers' own tools, when AI_BASE_URL is unset: OLLAMA_HOST (provider ollama) or OPENAI_BASE_URL (provider vllm).
- * A provider has no fallback: AI_PROVIDER or the stored override must name one. AI_API_KEY supplies the environment credential; a saved endpoint can have encrypted credentials.
+ *   4. otherwise (or AI_PROVIDER=builtin) the engine is `builtin`, the default.
+ * A server provider has no fallback: AI_PROVIDER or the stored override must name one. AI_API_KEY supplies the environment credential; a saved endpoint can have encrypted credentials.
  *
  * Credentials are encrypted at rest and never returned or logged; views carry only presence flags.
  */
@@ -27,11 +29,14 @@ import {
 
 export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
 
+/** The providers that are a server we call (everything but the on-device `builtin` engine). */
+export type ServerAiProviderId = Exclude<AiProviderId, "builtin">;
+
 export type AiConfigSource = "db" | "env" | "legacy" | "none";
 
 /** Server-internal resolved configuration. Credentials go only to the selected endpoint. */
 export interface ResolvedAiConfig {
-  provider: AiProviderId;
+  provider: ServerAiProviderId;
   baseUrl: string;
   model: string;
   apiKey: string | null;
@@ -43,14 +48,19 @@ export interface ResolvedAiConfig {
 export interface AiSettingsView {
   /** The stored override as saved (null = not set). */
   stored: { provider: AiProviderId | null; baseUrl: string | null; model: string | null };
-  /** What AI calls use right now, and where it comes from; null when no provider is configured at all. */
-  effective: { provider: AiProviderId; baseUrl: string; model: string; source: AiConfigSource } | null;
+  /** What AI calls use right now, and where it comes from; never null (the builtin engine is the default). */
+  effective: { provider: AiProviderId; baseUrl: string | null; model: string | null; source: AiConfigSource | "default" };
   apiKeyConfigured: boolean;
   credentialsConfigured?: boolean;
   headersConfigured?: boolean;
   /** What the environment says, for the page's hints: AI_PROVIDER, the base URL it gives (AI_BASE_URL, or the OLLAMA_HOST / OPENAI_BASE_URL fallback), AI_MODEL. */
   envHint: { providerEnv: string | null; baseUrlEnv: string | null; modelEnv: string | null };
 }
+
+/** The engine AI work runs on: a configured server, or the on-device `builtin` engine and why it was chosen. */
+export type ResolvedAiEngine =
+  | { kind: "server"; config: ResolvedAiConfig }
+  | { kind: "builtin"; source: "db" | "env" | "default" };
 
 export interface AiConnectionResult {
   reachable: boolean;
@@ -119,7 +129,7 @@ export function ollamaHostToBaseUrl(raw: string): string | null {
 
 function providerFrom(raw: string | null | undefined): AiProviderId | null {
   const value = raw?.trim().toLowerCase();
-  return value === "ollama" || value === "vllm" || value === "custom" ? value : null;
+  return value === "builtin" || value === "ollama" || value === "vllm" || value === "custom" ? value : null;
 }
 
 function trimmedOrNull(raw: string | null | undefined): string | null {
@@ -194,6 +204,9 @@ function readCredentials(stored: StoredAiConfig | null): AiCredentials | null {
 function resolveConfig(stored: StoredAiConfig | null, env: EnvAiSettings): ResolvedAiConfig | null {
   const apiKey = env.apiKey;
 
+  // The builtin engine is not a server: no server configuration.
+  if (stored?.provider === "builtin") return null;
+
   // 1. The stored override: a provider and a base URL, both set, and it wins entirely.
   if (stored?.provider && stored.baseUrl) {
     const credentials = readCredentials(stored);
@@ -204,7 +217,7 @@ function resolveConfig(stored: StoredAiConfig | null, env: EnvAiSettings): Resol
   }
 
   // 2. The environment's provider and AI_BASE_URL. A set AI_BASE_URL that is not usable is an answer of its own: no fallback behind it.
-  if (!env.provider || (env.provider === "custom" && !env.model)) return null;
+  if (!env.provider || env.provider === "builtin" || (env.provider === "custom" && !env.model)) return null;
   if (env.aiBaseUrl) {
     const baseUrl = normalizeAiBaseUrl(env.aiBaseUrl, env.provider);
     return baseUrl ? { provider: env.provider, baseUrl, model: env.model ?? DEFAULT_AI_MODEL, apiKey, source: "env" } : null;
@@ -215,6 +228,14 @@ function resolveConfig(stored: StoredAiConfig | null, env: EnvAiSettings): Resol
   return baseUrl ? { provider: env.provider, baseUrl, model: env.model ?? DEFAULT_AI_MODEL, apiKey, source: "legacy" } : null;
 }
 
+/** The engine over the values already read: stored builtin, then a server configuration, then env builtin, else the builtin default (pure). */
+function resolveEngine(stored: StoredAiConfig | null, env: EnvAiSettings): ResolvedAiEngine {
+  if (stored?.provider === "builtin") return { kind: "builtin", source: "db" };
+  const config = resolveConfig(stored, env);
+  if (config) return { kind: "server", config };
+  return { kind: "builtin", source: env.provider === "builtin" ? "env" : "default" };
+}
+
 // ── Public API ─────────────────────────────────────────────────────────
 
 /**
@@ -222,6 +243,15 @@ function resolveConfig(stored: StoredAiConfig | null, env: EnvAiSettings): Resol
  * when that read fails the environment decides (never throws).
  */
 export async function resolveAiConfig(): Promise<ResolvedAiConfig | null> {
+  const engine = await resolveAiEngine();
+  return engine.kind === "server" ? engine.config : null;
+}
+
+/**
+ * The engine AI work runs on: a server configuration, or the on-device builtin engine (the default when nothing names a server). Server-internal;
+ * when the stored read fails the environment decides, and it never throws.
+ */
+export async function resolveAiEngine(): Promise<ResolvedAiEngine> {
   const env = readEnv();
   let stored: StoredAiConfig | null = null;
   try {
@@ -230,20 +260,23 @@ export async function resolveAiConfig(): Promise<ResolvedAiConfig | null> {
     console.error("[ai-config] could not read the stored AI settings; the environment decides", e);
   }
   try {
-    return resolveConfig(stored, env);
+    return resolveEngine(stored, env);
   } catch {
     console.error("[ai-config] could not open the saved AI credentials");
-    return null;
+    return { kind: "builtin", source: "default" };
   }
 }
 
 function settingsView(stored: StoredAiConfig | null): AiSettingsView {
   const env = readEnv();
-  const effective = resolveConfig(stored, env);
+  const engine = resolveEngine(stored, env);
+  const config = engine.kind === "server" ? engine.config : null;
   return {
     stored: { provider: stored?.provider ?? null, baseUrl: stored?.baseUrl ?? null, model: stored?.model ?? null },
-    effective: effective ? { provider: effective.provider, baseUrl: effective.baseUrl, model: effective.model, source: effective.source } : null,
-    apiKeyConfigured: effective ? effective.apiKey !== null : env.apiKey !== null,
+    effective: config
+      ? { provider: config.provider, baseUrl: config.baseUrl, model: config.model, source: config.source }
+      : { provider: "builtin", baseUrl: null, model: null, source: engine.kind === "builtin" ? engine.source : "default" },
+    apiKeyConfigured: config ? config.apiKey !== null : env.apiKey !== null,
     ...(stored?.credentials ? { credentialsConfigured: true, headersConfigured: Object.keys(readCredentials(stored)?.headers ?? {}).length > 0 } : {}),
     envHint: { providerEnv: env.providerEnv, baseUrlEnv: envBaseUrlHint(env), modelEnv: env.model },
   };
@@ -287,8 +320,10 @@ export async function updateAiSettings(input: unknown, ctx: ServiceContext): Pro
     });
   }
 
-  const baseUrl = parsed.data.baseUrl === null ? null : normalizeAiBaseUrl(parsed.data.baseUrl, parsed.data.provider);
-  if (parsed.data.baseUrl !== null && baseUrl === null) {
+  // The builtin engine has no endpoint: whatever was submitted for it is dropped.
+  const builtin = parsed.data.provider === "builtin";
+  const baseUrl = builtin || parsed.data.baseUrl === null ? null : normalizeAiBaseUrl(parsed.data.baseUrl, parsed.data.provider);
+  if (!builtin && parsed.data.baseUrl !== null && baseUrl === null) {
     return err({
       code: "VALIDATION_ERROR",
       message: parsed.data.provider === "custom" ? "Enter an HTTP(S) endpoint without URL credentials, fragments, or secret query parameters" : "Base URL must be an http:// or https:// address with no query string or credentials",
@@ -298,7 +333,7 @@ export async function updateAiSettings(input: unknown, ctx: ServiceContext): Pro
   if (parsed.data.provider === "custom" && (!baseUrl || !parsed.data.model)) {
     return err({ code: "VALIDATION_ERROR", message: "Custom providers require a chat completions endpoint and model", suggestedFix: "Enter the full endpoint URL and model identifier." });
   }
-  const next: StoredAiConfig = { provider: parsed.data.provider, baseUrl, model: parsed.data.model };
+  const next: StoredAiConfig = { provider: parsed.data.provider, baseUrl, model: builtin ? null : parsed.data.model };
 
   try {
     const before = await readStoredConfig();
@@ -351,7 +386,7 @@ export async function updateAiSettings(input: unknown, ctx: ServiceContext): Pro
 // ── Connection test ────────────────────────────────────────────────────
 
 /** The list of models a provider's listing answers with: Ollama's `models[].name`, OpenAI-compatible `data[].id`. Null when the body has neither. */
-function listedModels(provider: AiProviderId, body: unknown): string[] | null {
+function listedModels(provider: ServerAiProviderId, body: unknown): string[] | null {
   if (typeof body !== "object" || body === null) return null;
   if (provider === "ollama") {
     const models = (body as { models?: unknown }).models;
@@ -367,7 +402,7 @@ function listedModels(provider: AiProviderId, body: unknown): string[] | null {
  * A model-list GET or custom chat POST to the provider's model listing, with a short timeout, no redirects and the key when one is set. The detail names the outcome: the
  * status, the model count, and whether the model is among them. Never the key, never the body.
  */
-async function probeProvider(target: { provider: AiProviderId; baseUrl: string; model: string; apiKey: string | null; headers?: Record<string, string> }): Promise<AiConnectionResult> {
+async function probeProvider(target: { provider: ServerAiProviderId; baseUrl: string; model: string; apiKey: string | null; headers?: Record<string, string> }): Promise<AiConnectionResult> {
   const path = target.provider === "ollama" ? "/api/tags" : "/v1/models";
   const headers: Record<string, string> = Object.fromEntries(new Headers({
     ...(target.apiKey ? { Authorization: "Bearer " + target.apiKey } : {}),
@@ -440,11 +475,14 @@ export async function testAiConnection(input: unknown, ctx: ServiceContext): Pro
   }
   const { provider, baseUrl, model } = parsed.data;
 
+  const builtinDetail = "The built-in engine runs in the browser; there is no server to test.";
+  if (provider === "builtin") return ok({ reachable: true, detail: builtinDetail });
+
   // Nothing submitted: test what is in effect.
   if (provider === null && baseUrl === null) {
     const effective = await resolveAiConfig();
     if (!effective) {
-      return ok({ reachable: false, detail: "No AI provider is configured. Choose a provider and enter a base URL, then test again." });
+      return ok({ reachable: false, detail: "No server AI provider is configured (the built-in engine is in use). Choose a provider and enter a base URL, then test again." });
     }
     return ok(await probeProvider(effective));
   }

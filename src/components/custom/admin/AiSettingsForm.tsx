@@ -9,11 +9,12 @@ import type { AiConfigSource, AiSettingsView } from "@/services/ai-config.servic
 
 import { NativeSelect } from "@/components/ui/native-select";
 const FIELD_CLASS = "w-full rounded-md border border-input bg-background px-space-3 py-space-2 text-body-small text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-const SOURCE_LABEL: Record<AiConfigSource, string> = {
+const SOURCE_LABEL: Record<AiConfigSource | "default", string> = {
   db: "Saved on this page", env: "Server environment (AI_PROVIDER, AI_BASE_URL)",
-  legacy: "Server environment (OLLAMA_HOST / OPENAI_BASE_URL)", none: "Not configured",
+  legacy: "Server environment (OLLAMA_HOST / OPENAI_BASE_URL)", none: "Not configured", default: "Default",
 };
-const PROVIDER_LABEL = { ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
+const PROVIDER_LABEL = { builtin: "Built-in (on-device)", ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
+const BUILTIN_EFFECTIVE: AiSettingsView["effective"] = { provider: "builtin", baseUrl: null, model: null, source: "default" };
 type Draft = { provider: string; baseUrl: string; model: string; apiKey: string; headers: string; clearCredentials: boolean };
 const EMPTY: Draft = { provider: "", baseUrl: "", model: "", apiKey: "", headers: "", clearCredentials: false };
 const toDraft = (view: AiSettingsView): Draft => ({
@@ -91,7 +92,7 @@ export function AiSettingsForm() {
     </div>
   );
   const stored = view?.stored;
-  const effective = view?.effective;
+  const effective = view?.effective ?? BUILTIN_EFFECTIVE;
   const hasOverride = Boolean(stored && (stored.provider || stored.baseUrl || stored.model || view?.credentialsConfigured));
   const dirty = stored !== undefined && (draft.provider !== (stored.provider ?? "") || draft.baseUrl !== (stored.baseUrl ?? "") || draft.model !== (stored.model ?? "") || !!draft.apiKey.trim() || !!draft.headers.trim() || draft.clearCredentials);
   const custom = draft.provider === "custom";
@@ -101,11 +102,11 @@ export function AiSettingsForm() {
       {error && <div role="alert" data-testid="ai-settings-error" className="rounded-md border border-destructive bg-destructive/5 px-space-3 py-space-2 text-body-small text-destructive">{error}</div>}
       <section aria-labelledby="ai-effective-title" data-testid="ai-settings-effective" className="flex flex-col gap-1 rounded-lg border border-border p-space-4">
         <h3 id="ai-effective-title" className="text-heading-3 text-foreground">In use now</h3>
-        {effective ? <p className="break-words text-body-small text-foreground">
+        {effective.baseUrl ? <p className="break-words text-body-small text-foreground">
           <span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span> at{" "}
           <code className="text-caption">{effective.baseUrl}</code>, model <code className="text-caption">{effective.model}</code>
-        </p> : <p className="text-body-small text-muted-foreground">No AI provider is configured, so AI-assisted creation is off.</p>}
-        <p className="text-caption text-muted-foreground" data-testid="ai-settings-source">Source: {SOURCE_LABEL[effective?.source ?? "none"]}</p>
+        </p> : <p className="text-body-small text-muted-foreground"><span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span>: runs in the browser, no server needed.</p>}
+        <p className="text-caption text-muted-foreground" data-testid="ai-settings-source">Source: {SOURCE_LABEL[effective.source]}</p>
       </section>
       <form onSubmit={(event) => { event.preventDefault(); void save(draft); }}>
         <fieldset disabled={busy !== null || !view} className="min-w-0">

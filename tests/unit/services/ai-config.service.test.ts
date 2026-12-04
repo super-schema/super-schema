@@ -29,6 +29,7 @@ import {
   normalizeAiBaseUrl,
   ollamaHostToBaseUrl,
   resolveAiConfig,
+  resolveAiEngine,
   testAiConnection,
   updateAiSettings,
 } from "@/services/ai-config.service";
@@ -280,13 +281,13 @@ describe("getAiSettings", () => {
     });
   });
 
-  it("with nothing stored and nothing in the environment: nothing stored, nothing effective", async () => {
+  it("with nothing stored and nothing in the environment: nothing stored, the builtin default is effective", async () => {
     const result = await getAiSettings(admin());
     expect(result).toEqual({
       success: true,
       data: {
         stored: { provider: null, baseUrl: null, model: null },
-        effective: null,
+        effective: { provider: "builtin", baseUrl: null, model: null, source: "default" },
         apiKeyConfigured: false,
         envHint: { providerEnv: null, baseUrlEnv: null, modelEnv: null },
       },
@@ -638,5 +639,49 @@ describe("custom endpoint URLs", () => {
     for (const key of ["api-key", "api_key", "token", "access_token"]) {
       expect(normalizeAiBaseUrl("https://customer.test/chat?" + key + "=secret", "custom")).toBeNull();
     }
+  });
+});
+
+describe("the builtin engine", () => {
+  it("stored builtin wins over AI_PROVIDER=ollama env", async () => {
+    process.env.AI_PROVIDER = "ollama"; process.env.AI_BASE_URL = "http://env:11434";
+    h.row = storedRow({ provider: "builtin" });
+    expect(await resolveAiEngine()).toEqual({ kind: "builtin", source: "db" });
+    expect(await resolveAiConfig()).toBeNull();
+  });
+
+  it("nothing stored, no env: builtin by default", async () => {
+    expect(await resolveAiEngine()).toEqual({ kind: "builtin", source: "default" });
+    const view = await getAiSettings(admin());
+    expect(view.success && view.data.effective).toEqual({ provider: "builtin", baseUrl: null, model: null, source: "default" });
+  });
+
+  it("nothing stored, AI_PROVIDER=ollama + AI_BASE_URL: a server engine", async () => {
+    process.env.AI_PROVIDER = "ollama"; process.env.AI_BASE_URL = "http://env:11434";
+    const engine = await resolveAiEngine();
+    expect(engine.kind).toBe("server");
+    expect(engine.kind === "server" && engine.config.provider).toBe("ollama");
+  });
+
+  it("AI_PROVIDER=builtin env: builtin from the environment", async () => {
+    process.env.AI_PROVIDER = "builtin";
+    expect(await resolveAiEngine()).toEqual({ kind: "builtin", source: "env" });
+    expect(await resolveAiConfig()).toBeNull();
+  });
+
+  it("saving builtin stores no base URL or model and clears saved credentials", async () => {
+    h.row = { ...storedRow({ provider: "ollama", baseUrl: "http://a:11434" }), credentials: "sealed" };
+    const result = await updateAiSettings({ provider: "builtin", baseUrl: "http://x", model: "m" }, admin());
+    expect(result.success).toBe(true);
+    expect(h.upsert.mock.calls[0][0].update).toMatchObject({ provider: "builtin", baseUrl: null, model: null, credentials: null });
+    expect(await resolveAiEngine()).toEqual({ kind: "builtin", source: "db" });
+  });
+
+  it("clearing the stored builtin with the env provider set: the env provider is effective", async () => {
+    process.env.AI_PROVIDER = "ollama"; process.env.AI_BASE_URL = "http://env:11434";
+    h.row = storedRow({ provider: "builtin" });
+    const result = await updateAiSettings({ provider: null, baseUrl: null, model: null }, admin());
+    expect(result.success && result.data.effective).toMatchObject({ provider: "ollama", source: "env" });
+    expect((await resolveAiEngine()).kind).toBe("server");
   });
 });
