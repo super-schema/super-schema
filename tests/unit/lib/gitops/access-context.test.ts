@@ -157,6 +157,29 @@ describe("buildAccessContext people", () => {
     expect(ctx.people.map((p) => p.login)).toEqual(["mallory"]);
   });
 
+  const TRAILERS = "m\nSuperSchema-Actor: jdoe\nSuperSchema-Actor-Email: jdoe@acme.com";
+  const noPr = { number: 1, baseSha: "b", headSha: "h", author: null };
+
+  it.each([false, null])("bot author with verified %s is untrusted", (verified) => {
+    const ctx = build({
+      appBotLogin: "super-schema[bot]",
+      pullRequest: noPr,
+      commits: [commit("c1", { author: id("super-schema[bot]"), verified, message: TRAILERS })],
+    });
+    expect(ctx.commits[0].actor?.trusted).toBe(false);
+    expect(ctx.people.map((p) => p.login)).toEqual(["super-schema[bot]"]);
+  });
+
+  it("verified non-bot author with trailers is untrusted", () => {
+    const ctx = build({
+      appBotLogin: "super-schema[bot]",
+      pullRequest: noPr,
+      commits: [commit("c1", { author: id("mallory"), verified: true, message: TRAILERS })],
+    });
+    expect(ctx.commits[0].actor?.trusted).toBe(false);
+    expect(ctx.people.map((p) => p.login)).toEqual(["mallory"]);
+  });
+
   it("bot without appBotLogin", () => {
     const ctx = build({
       pullRequest: { number: 1, baseSha: "b", headSha: "h", author: null },
