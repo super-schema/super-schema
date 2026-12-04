@@ -243,7 +243,7 @@ export async function gitPreviewStillCurrent(plan: PreparedPlan, requestedBaseBr
   return !(await client.branchExists(plan.branch));
 }
 
-async function availableBranch(client: GitHubClient, input: { schema: string; contractVersion: string; date: string }): Promise<string> {
+export async function availableBranch(client: GitHubClient, input: { schema: string; contractVersion: string; date: string }): Promise<string> {
   for (let attempt = 1; attempt <= 50; attempt++) {
     const name = deliveryBranchName({ ...input, attempt });
     if (!await client.branchExists(name)) return name;

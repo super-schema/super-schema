@@ -127,7 +127,7 @@ export const WorkflowVariablesSchema = WorkflowSettingsSchema.pick({ contractVer
 export const PreviewSchema = z.object({ workflowId: identifier, format: z.string().min(1).max(100).optional(), version: z.number().int().positive(), idempotencyKey: z.string().uuid(), environment: z.string().min(1).max(100).optional(), connectionId: identifier.optional(), baseBranch: gitBranch.optional(), variables: WorkflowVariablesSchema.optional(),
   /** Publishing while an earlier delivery's PR is open: add a commit to that PR, or open a new one (the earlier run is no longer waited on). */
   pullRequest: z.object({ mode: z.enum(["append", "new"]), runId: identifier }).strict().optional() }).strict();
-export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict();
+export const ExecuteSchema = z.object({ runId: identifier, planHash: z.string().regex(/^sha256:[a-f0-9]{64}$/), acknowledgeOverwrites: z.boolean().optional() }).strict();
 
 export interface ArtifactFile { path: string; content: string; entityId?: string; }
 export interface ArtifactBundle {
@@ -181,6 +181,14 @@ export interface PreparedPlan {
   customBaseBranch?: string;
   /** Git: the custom base branch does not exist yet; delivery creates it at `baseSha`, the head of the environment's branch `from`. */
   createBaseBranch?: { from: string };
+  /**
+   * Git: this PR promotes a version's commits from the environment below instead of republishing the artifact. `hotPatches` are files
+   * someone edited directly on this environment's branch; the promotion replaces them, so the publisher must acknowledge that first.
+   */
+  promotion?: {
+    sourceEnvironment: string; sourceRunIds: string[]; selectedCommits: string[]; skippedPaths: string[];
+    releasedFrom?: string; hotPatches: { path: string; before: string; promoted: string }[];
+  };
   /** Every planned file against the base commit, plus `deleted` entries: files a replaced event snapshot folder no longer has. */
   fileChanges?: { path: string; status: "added" | "modified" | "unchanged" | "deleted"; before?: string }[];
   validation: string[];

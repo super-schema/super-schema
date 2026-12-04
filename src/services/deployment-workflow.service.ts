@@ -686,7 +686,7 @@ const PREVIEW_TTL_MS = 30 * 60 * 1000;
  * returned instead of generating the code and diff again, its expiry renewed. Any doubt (a tampered snapshot, an unreachable repository)
  * prepares afresh.
  */
-async function reusableGitPreview(
+export async function reusableGitPreview(
   entity: { id: string; subjectKind: "entity" | "event"; tenantId: string; tenant: { slug: string } },
   scope: { workflowId: string; connectionId: string; environment: string; artifactVersion: number },
   fingerprint: string, requestedBaseBranch: string, credentials: Credentials, ctx: ServiceContext,
@@ -728,6 +728,8 @@ export async function queueDeployment(subject: DeploymentSubject, raw: unknown, 
   const input = ExecuteSchema.parse(raw);
   const run = await prisma.deploymentRun.findFirst({ where: { id: input.runId, ...subjectWhere(entity), tenantId: entity.tenantId, createdBy: ctx.userId }, include: { workflow: true, connection: true } });
   if (!run || run.planHash !== input.planHash || digest(run.snapshot) !== run.planHash) return asError("Validated preview not found");
+  // A promotion overwrites files edited directly on the environment's branch; those edits are lost silently unless the publisher agreed.
+  if ((run.snapshot as unknown as PreparedPlan).promotion?.hotPatches.length && !input.acknowledgeOverwrites) return asError(`Confirm replacing the changes made directly on ${run.environment}`);
   if (!workflowApplies(run.workflow, entity) || !workflowTargets(run.workflow).includes(run.format)) return asError("Workflow is no longer available for this schema or target");
   if (run.method === "git" && run.connectionId !== run.workflow.connectionId) return asError("The Git repository is defined by the saved workflow");
   if (run.method === "git" && (run.snapshot as unknown as PreparedPlan).fileChanges?.every((f) => f.status === "unchanged")) return asError("The preview contains no file changes");

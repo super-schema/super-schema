@@ -14,6 +14,7 @@ vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliv
 import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow as saveProductWorkflowRaw, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
 // Database-mode tenant: these saves return rows (a Git-mode tenant gets `{ draft }`).
 const saveProductDeploymentWorkflow = async (...args: Parameters<typeof saveProductWorkflowRaw>) => (await saveProductWorkflowRaw(...args)) as { id: string };
+import { digest } from "@/lib/deployments/artifact";
 import { renderSchemaLayout } from "@/lib/repository-layout";
 import { insertVersion, loadSchemaVersions } from "@/services/schema-versions.store";
 
@@ -758,5 +759,23 @@ describe("Git previews carry the repository layout context", () => {
     await h.db.eventSpec.create({ data: { id: "event-3", name: "AccountClosed", document: {}, tenantId: "tenant", domainId: "domain", productId: "product" } });
     await h.db.eventSpecVersion.create({ data: { id: "event-3-release", eventSpecId: "event-3", major: 1, minor: 0, patch: 0, sequence: 1, stage: "RELEASED", document, sourceDocument, frozenTraits: [], changeKind: "INITIAL", publishedById: "actor", releasedById: "actor", releasedAt: new Date() } });
     await expect(previewDeployment({ kind: "event", id: "event-3", productId: "product" }, { workflowId: workflow, format: "asyncapi", version: 1, idempotencyKey: crypto.randomUUID() }, ctx())).rejects.toThrow(/Republish this event version to deploy it to Git/);
+  });
+});
+
+describe("promotions that replace hot patches", () => {
+  /** A previewed run whose plan carries a promotion over a file edited directly on the environment; planHash is re-derived as queueDeployment re-checks it. */
+  const hotPatchedRun = async () => {
+    const result = await preview();
+    const snapshot = { ...(await h.db.deploymentRun.findUniqueOrThrow({ where: { id: result.run.id } })).snapshot as object, promotion: { sourceEnvironment: "dev", sourceRunIds: ["run-dev"], selectedCommits: ["abc123"], skippedPaths: [], hotPatches: [{ path: "asyncapi.yaml", before: "a: 1", promoted: "a: 2" }] } };
+    const planHash = digest(snapshot);
+    await h.db.deploymentRun.update({ where: { id: result.run.id }, data: { snapshot, planHash } });
+    return { id: result.run.id, planHash };
+  };
+  it("refuses to queue until the publisher acknowledges the overwrite", async () => {
+    const run = await hotPatchedRun();
+    await expect(queue(run)).rejects.toThrow("Confirm replacing the changes made directly on staging");
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe("PREVIEWED");
+    await queueDeployment("root", { runId: run.id, planHash: run.planHash, acknowledgeOverwrites: true }, ctx());
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe("QUEUED");
   });
 });
