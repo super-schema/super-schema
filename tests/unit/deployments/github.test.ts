@@ -90,6 +90,40 @@ describe("pull request state", () => {
   });
 });
 
+describe("pull request health", () => {
+  const pull = { state: "open", draft: false, merged_at: null, html_url: "https://github.com/acme/contracts/pull/17", head: { sha: "h1" }, merge_commit_sha: null, mergeable: true, mergeable_state: "clean" };
+  /** A repository whose PR 17 has these check runs and statuses; a `null` list makes that request fail like a 403. */
+  function checks(runs: { status: string; conclusion: string | null }[] | null, statuses: { state: string }[] | null = []) {
+    h.call.mockImplementation(async (url: string) => {
+      const p = decodeURIComponent(new URL(url).pathname.replace("/repos/acme/contracts", ""));
+      if (p === "/pulls/17") return pull;
+      if (p === "/commits/h1/check-runs") { if (!runs) throw new Error("403"); return { check_runs: runs }; }
+      if (p === "/commits/h1/status") { if (!statuses) throw new Error("403"); return { statuses }; }
+      throw new Error(`Unexpected API request ${p}`);
+    });
+    return new GitHubClient("https://github.com/acme/contracts", { authType: "bearer", token: "secret" });
+  }
+  it("summarises check runs and commit statuses on the PR head", async () => {
+    const health = await checks([{ status: "completed", conclusion: "success" }, { status: "completed", conclusion: "skipped" }, { status: "in_progress", conclusion: null }], [{ state: "success" }]).prHealth(17);
+    expect(health.checks).toEqual({ passed: 3, failed: 0, pending: 1, overall: "pending" });
+    expect(health).toMatchObject({ state: "open", headSha: "h1", mergeCommitSha: null, mergeable: true, mergeableState: "clean" });
+  });
+  it("counts neutral and skipped as passed, failure/cancelled/timed_out/action_required as failed", async () => {
+    const runs = ["neutral", "skipped", "failure", "cancelled", "timed_out", "action_required"].map((conclusion) => ({ status: "completed", conclusion }));
+    expect((await checks(runs).prHealth(17)).checks).toEqual({ passed: 2, failed: 4, pending: 0, overall: "failed" });
+    expect((await checks([{ status: "completed", conclusion: "success" }], [{ state: "failure" }]).prHealth(17)).checks.overall).toBe("failed");
+  });
+  it("reports overall none when the head has no checks and no statuses", async () => {
+    expect((await checks([]).prHealth(17)).checks).toEqual({ passed: 0, failed: 0, pending: 0, overall: "none" });
+  });
+  it("keeps the PR state when checks cannot be read", async () => {
+    const health = await checks(null).prHealth(17);
+    expect(health.state).toBe("open");
+    expect(health.checks.overall).toBe("unknown");
+    expect((await checks([], null).prHealth(17)).checks.overall).toBe("unknown");
+  });
+});
+
 describe("adding a commit to an open pull request", () => {
   /** PR #14 from `feature` into `main`; `head` is the branch tip, `merge-base` the commit it forked from. */
   function remote(over: { prState?: string; merged?: boolean; headRef?: string; headMessage?: string; headTree?: string } = {}) {

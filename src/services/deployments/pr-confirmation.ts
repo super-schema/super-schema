@@ -5,7 +5,7 @@
 // run open and says so.
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PreparedPlan, type PullRequestState } from "@/lib/deployments/contracts";
+import { ConnectionConfigSchema, type Credentials, type DeliveryReceipt, type PreparedPlan, type PullRequestHealth } from "@/lib/deployments/contracts";
 import { GitHubClient } from "@/lib/deployments/github";
 import type { PublishSubject } from "@/lib/publish/status";
 import { credentialsOf } from "./connection-credentials";
@@ -18,6 +18,12 @@ const WATCHED = ["open", "abandoned"];
 const OPEN_GIT = { method: "git", status: "SUCCEEDED", prState: { in: WATCHED } } as const;
 const RUN_INCLUDE = { connection: true } as const;
 type OpenRun = NonNullable<Awaited<ReturnType<typeof prisma.deploymentRun.findFirst<{ include: typeof RUN_INCLUDE }>>>>;
+
+/** The receipt with what GitHub last said about the PR: its state, checks and mergeability, which the board's status chips read. */
+export function receiptWithHealth(receipt: DeliveryReceipt, health: PullRequestHealth): DeliveryReceipt {
+  const { state, checks, mergeable, mergeableState, headSha, mergeCommitSha } = health;
+  return { ...receipt, state, checks, mergeable, mergeableState, headSha, mergeCommitSha };
+}
 
 /** One run's check; never throws, so one bad run (GitHub, credentials, the database) never stops the others. */
 async function checkSafely(run: OpenRun): Promise<void> {
@@ -36,15 +42,16 @@ async function check(run: OpenRun): Promise<void> {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } });
     return;
   }
-  let state: PullRequestState;
+  let health: PullRequestHealth;
   try {
-    state = (await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsFor(run)).prStatus(prNumber)).state;
+    health = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsFor(run)).prHealth(prNumber);
   } catch {
     await prisma.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(), prCheckError: CHECK_FAILED } });
     return;
   }
   // The receipt keeps what GitHub said last (draft included), which the deployments tab shows; `prState` is what publishing waits on.
-  const receipt = { ...(run.receipt as unknown as DeliveryReceipt), state } as unknown as Prisma.InputJsonValue;
+  const { state } = health;
+  const receipt = receiptWithHealth(run.receipt as unknown as DeliveryReceipt, health) as unknown as Prisma.InputJsonValue;
   const checked = { prCheckedAt: new Date(), prCheckError: null, receipt };
   if (state === "merged") {
     await prisma.$transaction(async (tx) => {

@@ -39,7 +39,7 @@ import { freezeEventArtifact, deployableEventVersions, eventLayoutContext, event
 import { assertSchemaDirectoryAvailable, entityLayoutContext, entityVersionLabel } from "./deployment-layout.service";
 import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { deliveredIsCurrent, recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
-import { confirmPullRequest, confirmPullRequests } from "./deployments/pr-confirmation";
+import { confirmPullRequest, confirmPullRequests, receiptWithHealth } from "./deployments/pr-confirmation";
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
 import { ENTITY_SCOPE_UNAVAILABLE, currentEnvironmentDetails, draftConnection, draftEnvironments, draftProductWorkflow, draftTargetMethods, draftTenantWorkflow, isGitStorage, orderedTargets, type ConfigDraft } from "./deployments/config-in-git";
 import { GitOpsError } from "@/lib/gitops/contracts";
@@ -748,8 +748,8 @@ export async function refreshDeploymentReceipt(subject: DeploymentSubject, id: s
       if (checked.prCheckError) asError(checked.prCheckError);
       return runView(checked);
     }
-    const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsOf(run.connection, ctx.userId)).prStatus(receipt.prNumber);
-    return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json({ ...receipt, state: result.state }) } }));
+    const result = await new GitHubClient(ConnectionConfigSchema.parse(run.connection.config).url, await credentialsOf(run.connection, ctx.userId)).prHealth(receipt.prNumber);
+    return runView(await prisma.deploymentRun.update({ where: { id }, data: { receipt: json(receiptWithHealth(receipt, result)) } }));
   }
   return runView(run);
 }

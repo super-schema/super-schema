@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import { safePath, validateFiles } from "./artifact";
-import { DeliveryError, type ArtifactFile, type Credentials, type DeliveryReceipt, type PullRequestState } from "./contracts";
+import { DeliveryError, type ArtifactFile, type ChecksSummary, type Credentials, type DeliveryReceipt, type PullRequestHealth, type PullRequestState } from "./contracts";
 import { externalJson } from "./http";
 
 interface GitHubPull { number: number; html_url: string; state: string; draft?: boolean; merged_at?: string | null; }
@@ -10,6 +10,9 @@ export function pullRequestState(pr: Pick<GitHubPull, "state" | "draft" | "merge
   if (pr.state === "closed") return "closed";
   return pr.draft ? "draft" : "open";
 }
+
+/** Check-run conclusions that block a merge; neutral and skipped count as passed. */
+const FAILED_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"]);
 
 export interface GitRepository { host: string; owner: string; repo: string; api: string; web: string; }
 export function parseRepository(raw: string): GitRepository {
@@ -97,10 +100,36 @@ export class GitHubClient {
     }
     return files;
   }
-  async prStatus(number: number): Promise<{ state: PullRequestState; url: string }> {
-    const result = await this.request<GitHubPull>("GET", `/pulls/${number}`);
-    if (!result) throw new DeliveryError("Pull request not found");
-    return { state: pullRequestState(result), url: result.html_url };
+  /**
+   * The PR's state with its mergeability and the checks on its head commit. Checks are read on their own, so a token that cannot see them
+   * (or a host without the checks API) leaves the state intact and the checks `unknown` rather than failing the whole confirmation.
+   */
+  async prHealth(number: number): Promise<PullRequestHealth> {
+    const pr = await this.request<GitHubPull & { head: { sha: string }; merge_commit_sha?: string | null; mergeable?: boolean | null; mergeable_state?: string | null }>("GET", `/pulls/${number}`);
+    if (!pr) throw new DeliveryError("Pull request not found");
+    const head = pr.head.sha;
+    let passed = 0, failed = 0, pending = 0, readable = true;
+    try {
+      const runs = await this.request<{ check_runs: { status: string; conclusion: string | null }[] }>("GET", `/commits/${encodeURIComponent(head)}/check-runs?per_page=100`);
+      for (const run of runs?.check_runs ?? []) {
+        if (run.status !== "completed") pending++;
+        else if (run.conclusion && FAILED_CONCLUSIONS.has(run.conclusion)) failed++;
+        else passed++;
+      }
+    } catch { readable = false; }
+    try {
+      const combined = await this.request<{ statuses: { state: string }[] }>("GET", `/commits/${encodeURIComponent(head)}/status`);
+      for (const status of combined?.statuses ?? []) {
+        if (status.state === "pending") pending++;
+        else if (status.state === "success") passed++;
+        else failed++;
+      }
+    } catch { readable = false; }
+    const overall: ChecksSummary["overall"] = !readable ? "unknown" : failed ? "failed" : pending ? "pending" : passed ? "passed" : "none";
+    return {
+      state: pullRequestState(pr), url: pr.html_url, headSha: head, mergeCommitSha: pr.merge_commit_sha ?? null,
+      mergeable: pr.mergeable ?? null, mergeableState: pr.mergeable_state ?? null, checks: { passed, failed, pending, overall },
+    };
   }
   /**
    * An open pull request a delivery adds a commit to: still open, from `branch` into `baseBranch`. Returns its head and the merge base, which

@@ -7,12 +7,12 @@ import type { ServiceContext } from "@/types/service-context";
 import type { PreparedPlan } from "@/lib/deployments/contracts";
 
 // Deliveries record the version they put on an environment (spec 2026-11-26-publish-is-deploy-design.md §When a record is written).
-const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), current: vi.fn(), prStatus: vi.fn(), credentialUsers: [] as string[], failRecordFor: null as string | null }));
+const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn(), current: vi.fn(), prHealth: vi.fn(), credentialUsers: [] as string[], failRecordFor: null as string | null }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_t, p) { const v = Reflect.get(h.db, p); return typeof v === "function" ? v.bind(h.db) : v; } }) }));
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver, gitPreviewStillCurrent: h.current }));
 vi.mock("@/lib/deployments/github", async (original) => ({
   ...(await original<typeof import("@/lib/deployments/github")>()),
-  GitHubClient: class { prStatus(n: number) { return h.prStatus(n); } },
+  GitHubClient: class { prHealth(n: number) { return h.prHealth(n); } },
 }));
 vi.mock("@/services/deployments/connection-credentials", async (original) => {
   const actual = await original<typeof import("@/services/deployments/connection-credentials")>();
@@ -41,9 +41,12 @@ beforeAll(async () => {
 }, 120000);
 afterAll(async () => { await h.db?.$disconnect(); await pg?.close(); if (originalKey === undefined) delete process.env.SECRETS_ENCRYPTION_KEY; else process.env.SECRETS_ENCRYPTION_KEY = originalKey; });
 
+/** What `prHealth` returns for a PR in `state`; `checks` defaults to one passed check. */
+const health = (state: string, checks = { passed: 1, failed: 0, pending: 0, overall: "passed" }) => ({ state, url: "u", headSha: "head1", mergeCommitSha: state === "merged" ? "merge1" : null, mergeable: state === "open" ? true : null, mergeableState: state === "open" ? "clean" : null, checks });
+
 let entityVersionId: string;
 beforeEach(async () => {
-  h.prepare.mockReset(); h.deliver.mockReset(); h.current.mockReset(); h.current.mockResolvedValue(false); h.prStatus.mockReset(); h.credentialUsers = []; h.failRecordFor = null;
+  h.prepare.mockReset(); h.deliver.mockReset(); h.current.mockReset(); h.current.mockResolvedValue(false); h.prHealth.mockReset(); h.credentialUsers = []; h.failRecordFor = null;
   for (const remove of [() => h.db.environmentDeployment.deleteMany(), () => h.db.deploymentRun.deleteMany(), () => h.db.deploymentWorkflow.deleteMany(), () => h.db.deploymentConnection.deleteMany(), () => h.db.schemaVersionRecord.deleteMany(), () => h.db.userRole.deleteMany(), () => h.db.entity.deleteMany(), () => h.db.product.deleteMany(), () => h.db.domain.deleteMany(), () => h.db.tenant.deleteMany()]) await remove();
   await h.db.user.upsert({ where: { id: "actor" }, update: {}, create: { id: "actor", email: "actor@example.test" } });
   await h.db.tenant.create({ data: { id: "tenant", name: "T", slug: "t", deploymentEnvironments: ["development", "staging"], deploymentTargetMethods: { avro: ["git", "http", "registry"] } } });
@@ -81,18 +84,20 @@ describe("deliveries record the version on the environment", () => {
     const run = await deliver("git");
     expect(run).toMatchObject({ status: "SUCCEEDED", prState: "open" });
     expect(await records()).toEqual([]);
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     expect(await confirmPullRequests()).toBe(1);
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
-    expect(h.prStatus).toHaveBeenCalledWith(42);
+    expect(h.prHealth).toHaveBeenCalledWith(42);
+    // The receipt keeps GitHub's last word on the checks and merge commit, which the board's status chips read.
+    expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).receipt).toMatchObject({ state: "merged", checks: { passed: 1, failed: 0, pending: 0, overall: "passed" }, headSha: "head1", mergeCommitSha: "merge1" });
   });
 
   it("records nothing when a PR into a custom base branch merges: that branch is not the environment's", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 47, url: "https://github.com/acme/contracts/pull/47", customBaseBranch: "feature/try" });
     const run = await deliver("git", "feature/try");
     expect(h.prepare.mock.calls.at(-1)![0].customBase).toEqual({ branch: "feature/try", from: "development" });
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     expect(await confirmPullRequests()).toBe(1);
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     expect(await records()).toEqual([]);
@@ -101,11 +106,11 @@ describe("deliveries record the version on the environment", () => {
   it("keeps the receipt's PR state in step with GitHub (draft included), which the deployments tab shows", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 52, state: "open" });
     const run = await deliver("git");
-    h.prStatus.mockResolvedValue({ state: "draft", url: "u" });
+    h.prHealth.mockResolvedValue(health("draft"));
     expect(await confirmPullRequest(run.id)).toBe(true);
     let row = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(row).toMatchObject({ prState: "open", receipt: { prNumber: 52, state: "draft" } });
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     expect(await confirmPullRequest(run.id)).toBe(true);
     row = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(row).toMatchObject({ prState: "merged", receipt: { prNumber: 52, state: "merged" } });
@@ -117,7 +122,7 @@ describe("deliveries record the version on the environment", () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 46 });
     const run = await deliver("git");
     await h.db.deploymentRun.update({ where: { id: run.id }, data: { prState: "abandoned" } });
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     expect(await confirmPullRequests()).toBe(1);
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     expect(await records()).toEqual([{ entityId: "root", environment: "development", entityVersionId, source: "RUN", runId: run.id }]);
@@ -129,7 +134,7 @@ describe("deliveries record the version on the environment", () => {
     await h.db.deploymentRun.update({ where: { id: run.id }, data: { prState: "abandoned" } });
     const newerVersionId = (await h.db.entityVersion.create({ data: { entityId: "root", major: 1, minor: 1, patch: 0, stage: "RELEASED", releasedAt: new Date(), releasedById: "actor", sequence: 2, resolvedSource: "", fieldSnapshot: [], changeKind: "INITIAL", publishedById: "actor" } })).id;
     const newer = await h.db.environmentDeployment.create({ data: { tenantId: "tenant", entityId: "root", entityVersionId: newerVersionId, environment: "development", source: "MANUAL", recordedBy: "actor", recordedAt: new Date(Date.now() + 1000) } });
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     await confirmPullRequests();
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("merged");
     const rows = await h.db.environmentDeployment.findMany();
@@ -140,7 +145,7 @@ describe("deliveries record the version on the environment", () => {
   it("marks a closed PR closed and records nothing", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 43 });
     const run = await deliver("git");
-    h.prStatus.mockResolvedValue({ state: "closed", url: "u" });
+    h.prHealth.mockResolvedValue(health("closed"));
     await confirmPullRequests();
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })).prState).toBe("closed");
     expect(await records()).toEqual([]);
@@ -150,7 +155,7 @@ describe("deliveries record the version on the environment", () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 44 });
     const failing = await deliver("git");
     const merged = await h.db.deploymentRun.create({ data: { ...failingCopy(failing), idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 45 } } });
-    h.prStatus.mockImplementation(async (n: number) => { if (n === 44) throw new Error("Bad credentials"); return { state: "merged", url: "u" }; });
+    h.prHealth.mockImplementation(async (n: number) => { if (n === 44) throw new Error("Bad credentials"); return health("merged"); });
     await confirmPullRequests();
     const after = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: failing.id } });
     expect(after).toMatchObject({ prState: "open", prCheckError: "Could not check the pull request status" });
@@ -162,10 +167,10 @@ describe("deliveries record the version on the environment", () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 46 });
     const run = await deliver("git");
     await h.db.deploymentRun.create({ data: { ...failingCopy(run), entityId: "other", entityVersionId: null, idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 47 } } });
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     await refreshSubjectPullRequests({ kind: "entity", id: "root" });
-    expect(h.prStatus).toHaveBeenCalledTimes(1);
-    expect(h.prStatus).toHaveBeenCalledWith(46);
+    expect(h.prHealth).toHaveBeenCalledTimes(1);
+    expect(h.prHealth).toHaveBeenCalledWith(46);
     expect((await records()).map((r) => r.entityId)).toEqual(["root"]);
   });
 });
@@ -216,7 +221,7 @@ describe("PR checks are isolated, throttled, and use the delivery's credentials"
     const next = await h.db.deploymentRun.create({ data: { ...failingCopy(failing), idempotencyKey: crypto.randomUUID(), receipt: { prNumber: 51 }, prCheckedAt: new Date(0) } });
     await h.db.deploymentRun.update({ where: { id: failing.id }, data: { prCheckedAt: null } });
     h.failRecordFor = failing.id;
-    h.prStatus.mockResolvedValue({ state: "merged", url: "u" });
+    h.prHealth.mockResolvedValue(health("merged"));
     await expect(confirmPullRequests()).resolves.toBe(2);
     expect((await h.db.deploymentRun.findUniqueOrThrow({ where: { id: next.id } })).prState).toBe("merged");
     const kept = await h.db.deploymentRun.findUniqueOrThrow({ where: { id: failing.id } });
@@ -227,22 +232,22 @@ describe("PR checks are isolated, throttled, and use the delivery's credentials"
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 52 });
     const run = await deliver("git");
     await h.db.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(Date.now() - 5_000) } });
-    h.prStatus.mockResolvedValue({ state: "open", url: "u" });
+    h.prHealth.mockResolvedValue(health("open"));
     await refreshSubjectPullRequests({ kind: "entity", id: "root" });
-    expect(h.prStatus).not.toHaveBeenCalled();
+    expect(h.prHealth).not.toHaveBeenCalled();
     await h.db.deploymentRun.update({ where: { id: run.id }, data: { prCheckedAt: new Date(Date.now() - 60_000) } });
     await refreshSubjectPullRequests({ kind: "entity", id: "root" });
-    expect(h.prStatus).toHaveBeenCalledTimes(1);
+    expect(h.prHealth).toHaveBeenCalledTimes(1);
   });
 
   it("checks a PR with the credentials of whoever delivered it, not the viewer's", async () => {
     h.deliver.mockResolvedValue({ outcome: "pr-opened", prNumber: 53 });
     await deliver("git");
-    h.prStatus.mockResolvedValue({ state: "open", url: "u" });
+    h.prHealth.mockResolvedValue(health("open"));
     h.credentialUsers = [];
     // No viewer is involved at all: the check runs as the run creator ("actor").
     await refreshSubjectPullRequests({ kind: "entity", id: "root" });
-    expect(h.prStatus).toHaveBeenCalledTimes(1);
+    expect(h.prHealth).toHaveBeenCalledTimes(1);
     expect(h.credentialUsers).toEqual(["actor"]);
   });
 });

@@ -146,12 +146,20 @@ export interface ArtifactBundle {
 }
 /** Standard pull request lifecycle, as Git hosts show it. A draft is an open PR not yet ready for review. */
 export type PullRequestState = "open" | "draft" | "merged" | "closed";
+/** GitHub checks on a PR's head commit (check runs plus commit statuses). `unknown`: they could not be read; `none`: the head has none. */
+export interface ChecksSummary { passed: number; failed: number; pending: number; overall: "passed" | "failed" | "pending" | "none" | "unknown" }
+export interface PullRequestHealth {
+  state: PullRequestState; url: string; headSha: string; mergeCommitSha: string | null;
+  mergeable: boolean | null; mergeableState: string | null; checks: ChecksSummary;
+}
 export interface DeliveryReceipt {
   /** `pr-updated`: a commit added to an open PR of an earlier delivery (the publisher chose it over a new PR). */
   outcome: "pr-opened" | "pr-updated" | "delivered" | "accepted" | "registered";
   url?: string; commitSha?: string; prNumber?: number; branch?: string; state?: PullRequestState;
   /** Git: the PR targets the deployer's own base branch, not the environment's: a dead end (its merge never counts, nothing is promoted from it). */
   customBaseBranch?: string;
+  /** Git: what GitHub last said about the PR's checks and mergeability (stored by the PR confirmation, never by delivery). */
+  checks?: ChecksSummary; mergeable?: boolean | null; mergeableState?: string | null; headSha?: string; mergeCommitSha?: string | null;
   httpStatus?: number; correlationId?: string;
   registrations?: { path: string; subject: string; id: number; version: number }[];
 }
