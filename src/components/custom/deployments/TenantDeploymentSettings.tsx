@@ -126,12 +126,14 @@ function ConnectionEditor({ method, data, reload }: { method: DeploymentMethod; 
     const credentials = authType === "keep" ? undefined : { authType, token: token || undefined, username: username || undefined, password: password || undefined, appId: appId || undefined, installationId: installationId || undefined, privateKey: privateKey || undefined, signingSecret: signingSecret || undefined };
     const r = await saveTenantDeploymentConnectionAction({ id: id || undefined, name, method, config: { url, supportsIdempotency, ...(method === "git" ? { gitRoot: gitRoot.trim().replace(/^\/+|\/+$/g, "") || undefined } : {}) }, credentials, active });
     if ("error" in r) throw new Error(r.error);
+    // A Git-mode tenant saves a draft instead of a row; the draft notice is rendered by the configuration screens.
+    if ("draft" in r.data) { clearSecrets(); setAuthType("keep"); setDirty(false); await reload(); toast.success("Saved as a draft change"); return; }
     setId(r.data.id); clearSecrets(); setAuthType("keep"); setDirty(false); await reload(); toast.success("Tenant connection saved");
   }
   return <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4" onChange={() => setDirty(true)}>
     <legend className="px-1 text-sm font-medium">{method === "registry" ? "Schema registry connection" : method === "git" ? "Git repository connection" : "API connection"}</legend>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {method === "git" && data.legacyGit?.map((c) => <Button key={c.id} variant="outline" className="self-start" onClick={() => void run(async () => { const r = await importTenantLegacyGitConnectionAction(c.id); if ("error" in r) throw new Error(r.error); await reload(); choose(r.data.id); toast.success("Legacy Git configuration imported into this tenant"); })}>Import {c.name}</Button>)}
+    {method === "git" && data.legacyGit?.map((c) => <Button key={c.id} variant="outline" className="self-start" onClick={() => void run(async () => { const r = await importTenantLegacyGitConnectionAction(c.id); if ("error" in r) throw new Error(r.error); await reload(); if ("draft" in r.data) { toast.success("Saved as a draft change"); return; } choose(r.data.id); toast.success("Legacy Git configuration imported into this tenant"); })}>Import {c.name}</Button>)}
     <FieldGroup className="grid sm:grid-cols-[1fr_auto]"><Field id="connection-edit" label="Saved connection"><Choice id="connection-edit" value={id} options={data.connections.filter((c) => c.method === method).map((c) => ({ value: c.id, label: c.name + (c.active ? "" : " (disabled)") }))} onChange={choose} placeholder="New connection" /></Field><Button variant="outline" className="self-end" onClick={() => choose("")}>New connection</Button></FieldGroup>
     <FieldGroup className="grid sm:grid-cols-2">
       <Field id="connection-name" label="Connection name"><Input id="connection-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>

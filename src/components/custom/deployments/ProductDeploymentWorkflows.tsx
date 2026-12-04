@@ -92,6 +92,8 @@ function DefinitionEditor({ owner, method, data, workflow, saved }: { owner: Wor
     try {
       const result = await saveFor(owner, { id: workflow?.id, name, connectionId, supportedTargets, environment, active, isDefault: isDefault && active, settings: { ...settings, referenceSubjects: JSON.parse(referenceJson), codegen: method === "git" && supportedTargets.includes("asyncapi") && !settings.eventContract ? settings.codegen.filter((c) => data.codeGenerators?.some((g) => g.id === c.generatorId)) : [] } });
       if ("error" in result) throw new Error(result.error);
+      // A Git-mode tenant saves a draft instead of a row; the draft notice is rendered by the configuration screens.
+      if ("draft" in result.data) { await saved(workflow?.id ?? ""); toast.success("Saved as a draft change"); return; }
       await saved(result.data.id); toast.success("Product workflow saved");
     } catch(e) { setError(e instanceof Error ? e.message : "Could not save workflow"); } finally { setBusy(false); }
   }

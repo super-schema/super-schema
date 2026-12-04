@@ -1,6 +1,14 @@
 import { prisma } from "@/lib/db";
 import { setTenantContentStorage } from "@/services/tenant-storage.service";
 import { ctxCan } from "@/lib/access";
+import { resolveTenantStorage } from "@/lib/gitops/tenant-mode";
+import { EnvironmentDetailsSchema } from "@/lib/deployments/contracts";
+import {
+  currentEnvironmentDetails,
+  currentEnvironmentNames,
+  draftEnvironments,
+  draftGitDefaults,
+} from "@/services/deployments/config-in-git";
 import { openSecret } from "@/lib/crypto/secret-box";
 import { parseRepository } from "@/lib/deployments/github";
 import { GitHubProvider } from "@/lib/gitops/provider";
@@ -227,26 +235,44 @@ export async function applyGitOpsConfiguration(
         app.webhookSecret;
     if (!same) await saveApp(app, ctx);
   }
+  // A tenant already in Git mode (with its files indexed) keeps these in its configuration files: they become drafts, not row writes.
+  const gitMode = resolveTenantStorage(tenant.contentStorage) === "git" && Boolean(existing?.indexedSha);
+  const knownEnvironments = gitMode
+    ? await currentEnvironmentNames(tenantId, ctx, tenant.deploymentEnvironments)
+    : tenant.deploymentEnvironments;
   const environments = [
     ...new Set([
-      ...tenant.deploymentEnvironments,
+      ...knownEnvironments,
       ...c.workflow.stages.map((s) => s.name),
       ...plans.flatMap((p) => p.settings.stages.map((s) => s.name)),
     ]),
   ];
-  if (
-    JSON.stringify(environments) !==
-    JSON.stringify(tenant.deploymentEnvironments)
-  )
+  const environmentsChanged =
+    JSON.stringify(environments) !== JSON.stringify(knownEnvironments);
+  if (environmentsChanged && !gitMode)
     await prisma.tenant.update({
       where: { id: tenantId },
       data: { deploymentEnvironments: environments },
     });
   const savedBinding = await saveBinding(tenantId, binding, ctx, provider);
-  await prisma.tenantGitBinding.update({
-    where: { id: savedBinding.id },
-    data: { workflowDefaults: JSON.parse(JSON.stringify(c.workflow)) },
-  });
+  if (gitMode) {
+    if (environmentsChanged)
+      await draftEnvironments(
+        tenantId,
+        environments,
+        await currentEnvironmentDetails(
+          tenantId,
+          ctx,
+          EnvironmentDetailsSchema.parse(tenant.deploymentEnvironmentDetails),
+        ),
+        ctx,
+      );
+    await draftGitDefaults(tenantId, c.workflow, ctx);
+  } else
+    await prisma.tenantGitBinding.update({
+      where: { id: savedBinding.id },
+      data: { workflowDefaults: JSON.parse(JSON.stringify(c.workflow)) },
+    });
   const results = [];
   if (savedBinding.enabled)
     for (const plan of plans) {
@@ -258,8 +284,8 @@ export async function applyGitOpsConfiguration(
       );
       results.push({
         productId: plan.productId,
-        ...("state" in saved
-          ? { changeSetId: saved.id }
+        ...("draft" in saved
+          ? { changeSetId: saved.draft.id }
           : { configured: true }),
       });
     }

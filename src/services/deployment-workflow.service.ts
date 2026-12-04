@@ -41,6 +41,8 @@ import { formatVersionLabel } from "@/lib/entity-versioning/version-math";
 import { deliveredIsCurrent, recordEnvironmentDeployment, runRecord } from "./deployments/environment-deployments";
 import { confirmPullRequest, confirmPullRequests } from "./deployments/pr-confirmation";
 import { CONNECTION_SECRET_FIELD, credentialsOf, storedAuthType } from "./deployments/connection-credentials";
+import { ENTITY_SCOPE_UNAVAILABLE, currentEnvironmentDetails, draftConnection, draftEnvironments, draftProductWorkflow, draftTargetMethods, draftTenantWorkflow, isGitStorage, orderedTargets, type ConfigDraft } from "./deployments/config-in-git";
+import { GitOpsError } from "@/lib/gitops/contracts";
 
 const secretField = CONNECTION_SECRET_FIELD;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -156,12 +158,12 @@ export async function getDeploymentWorkspace(subject: DeploymentSubject, ctx: Se
     canConfigure: ctxCan(ctx, "deploy.configure", { tenantId: entity.tenantId }), canRun: ctxCan(ctx, "deploy.run", { tenantId: entity.tenantId, domainId: entity.domainId, productId: entity.productId }) };
 }
 
-export async function importLegacyGitConnection(entityId: string, id: string, ctx: ServiceContext): Promise<ConnectionView> {
+export async function importLegacyGitConnection(entityId: string, id: string, ctx: ServiceContext): Promise<ConnectionView | ConfigDraft> {
   const entity = await entityFor(entityId, ctx, "deploy.configure");
   return importTenantLegacyGitConnection(entity.tenantId, id, ctx);
 }
 
-export async function importTenantLegacyGitConnection(tenantId: string, id: string, ctx: ServiceContext): Promise<ConnectionView> {
+export async function importTenantLegacyGitConnection(tenantId: string, id: string, ctx: ServiceContext): Promise<ConnectionView | ConfigDraft> {
   if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
   if (!ctxCan(ctx, "git.manage")) return asError("Only a platform administrator may migrate unscoped legacy Git credentials");
   const config = await prisma.gitConfig.findUnique({ where: { id } });
@@ -179,10 +181,12 @@ export async function importTenantLegacyGitConnection(tenantId: string, id: stri
 
 export async function saveDeploymentConnection(entityId: string, raw: unknown, ctx: ServiceContext): Promise<ConnectionView> {
   const entity = await entityFor(entityId, ctx, "deploy.configure");
-  return saveTenantDeploymentConnection(entity.tenantId, raw, ctx);
+  if (isGitStorage(entity.tenant)) throw new GitOpsError(ENTITY_SCOPE_UNAVAILABLE);
+  // Not a Git-mode tenant (refused above): the save writes the row.
+  return (await saveTenantDeploymentConnection(entity.tenantId, raw, ctx)) as ConnectionView;
 }
 
-export async function saveTenantDeploymentConnection(tenantId: string, raw: unknown, ctx: ServiceContext): Promise<ConnectionView> {
+export async function saveTenantDeploymentConnection(tenantId: string, raw: unknown, ctx: ServiceContext): Promise<ConnectionView | ConfigDraft> {
   if (!ctxCan(ctx, "deploy.configure", { tenantId })) return asError("Deployment configuration access denied");
   const entity = { tenantId };
   const input = SaveConnectionSchema.parse(raw);
@@ -190,6 +194,11 @@ export async function saveTenantDeploymentConnection(tenantId: string, raw: unkn
   const old = input.id ? await prisma.deploymentConnection.findFirst({ where: { id: input.id, tenantId: entity.tenantId } }) : null;
   if (input.id && !old) asError("Connection not found");
   if (old && old.method !== input.method) asError("Create a separate connection to change its deployment method");
+  if (isGitStorage(await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true } }))) {
+    if (input.credentials && input.method === "git" && !["bearer", "github-app"].includes(input.credentials.authType)) asError("GitHub requires a token or GitHub App credentials");
+    if (input.credentials && input.method !== "git") authHeaders(input.credentials);
+    return draftConnection({ tenantId, name: input.name, method: input.method, config, credentials: input.credentials, active: input.active, previous: old ? { name: old.name, system: old.system } : null }, ctx);
+  }
   if (old && (await storedAuthType(old)) === "gitops-development") return asError("Manage this development connection through Tenant storage settings");
   const credentials = input.credentials ?? (old ? await credentialsOf(old, ctx.userId) : asError("Connection credentials are required"));
   if (input.method === "git" && !["bearer", "github-app"].includes(credentials.authType)) asError("GitHub requires a token or GitHub App credentials");
@@ -224,6 +233,7 @@ export async function verifyTenantDeploymentConnection(tenantId: string, id: str
 
 export async function saveDeploymentWorkflow(entityId: string, raw: unknown, ctx: ServiceContext) {
   const entity = await entityFor(entityId, ctx, "deploy.run");
+  if (isGitStorage(entity.tenant)) throw new GitOpsError(ENTITY_SCOPE_UNAVAILABLE);
   const input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(entity.tenant.deploymentEnvironments, input.environment);
   const connection = await prisma.deploymentConnection.findFirst({ where: { id: input.connectionId, tenantId: entity.tenantId, active: true } });
@@ -257,6 +267,7 @@ export async function saveDeploymentTargetMethods(tenantId: string, raw: unknown
   }
   const workflows = await prisma.deploymentWorkflow.findMany({ where: { tenantId, active: true }, select: { name: true, format: true, supportedTargets: true, connection: { select: { method: true } } } });
   if (workflows.some((w) => workflowTargets(w).some((target) => !deploymentMethodsFor(target, mappings).includes(methodOf(w.connection))))) asError("Update or disable workflows that use a method before removing it from a target");
+  if (isGitStorage(await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true } }))) return draftTargetMethods(tenantId, mappings, ctx);
   return withAudit({ action: "UPDATE", entityType: "Tenant", entityId: tenantId, tenantId, userId: ctx.userId, fn: async () => {
     await prisma.tenant.update({ where: { id: tenantId }, data: { deploymentTargetMethods: json(mappings) } });
     return { targetMethods: mappings };
@@ -334,6 +345,14 @@ export async function saveDeploymentEnvironments(tenantId: string, raw: unknown,
   for (const [from, to] of [...Object.entries(renames), ...Object.entries(reassign)]) {
     if (to !== null && !environments.includes(to)) asError(`"${from}" can only move to an environment in the new list`);
   }
+  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { contentStorage: true, deploymentEnvironmentDetails: true } });
+  if (isGitStorage(tenant)) {
+    // Workflows live in their own files: a rename or reassignment is edited there, and a workflow left on a removed environment fails the pull request's validation.
+    const details: EnvironmentDetails = definitions
+      ? Object.fromEntries(definitions.map((e) => [e.name, { ...(e.description ? { description: e.description } : {}), ...(e.branch ? { branch: e.branch } : {}), ...(e.production !== undefined ? { production: e.production } : {}) }]))
+      : Object.fromEntries(Object.entries(await currentEnvironmentDetails(tenantId, ctx, environmentDetails(tenant.deploymentEnvironmentDetails))).filter(([name]) => environments.includes(name)));
+    return draftEnvironments(tenantId, environments, details, ctx);
+  }
   const affected = await prisma.deploymentWorkflow.findMany({ where: { tenantId, active: true, environment: { notIn: environments } }, select: { id: true, name: true, environment: true } });
   return withAudit({ action: "UPDATE", entityType: "Tenant", entityId: tenantId, tenantId, userId: ctx.userId, fn: async () => {
     const previous = environmentDetails((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { deploymentEnvironmentDetails: true } }))?.deploymentEnvironmentDetails);
@@ -375,7 +394,7 @@ export async function getProductDeploymentConfiguration(productId: string, ctx: 
     canManage: ctxCan(ctx, "deploy.run", { tenantId, domainId: product.domainId, productId }) };
 }
 
-export async function saveProductDeploymentWorkflow(productId: string, raw: unknown, ctx: ServiceContext) {
+export async function saveProductDeploymentWorkflow(productId: string, raw: unknown, ctx: ServiceContext): Promise<ConfigDraft | { id: string }> {
   const product = await productFor(productId, ctx, "deploy.run");
   const tenantId = product.domain.tenantId, input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(product.domain.tenant.deploymentEnvironments, input.environment);
@@ -384,8 +403,12 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
   if (!connection) return asError("Connection not found");
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), product.domain.tenant.deploymentTargetMethods);
   validateCodegenOptions(input.settings.codegen);
-  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, select: { entityId: true } }) : null;
+  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, tenantId, OR: [{ productId, entityId: null }, { entity: { productId } }] }, select: { entityId: true, name: true, system: true } }) : null;
   if (input.id && !existing) asError("Workflow not found");
+  if (isGitStorage(product.domain.tenant)) {
+    if (existing?.entityId) throw new GitOpsError(ENTITY_SCOPE_UNAVAILABLE);
+    return draftProductWorkflow({ tenantId, productId, name: input.name, connection: connection.name, environment: input.environment, targets: orderedTargets(input.format, input.supportedTargets), settings: input.settings, active: input.active, isDefault: input.isDefault, previous: existing ? { name: existing.name, system: existing.system } : null }, ctx);
+  }
   // Only an enabled product workflow can be the default; making one the default clears the product's previous default.
   const isDefault = input.isDefault && input.active && !existing?.entityId;
   const data = { name: input.name, connectionId: input.connectionId, format: input.format, supportedTargets: input.supportedTargets, environment: input.environment, settings: json(input.settings), active: input.active, isDefault };
@@ -409,8 +432,8 @@ export async function saveProductDeploymentWorkflow(productId: string, raw: unkn
  * A tenant workflow (neither product nor schema): what a product without its own default, and a tenant-level schema, publish to.
  * Same input and rules as a product workflow; making one the default clears the tenant's previous default.
  */
-export async function saveTenantDeploymentWorkflow(tenantId: string, raw: unknown, ctx: ServiceContext) {
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, deploymentEnvironments: true, deploymentTargetMethods: true } });
+export async function saveTenantDeploymentWorkflow(tenantId: string, raw: unknown, ctx: ServiceContext): Promise<ConfigDraft | { id: string }> {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, contentStorage: true, deploymentEnvironments: true, deploymentTargetMethods: true } });
   if (!tenant || !ctxCan(ctx, "deploy.run", { tenantId })) return asError("Deployment access to this tenant is required");
   const input = SaveWorkflowSchema.parse(raw);
   validateEnvironment(tenant.deploymentEnvironments, input.environment);
@@ -420,7 +443,11 @@ export async function saveTenantDeploymentWorkflow(tenantId: string, raw: unknow
   for (const target of input.supportedTargets) validateTargetMethod(target, methodOf(connection), tenant.deploymentTargetMethods);
   validateCodegenOptions(input.settings.codegen);
   const tenantWide = { tenantId, productId: null, entityId: null };
-  if (input.id && !(await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, ...tenantWide }, select: { id: true } }))) asError("Workflow not found");
+  const existing = input.id ? await prisma.deploymentWorkflow.findFirst({ where: { id: input.id, ...tenantWide }, select: { id: true, name: true, system: true } }) : null;
+  if (input.id && !existing) asError("Workflow not found");
+  if (isGitStorage(tenant)) {
+    return draftTenantWorkflow({ tenantId, name: input.name, connection: connection.name, environment: input.environment, targets: orderedTargets(input.format, input.supportedTargets), settings: input.settings, active: input.active, isDefault: input.isDefault, previous: existing ? { name: existing.name, system: existing.system } : null }, ctx);
+  }
   if (await prisma.deploymentWorkflow.findFirst({ where: { ...tenantWide, name: input.name, ...(input.id ? { id: { not: input.id } } : {}) }, select: { id: true } })) {
     return asError("A tenant workflow with this name already exists");
   }

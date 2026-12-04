@@ -15,7 +15,10 @@ import { DeliveryError, type PreparedPlan } from "@/lib/deployments/contracts";
 import { StructuralAsyncApi3Validator } from "@/lib/event-specs";
 import { emptyEventDocument, type EventDocument } from "@/lib/events/document/types";
 import type { ArtifactRenderer } from "@/services/events/artifact-renderer";
-import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow, saveTenantDeploymentConnection } from "@/services/deployment-workflow.service";
+import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, saveProductDeploymentWorkflow as saveProductWorkflowRaw, saveTenantDeploymentConnection as saveConnectionRaw } from "@/services/deployment-workflow.service";
+// Database-mode tenant: these saves return rows (a Git-mode tenant gets `{ draft }`).
+const saveProductDeploymentWorkflow = async (...args: Parameters<typeof saveProductWorkflowRaw>) => (await saveProductWorkflowRaw(...args)) as { id: string };
+const saveTenantDeploymentConnection = async (...args: Parameters<typeof saveConnectionRaw>) => (await saveConnectionRaw(...args)) as { id: string };
 import { promoteEvent } from "@/services/events/event-publish.service";
 import { getPublishStatus } from "@/services/publish-status.service";
 import { publishAndDeployEvent, stopWaiting } from "@/services/events/event-publish-deploy.service";

@@ -78,8 +78,8 @@ describe("resolveDefaultWorkflow", () => {
 
 describe("saveTenantDeploymentWorkflow", () => {
   it("saving a tenant default replaces the previous one", async () => {
-    const first = await saveTenantDeploymentWorkflow("tenant", { name: "Tenant dev", connectionId, supportedTargets: ["asyncapi"], environment: "development", active: true, isDefault: true, settings: {} }, ctx());
-    const second = await saveTenantDeploymentWorkflow("tenant", { name: "Tenant staging", connectionId, supportedTargets: ["asyncapi"], environment: "staging", active: true, isDefault: true, settings: {} }, ctx());
+    const first = (await saveTenantDeploymentWorkflow("tenant", { name: "Tenant dev", connectionId, supportedTargets: ["asyncapi"], environment: "development", active: true, isDefault: true, settings: {} }, ctx())) as { id: string };
+    const second = (await saveTenantDeploymentWorkflow("tenant", { name: "Tenant staging", connectionId, supportedTargets: ["asyncapi"], environment: "staging", active: true, isDefault: true, settings: {} }, ctx())) as { id: string };
     const rows = await h.db.deploymentWorkflow.findMany({ where: { tenantId: "tenant", productId: null, entityId: null }, orderBy: { name: "asc" } });
     expect(rows.map((r) => [r.id, r.isDefault])).toEqual([[first.id, false], [second.id, true]]);
   });

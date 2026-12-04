@@ -18,6 +18,7 @@ import {
 import { getGitOpsDevelopmentAuth } from "@/lib/gitops/config.mjs";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
 import { GitHubProvider, type GitProvider } from "@/lib/gitops/provider";
+import { readConfigBody, saveConfigDraft, saveLevelDraft } from "./config-drafts";
 
 export const json = (v: unknown) =>
   JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
@@ -458,13 +459,15 @@ export async function saveProductSettings(
     data = ProductSettingsSchema.parse(raw),
     root = await rootBinding(product.domain.tenantId);
   if (!root) throw new GitOpsError("Configure the tenant Git binding first");
-  if (
-    data.stages.some(
-      (s) => !product.domain.tenant.deploymentEnvironments.includes(s.name),
-    )
-  )
+  const gitMode = resolveTenantStorage(product.domain.tenant.contentStorage) === "git";
+  // A Git-mode tenant's environments may be in an open draft the projection has not seen yet.
+  const environments = gitMode
+    ? ((await readConfigBody({ tenantId: product.domain.tenantId }, "Environments", ctx))?.environments.map((e) => e.name) ??
+      product.domain.tenant.deploymentEnvironments)
+    : product.domain.tenant.deploymentEnvironments;
+  if (data.stages.some((s) => !environments.includes(s.name)))
     throw new GitOpsError("Choose environments configured for this tenant");
-  if (resolveTenantStorage(product.domain.tenant.contentStorage) === "git") {
+  if (gitMode) {
     const current = await bindingFor(productId);
     const canonical = await prisma.gitCanonicalDocument.findFirst({
       where: {
@@ -504,14 +507,41 @@ export async function saveProductSettings(
         );
       const remote = await provider(current.binding);
       for (const stage of data.stages) await remote.base(stage.branch);
+      // Owners are the product level file's `codeowners`; everything else is the product's workflow file. Both land in the product's change set.
       const document = validateDocument(canonical.document);
       document.owners = data.owners;
-      const { GitContentStore } = await import("./content-store");
-      return new GitContentStore(provider).saveDraft(
-        { productId, document },
-        undefined,
+      await saveLevelDraft(document, ctx, { productId });
+      const previous = await readConfigBody(
+        { tenantId: product.domain.tenantId, productId },
+        "ProductWorkflow",
         ctx,
       );
+      const overridden = [data.repositoryUrl, data.installationId, data.branch, data.basePath].some((v) => v !== undefined);
+      const repository = overridden
+        ? {
+            url: data.repositoryUrl ?? current.binding.repositoryUrl,
+            installationId: data.installationId ?? current.binding.installationId,
+            branch: data.branch ?? current.binding.branch,
+            basePath: data.basePath ?? current.binding.basePath,
+          }
+        : previous?.repository;
+      return {
+        draft: await saveConfigDraft(
+          {
+            tenantId: product.domain.tenantId,
+            productId,
+            kind: "ProductWorkflow",
+            body: {
+              ...(previous?.workflow ? { workflow: previous.workflow } : {}),
+              ...(previous?.workflows ? { workflows: previous.workflows } : {}),
+              stages: data.stages,
+              targets: data.targets,
+              ...(repository ? { repository } : {}),
+            },
+          },
+          ctx,
+        ),
+      };
     }
   }
   const override = [

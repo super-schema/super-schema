@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import type { ChangeSet } from "@/generated/prisma/client";
 import type { ServiceContext } from "@/types/service-context";
 import { GitOpsError, type CanonicalDocument } from "@/lib/gitops/contracts";
-import { configPath, parseConfigFile, serializeConfigFile, type ConfigKind } from "@/lib/gitops/config-files";
+import { configPath, parseConfigFile, serializeConfigFile, type ConfigBodies, type ConfigKind } from "@/lib/gitops/config-files";
 import { GitContentStore, openSet, tenantBinding } from "./content-store";
 import { bindingFor, json } from "./settings";
 
@@ -14,13 +14,8 @@ export type ConfigDraftInput = {
   body: unknown | null;
 };
 
-/**
- * Stage a configuration file as a private draft in the author's open change set (tenant scope, or product scope with a
- * `productId`). The body is validated as the file it will become; cross-file rules run when the draft is submitted.
- */
-export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceContext): Promise<ChangeSet> {
-  const cs = await openSet({ tenantId: input.tenantId, productId: input.productId }, ctx);
-  if (["MERGED", "CLOSED"].includes(cs.state)) throw new GitOpsError("This change set is closed");
+/** The binding and repository path of a tenant's (or product's) configuration file. */
+async function locate(input: Pick<ConfigDraftInput, "tenantId" | "productId" | "kind">) {
   const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: input.tenantId } });
   let owner: { tenant: string; domain?: string; product?: string } = { tenant: tenant.slug },
     binding;
@@ -29,9 +24,38 @@ export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceConte
     binding = found.binding;
     owner = { tenant: tenant.slug, domain: found.product.domain.slug, product: found.product.slug };
   } else binding = await tenantBinding(input.tenantId);
-  if (!binding.indexedSha)
-    throw new GitOpsError("Merge and synchronize the bootstrap PR before editing this binding", "BOOTSTRAP_REQUIRED");
-  const path = configPath(binding.basePath, owner, input.kind);
+  return { binding, path: configPath(binding.basePath, owner, input.kind) };
+}
+
+/**
+ * The body of a configuration file as the author sees it: their open draft of it if they have one (undefined when that draft deletes
+ * the file), else the indexed file, else undefined. Never creates a change set.
+ */
+export async function readConfigBody<K extends ConfigKind>(
+  scope: { tenantId: string; productId?: string },
+  kind: K,
+  ctx: ServiceContext,
+): Promise<ConfigBodies[K] | undefined> {
+  const openKey = `${ctx.userId}:${scope.productId ?? `tenant:${scope.tenantId}`}:EDIT`;
+  const open = await prisma.changeSet.findUnique({ where: { openKey } });
+  const objectKey = `Config:${kind}:${scope.productId ?? scope.tenantId}`;
+  if (open && !["MERGED", "CLOSED"].includes(open.state)) {
+    const item = await prisma.changeSetItem.findUnique({ where: { changeSetId_objectKey: { changeSetId: open.id, objectKey } } });
+    if (item) return item.operation === "DELETE" ? undefined : (item.document as ConfigBodies[K]);
+  }
+  const { binding, path } = await locate({ ...scope, kind });
+  const indexed = await prisma.gitConfigDocument.findUnique({ where: { bindingId_path: { bindingId: binding.id, path } } });
+  return indexed ? (indexed.body as ConfigBodies[K]) : undefined;
+}
+
+/**
+ * Stage a configuration file as a private draft in the author's open change set (tenant scope, or product scope with a
+ * `productId`). The body is validated as the file it will become; cross-file rules run when the draft is submitted.
+ */
+export async function saveConfigDraft(input: ConfigDraftInput, ctx: ServiceContext): Promise<ChangeSet> {
+  const cs = await openSet({ tenantId: input.tenantId, productId: input.productId }, ctx);
+  if (["MERGED", "CLOSED"].includes(cs.state)) throw new GitOpsError("This change set is closed");
+  const { binding, path } = await locate(input);
   const content = input.body === null ? null : serializeConfigFile({ kind: input.kind, body: input.body as never });
   if (content !== null) parseConfigFile(binding.basePath, path, content);
   const base = await prisma.gitConfigDocument.findUnique({ where: { bindingId_path: { bindingId: binding.id, path } } });

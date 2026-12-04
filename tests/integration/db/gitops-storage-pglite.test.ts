@@ -1007,13 +1007,30 @@ describe("GitOps on actual migrated PGlite tables", () => {
         })
       ).owners,
     ).toEqual([]);
+    const changeSetId = (result.products[0] as { changeSetId: string })
+      .changeSetId;
+    // Owners go to the product level file; the workflow settings go to the product's workflow.yaml, in the same change set.
     const draft = await h.db.changeSetItem.findFirstOrThrow({
-      where: {
-        changeSetId: (result.products[0] as { changeSetId: string })
-          .changeSetId,
-      },
+      where: { changeSetId, NOT: { objectKind: { startsWith: "Config:" } } },
     });
     expect(validateDocument(draft.document).owners).toEqual(["@schema-owner"]);
+    const workflow = await h.db.changeSetItem.findFirstOrThrow({
+      where: { changeSetId, objectKind: "Config:ProductWorkflow" },
+    });
+    expect(workflow.path).toMatch(/\.config\/workflow\.yaml$/);
+    // The tenant's Git workflow defaults are a tenant draft too, not a binding row write.
+    expect(
+      await h.db.changeSetItem.count({
+        where: {
+          objectKind: "Config:Workflows",
+          changeSetId: {
+            in: (
+              await h.db.changeSet.findMany({ where: { scope: "TENANT" } })
+            ).map((c) => c.id),
+          },
+        },
+      }),
+    ).toBe(1);
   });
   it("exports a bootstrap PR under the configured folder and indexes only after merge", async () => {
     await h.db.tenant.update({

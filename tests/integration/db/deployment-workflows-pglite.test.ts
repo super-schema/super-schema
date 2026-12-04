@@ -11,7 +11,9 @@ import { setGeneratorRunnerForTests } from "@/lib/codegen/runner";
 const h = vi.hoisted(() => ({ db: null as unknown as PrismaClient, prepare: vi.fn(), deliver: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get(_target, property) { const value = Reflect.get(h.db, property); return typeof value === "function" ? value.bind(h.db) : value; } }) }));
 vi.mock("@/lib/deployments/adapters", () => ({ prepareDelivery: h.prepare, deliverPrepared: h.deliver }));
-import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
+import { getDeploymentWorkspace, previewDeployment, processDeploymentRun, processDueDeployments, queueDeployment, saveDeploymentConnection, saveDeploymentWorkflow, saveProductDeploymentWorkflow as saveProductWorkflowRaw, getProductDeploymentConfiguration, saveDeploymentEnvironments, getTenantDeploymentConfiguration, saveDeploymentTargetMethods } from "@/services/deployment-workflow.service";
+// Database-mode tenant: these saves return rows (a Git-mode tenant gets `{ draft }`).
+const saveProductDeploymentWorkflow = async (...args: Parameters<typeof saveProductWorkflowRaw>) => (await saveProductWorkflowRaw(...args)) as { id: string };
 import { renderSchemaLayout } from "@/lib/repository-layout";
 import { insertVersion, loadSchemaVersions } from "@/services/schema-versions.store";
 
