@@ -179,10 +179,13 @@ describe("the squashed plan", () => {
     await expect(previewPromotion(subject, target("staging", ["c1"]), ctx())).rejects.toThrow("The promotion contains no file changes");
   });
 
-  it("refuses a squash that still mentions the snapshot label where relabel leaves it alone", async () => {
+  // The integrity check shares relabel's pattern, so no real input leaves a mention behind for it to refuse (leftoverLabel has unit tests);
+  // what matters end to end is that a prefixed mention is released rather than blocking the promotion.
+  it("releases a label written behind a prefix such as v, and leaves a longer version alone", async () => {
     await devDelivery();
-    h.at.c2[PAYLOAD] = "payload tagged x1.2.0_snapshot";
-    await expect(previewPromotion(subject, target("staging", ["c1", "c2"]), ctx())).rejects.toThrow(`The promotion still mentions 1.2.0_snapshot in ${REL}/payload.avsc; it cannot be released as 1.2.0`);
+    h.at.c2[PAYLOAD] = "tag v1.2.0_snapshot, base 11.2.0_snapshot";
+    const { plan } = await previewPromotion(subject, target("staging", ["c1", "c2"]), ctx());
+    expect(plan.files!.find((f) => f.path === `${REL}/payload.avsc`)!.content).toBe("tag v1.2.0, base 11.2.0_snapshot");
   });
 
   it("refuses squash paths that collide with the target's tree", async () => {

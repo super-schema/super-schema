@@ -33,23 +33,25 @@ export function pickSquash(commits: SourceCommit[], selected: ReadonlySet<string
 const escapeLabel = (label: string) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Rewrites the snapshot label to the released one in paths and contents. The label is replaced only where it is a whole token: not the
- * start of a longer one (`1.2.0_snapshotx`) and not the tail of one (`x1.2.0_snapshot`, `11.2.0_snapshot`, `a.1.2.0_snapshot`); its dots
- * are literal.
+ * The one definition of "the snapshot label as a token", shared by `relabel` and `leftoverLabel` so the check can never flag what the
+ * rewrite deliberately leaves alone. The label counts where it is not the tail of a longer version (`11.2.0_snapshot`, `a.1.2.0_snapshot`)
+ * and not the start of a longer token (`1.2.0_snapshotx`); a prefix such as `v` or `_` is still the label (`v1.2.0_snapshot`). Its dots are literal.
  */
+const labelPattern = (label: string, flags = "") => new RegExp(`(?<![0-9.])${escapeLabel(label)}(?![A-Za-z0-9_])`, flags);
+
+/** Rewrites the snapshot label to the released one in paths and contents (see `labelPattern`). */
 export function relabel(files: ArtifactFile[], deletions: string[], from: string, to: string): { files: ArtifactFile[]; deletions: string[] } {
-  const pattern = new RegExp(`(?<![A-Za-z0-9_.])${escapeLabel(from)}(?![A-Za-z0-9_])`, "g");
+  const pattern = labelPattern(from, "g");
   const swap = (text: string) => text.replace(pattern, () => to);
   return { files: files.map((f) => ({ ...f, path: swap(f.path), content: swap(f.content) })), deletions: deletions.map(swap) };
 }
 
 /**
- * The first planned path or content that still mentions the snapshot label after `relabel`, or null. The squash may differ from its
- * source only by the label replacements, so a leftover mention (a form `relabel` leaves alone) means the released content would still
- * point at the snapshot.
+ * The first planned path or content that still mentions the snapshot label, or null. Run after `relabel`, the squash may differ from
+ * its source only by the label replacements, so a leftover mention means the released content would still point at the snapshot.
  */
 export function leftoverLabel(files: ArtifactFile[], deletions: string[], from: string): string | null {
-  const pattern = new RegExp(`${escapeLabel(from)}(?![A-Za-z0-9_])`);
+  const pattern = labelPattern(from);
   for (const path of deletions) if (pattern.test(path)) return path;
   for (const f of files) if (pattern.test(f.path) || pattern.test(f.content)) return f.path;
   return null;

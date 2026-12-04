@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hotPatches, pickSquash, promotedBaseline, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
+import { hotPatches, leftoverLabel, pickSquash, promotedBaseline, relabel, type SourceCommit } from "@/lib/deployments/promotion-squash";
 
 const commit = (sha: string, files: SourceCommit["files"]): SourceCommit => ({ sha, message: sha, author: "a", date: "2026-01-01T00:00:00Z", prNumber: 1, files });
 const mod = (path: string) => ({ path, status: "modified" as const });
@@ -37,9 +37,14 @@ describe("relabel", () => {
     expect(r.files[0]).toEqual({ path: "orders/1.2.0/a.yaml", content: "version: 1.2.0\nother: 1.2.0_snapshotx\n" });
     expect(r.deletions).toEqual(["orders/1.2.0/old.yaml"]);
   });
-  it("does not rewrite a label that is the tail of a longer token or version", () => {
-    const r = relabel([{ path: "p", content: "x1.2.0_snapshot 11.2.0_snapshot a.1.2.0_snapshot (1.2.0_snapshot)" }], [], "1.2.0_snapshot", "1.2.0");
-    expect(r.files[0].content).toBe("x1.2.0_snapshot 11.2.0_snapshot a.1.2.0_snapshot (1.2.0)");
+  it("rewrites the label behind a letter or underscore prefix", () => {
+    const r = relabel([{ path: "notes_1.2.0_snapshot.md", content: "v1.2.0_snapshot and _1.2.0_snapshot" }], [], "1.2.0_snapshot", "1.2.0");
+    expect(r.files[0]).toEqual({ path: "notes_1.2.0.md", content: "v1.2.0 and _1.2.0" });
+  });
+  it("leaves the label alone as the tail of a longer version, and the leftover check agrees", () => {
+    const content = "11.2.0_snapshot a.1.2.0_snapshot 1.2.0_snapshotx";
+    expect(relabel([{ path: "p", content }], [], "1.2.0_snapshot", "1.2.0").files[0].content).toBe(content);
+    expect(leftoverLabel([{ path: "p", content }], [], "1.2.0_snapshot")).toBeNull();
   });
   it("treats the dots in a label literally", () => {
     expect(relabel([{ path: "p", content: "1x2x0" }], [], "1.2.0", "9").files[0].content).toBe("1x2x0");
@@ -52,6 +57,18 @@ describe("hotPatches", () => {
   it("lists paths whose target content differs from what the last promotion wrote; none without a last promotion", () => {
     expect(hotPatches(["a", "b", "c", "d"], now, last)).toEqual([{ path: "a", before: "new", promoted: "old" }, { path: "c", before: "extra", promoted: "" }]);
     expect(hotPatches(["a", "b"], now, null)).toEqual([]);
+  });
+});
+
+describe("leftoverLabel", () => {
+  it("reports the first file or deletion that still holds the label as a token, none otherwise", () => {
+    expect(leftoverLabel([{ path: "a", content: "ok" }, { path: "b", content: "v1.2.0_snapshot" }], [], "1.2.0_snapshot")).toBe("b");
+    expect(leftoverLabel([{ path: "a", content: "ok" }], ["x/1.2.0_snapshot/y"], "1.2.0_snapshot")).toBe("x/1.2.0_snapshot/y");
+    expect(leftoverLabel([{ path: "a", content: "1.2.0_snapshotx" }], [], "1.2.0_snapshot")).toBeNull();
+  });
+  it("finds nothing after relabel, since both share one pattern", () => {
+    const r = relabel([{ path: "1.2.0_snapshot/a", content: "v1.2.0_snapshot _1.2.0_snapshot 1.2.0_snapshot" }], ["1.2.0_snapshot/b"], "1.2.0_snapshot", "1.2.0");
+    expect(leftoverLabel(r.files, r.deletions, "1.2.0_snapshot")).toBeNull();
   });
 });
 
