@@ -1,6 +1,6 @@
 # Event Deployments board: Publish goes to dev, Deployments promotes
 
-Date: 2026-12-03 · Status: approved · Applies to: the event page's **Publish** and **Deployments** tabs.
+Date: 2026-12-03 · Status: built · Applies to: the event page's **Publish** and **Deployments** tabs.
 Builds on [publish is deploy](2026-11-26-publish-is-deploy-design.md) (environment lifecycle) and
 [event deployments page](2026-11-30-event-deployments-page-design.md) (today's environment tabs).
 
