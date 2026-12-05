@@ -109,12 +109,12 @@ test.describe("Entity workspace UX", () => {
     await expect(guard).toBeHidden();
     await expect(page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Keep this local description");
 
-    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await page.getByRole("tab", { name: "Preview", exact: true }).click();
     await expect(guard).toBeVisible();
     await expect(page.getByTestId("field-edit-panel")).toBeVisible();
     await guard.getByRole("button", { name: "Stay", exact: true }).click();
     await expect(guard).toBeHidden();
-    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await page.getByRole("tab", { name: "Preview", exact: true }).click();
     await expect(guard).toBeVisible();
     await guard.getByRole("button", { name: "Discard and continue", exact: true }).click();
     await expect(guard).toBeHidden();

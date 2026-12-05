@@ -34,6 +34,7 @@ import {
   dropFileAndReview,
   generateTarget,
   openEntityFromProduct,
+  openImportFieldDetails,
   openSchemasTab,
   openWorkbench,
   pasteAndReview,
@@ -264,7 +265,7 @@ test.describe("importers", () => {
     // The Conf. column: a direct mapping is 95%, the nested types 40%; the details of a field say what it was and what it became.
     await expect(rows.nth(0)).toContainText("95%");
     for (const index of [3, 4, 5]) await expect(rows.nth(index)).toContainText("40%");
-    await main.getByRole("button", { name: "Show import details of items" }).click();
+    await openImportFieldDetails(main, "items");
     const items = main.getByTestId(ID.fieldDetails("items"));
     await expect(items.getByTestId(ID.fieldConfidence)).toContainText("Low confidence");
     await expect(items).toContainText("Original type");
@@ -366,14 +367,14 @@ test.describe("importers", () => {
     await expect(main.getByTestId(ID.entityIgnored)).toContainText("additionalProperties");
     await expect(main.getByTestId(ID.warnings)).toContainText("JSON Schema keyword `additionalProperties` is not supported and was ignored");
     // ... and per field: `readOnly` on id, `default` on priority; the other fields have none.
-    await main.getByRole("button", { name: "Show import details of id" }).click();
+    await openImportFieldDetails(main, "id");
     await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldIgnored)).toContainText("readOnly");
     await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("The ticket's identifier.");
     await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("uuid");
-    await main.getByRole("button", { name: "Show import details of priority" }).click();
+    await openImportFieldDetails(main, "priority");
     await expect(main.getByTestId(ID.fieldDetails("priority")).getByTestId(ID.fieldIgnored)).toContainText("default");
     await expect(main.getByTestId(ID.fieldDetails("priority")).getByTestId(ID.fieldUsed)).toContainText("low, normal, high");
-    await main.getByRole("button", { name: "Show import details of subject" }).click();
+    await openImportFieldDetails(main, "subject");
     await expect(main.getByTestId(ID.fieldDetails("subject")).getByTestId(ID.fieldIgnored)).toHaveCount(0);
     await expect(main.getByTestId(ID.fieldDetails("subject")).getByTestId(ID.fieldUsed)).toContainText("120");
     await expect(main.getByTestId(ID.fieldDetails("subject")).getByTestId(ID.fieldConfidence)).toContainText("High confidence");

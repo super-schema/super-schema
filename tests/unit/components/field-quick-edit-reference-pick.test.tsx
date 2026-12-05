@@ -219,6 +219,21 @@ describe("selected-field editing safety", () => {
     expect(screen.queryByTestId("field-save-btn")).toBeNull();
   });
 
+  it("stays clean when refreshed server props establish a new baseline", () => {
+    const onDirtyChange = vi.fn();
+    const { rerender } = mount(STRING_FIELD, TARGETS, { onDirtyChange });
+    rerender(<FieldQuickEditPanel
+      field={{ ...STRING_FIELD, name: "renamedField", decorators: { keep: "me", extra: true } }}
+      entityId="ent-1"
+      domainSlug="payments"
+      onUpdateField={onUpdateField as never}
+      onDirtyChange={onDirtyChange}
+    />);
+    expect(screen.getByRole("button", { name: /^renamedField/ })).toBeDefined();
+    expect(screen.queryByTestId("field-save-btn")).toBeNull();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+  });
+
   it("ignores an unmounted panel's completion while another field is saving", async () => {
     let resolveOld!: () => void;
     let resolveNew!: () => void;

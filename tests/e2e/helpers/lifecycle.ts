@@ -307,6 +307,16 @@ export async function generateAllTargets(
   return { outputs, problems };
 }
 
+/** Ensure the field's imported details are open, including when the review starts expanded. */
+export async function openImportFieldDetails(container: Locator | Page, field: string): Promise<void> {
+  // Name changes when the disclosure opens.
+  const disclosure = container.getByRole("button", { name: `Show import details of ${field}`, exact: true })
+    .or(container.getByRole("button", { name: `Hide import details of ${field}`, exact: true }));
+  await expect(disclosure).toBeVisible();
+  if (await disclosure.getAttribute("aria-expanded") !== "true") await disclosure.click();
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+}
+
 /** Open the Schemas tab of the entity page. */
 export async function openSchemasTab(page: Page): Promise<void> {
   await openEntityTab(page, "Schemas");

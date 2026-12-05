@@ -236,16 +236,11 @@ test.describe("references between entities", () => {
     await expect(tab.getByTestId("schema-reference-version")).toHaveAttribute("data-source", "draft");
     expect(fileOf(await fileSet(page), address.name).content).toContain("zipdraft");
 
-    // It cannot be published as it is: the refusal names the draft entity and offers the way out
-    await tab.getByTestId("schema-publish").click();
-    const refusal = errorToast(page).filter({ hasText: "cannot be published" });
-    await expect(refusal).toBeVisible();
-    await expect(refusal).toContainText(qualified(workspace, address));
+    // The draft artifact can only be regenerated from published versions before publication.
     await expect(tab.locator('[data-testid="schema-target-version"][data-target="json-schema"]')).toHaveAttribute("data-status", "draft");
-
-    // The way out: generated from the published versions, so the draft field is not in it, and published
-    // (a toast this long used to be taller than the window, with this button below the fold: it is clicked as a user would)
-    await refusal.getByRole("button", { name: REGENERATE_AND_PUBLISH }).click();
+    const regenerate = tab.getByTestId("schema-publish");
+    await expect(regenerate).toHaveText(REGENERATE_AND_PUBLISH);
+    await regenerate.click();
     await expect(successToast(page, /regenerated from the published versions and published/)).toBeVisible({ timeout: 60_000 });
     await expect(tab.getByRole("tab", { name: /^v\d+ — Published$/ })).toBeVisible();
     await expect(tab.getByTestId("schema-preview-badge")).toHaveCount(0);
@@ -268,14 +263,14 @@ test.describe("references between entities", () => {
     await expect(centerPanel(page).getByTestId("publish-status")).toHaveText(`Publish ${address.name} first`);
     await expect(centerPanel(page).getByTestId("publish-entity-button")).toBeDisabled();
 
-    // The generated schema's own publish: a preview of the saved draft, refused naming the draft entity
+    // The draft preview names the unresolved reference. Regeneration requires published entity versions.
     await openSchemasTab(page);
     expect((await generateTarget(page, displayName("json-schema"))).error).toBeUndefined();
-    await schemasTab(page).getByTestId("schema-publish").click();
-    const refusal = errorToast(page).filter({ hasText: "cannot be published" });
-    await expect(refusal).toContainText(qualified(workspace, address));
-    // and generating from the published versions, which do not exist yet, says which entity was never published
-    await refusal.getByRole("button", { name: REGENERATE_AND_PUBLISH }).click();
+    const tab = schemasTab(page);
+    await expect(tab.getByTestId("schema-draft-reference")).toContainText(qualified(workspace, address));
+    const regenerate = tab.getByTestId("schema-publish");
+    await expect(regenerate).toHaveText(REGENERATE_AND_PUBLISH);
+    await regenerate.click();
     await expect(errorToast(page).filter({ hasText: "has never been published" })).toContainText(qualified(workspace, customer));
 
     // Publish Address, then Customer: the blocker is gone

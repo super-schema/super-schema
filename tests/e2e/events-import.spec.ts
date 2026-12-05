@@ -11,7 +11,7 @@
  *   2. The same file again: the review renames the event and all three entities (a name is never reused and never an error), and the
  *      import still works; the product then lists two events.
  *   3. An invalid file (the same document with an action the AsyncAPI parser rejects) shows the diagnostics list (message and pointer),
- *      has no Import button, and creates nothing; an AsyncAPI 2.x file is refused with "AsyncAPI 3.0 only" next to the text.
+ *      has no Import button, and creates nothing; an AsyncAPI 2.x file is converted for review with warnings.
  *
  * The domain and product are fixtures (helpers/db.ts); `deleteNavFixtures` removes them in `afterAll`, and the domain cascade takes the
  * events and the entities with them. Nothing is published, so no immutable audit row is written.
@@ -54,7 +54,6 @@ const ID = {
   renamedGroup: "import-warning-group-ENTITY_RENAMED",
   problemsPanel: "import-problems-panel",
   problem: (i: number) => `import-problem-${i}`,
-  errorHeadline: "import-error-headline",
   outlineCount: (section: keyof typeof COUNTS) => `outline-count-${section}`,
   codeToggle: "event-code-toggle",
   codePanel: "event-code-panel",
@@ -227,7 +226,7 @@ test.describe("importing an AsyncAPI document end to end", () => {
     await expectNoRawDbText(page);
   });
 
-  test("an invalid file shows its diagnostics and creates nothing; an AsyncAPI 2.x file is refused next to the text", { tag: ["@regression"] }, async ({ authedPage: page }) => {
+  test("an invalid file shows its diagnostics and creates nothing; an AsyncAPI 2.x file is converted for review", { tag: ["@regression"] }, async ({ authedPage: page }) => {
     test.setTimeout(300_000);
     const f = need(fixtures, "navigation");
     const before = await inventory(f.product.id);
@@ -247,12 +246,14 @@ test.describe("importing an AsyncAPI document end to end", () => {
       expect(await inventory(f.product.id), "a refused document creates nothing").toEqual(before);
     });
 
-    await test.step("Back returns to the text, which is kept; an AsyncAPI 2.x file is refused with 'AsyncAPI 3.0 only'", async () => {
+    await test.step("Back returns to the text, which is kept; an AsyncAPI 2.x file opens an upgraded preview", async () => {
       await dialog.getByTestId(ID.back).click();
       await expect(dialog.getByTestId(ID.content)).toHaveValue(invalid);
       await upload(dialog, ASYNCAPI_2X, /asyncapi: 2\.6\.0/);
       await dialog.getByTestId(ID.preview).click();
-      await expect(dialog.getByTestId(ID.errorHeadline)).toHaveText("AsyncAPI 3.0 only", { timeout: 60_000 });
+      await expect(dialog.getByText(/From the document.*AsyncAPI 2\.x/)).toBeVisible({ timeout: 60_000 });
+      await expect(dialog.getByRole("region", { name: /Warnings/ })).toBeVisible();
+      await expect(dialog.getByTestId(ID.submit)).toBeVisible();
       await expect(dialog.getByTestId(ID.problemsPanel)).toHaveCount(0);
       expect(await inventory(f.product.id)).toEqual(before);
     });

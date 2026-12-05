@@ -19,7 +19,7 @@
 import { addFieldQuick } from "./helpers/entity-page";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { test, expect } from "./helpers/fixtures";
-import { artifactProblems, canon, requiredOf } from "./helpers/artifact-text";
+import { canon, requiredOf } from "./helpers/artifact-text";
 import { deleteDomainsByName, disconnectDb } from "./helpers/db";
 import {
   ENABLED_TARGETS,
@@ -27,6 +27,7 @@ import {
   createUiWorkspace,
   errorToast,
   generateTarget,
+  generateAllTargets,
   openEditor,
   openSchemasTab,
   pasteAndReview,
@@ -36,6 +37,7 @@ import {
   type Generated,
 } from "./helpers/lifecycle";
 import { VARIATIONS, type Variation } from "./fixtures/jsonschema-variations";
+import { expectEmitterResult } from "./helpers/targets";
 import { evidenceDir } from "./helpers/evidence";
 
 const EVIDENCE = evidenceDir("lifecycle");
@@ -106,27 +108,11 @@ async function lifecycle(page: import("@playwright/test").Page, v: Variation, re
     "generate every target",
     async () => {
       await openSchemasTab(page);
-      const problems: string[] = [];
-      for (const t of ENABLED_TARGETS) {
-        const g = await generateTarget(page, t.displayName, { primaryKey: v.primaryKey });
-        outputs.set(t.key, g);
-        const known = v.known?.[t.key as keyof NonNullable<Variation["known"]>];
-        if (known) {
-          if (!g.error) problems.push(`${t.key}: known defect "${known.why}" no longer reproduces: remove it from the table`);
-          else if (!known.match.test(g.error)) problems.push(`${t.key}: known defect expected /${known.match.source}/ but got: ${g.error.slice(0, 200)}`);
-          continue;
-        }
-        if (g.error) {
-          problems.push(`${t.key}: ${g.error.slice(0, 300)}`);
-          continue;
-        }
-        // Per FILE: a multi-file output carries the entity's name in every `===== path =====` header, so a check on the whole text could
-        // never fail. Every file must have content, and the entity's own file must name the entity in that content.
-        for (const problem of artifactProblems(g.code, v.entityName)) problems.push(`${t.key}: ${problem}`);
-      }
+      const all = await generateAllTargets(page, v.entityName, { primaryKey: v.primaryKey, known: v.known });
+      for (const [key, output] of all.outputs) outputs.set(key, output);
       mkdirSync(`${EVIDENCE}/${v.id}`, { recursive: true });
       for (const [k, g] of outputs) writeFileSync(`${EVIDENCE}/${v.id}/${k}.txt`, g.code || `ERROR: ${g.error}`);
-      expect(problems, problems.join("\n")).toEqual([]);
+      expect(all.problems, all.problems.join("\n")).toEqual([]);
     },
     false,
   );
@@ -176,8 +162,7 @@ async function lifecycle(page: import("@playwright/test").Page, v: Variation, re
     // The sibling DDL target sees the same rename.
     const pg = ENABLED_TARGETS.find((t) => t.key === "postgresql")!;
     const d = await generateTarget(page, pg.displayName, { primaryKey: v.primaryKey?.map((k) => (k === from ? to : k)) });
-    expect(d.error, d.error).toBeUndefined();
-    expect(norm(d.code)).toContain(norm(to));
+    if (expectEmitterResult("postgresql", d.error)) expect(norm(d.code)).toContain(norm(to));
   });
 
   await step("SuperSchema edit + read-only Source + regenerate", async () => {

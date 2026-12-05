@@ -444,28 +444,28 @@ test.describe("API, Deployments and TypeSpec", () => {
     await openEntityPage(page, invoice.url, invoice.name);
 
     await main.getByTestId(ID.tab("publish")).click();
-    await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
+    await main.getByText("Record an environment deployment or compare stored output", { exact: true }).click();
     const deployments = main.getByTestId(ID.deploymentsTab);
     await expect(deployments).toBeVisible();
     await expect(deployments.getByTestId(ID.deploymentEmpty)).toContainText("No emission targets configured");
 
     // Generate one target: it becomes a row, emitted at its version, tracked in no environment.
     await openSchemasTab(page);
-    const generated = await generateTarget(page, "Avro Schema");
+    const generated = await generateTarget(page, "JSON Schema (TypeSpec)");
     expect(generated.error).toBeUndefined();
     // A schema version is a Draft until it is marked deployed on the Schemas tab.
     const version = main.getByTestId(ID.schemaVersion).first();
     await expect(version).toHaveAttribute("data-status", "draft");
     await main.getByTestId(ID.schemaPublish).click();
-    await expect(successToast(page, /Avro Schema v\d+ published/)).toBeVisible();
+    await expect(successToast(page, /JSON Schema .*v\d+ published/)).toBeVisible();
     await expect(main.getByRole("tab", { name: /^v\d+ — Published$/ })).toBeVisible();
     await expect(version).toHaveAttribute("data-status", "published");
 
     await main.getByTestId(ID.tab("publish")).click();
-    await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
+    await main.getByText("Record an environment deployment or compare stored output", { exact: true }).click();
     const target = deployments.getByTestId(ID.deploymentTarget);
     await expect(target).toHaveCount(1);
-    await expect(target).toContainText(/avro/i);
+    await expect(target).toContainText(/json.schema/i);
     await expect(target.getByTestId(ID.deploymentUntracked)).toHaveText("Not tracked in any environment");
 
     // Mark it deployed to staging.
@@ -488,7 +488,7 @@ test.describe("API, Deployments and TypeSpec", () => {
     // Persisted.
     await openEntityPage(page, invoice.url, invoice.name);
     await main.getByTestId(ID.tab("publish")).click();
-    await main.getByText("Recorded environments and generated-output comparison", { exact: true }).click();
+    await main.getByText("Record an environment deployment or compare stored output", { exact: true }).click();
     await expect(main.locator('[data-testid="deployment-environment"][data-environment="staging"]')).toBeVisible();
   });
 

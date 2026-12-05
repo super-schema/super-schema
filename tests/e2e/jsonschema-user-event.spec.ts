@@ -15,7 +15,7 @@
 import { test, expect, unique } from "./helpers/fixtures";
 import { expectPasteStatus, fillWorkbenchPaste } from "./helpers/workbench";
 import { deleteDomainsByName, disconnectDb } from "./helpers/db";
-import { createDomain, createProduct } from "./helpers/lifecycle";
+import { createDomain, createProduct, openImportFieldDetails } from "./helpers/lifecycle";
 
 const USER_EVENT = JSON.stringify({
   type: "object",
@@ -91,7 +91,7 @@ test.describe("JSON Schema import: user event, end to end", () => {
 
     // 3. Every field's import details: expand them all.
     for (const field of ["component", "tenant", "created_time", "user_links"]) {
-      await page.getByRole("button", { name: `Show import details of ${field}` }).click();
+      await openImportFieldDetails(page, field);
     }
     const table = page.locator("tbody");
     await expect(table).toContainText("Constraint: min length");

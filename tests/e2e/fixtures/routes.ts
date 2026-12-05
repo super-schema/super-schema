@@ -38,7 +38,7 @@ export const DASHBOARD_ROUTES: readonly DashboardRoute[] = [
   { path: "/lineage", name: "Lineage Graph", heading: "Lineage Graph", level: 1, from: "activity-bar", navTestId: "nav-lineage", smoke: false },
   { path: "/governance", name: "Governance", heading: "Governance Dashboard", level: 1, from: "activity-bar", navTestId: "nav-governance", smoke: true },
   { path: "/compliance", name: "Compliance", heading: "Compliance", level: 1, from: "activity-bar", navTestId: "nav-compliance", smoke: false },
-  { path: "/deployments", name: "Deployments", heading: "Deployment Tracking", level: 1, from: "activity-bar", navTestId: "nav-deployments", smoke: false },
+  { path: "/deployments", name: "Deployments", heading: "Deployments", level: 1, from: "activity-bar", navTestId: "nav-deployments", smoke: false },
   // `/admin` is the ActivityBar's Admin item and the Users tab of the admin pages.
   { path: "/admin", name: "Admin (Users)", heading: "Users", level: 2, from: "activity-bar", navTestId: "nav-admin", adminTab: { testId: "admin-tab-users" }, smoke: true },
 

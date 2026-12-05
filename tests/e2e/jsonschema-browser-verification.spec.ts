@@ -28,6 +28,7 @@ import {
   createUiWorkspace,
   generateTarget,
   openEditor,
+  openImportFieldDetails,
   openSchemasTab,
   openWorkbench,
   pasteAndReview,
@@ -245,7 +246,7 @@ test.describe("A4: x-securityClassification", () => {
     const { productUrl } = await createUiWorkspace(page, "a4");
     await pasteAndReview(page, productUrl, SCHEMA);
     await expect(page.getByTestId("import-entity-details")).toBeVisible({ timeout: 45_000 });
-    for (const f of ["subscriber_id", "email"]) await page.getByRole("button", { name: `Show import details of ${f}` }).click();
+    for (const f of ["subscriber_id", "email"]) await openImportFieldDetails(page, f);
     const table = page.locator("tbody");
     await expect(table).toContainText("class3");
     await expect(table).toContainText("class4");

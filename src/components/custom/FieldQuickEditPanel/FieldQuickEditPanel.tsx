@@ -11,6 +11,7 @@ import {
   FieldAttributeSections,
   type FieldAttributeExtras,
 } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/fields/[fieldId]/panels/FieldAttributeSections";
+import { stableStringify } from "@/lib/events/bump-rules";
 import { DescriptionEditor } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/fields/[fieldId]/panels/DocumentationPanel";
 import type { PolicyContext } from "@/app/(dashboard)/schemas/[domainSlug]/[productSlug]/[entityId]/fields/[fieldId]/panels/GovernancePanel";
 
@@ -145,7 +146,7 @@ function mergeUntouchedControls(
   current: unknown,
   incoming: unknown,
 ): unknown {
-  if (JSON.stringify(current) === JSON.stringify(previous)) return incoming;
+  if ((current === undefined) === (previous === undefined) && stableStringify(current) === stableStringify(previous)) return incoming;
   const record = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === "object" && !Array.isArray(value);
   if (
@@ -336,7 +337,7 @@ export function FieldQuickEditPanel({
   const currentRef = useRef(form);
   const savedFormRef = useRef(savedForm);
   const latestPersistedRef = useRef(fieldForm(field));
-  const isDirty = JSON.stringify(form) !== JSON.stringify(savedForm);
+  const isDirty = stableStringify(form) !== stableStringify(savedForm);
   const isDirtyRef = useRef(isDirty);
   useLayoutEffect(() => {
     currentRef.current = form;
@@ -385,7 +386,7 @@ export function FieldQuickEditPanel({
     [applyForm],
   );
 
-  const persistedSignature = JSON.stringify([
+  const persistedSignature = stableStringify([
     field.id,
     field.name,
     field.type,
