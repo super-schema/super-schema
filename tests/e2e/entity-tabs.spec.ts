@@ -261,12 +261,13 @@ test.describe("Alerts about references", () => {
     await openEntityPage(page, customer.url, customer.name);
     await addFieldQuick(page, "segment");
     expect(await publishViaDialog(page)).toBe("1.1");
+    await releaseEntitySnapshot(customer.id);
 
     await openEntityPage(page, order.url, order.name);
     const stale = main.getByTestId(ID.tab("alerts"));
     await stale.click();
     const card = main.locator('[data-testid="alert-card"][data-alert-id="entity-stale-references"]');
-    await expect(card).toContainText(`1 referenced entity has a newer published version: ${customer.name} 1.0.0_snapshot to 1.1.0_snapshot`);
+    await expect(card).toContainText(`1 referenced entity has a newer published version: ${customer.name} 1.0.0_snapshot to 1.1.0`);
     await expect(card).toContainText("Publish this entity again to use the newer versions");
 
     // Publishing Order again takes the newer version in, and the alert goes.

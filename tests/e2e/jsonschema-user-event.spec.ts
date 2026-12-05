@@ -16,6 +16,7 @@ import { test, expect, unique } from "./helpers/fixtures";
 import { expectPasteStatus, fillWorkbenchPaste } from "./helpers/workbench";
 import { deleteDomainsByName, disconnectDb } from "./helpers/db";
 import { createDomain, createProduct, openImportFieldDetails } from "./helpers/lifecycle";
+import { UNAVAILABLE_SCHEMA_TARGETS } from "./helpers/targets";
 
 const USER_EVENT = JSON.stringify({
   type: "object",
@@ -130,8 +131,12 @@ test.describe("JSON Schema import: user event, end to end", () => {
     // An array field cannot identify a row: it is not offered.
     await expect(dialog.locator("label", { hasText: /^user_links$/ })).toHaveCount(0);
     await dialog.getByRole("button", { name: /save key and generate/i }).click();
-    await expect(page.getByText("PRIMARY KEY (tenant) NOT ENFORCED")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/created_time: declared reference; stored as STRING/)).toBeVisible();
+    if (UNAVAILABLE_SCHEMA_TARGETS.has("bigquery")) {
+      await expect(page.locator('[data-sonner-toast][data-type="error"]').filter({ hasText: /@typespec\/bigquery.*unavailable/ })).toBeVisible();
+    } else {
+      await expect(page.getByText("PRIMARY KEY (tenant) NOT ENFORCED")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/created_time: declared reference; stored as STRING/)).toBeVisible();
+    }
   });
 
   test("JSON Schema target generates for an entity with dangling references and keeps the raw $ref strings", { tag: ["@regression"] }, async ({ authedPage: page }) => {

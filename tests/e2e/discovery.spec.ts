@@ -71,6 +71,7 @@ async function openDashboard(page: Page, path = "/schemas"): Promise<void> {
 }
 
 async function openPalette(page: Page): Promise<void> {
+  await page.bringToFront();
   await page.keyboard.press(`${MOD}+k`);
   await expect(paletteInput(page)).toBeVisible();
   await expect(paletteInput(page)).toBeFocused();

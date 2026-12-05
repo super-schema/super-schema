@@ -637,7 +637,7 @@ export function SchemasTab({ entityId, entityName, fields, entity, onDeploy }: S
                   <span className="truncate">{target.displayName}</span>
                   {/* Read as "Avro Schema, Avro 1.12.2" (whitespace between flex items is not rendered). */}
                   {targetSpec(target.key) && <><span className="sr-only">,</span>{" "}</>}
-                  {targetSpec(target.key) && <span className="truncate text-[10px] font-normal text-muted-foreground" data-testid="schema-target-spec" title={targetSpec(target.key)!.basis}>{targetSpec(target.key)!.label}</span>}
+                  {targetSpec(target.key) && <span className="truncate text-[10px] font-normal text-foreground" data-testid="schema-target-spec" title={targetSpec(target.key)!.basis}>{targetSpec(target.key)!.label}</span>}
                 </span>
                 {version && (
                   <Badge

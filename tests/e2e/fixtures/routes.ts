@@ -44,7 +44,7 @@ export const DASHBOARD_ROUTES: readonly DashboardRoute[] = [
 
   // The admin tabs (src/app/(dashboard)/admin/layout.tsx), without the Users one above.
   { path: "/admin/settings", name: "Admin Settings", heading: "Settings", level: 2, from: "admin-tab", adminTab: { testId: "admin-tab-settings" }, smoke: false },
-  { path: "/admin/tenant", name: "Admin Tenant", heading: "Tenant", level: 2, from: "admin-tab", adminTab: { testId: "admin-tab-tenant" }, smoke: false },
+  { path: "/admin/tenant", name: "Admin Tenant", heading: "Domains", level: 2, from: "admin-tab", adminTab: { testId: "admin-tab-tenant" }, smoke: false },
   { path: "/admin/emitters", name: "Admin Emitters", heading: "Code Generation", level: 2, from: "admin-tab", adminTab: { testId: "admin-tab-emitters" }, smoke: false },
   { path: "/admin/health", name: "Admin Health", heading: "System Health", level: 2, from: "admin-tab", adminTab: { testId: "admin-tab-health" }, smoke: false },
 

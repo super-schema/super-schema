@@ -317,6 +317,7 @@ test.describe("lineage", () => {
     await createFieldRow(from.id, { name: "salary", type: "decimal", classification: "SENSITIVE", sortOrder: 7 });
 
     await openLineage(page);
+    await centerPanel(page).getByTestId("domain-filter").selectOption(workspace.domainSlug);
     const source_ = node(page, from.id);
     await expect(source_).toBeVisible();
     await expect(source_).toContainText("4 fields");
@@ -380,6 +381,7 @@ test.describe("lineage", () => {
   test("'Fit' brings the viewport back after the graph was zoomed", { tag: ["@regression"] }, async ({ authedPage: page, workspace }) => {
     await createReferenceFieldRow(workspace.entities[0].id, workspace.entities[1]);
     await openLineage(page);
+    await centerPanel(page).getByTestId("domain-filter").selectOption(workspace.domainSlug);
     await expect(node(page, workspace.entities[0].id)).toBeVisible();
     // The viewport has settled when two reads, 300 ms apart, are the same.
     const settled = async () => {
@@ -404,10 +406,7 @@ test.describe("lineage", () => {
     await centerPanel(page).getByTestId("fit-to-view").click();
     const fitted = await settled();
 
-    const pane = centerPanel(page).locator(".react-flow__pane");
-    const box = (await pane.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, -1500);
+    await centerPanel(page).getByRole("button", { name: "zoom out" }).click();
     await expect(viewport(page)).not.toHaveAttribute("style", fitted);
 
     await centerPanel(page).getByTestId("fit-to-view").click();

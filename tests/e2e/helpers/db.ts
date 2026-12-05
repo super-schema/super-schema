@@ -79,8 +79,11 @@ export async function activeTenantId(): Promise<string> {
 /** Seed a released baseline for cases that exercise publishing after a release. */
 export async function releaseEntitySnapshot(entityId: string): Promise<void> {
   const { rows } = await pg().query(
-    `UPDATE entity_versions SET stage='RELEASED', "releasedAt"="publishedAt", "releasedById"="publishedById"
-     WHERE "entityId"=$1 AND stage='SNAPSHOT' RETURNING id`,
+    `WITH released AS (
+       UPDATE entity_versions SET stage='RELEASED', "releasedAt"="publishedAt", "releasedById"="publishedById"
+       WHERE "entityId"=$1 AND stage='SNAPSHOT' RETURNING id
+     )
+     UPDATE entities SET "latestVersionId"=released.id FROM released WHERE entities.id=$1 RETURNING released.id`,
     [entityId],
   );
   if (rows.length !== 1) throw new Error(`Expected one snapshot to release for ${entityId}`);

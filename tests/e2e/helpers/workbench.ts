@@ -36,11 +36,16 @@ export async function fillWorkbenchPaste(page: Page, text: string): Promise<void
     await editable.click();
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.press("Backspace");
-    await editable.evaluate((el, value) => {
-      const data = new DataTransfer();
-      data.setData("text/plain", value);
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    }, text);
+    if (page.context().browser()?.browserType().name() === "firefox") {
+      // Firefox does not hand CodeMirror the data from a synthesized clipboard event.
+      await page.keyboard.insertText(text);
+    } else {
+      await editable.evaluate((el, value) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", value);
+        el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, text);
+    }
   } else {
     await editable.fill(text);
   }

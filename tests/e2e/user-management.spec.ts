@@ -424,7 +424,7 @@ test.describe("who sees what", () => {
           await openUsersPage(page);
 
           // The tabs: the tenant's own, no platform ones.
-          for (const id of ["settings", "users", "domains"]) await expect(page.getByTestId(`admin-tab-${id}`)).toBeVisible();
+          for (const id of ["settings", "users", "tenant"]) await expect(page.getByTestId(`admin-tab-${id}`)).toBeVisible();
           for (const id of ["emitters", "health", "classifications"]) await expect(page.getByTestId(`admin-tab-${id}`)).toHaveCount(0);
 
           // The people: their tenant's, with the scope each holds, and nobody of the other tenant.

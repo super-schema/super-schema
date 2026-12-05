@@ -97,7 +97,7 @@ export function ConceptCard({ concept, isSelected, onClick }: ConceptCardProps) 
           {concept.tags.slice(0, 3).map((tag) => (
             <span
               key={tag}
-              className="inline-flex items-center px-1.5 py-0.5 rounded text-mono-small bg-primary/10 text-primary"
+              className="inline-flex items-center px-1.5 py-0.5 rounded text-mono-small bg-muted text-foreground"
             >
               #{tag}
             </span>

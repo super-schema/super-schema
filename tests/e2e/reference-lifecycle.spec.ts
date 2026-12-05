@@ -306,6 +306,7 @@ test.describe("references between entities", () => {
     await openEntityPage(page, address.url, address.name);
     await addFieldQuick(page, "zippin");
     expect(await publishViaDialog(page, { bump: "minor" })).toBe("1.1");
+    await releaseEntitySnapshot(address.id);
 
     // The pin wins: Customer's schema uses 1.0 of Address, without the new field, and is not a preview of anything unpublished
     await openEntityPage(page, customer.url, customer.name);
