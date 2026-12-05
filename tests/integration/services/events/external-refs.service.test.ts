@@ -35,7 +35,7 @@ async function product(ctx: ServiceContext, label: string): Promise<Scope> {
 
 /** What `resolveDocument` stores at publish, reduced to the fields the loaders read (ids are the document keys, spec 18 §7). */
 const resolved = (channels: Item[], messages: Item[]): Prisma.InputJsonValue => ({
-  productSlug: "src", info: { title: "src", version: "1.0" }, servers: [], operations: [], traits: [], components: {},
+  productSlug: "src", info: { title: "src", version: "1.0.0" }, servers: [], operations: [], traits: [], components: {},
   channels: channels.map((c) => ({ name: c.id, productSlug: "src", address: `${c.id}.v1`, protocol: "kafka", profile: { format: "avro" }, ...c })),
   messages: messages.map((m) => ({ name: m.id, productSlug: "src", traitRefs: [], payloads: [{ format: "avro", schema: { type: "record", name: m.id, fields: [] } }], ...m })),
 });
@@ -89,7 +89,7 @@ describe("listExternalEventCandidates", () => {
     const latest = await prisma.eventSpec.findUniqueOrThrow({ where: { id: orders.id }, select: { latestVersionId: true } });
     expect(found[0]).toEqual({
       eventId: orders.id, eventName: `orders-${a.s}`, domainName: a.domain.name, productName: a.product.name,
-      latestVersionId: latest.latestVersionId, latestLabel: "1.0",
+      latestVersionId: latest.latestVersionId, latestLabel: "1.0.0",
     });
 
     // the event itself is never offered, whichever product it is in; the other products' events are
@@ -118,7 +118,7 @@ describe("listExternalEventCandidates", () => {
     const v2 = await publish(ctx, orders.id, { major: 2, minor: 0, sequence: 2, kind: "MAJOR", spec: resolved(ORDERS, []) });
     const found = unwrap(await listExternalEventCandidates(ctx, { tenantId: TENANT, excludeEventId: "none", query: a.s }));
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ latestVersionId: v2.id, latestLabel: "2.0" });
+    expect(found[0]).toMatchObject({ latestVersionId: v2.id, latestLabel: "2.0.0" });
   });
 
   it("searches the event, domain and product name, case-insensitively, and treats the query as text", async () => {
@@ -252,7 +252,7 @@ describe("listExternalEventVersions", () => {
     const v20 = await publish(ctx, orders.id, { major: 2, minor: 0, sequence: 4, kind: "MAJOR", spec: resolved(ORDERS, []) });
 
     const versions = unwrap(await listExternalEventVersions(ctx, { tenantId: TENANT, eventId: orders.id }));
-    expect(versions.map((v) => [v.versionId, v.label])).toEqual([[v20.id, "2.0"], [v12.id, "1.2"], [v11.id, "1.1"]]);
+    expect(versions.map((v) => [v.versionId, v.label])).toEqual([[v20.id, "2.0.0"], [v12.id, "1.2.0"], [v11.id, "1.1.0"]]);
     expect(versions[0].publishedAt).toBe(v20.publishedAt.toISOString());
   });
 
@@ -297,7 +297,7 @@ describe("getExternalVersionItems", () => {
 
     const items = unwrap(await getExternalVersionItems(ctx, { tenantId: TENANT, eventVersionId: v.id }));
     expect(items).toEqual({
-      eventName: `orders-${a.s}`, label: "1.3",
+      eventName: `orders-${a.s}`, label: "1.3.0",
       channels: [{ key: "orders", title: "Orders", summary: "All order events" }, { key: "refunds", description: "Refund events" }],
       messages: [{ key: "OrderCreated", title: "Order created", summary: "An order was placed" }, { key: "OrderShipped" }],
     });
@@ -317,7 +317,7 @@ describe("getExternalVersionItems", () => {
       },
     });
     expect(unwrap(await getExternalVersionItems(ctx, { tenantId: TENANT, eventVersionId: messy.id }))).toEqual({
-      eventName: `odd-${a.s}`, label: "1.0", channels: [], messages: [{ key: "M", summary: "ok" }],
+      eventName: `odd-${a.s}`, label: "1.0.0", channels: [], messages: [{ key: "M", summary: "ok" }],
     });
     // a JSON value that is not an object, and a version published before document v2 (no resolved spec at all)
     const notObjects: Array<Prisma.InputJsonValue | null> = ["text", [1, 2], null];
@@ -366,24 +366,24 @@ describe("getExternalRefStatuses", () => {
     const statuses = async () => unwrap(await getExternalRefStatuses(ctx, { tenantId: TENANT, refs }));
 
     expect(await statuses()).toEqual([{
-      eventVersionId: v10.id, eventId: orders.id, eventName: `orders-${a.s}`, label: "1.0", latestVersionId: v10.id, latestLabel: "1.0",
+      eventVersionId: v10.id, eventId: orders.id, eventName: `orders-${a.s}`, label: "1.0.0", latestVersionId: v10.id, latestLabel: "1.0.0",
       newerAvailable: false, newerIsMajor: false, itemsMissingInLatest: [],
     }]);
 
     const v11 = await publish(ctx, orders.id, { major: 1, minor: 1, sequence: 2, spec: resolved(ORDERS, ORDER_MESSAGES) });
     expect(await statuses()).toEqual([expect.objectContaining({
-      eventVersionId: v10.id, label: "1.0", latestVersionId: v11.id, latestLabel: "1.1", newerAvailable: true, newerIsMajor: false, itemsMissingInLatest: [],
+      eventVersionId: v10.id, label: "1.0.0", latestVersionId: v11.id, latestLabel: "1.1.0", newerAvailable: true, newerIsMajor: false, itemsMissingInLatest: [],
     })]);
 
     // 2.0 drops the OrderCreated message
     const v20 = await publish(ctx, orders.id, { major: 2, minor: 0, sequence: 3, kind: "MAJOR", spec: resolved(ORDERS, [{ id: "OrderShipped" }]) });
     expect(await statuses()).toEqual([expect.objectContaining({
-      eventVersionId: v10.id, label: "1.0", latestVersionId: v20.id, latestLabel: "2.0", newerAvailable: true, newerIsMajor: true, itemsMissingInLatest: ["OrderCreated"],
+      eventVersionId: v10.id, label: "1.0.0", latestVersionId: v20.id, latestLabel: "2.0.0", newerAvailable: true, newerIsMajor: true, itemsMissingInLatest: ["OrderCreated"],
     })]);
 
     // a reference to the minor version: still newer and major, and its dropped item is named too
     const viaMinor = unwrap(await getExternalRefStatuses(ctx, { tenantId: TENANT, refs: [{ eventVersionId: v11.id, kind: "message", itemKey: "OrderCreated" }] }));
-    expect(viaMinor[0]).toMatchObject({ label: "1.1", latestLabel: "2.0", newerIsMajor: true, itemsMissingInLatest: ["OrderCreated"] });
+    expect(viaMinor[0]).toMatchObject({ label: "1.1.0", latestLabel: "2.0.0", newerIsMajor: true, itemsMissingInLatest: ["OrderCreated"] });
   }, 60_000);
 
   it("looks a dropped channel up among the channels and a dropped message among the messages", async () => {
@@ -426,13 +426,13 @@ describe("getExternalRefStatuses", () => {
     const loose = await createEvent(a, TENANT, `loose-${a.s}`);
     const only = await publish(ctx, loose.id, { major: 1, minor: 0, sequence: 1, kind: "INITIAL", spec: resolved(ORDERS, []), latest: false });
     const [s] = unwrap(await getExternalRefStatuses(ctx, { tenantId: TENANT, refs: [{ eventVersionId: only.id, kind: "channel", itemKey: "orders" }] }));
-    expect(s).toMatchObject({ latestVersionId: only.id, latestLabel: "1.0", newerAvailable: false, newerIsMajor: false, itemsMissingInLatest: [] });
+    expect(s).toMatchObject({ latestVersionId: only.id, latestLabel: "1.0.0", newerAvailable: false, newerIsMajor: false, itemsMissingInLatest: [] });
 
     const odd = await createEvent(a, TENANT, `odd-${a.s}`);
     const v10 = await publish(ctx, odd.id, { major: 1, minor: 0, sequence: 1, kind: "INITIAL", spec: resolved(ORDERS, []), latest: false });
     await publish(ctx, odd.id, { major: 1, minor: 1, sequence: 2, spec: "corrupt" });
     const [t] = unwrap(await getExternalRefStatuses(ctx, { tenantId: TENANT, refs: [{ eventVersionId: v10.id, kind: "channel", itemKey: "orders" }] }));
-    expect(t).toMatchObject({ latestLabel: "1.1", newerAvailable: true, itemsMissingInLatest: ["orders"] });
+    expect(t).toMatchObject({ latestLabel: "1.1.0", newerAvailable: true, itemsMissingInLatest: ["orders"] });
   }, 60_000);
 
   it("answers NOT_FOUND when a reference points at an unknown version or another tenant's, without naming its event", async () => {
