@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
 import { APP_ERRORS, withApiAuth } from "@/lib/access/api";
-import { authorizePrincipal } from "@/lib/action-context";
+import { authorizeAiDomain } from "../domain-access";
 import { generateEntityFromDescription, isAiConfigured } from "@/services/ai.service";
 import { GenerateEntityInputSchema } from "@/types/schemas/ai";
 
@@ -33,21 +32,10 @@ export const POST = withApiAuth(
       );
     }
 
-    // The domain must be one of the tenant being viewed: its entity names go to the AI provider, and a domain of another tenant answers
-    // exactly like one that does not exist (the same 404), so an id cannot be used to probe or to read another tenant.
-    const tenantId = api.tenantId as string; // content action: `withApiAuth` always resolves it
-    const domain = await prisma.domain.findFirst({
-      where: { id: parsed.data.domainId, tenantId },
-      include: { entities: { select: { name: true } } },
-    });
-    // The decision over the domain's own place: no role of the caller's covers it = "Domain not found" (as for a missing one), a role that does but is too low = 403.
-    const decided = authorizePrincipal(api.principal, "ai.generate", { tenantId, domainId: domain?.id ?? parsed.data.domainId, productId: null }, { code: "NOT_FOUND", message: "Domain not found" });
-    if (!domain || (!decided.success && decided.error.code === "NOT_FOUND")) {
-      return NextResponse.json({ error: "Domain not found" }, { status: 404 });
-    }
-    if (!decided.success) {
-      return NextResponse.json({ error: decided.error.message }, { status: 403 });
-    }
+    // The domain must be one of the tenant being viewed and one the caller may use: another tenant's, an uncovered and a missing domain are the same 404.
+    const access = await authorizeAiDomain(api, parsed.data.domainId);
+    if ("response" in access) return access.response;
+    const { domain } = access;
 
     const result = await generateEntityFromDescription(parsed.data.description, {
       domainName: domain.name,

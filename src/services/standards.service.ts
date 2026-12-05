@@ -9,7 +9,7 @@ import type { Result } from "@/types/result";
 import {
   getAllStandards,
   getStandardsBySource,
-  findStandardByName,
+  findStandardForEntity,
   searchStandards,
 } from "@/lib/schema-standards";
 import type {
@@ -140,33 +140,7 @@ export function suggestFieldsFromStandard(
   entityName: string,
   existingFieldNames: string[]
 ): Result<StandardField[]> {
-  // Try exact match first
-  let template = findStandardByName(entityName);
-
-  // Try fuzzy match: remove trailing 's' for plurals
-  if (!template && entityName.endsWith("s")) {
-    template = findStandardByName(entityName.slice(0, -1));
-  }
-
-  // Try matching with common synonyms
-  if (!template) {
-    const synonyms: Record<string, string> = {
-      customer: "Person",
-      user: "Person",
-      client: "Person",
-      company: "Organization",
-      business: "Organization",
-      firm: "Organization",
-      order: "Transaction",
-      purchase: "Transaction",
-      item: "Product",
-      good: "Product",
-    };
-    const synonym = synonyms[entityName.toLowerCase()];
-    if (synonym) {
-      template = findStandardByName(synonym);
-    }
-  }
+  const template = findStandardForEntity(entityName);
 
   if (!template) {
     return ok([]);

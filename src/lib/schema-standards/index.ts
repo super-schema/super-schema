@@ -63,6 +63,37 @@ export function findStandardByName(
   return allStandards.find((t) => t.entityName.toLowerCase() === lower);
 }
 
+const ENTITY_SYNONYMS: Record<string, string> = {
+  customer: "Person",
+  user: "Person",
+  client: "Person",
+  company: "Organization",
+  business: "Organization",
+  firm: "Organization",
+  order: "Transaction",
+  purchase: "Transaction",
+  item: "Product",
+  good: "Product",
+};
+
+/**
+ * Find the standard template an entity name stands for: exact name, then without a trailing "s" (plural), then a common synonym
+ * (customer -> Person, company -> Organization, ...).
+ */
+export function findStandardForEntity(
+  entityName: string
+): StandardTemplate | undefined {
+  let template = findStandardByName(entityName);
+  if (!template && entityName.endsWith("s")) {
+    template = findStandardByName(entityName.slice(0, -1));
+  }
+  if (!template) {
+    const synonym = ENTITY_SYNONYMS[entityName.toLowerCase()];
+    if (synonym) template = findStandardByName(synonym);
+  }
+  return template;
+}
+
 /**
  * Search standards by query string across entity names and descriptions.
  * Simple substring matching for MVP.
