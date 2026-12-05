@@ -1,0 +1,40 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { loadEmbedderFromDisk } from "@/lib/ai/embed/load-node";
+import { decideField, MATCH_DEFAULTS } from "@/lib/ai/taxonomy/decide";
+import { buildEnterpriseTaxonomy, createEnterpriseIndex, retrieveFields, type EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
+import { DICTIONARY, LIBRARIES } from "./enterprise-fixture";
+
+let index: EnterpriseIndex;
+beforeAll(async () => { index = createEnterpriseIndex(buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY), await loadEmbedderFromDisk()); });
+
+describe("decideField", () => {
+  it("has the spec's defaults", () => {
+    expect(MATCH_DEFAULTS).toEqual({ strong: 0.9, gap: 0.08, low: 0.55, k: 10 });
+  });
+
+  it("is a strong single match when only the top score clears the bar", () => {
+    const [a, b] = retrieveFields(index, "email", "customer");
+    const d = decideField(index, "email", "customer", { thresholds: { strong: (a.score + b.score) / 2 } });
+    expect(d).toEqual({ kind: "strong", concept: a.concept });
+  });
+
+  it("is a pair when the top two both clear the bar within the gap, and strong when the type was stated", () => {
+    const [a, b] = retrieveFields(index, "device kind", "device");
+    expect([a.concept.name, b.concept.name].sort()).toEqual(["Device Kind Code", "Device Kind Name"]);
+    const thresholds = { strong: b.score - 0.01, gap: a.score - b.score + 0.01 };
+    expect(decideField(index, "device kind", "device", { thresholds })).toEqual({ kind: "pair", concepts: [a.concept, b.concept] });
+    expect(decideField(index, "device kind", "device", { thresholds, statedType: true })).toEqual({ kind: "strong", concept: a.concept });
+  });
+
+  it("is none below the floor and unsure in between, with at most k candidates", () => {
+    const [a] = retrieveFields(index, "favorite color", "customer");
+    expect(decideField(index, "favorite color", "customer", { thresholds: { low: a.score + 0.01 } })).toEqual({ kind: "none" });
+    const d = decideField(index, "favorite color", "customer", { thresholds: { low: a.score - 0.01, strong: a.score + 0.01, k: 4 } });
+    expect(d.kind).toBe("unsure");
+    expect(d.kind === "unsure" && d.candidates.length).toBe(4);
+  });
+
+  it("is none for a name with no known word", () => {
+    expect(decideField(index, "🙂", null).kind).toBe("none");
+  });
+});

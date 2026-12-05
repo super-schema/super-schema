@@ -1,0 +1,33 @@
+/**
+ * What to do with one field a person names, given the enterprise index: take one strong match, add two equally strong matches
+ * (e.g. a Code and a Name), ask the model to pick among the candidates, or leave the field alone. Pure and browser-safe.
+ */
+import { retrieveFields, type EnterpriseConcept, type EnterpriseIndex } from "./enterprise";
+
+/** Scores are cosine plus the entity boost (they can exceed 1). Defaults from the 2026-12-05 spike; the bench varies them. */
+export const MATCH_DEFAULTS = { strong: 0.9, gap: 0.08, low: 0.55, k: 10 };
+export type MatchThresholds = typeof MATCH_DEFAULTS;
+
+export type FieldDecision =
+  | { kind: "strong"; concept: EnterpriseConcept }
+  | { kind: "pair"; concepts: [EnterpriseConcept, EnterpriseConcept] }
+  | { kind: "unsure"; candidates: { concept: EnterpriseConcept; score: number }[] }
+  | { kind: "none" };
+
+export function decideField(
+  index: EnterpriseIndex,
+  spoken: string,
+  entityTerm: string | null,
+  opts: { statedType?: boolean; thresholds?: Partial<MatchThresholds> } = {},
+): FieldDecision {
+  const t = { ...MATCH_DEFAULTS, ...opts.thresholds };
+  if (index.embedder.embed(spoken).every((x) => x === 0)) return { kind: "none" };
+  const ranked = retrieveFields(index, spoken, entityTerm, t.k);
+  const [first, second] = ranked;
+  if (!first || first.score < t.low) return { kind: "none" };
+  if (first.score < t.strong) return { kind: "unsure", candidates: ranked };
+  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap) {
+    return { kind: "pair", concepts: [first.concept, second.concept] };
+  }
+  return { kind: "strong", concept: first.concept };
+}
