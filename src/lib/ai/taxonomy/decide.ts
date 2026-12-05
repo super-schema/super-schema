@@ -27,6 +27,13 @@ export function typeCue(spoken: string): SupportedType[] | null {
   return null;
 }
 
+/** Two enterprise names that are siblings: the same number of words, differing in exactly one ("Device Type Code" / "Device Type Name"). */
+export function areSiblings(a: string, b: string): boolean {
+  const x = a.toLowerCase().split(/\s+/);
+  const y = b.toLowerCase().split(/\s+/);
+  return x.length === y.length && x.filter((w, i) => w !== y[i]).length === 1;
+}
+
 export function decideField(
   index: EnterpriseIndex,
   spoken: string,
@@ -41,7 +48,7 @@ export function decideField(
   if (first.score < t.strong) return { kind: "unsure", candidates: ranked };
   const cue = typeCue(spoken);
   if (cue && !cue.includes(first.concept.type)) return { kind: "unsure", candidates: ranked };
-  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap && (!cue || cue.includes(second.concept.type))) {
+  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap && areSiblings(first.concept.name, second.concept.name) && (!cue || cue.includes(second.concept.type))) {
     return { kind: "pair", concepts: [first.concept, second.concept] };
   }
   return { kind: "strong", concept: first.concept };

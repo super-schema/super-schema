@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadEmbedderFromDisk } from "@/lib/ai/embed/load-node";
-import { decideField, MATCH_DEFAULTS, typeCue } from "@/lib/ai/taxonomy/decide";
+import { areSiblings, decideField, MATCH_DEFAULTS, typeCue } from "@/lib/ai/taxonomy/decide";
 import { buildEnterpriseTaxonomy, createEnterpriseIndex, retrieveFields, type EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
 import { DICTIONARY, LIBRARIES } from "./enterprise-fixture";
 
@@ -32,6 +32,21 @@ describe("decideField", () => {
     const d = decideField(index, "favorite color", "customer", { thresholds: { low: a.score - 0.01, strong: a.score + 0.01, k: 4 } });
     expect(d.kind).toBe("unsure");
     expect(d.kind === "unsure" && d.candidates.length).toBe(4);
+  });
+
+  it("pairs only sibling names", () => {
+    expect(areSiblings("Device Type Code", "Device Type Name")).toBe(true);
+    expect(areSiblings("Current Country Code", "Original Country Code")).toBe(true);
+    expect(areSiblings("Payment Amount", "Tax Total Amount")).toBe(false);
+    expect(areSiblings("Memo", "Jurisdiction Memo")).toBe(false);
+    expect(areSiblings("Currency Code", "Payment Currency Code")).toBe(false);
+    expect(areSiblings("Memo", "Memo")).toBe(false);
+  });
+
+  it("is a strong single match when the top two are close but not siblings", () => {
+    const [a, b] = retrieveFields(index, "email", "customer");
+    expect(areSiblings(a.concept.name, b.concept.name)).toBe(false);
+    expect(decideField(index, "email", "customer", { thresholds: { strong: b.score - 0.001, gap: 9, low: -1 } })).toEqual({ kind: "strong", concept: a.concept });
   });
 
   it("reads the type a name implies", () => {
