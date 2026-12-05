@@ -33,7 +33,7 @@ Tiers (the tags on a test: `@smoke`, `@regression`, `@slow`, `@external`; `@visu
 | Administration | Users and roles (assign from the scope pickers, remove, status and last sign-in, the last admin's controls), Domains, Emitters, Health, Classifications, Settings | `admin.spec.ts` (23) | regression | KD-014 (levels in page state), KD-021 (the Enabled toggle is not wired; Health compiler and emitter checks look at what is installed) |
 | Glossary | concepts (create, search, narrow by domain, the detail panel), the seeded concepts | `glossary-lineage.spec.ts` (12, shared with Lineage) | regression | KD-017 (the detail panel never lists the linked fields), KD-018 (the domain tabs are the domains of what is listed) |
 | Lineage | the graph of the tenant being viewed: an entity for every relationship, an edge for each | `glossary-lineage.spec.ts` (12, shared with Glossary) | regression | KD-039 (the first view is fitted once, 50 ms after the start) |
-| Notifications | the bell (unread count, Mark all as read, opening one) and the history page (paging, filters) | `discovery.spec.ts` (21, shared with the palette) | smoke 1, rest regression | KD-019 (Next is enabled on an exactly full last page) |
+| Notifications | the bell (unread count, Mark all as read, opening one) and the history page (paging, filters) | `discovery.spec.ts` (21, shared with the palette) | smoke 1, rest regression | Covers exact page size and an additional page |
 | Command palette, shortcuts, tenant switcher | `Mod+K`, the search, `Entity -> field`, recents, `/` and `Mod+N`, switching the tenant | `discovery.spec.ts` (21, shared with Notifications) | regression | KD-020 (the palette finds fields among the first 100), KD-034 (the tenant is a cookie) |
 | Type mappings | `/schemas/type-mappings`: pick a logical type, read each technology's physical type | `type-mappings.spec.ts` (5) | regression | KD-013 (no row for OpenAPI 3, JSON Schema and the Java POJO) |
 | Domain assets | Data Types (enums, scalars, unions), APIs (services and operations), Properties (traits), at domain, product and Enterprise level | `domain-assets.spec.ts` (12) | regression | none recorded |
@@ -107,9 +107,8 @@ machine and could not be: their 40 smoke runs (20 tests x 2 browsers) were not r
 | Visual tier | `npm run test:e2e:visual` | 10 passed (nine screenshots and the login), in the Playwright image | 1 min 47 s |
 | Smoke tier, Chromium only | `node scripts/e2e-release.mjs --tier smoke --project chromium` | 21 passed on every run (also with the bundled Chromium, three times). Two of four runs with Google Chrome and a fresh build then sat idle for 11 minutes after the last test before the Playwright process ended on its own (docs/testing/e2e.md, "A run that stalls") | 30 s to 12 min 45 s |
 
-Expected failures that keep the run green (the `[KD-nnn ...]` tests of the guard): KD-014, KD-015, KD-017 and KD-019 each fail as stated (a fifth, the webhook creation by the API key, was fixed with the access-control work), and the run reports them as passed.
+The suite expects the failures recorded as KD-015 and KD-017. The known-defects register records these alongside the documented gaps and retired code.
 
-Known defects at this release (`docs/testing/known-defects.md`): **4 open**, each pinned by a test that fails as stated (KD-014, KD-015, KD-017, KD-019), 28 `no-test` (a gap or a design limit that nothing in the suite pins: KD-034, KD-036 to KD-039 are new this wave, KD-043 and KD-047 came with the access-control work) and 3 `dead-code` (KD-004, KD-005, KD-022).
 <!-- final-run:end -->
 
 Subsequent fixes: KD-014 is now `dead-code` because its page redirects to tenant attributes and its old browser pin is gone.

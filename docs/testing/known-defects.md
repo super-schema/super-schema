@@ -140,12 +140,6 @@ An entry gives: what a user sees, how to see it, where it is, the suspected caus
   list, which is already filtered by the tab and the search.
 - where: `src/features/glossary/GlossaryBrowser.tsx` (`allDomains` from `concepts`).
 
-## KD-019: Next is enabled on a last page of notifications that is exactly full
-
-- status: fixed
-- fix: the service fetches one extra notification to report whether another page exists. The page uses that result to disable Next on the last page.
-- verified by: `discovery.spec.ts`, "with exactly 25 notifications Next is disabled".
-
 ## KD-020: the command palette finds fields among the first 100 of the tenant
 
 - status: no-test (a limit for performance, noted in the route; `discovery.spec.ts` ("the palette is offered the fields of the tenant being viewed") pins the tenant filter)

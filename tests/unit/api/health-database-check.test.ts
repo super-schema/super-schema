@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ queryRaw: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: (...args: unknown[]) => mocks.queryRaw(...args) } }));
+vi.mock("@/lib/typespec-official/package-availability", () => ({ hasTypeSpecEmitter: () => true }));
 
 import { GET } from "@/app/api/v1/health/route";
 import { _resetHealthStore } from "@/services/health.service";
