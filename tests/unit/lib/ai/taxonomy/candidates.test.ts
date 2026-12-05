@@ -8,6 +8,7 @@ const pack = (over: Partial<TaxonomyPack> = {}): TaxonomyPack => ({
   classifications: [],
   standards: [],
   dictionary: [],
+  enterprise: null,
   existingEntityNames: [],
   serverEngine: null,
   ...over,

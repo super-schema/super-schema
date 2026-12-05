@@ -14,6 +14,7 @@ export function benchPack(): TaxonomyPack {
     })),
     dictionary: [],
     existingEntityNames: [],
+    enterprise: null,
     serverEngine: null,
   };
 }

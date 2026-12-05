@@ -10,6 +10,7 @@ export const PACK: TaxonomyPack = {
   standards: [],
   dictionary: [{ name: "loyaltyTier", type: "enum", aliases: ["tier"], description: "Loyalty tier", origin: "dictionary" }],
   existingEntityNames: [],
+  enterprise: null,
   serverEngine: null,
 };
 
