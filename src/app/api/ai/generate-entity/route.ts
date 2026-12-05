@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { APP_ERRORS, withApiAuth } from "@/lib/access/api";
 import { authorizeAiDomain } from "../domain-access";
 import { generateEntityFromDescription, isAiConfigured } from "@/services/ai.service";
+import { getEnterpriseIndex } from "@/services/enterprise-taxonomy.service";
 import { GenerateEntityInputSchema } from "@/types/schemas/ai";
 
 /**
@@ -37,10 +38,13 @@ export const POST = withApiAuth(
     if ("response" in access) return access.response;
     const { domain } = access;
 
-    const result = await generateEntityFromDescription(parsed.data.description, {
-      domainName: domain.name,
-      existingEntityNames: domain.entities.map((e) => e.name),
-    });
+    // The tenant's enterprise model grounds the suggestion (null without one: the prompt is then as before).
+    const enterprise = await getEnterpriseIndex(api.tenantId as string);
+    const result = await generateEntityFromDescription(
+      parsed.data.description,
+      { domainName: domain.name, existingEntityNames: domain.entities.map((e) => e.name) },
+      enterprise
+    );
 
     if (!result.success) {
       const status = result.error.code === "AI_NOT_CONFIGURED" ? 503 : 502;

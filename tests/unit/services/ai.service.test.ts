@@ -421,6 +421,34 @@ describe("AI Service", () => {
 
   // ── generateEntityFromDescription ────────────────────────────────────
 
+  describe("enterprise grounding", () => {
+    const ctx = { domainName: "Profiles", existingEntityNames: [] };
+    it("adds the enterprise section only when there is one", () => {
+      const prompt = buildEntityPrompt("a customer", ctx, { entityName: "Customer Profile", fields: [{ name: "Email Address", type: "string" }, { name: "Time Profile Created MS", type: "timestamp" }] });
+      expect(prompt).toContain("## Enterprise standard fields\nEntity: Customer Profile\nReuse these names and types when the person's field means the same: Email Address string; Time Profile Created MS timestamp");
+      expect(buildEntityPrompt("a customer", ctx)).not.toContain("Enterprise standard fields");
+    });
+
+    it("matches the provider's fields to the enterprise model", async () => {
+      const { loadEmbedderFromDisk } = await import("@/lib/ai/embed/load-node");
+      const { buildEnterpriseTaxonomy, createEnterpriseIndex } = await import("@/lib/ai/taxonomy/enterprise");
+      const { DICTIONARY, LIBRARIES } = await import("../lib/ai/taxonomy/enterprise-fixture");
+      const index = createEnterpriseIndex(buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY), await loadEmbedderFromDisk());
+      for (const key of ["AI_PROVIDER", "AI_BASE_URL", "AI_MODEL", "AI_API_KEY", "OLLAMA_HOST", "OPENAI_BASE_URL"]) delete process.env[key];
+      h.findUnique.mockResolvedValue({ id: "default", provider: "custom", baseUrl: "https://gateway.test/chat", model: "m", credentials: null });
+      const entity = { entityName: "Customer Profile", fields: [{ name: "emailAddress", type: "boolean", confidence: 0.9 }] };
+      let prompt = "";
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+        prompt = JSON.parse(init?.body as string).messages.at(-1).content;
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(entity) } }] }));
+      }));
+      const result = await generateEntityFromDescription("a customer profile with an email", ctx, index);
+      vi.unstubAllGlobals();
+      expect(prompt).toContain("Entity: Customer Profile");
+      expect(result).toMatchObject({ success: true, data: { fields: [{ name: "emailAddress", type: "string", classification: "PII", dictionaryEntryName: "Email Address" }] } });
+    });
+  });
+
   describe("generateEntityFromDescription", () => {
     const originalEnv = { ...process.env };
 

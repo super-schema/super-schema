@@ -16,6 +16,8 @@ import {
 } from "@/types/schemas/ai";
 import { resolveAiConfig, type ResolvedAiConfig } from "@/services/ai-config.service";
 import { SUPER_SCHEMA_MODELING_CONTEXT } from "@/lib/ai/super-schema-context";
+import type { EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
+import { enrichSuggestedFields, enterpriseContext } from "@/lib/ai/taxonomy/suggestions";
 import {
   SUPPORTED_TYPES,
   CLASSIFICATION_OPTIONS,
@@ -209,8 +211,12 @@ export async function isAiConfigured(): Promise<boolean> {
 
 export function buildEntityPrompt(
   description: string,
-  domainContext: DomainContext
+  domainContext: DomainContext,
+  enterprise?: { entityName: string; fields: { name: string; type: string }[] } | null
 ): string {
+  const enterpriseSection = enterprise
+    ? `\n## Enterprise standard fields\nEntity: ${enterprise.entityName}\nReuse these names and types when the person's field means the same: ${enterprise.fields.map((f) => `${f.name} ${f.type}`).join("; ")}\n`
+    : "";
   return `You are a data modeling assistant. Generate entity schemas in JSON format.
 
 ${SUPER_SCHEMA_MODELING_CONTEXT}
@@ -227,7 +233,7 @@ Available classifications: ${CLASSIFICATION_OPTIONS.join(", ")}
 ## Domain Context
 Domain: ${domainContext.domainName}
 Existing entities in this domain: ${domainContext.existingEntityNames.length > 0 ? domainContext.existingEntityNames.join(", ") : "none"}
-
+${enterpriseSection}
 ## Task
 Based on the following description, generate an entity schema as JSON with the structure:
 {
@@ -377,7 +383,8 @@ export function parseFieldSuggestions(
  */
 export async function generateEntityFromDescription(
   description: string,
-  domainContext: DomainContext
+  domainContext: DomainContext,
+  enterprise?: EnterpriseIndex | null
 ): Promise<Result<EntitySuggestion>> {
   const client = createAiClient(await resolveAiConfig());
   if (!client) {
@@ -390,14 +397,17 @@ export async function generateEntityFromDescription(
     });
   }
 
-  const prompt = buildEntityPrompt(description, domainContext);
+  const prompt = buildEntityPrompt(description, domainContext, enterprise ? enterpriseContext(enterprise, description) : null);
   const result = await client.complete(prompt);
 
   if (!result.success) {
     return result;
   }
 
-  return parseEntitySuggestion(result.data);
+  const suggestion = parseEntitySuggestion(result.data);
+  if (!suggestion.success || !enterprise) return suggestion;
+  // The provider's fields matched to the enterprise model: strong matches get type, classification and the dictionary link.
+  return ok({ ...suggestion.data, fields: enrichSuggestedFields(suggestion.data.fields, enterprise, suggestion.data.entityName) });
 }
 
 /**

@@ -226,13 +226,14 @@ export function EntityCreationWizard({
 
       const suggestion = data.suggestion ?? data;
       const fields: PreviewField[] = (suggestion.fields ?? []).map(
-        (f: { name: string; type: string; classification?: string; description?: string; confidence?: number }) => ({
+        (f: { name: string; type: string; classification?: string; description?: string; confidence?: number; dictionaryEntryName?: string }) => ({
           tempId: makeTempId(),
           name: f.name,
           type: f.type,
           classification: f.classification ?? null,
           description: f.description ?? "",
           confidence: f.confidence,
+          ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
         })
       );
 

@@ -10,6 +10,8 @@ export const FieldSuggestionSchema = z.object({
     .optional(),
   description: z.string().optional(),
   confidence: z.number().min(0).max(1),
+  /** The tenant enterprise attribute (field dictionary entry) this field matched, linked by name on create. */
+  dictionaryEntryName: z.string().min(1).optional(),
 });
 
 export type FieldSuggestion = z.infer<typeof FieldSuggestionSchema>;

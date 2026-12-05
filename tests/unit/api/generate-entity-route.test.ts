@@ -21,6 +21,8 @@ vi.mock("@/lib/access/principal", async () => (await import("../../helpers/acces
 vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: mocks.getActiveTenantId }));
 vi.mock("@/lib/db", () => ({ prisma: { domain: { findFirst: mocks.findFirst, findUnique: mocks.findUnique } } }));
 vi.mock("@/services/ai.service", () => ({ isAiConfigured: mocks.isAiConfigured, generateEntityFromDescription: mocks.generate }));
+const getEnterpriseIndex = vi.fn<(tenantId: string) => Promise<unknown>>(async () => null);
+vi.mock("@/services/enterprise-taxonomy.service", () => ({ getEnterpriseIndex: (tenantId: string) => getEnterpriseIndex(tenantId) }));
 
 import { NoTenantAccess } from "@/lib/access/no-tenant-access";
 import { POST as rawPost } from "@/app/api/ai/generate-entity/route";
@@ -49,7 +51,7 @@ describe("POST /api/ai/generate-entity", () => {
     expect(mocks.findFirst).toHaveBeenCalledTimes(1);
     expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id: "domain-1", tenantId: "tenant-a" });
     expect(mocks.findUnique, "a lookup by id alone is the leak").not.toHaveBeenCalled();
-    expect(mocks.generate).toHaveBeenCalledWith(BODY.description, { domainName: "Billing", existingEntityNames: ["Invoice", "Payment"] });
+    expect(mocks.generate).toHaveBeenCalledWith(BODY.description, { domainName: "Billing", existingEntityNames: ["Invoice", "Payment"] }, null);
   });
 
   it("answers a domain of ANOTHER tenant exactly like a domain that does not exist (404 'Domain not found'), and asks the provider nothing", async () => {
@@ -62,6 +64,15 @@ describe("POST /api/ai/generate-entity", () => {
     expect(await response.json()).toEqual({ error: "Domain not found" });
     expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id: "domain-of-tenant-b", tenantId: "tenant-a" });
     expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("grounds the suggestion in the tenant's enterprise index", async () => {
+    const index = { taxonomy: { concepts: [], entities: [] } };
+    getEnterpriseIndex.mockResolvedValueOnce(index);
+    mocks.findFirst.mockResolvedValue(DOMAIN);
+    expect((await POST(request(BODY))).status).toBe(200);
+    expect(getEnterpriseIndex).toHaveBeenCalledWith("tenant-a");
+    expect(mocks.generate.mock.calls.at(-1)?.[2]).toBe(index);
   });
 
   it("follows the tenant the caller views", async () => {
