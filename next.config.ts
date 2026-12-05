@@ -27,7 +27,8 @@ const nextConfig: NextConfig = {
       "./node_modules/@asyncapi/react-component/browser/standalone/index.js",
       "./node_modules/@asyncapi/react-component/styles/default.min.css",
     ],
-    "/**": ["./worker-dist/asyncapi-parser-worker.cjs"],
+    // The static embedder's assets: the server reads them from disk to match field names to the enterprise model (src/lib/ai/embed/load-node.ts).
+    "/**": ["./worker-dist/asyncapi-parser-worker.cjs", "./public/ai/potion-base-8M/**"],
   },
   turbopack: {
     root: __dirname,
