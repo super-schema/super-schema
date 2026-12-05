@@ -72,8 +72,10 @@ export class PhraseSession {
     const result = await runPhrase({ phrase: utterance.phrase, draft, pack: this.pack, engine: this.engine, strategy: this.strategy, signal: this.abort.signal, tasks: this.tasks ?? undefined });
     if (!this.utterances.includes(utterance)) return result; // undone while it ran
     if (result.command) {
-      this.utterances = this.utterances.filter((u) => u !== utterance);
-      if (result.command === "undo") this.undo();
+      // The target is the nearest earlier kept utterance, never a later queued phrase.
+      const at = this.utterances.indexOf(utterance);
+      const target = result.command === "undo" ? this.utterances[at - 1] : undefined;
+      this.utterances = this.utterances.filter((u) => u !== utterance && u !== target);
     } else {
       utterance.changes = result.ops.map((op) => ({ utteranceId: utterance.id, op }));
       utterance.needsLook = result.needsLook.map((n) => ({ utteranceId: utterance.id, text: n.text, reason: n.reason }));

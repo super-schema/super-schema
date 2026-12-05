@@ -49,6 +49,13 @@ describe("PhraseSession", () => {
     expect(session.state.changes).toEqual([]);
   });
 
+  it("an undo command queued between phrases removes the earlier phrase and keeps the later one", async () => {
+    const { engine } = fakeEngine((_t, input) => (input.includes("add x") ? ops({ op: "addField", name: "x", type: "string" }) : ops({ op: "addField", name: "y", type: "string" })));
+    const session = new PhraseSession({ base: DRAFT, pack: PACK, engine, strategy: DEFAULT_STRATEGY });
+    await Promise.all([session.submit("add x"), session.submit("undo"), session.submit("add y")]);
+    expect(session.state.draft.fields.map((f) => f.name)).toEqual(["email", "y"]);
+  });
+
   it("records needsLook with the phrase text and notifies subscribers", async () => {
     const session = new PhraseSession({ base: DRAFT, pack: PACK, engine: null, strategy: DEFAULT_STRATEGY });
     let notified = 0;
