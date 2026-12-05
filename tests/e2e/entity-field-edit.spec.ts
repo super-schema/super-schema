@@ -82,7 +82,6 @@ test.describe("entity field edit through the tenant-guarded actions", () => {
     await expect(panel).toBeVisible({ timeout: 30_000 });
 
     await panel.getByRole("group", { name: "Field documentation" }).getByRole("textbox").fill(description);
-    await page.keyboard.press("Enter");
     await expect(page.getByTestId("workspace-draft-status")).toHaveText("Unsaved changes");
 
     await page.getByTestId("field-save-btn").click();

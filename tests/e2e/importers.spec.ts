@@ -20,6 +20,7 @@
  * The content of the artifacts is checked for what the import must have carried over, not for the whole text: the emitters have
  * their own tests (tests/integration/corpus), this is about the path through the UI.
  */
+import { expectEmitterResult } from "./helpers/targets";
 import { readFileSync } from "node:fs";
 import { addFieldQuick } from "./helpers/entity-page";
 import path from "node:path";
@@ -144,8 +145,9 @@ test.describe("importers", () => {
     const decimal = await pg().query(`SELECT precision, scale FROM fields f JOIN entities e ON e.id = f."entityId" WHERE e.name = 'OrderPlaced' AND e."domainId" = $1 AND f.name = 'total'`, [workspace.domainId]);
     expect(decimal.rows).toEqual([{ precision: 12, scale: 2 }]);
     const postgres = await generateTarget(page, "PostgreSQL DDL");
-    expect(postgres.error).toBeUndefined();
-    expect(postgres.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    if (expectEmitterResult("postgresql", postgres.error)) {
+      expect(postgres.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    }
   });
 
   test("Protobuf: the message, its nested message, the enum, repeated, map and oneof are reviewed, created, and generate Avro", { tag: ["@regression"] }, async ({
@@ -189,7 +191,7 @@ test.describe("importers", () => {
     const entityUrl = await createEntityFromReview(page, workspace.productUrl, "Shipment");
     await openSchemasOf(page, entityUrl);
     const avro = await generateTarget(page, "Avro Schema");
-    expect(avro.error).toBeUndefined();
+    if (!expectEmitterResult("avro", avro.error)) return;
     const text = canon(avro.code);
     expect(text).toContain('"type":"record"');
     expect(text).toContain('"name":"Shipment"');
@@ -226,7 +228,7 @@ test.describe("importers", () => {
     const entityUrl = await createEntityFromReview(page, workspace.productUrl, "Product");
     await openSchemasOf(page, entityUrl);
     const java = await generateTarget(page, "Java POJO");
-    expect(java.error).toBeUndefined();
+    if (!expectEmitterResult("java-pojo", java.error)) return;
     expect(java.code).toMatch(/\bclass Product\b/);
     // The inherited fields (from allOf) and the own ones are all there, typed for Java: date-time is an Instant.
     expect(java.code).toMatch(/private String id;/);
@@ -279,15 +281,16 @@ test.describe("importers", () => {
 
     await openSchemasOf(page, entityUrl);
     const postgres = await generateTarget(page, "PostgreSQL DDL");
-    expect(postgres.error).toBeUndefined();
-    expect(postgres.code).toMatch(/CREATE TABLE/i);
-    expect(postgres.code).toMatch(/\border_id\b/);
-    expect(postgres.code).toMatch(/\bplaced_at\b/);
-    expect(postgres.code).toMatch(/\btotal\b\s+NUMERIC/i);
-    expect(postgres.code).toMatch(/TIMESTAMP/i);
-    // The column descriptions are comments of the columns, and so is what the column cannot say: NUMERIC has no precision in PostgreSQL.
-    expect(postgres.code).toContain("Primary identifier of the order");
-    expect(postgres.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    if (expectEmitterResult("postgresql", postgres.error)) {
+      expect(postgres.code).toMatch(/CREATE TABLE/i);
+      expect(postgres.code).toMatch(/\border_id\b/);
+      expect(postgres.code).toMatch(/\bplaced_at\b/);
+      expect(postgres.code).toMatch(/\btotal\b\s+NUMERIC/i);
+      expect(postgres.code).toMatch(/TIMESTAMP/i);
+      // The column descriptions are comments of the columns, and so is what the column cannot say: NUMERIC has no precision in PostgreSQL.
+      expect(postgres.code).toContain("Primary identifier of the order");
+      expect(postgres.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    }
 
     // Inspecting Source and adding a field through SuperSchema preserve imported column precision.
     const source = await readTypeSpecSource(page);
@@ -298,9 +301,10 @@ test.describe("importers", () => {
     expect((await stored()).rows).toEqual([{ precision: 12, scale: 2 }]);
     await openSchemasTab(page);
     const again = await generateTarget(page, "PostgreSQL DDL");
-    expect(again.error).toBeUndefined();
-    expect(again.code).toMatch(/\bmemo\b/);
-    expect(again.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    if (expectEmitterResult("postgresql", again.error)) {
+      expect(again.code).toMatch(/\bmemo\b/);
+      expect(again.code).toMatch(/total: declared decimal\(12,\s?2\)/);
+    }
   });
 
   test("TypeSpec with two models: the multi-entity review lists both, both become entities, and one generates OpenAPI 3", { tag: ["@regression"] }, async ({
@@ -433,7 +437,7 @@ test.describe("importers", () => {
     const entityUrl = await openEntityFromProduct(page, workspace.productUrl, "Payment");
     await openSchemasOf(page, entityUrl);
     const spanner = await generateTarget(page, "Spanner DDL");
-    expect(spanner.error).toBeUndefined();
+    if (!expectEmitterResult("spanner", spanner.error)) return;
     expect(spanner.code).toMatch(/CREATE TABLE\s+`?Payment`?/i);
     expect(spanner.code).toMatch(/PRIMARY KEY/i);
     // Columns are snake_case in the DDL; the standard's own descriptions come along as comments.

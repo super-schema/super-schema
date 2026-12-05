@@ -55,11 +55,13 @@ export default function NotificationsPage() {
   const [filterType, setFilterType] = useState<string>("");
   const [filterRead, setFilterRead] = useState<string>("");
   const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const pageSize = 25;
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setHasMore(false);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -75,6 +77,7 @@ export default function NotificationsPage() {
       }
       const json = await res.json();
       if (json.success && json.data) {
+        setHasMore(json.data.hasMore === true);
         setNotifications(
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           json.data.notifications.map((n: any) => ({
@@ -232,7 +235,7 @@ export default function NotificationsPage() {
           variant="outline"
           data-testid="notifications-next"
           onClick={() => setPage((p) => p + 1)}
-          disabled={notifications.length < pageSize}
+          disabled={loading || !hasMore}
         >
           Next
         </Button>

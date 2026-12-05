@@ -89,7 +89,7 @@ interface ValidateData {
 interface Webhook { id: string; url: string; events: string[]; secret?: string; active: boolean; createdBy: string | null; tenantId: string | null; createdAt: string; updatedAt: string }
 interface Delivery { id: string; endpointId: string; event: string; payload: Record<string, unknown>; statusCode: number | null; error: string | null; attempt: number; nextRetryAt: string | null; deliveredAt: string }
 interface NotificationItem { id: string; userId: string; type: string; title: string; body: string; entityRef: Record<string, unknown>; read: boolean; createdAt: string }
-interface NotificationList { notifications: NotificationItem[]; unreadCount: number }
+interface NotificationList { notifications: NotificationItem[]; unreadCount: number; hasMore: boolean }
 interface SchemaListItem { id: string; name: string; description: string; status: string; version: number; domainId: string | null; createdAt: string; updatedAt: string }
 
 const asJson = (data: unknown) => ({ data, headers: { "content-type": "application/json" } });
@@ -1060,7 +1060,7 @@ test.describe("notifications", () => {
   test("the list is the signed-in user's own, newest first, with the unread count and each one's entity reference", { tag: ["@regression"] }, async ({ playwright, baseURL }) => {
     await withMailbox(playwright, baseURL, async ({ request, userId, titles, otherTitle }) => {
       const body = await expectApiSuccess<NotificationList>(await request.get(`${API}/notifications`));
-      expect(keysOf(body.data)).toEqual(["notifications", "unreadCount"]);
+      expect(keysOf(body.data)).toEqual(["hasMore", "notifications", "unreadCount"]);
       expect(body.data.notifications.map((n) => n.title)).toEqual(titles);
       expect(body.data.unreadCount).toBe(2);
       for (const item of body.data.notifications) {

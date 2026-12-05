@@ -17,9 +17,7 @@ async function addAndSelectField(page: Page, entityUrl: string) {
 
 async function editDescription(page: Page, description: string) {
   const panel = page.getByTestId("field-edit-panel");
-  await panel.getByRole("button", { name: "Add description...", exact: true }).click();
-  await panel.getByRole("textbox", { name: "Field description", exact: true }).fill(description);
-  await page.keyboard.press("Enter");
+  await panel.getByRole("textbox", { name: "Description", exact: true }).fill(description);
   await expect(page.getByTestId("workspace-draft-status")).toContainText("Unsaved changes");
 }
 
@@ -51,10 +49,9 @@ test.describe("Entity workspace UX", () => {
         const schemas = new URL(window.location.href);
         schemas.searchParams.set("keep", "1");
         window.history.replaceState(null, "", schemas);
-        const editor = new URL(schemas);
-        editor.searchParams.set("tab", "editor");
-        window.history.pushState(null, "", editor);
+        window.history.pushState(null, "", schemas);
       });
+      await page.getByTestId("tab-editor").click();
       await expect(page.getByTestId("tab-editor")).toHaveAttribute("aria-selected", "true");
       await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
       const description = `History ${decision} description`;
@@ -71,7 +68,7 @@ test.describe("Entity workspace UX", () => {
       await expect(guard).toBeHidden();
       await expectEditorUrl(page);
       expect(await navigationState(page)).toEqual(before);
-      await expect(page.getByTestId("field-edit-panel").getByText(description, { exact: true })).toBeVisible();
+      await expect(page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true })).toHaveValue(description);
 
       await page.evaluate(() => window.history.back());
       await expect(guard).toBeVisible();
@@ -90,14 +87,13 @@ test.describe("Entity workspace UX", () => {
       await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
       const panel = page.getByTestId("field-edit-panel");
       if (decision === "save") {
-        await expect(panel.getByText(description, { exact: true })).toBeVisible();
+        await expect(panel.getByRole("textbox", { name: "Description", exact: true })).toHaveValue(description);
         // A document refresh independently verifies that continuation waited for the server write.
         await page.reload();
         await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
-        await expect(page.getByTestId("field-edit-panel").getByText(description, { exact: true })).toBeVisible();
+        await expect(page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true })).toHaveValue(description);
       } else {
-        await expect(panel.getByText(description, { exact: true })).toHaveCount(0);
-        await expect(panel.getByRole("button", { name: "Add description...", exact: true })).toBeVisible();
+        await expect(panel.getByRole("textbox", { name: "Description", exact: true })).not.toHaveValue(description);
       }
     });
   }
@@ -111,7 +107,7 @@ test.describe("Entity workspace UX", () => {
     const guard = page.getByTestId("unsaved-changes-dialog");
     await expect(page.getByTestId("publish-dialog")).toBeHidden();
     await expect(guard).toBeHidden();
-    await expect(page.getByTestId("field-edit-panel").getByText("Keep this local description", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true })).toHaveValue("Keep this local description");
 
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(guard).toBeVisible();

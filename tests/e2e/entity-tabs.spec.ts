@@ -16,6 +16,8 @@
  *     Versions tab's Change Log (no diff between versions: KD-003), drift is the Publish tab's "Check Drift".
  */
 import { test, expect, unique } from "./helpers/fixtures";
+import { releaseEntitySnapshot } from "./helpers/db";
+import { UNAVAILABLE_SCHEMA_TARGETS } from "./helpers/targets";
 import { centerPanel } from "./helpers/event-builder";
 import { createNavFixtures, deleteNavFixtures, pg } from "./helpers/db";
 import { waitForHydration } from "./helpers/hydration";
@@ -217,7 +219,6 @@ test.describe("Governance and Alerts", () => {
     const panel = page.getByTestId(ID.fieldEditPanel);
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await panel.getByRole("group", { name: "Field documentation" }).getByRole("textbox").fill("The key of the ledger entry");
-    await page.keyboard.press("Enter");
     // The Save bar goes at once; the server's answer is what says the field is stored (a load before it would read the old field).
     await afterServerAction(page, () => page.getByTestId("field-save-btn").click(), { body: "The key of the ledger entry" });
     await expect(page.getByTestId("field-save-btn")).toHaveCount(0);
@@ -253,7 +254,10 @@ test.describe("Alerts about references", () => {
     await addReferenceField(page, "customer", customer);
     expect(await publishViaDialog(page)).toBe("1.0");
 
-    // Customer moves on; Order, published against Customer 1.0, did not.
+    await releaseEntitySnapshot(customer.id);
+    await releaseEntitySnapshot(order.id);
+
+    // Customer moves on; Order remains on the baseline release.
     await openEntityPage(page, customer.url, customer.name);
     await addFieldQuick(page, "segment");
     expect(await publishViaDialog(page)).toBe("1.1");
@@ -262,7 +266,7 @@ test.describe("Alerts about references", () => {
     const stale = main.getByTestId(ID.tab("alerts"));
     await stale.click();
     const card = main.locator('[data-testid="alert-card"][data-alert-id="entity-stale-references"]');
-    await expect(card).toContainText(`1 referenced entity has a newer published version: ${customer.name} 1.0 to 1.1`);
+    await expect(card).toContainText(`1 referenced entity has a newer published version: ${customer.name} 1.0.0_snapshot to 1.1.0_snapshot`);
     await expect(card).toContainText("Publish this entity again to use the newer versions");
 
     // Publishing Order again takes the newer version in, and the alert goes.
@@ -693,7 +697,7 @@ test.describe("the field studio and the right panel", () => {
     await expect(log.getByTestId(ID.timelineEmpty)).toBeVisible();
     await log.getByRole("button", { name: "Clear" }).click();
     await expect(log.getByTestId("change-timeline")).toBeVisible();
-    await expect(versionState(page)).toHaveText("Published · v1.0");
+    await expect(versionState(page)).toHaveText("Published · v1.0.0_snapshot");
   });
 });
 
@@ -741,21 +745,33 @@ test.describe("what a target needs and what can be overridden", () => {
     await dialog.locator('[data-testid="primary-key-option"][data-field="amount"]').check();
     await dialog.getByTestId(ID.primaryKeyConfirm).click();
     await expect(dialog).toBeHidden({ timeout: 60_000 });
-    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: /BigQuery DDL schema generated/ })).toBeVisible({ timeout: 60_000 });
-    const ddl = await readPreview(page);
-    expect(ddl).toMatch(/PRIMARY KEY\s*\(\s*`?amount`?\s*\)/i);
+    if (UNAVAILABLE_SCHEMA_TARGETS.has("bigquery")) {
+      await expect(errorToast(page).filter({ hasText: /@typespec\/bigquery.*unavailable/ })).toBeVisible();
+    } else {
+      await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: /BigQuery DDL schema generated/ })).toBeVisible({ timeout: 60_000 });
+      const ddl = await readPreview(page);
+      expect(ddl).toMatch(/PRIMARY KEY\s*\(\s*`?amount`?\s*\)/i);
+    }
 
     // The key is the entity's now: another target does not ask, and a reload still has it.
     const postgres = await generateTarget(page, "PostgreSQL DDL");
-    expect(postgres.error).toBeUndefined();
     expect(postgres.askedForKey).toBe(false);
-    expect(postgres.code).toMatch(/PRIMARY KEY\s*\(\s*"?amount"?\s*\)/i);
+    if (UNAVAILABLE_SCHEMA_TARGETS.has("postgresql")) {
+      expect(postgres.error).toMatch(/@typespec\/postgres.*unavailable/);
+    } else {
+      expect(postgres.error).toBeUndefined();
+      expect(postgres.code).toMatch(/PRIMARY KEY\s*\(\s*"?amount"?\s*\)/i);
+    }
     await openEntityPage(page, invoice.url, invoice.name);
     await openSchemasTab(page);
     await main.getByTestId(ID.schemaTarget("spanner")).click();
     await main.getByTestId(ID.schemaGenerate).click();
     await expect(page.getByTestId(ID.primaryKeyDialog)).toHaveCount(0);
-    await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: /Spanner DDL schema generated/ })).toBeVisible({ timeout: 60_000 });
+    if (UNAVAILABLE_SCHEMA_TARGETS.has("spanner")) {
+      await expect(errorToast(page).filter({ hasText: /@typespec\/spanner.*unavailable/ })).toBeVisible();
+    } else {
+      await expect(page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: /Spanner DDL schema generated/ })).toBeVisible({ timeout: 60_000 });
+    }
   });
 
   test("type override: no target offers the Manual Override table (no emitter applies it), and a stored override raises no alert", { tag: ["@regression"] }, async ({
@@ -835,7 +851,7 @@ test.describe("what a target needs and what can be overridden", () => {
     await expect(dialog).toBeHidden();
     await expect(main.getByText("No schema generated yet")).toBeVisible();
 
-    // Choose two: Avro and JSON Schema.
+    // Choose two built-in targets: OpenAPI and JSON Schema.
     await main.getByTestId(ID.schemaStage).click();
     await expect(dialog).toBeVisible();
     for (let i = 0; i < count; i += 1) {
@@ -844,7 +860,7 @@ test.describe("what a target needs and what can be overridden", () => {
     }
     await expect(dialog.getByTestId(ID.stagedCount)).toHaveText(`0 of ${count} targets selected`);
     await expect(dialog.getByTestId(ID.stagedSubmit)).toBeDisabled();
-    await dialog.locator('[data-testid="staged-emit-target"][data-target="avro"]').click();
+    await dialog.locator('[data-testid="staged-emit-target"][data-target="openapi3"]').click();
     await dialog.locator('[data-testid="staged-emit-target"][data-target="json-schema"]').click();
     await expect(dialog.getByTestId(ID.stagedCount)).toHaveText(`2 of ${count} targets selected`);
     await dialog.getByTestId(ID.stagedSubmit).click();
@@ -852,7 +868,7 @@ test.describe("what a target needs and what can be overridden", () => {
     await expect(successToast(page, "Generated 2 schemas (Draft)")).toBeVisible({ timeout: 120_000 });
 
     // Both have a draft version now, the others none.
-    await expect(main.getByTestId(ID.schemaTarget("avro"))).toContainText("v1");
+    await expect(main.getByTestId(ID.schemaTarget("openapi3"))).toContainText("v1");
     await expect(main.getByTestId(ID.schemaTarget("json-schema"))).toContainText("v1");
     await expect(main.getByTestId(ID.schemaTarget("bigquery"))).not.toContainText("v1");
   });

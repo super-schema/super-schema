@@ -150,7 +150,7 @@ export async function getNotificationsForUser(
   pagination: Pagination = { page: 1, pageSize: 25 },
   _ctx: ServiceContext
 ): Promise<
-  Result<{ notifications: Notification[]; unreadCount: number }>
+  Result<{ notifications: Notification[]; unreadCount: number; hasMore: boolean }>
 > {
   const parsedFilters = NotificationFilterSchema.safeParse(filters);
   if (!parsedFilters.success) {
@@ -187,7 +187,7 @@ export async function getNotificationsForUser(
       where: where as Parameters<typeof prisma.notification.findMany>[0] extends { where?: infer W } ? W : never,
       orderBy: { createdAt: "desc" },
       skip,
-      take: p.pageSize,
+      take: p.pageSize + 1,
     }),
     prisma.notification.count({
       where: { userId, read: false },
@@ -195,8 +195,9 @@ export async function getNotificationsForUser(
   ]);
 
   return ok({
-    notifications: rows.map(toNotification),
+    notifications: rows.slice(0, p.pageSize).map(toNotification),
     unreadCount,
+    hasMore: rows.length > p.pageSize,
   });
 }
 

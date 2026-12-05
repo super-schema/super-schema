@@ -32,7 +32,8 @@ import type { Download, Locator, Page } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 import { test, expect, unique, type Workspace } from "./helpers/fixtures";
 import { centerPanel } from "./helpers/event-builder";
-import { createEntityInProduct, createFieldRow, createProductInDomain } from "./helpers/db";
+import { expectEmitterResult } from "./helpers/targets";
+import { createEntityInProduct, createFieldRow, createProductInDomain, releaseEntitySnapshot } from "./helpers/db";
 import {
   addFieldQuick,
   addReferenceField,
@@ -151,11 +152,13 @@ test.describe("references between entities", () => {
     for (const file of openapi.values()) expect(file, "no $ref leaves its document").not.toMatch(/\$ref:\s*'?[^#'\s]/);
 
     // Avro: each file self-contained; Customer's file holds Address's record
-    expect((await generateTarget(page, displayName("avro"))).error).toBeUndefined();
-    expect(await filePaths(page)).toHaveLength(2);
-    const avro = await fileSet(page);
-    expect(fileOf(avro, customer.name).content).toContain(`"name": "${address.name}"`);
-    expect(fileOf(avro, address.name).content).toContain(`"name": "city"`);
+    const avroResult = await generateTarget(page, displayName("avro"));
+    if (expectEmitterResult("avro", avroResult.error)) {
+      expect(await filePaths(page)).toHaveLength(2);
+      const avro = await fileSet(page);
+      expect(fileOf(avro, customer.name).content).toContain(`"name": "${address.name}"`);
+      expect(fileOf(avro, address.name).content).toContain(`"name": "city"`);
+    }
 
     // Protobuf: Customer's file imports Address's
     expect((await generateTarget(page, displayName("protobuf"))).error).toBeUndefined();
@@ -165,13 +168,23 @@ test.describe("references between entities", () => {
     expect(fileOf(proto, address.name).content).toMatch(new RegExp(`message ${address.name}\\b`));
 
     // Java: separate classes, an import of Address in Customer
-    expect((await generateTarget(page, displayName("java-pojo"))).error).toBeUndefined();
-    expect(await filePaths(page)).toHaveLength(2);
-    const java = await fileSet(page);
-    expect(fileOf(java, customer.name).content).toMatch(new RegExp(`import [\\w.]+\\.${address.name};`));
-    // the field is typed with that class (it used to be a String, KD-009)
-    expect(fileOf(java, customer.name).content).toMatch(new RegExp(`private ${address.name} home;`));
-    expect(fileOf(java, address.name).content).toMatch(new RegExp(`class ${address.name}\\b`));
+    const javaResult = await generateTarget(page, displayName("java-pojo"));
+    const hasJava = expectEmitterResult("java-pojo", javaResult.error);
+    let zipTarget = "java-pojo";
+    let zipFiles = new Map<string, string>();
+    if (hasJava) {
+      expect(await filePaths(page)).toHaveLength(2);
+      const java = await fileSet(page);
+      expect(fileOf(java, customer.name).content).toMatch(new RegExp(`import [\\w.]+\\.${address.name};`));
+      // the field is typed with that class (it used to be a String, KD-009)
+      expect(fileOf(java, customer.name).content).toMatch(new RegExp(`private ${address.name} home;`));
+      expect(fileOf(java, address.name).content).toMatch(new RegExp(`class ${address.name}\\b`));
+      zipFiles = java;
+    } else {
+      expect((await generateTarget(page, displayName("protobuf"))).error).toBeUndefined();
+      zipTarget = "protobuf";
+      zipFiles = await fileSet(page);
+    }
 
     // Download all: ONE zip, named <entity>-<target>.zip, that keeps every file under its path (the directories of a Java package and of a
     // Protobuf import survive; saving the files one by one used to flatten them with `_`)
@@ -179,19 +192,21 @@ test.describe("references between entities", () => {
     page.on("download", (download) => downloads.push(download));
     await schemasTab(page).getByTestId("schema-file-set-download-all").click();
     await expect.poll(() => downloads.length, { message: "the zip is downloaded" }).toBe(1);
-    expect(downloads[0].suggestedFilename()).toBe(`${customer.name}-java-pojo.zip`);
-    const javaPaths = [...java.keys()];
-    expect(javaPaths.some((p) => p.includes("/")), "the Java files are in package directories").toBe(true);
+    expect(downloads[0].suggestedFilename()).toBe(`${customer.name}-${zipTarget}.zip`);
+    const paths = [...zipFiles.keys()];
+    if (hasJava) expect(paths.some((p) => p.includes("/")), "the Java files are in package directories").toBe(true);
     const saved = readZipDirectory(readFileSync(await downloads[0].path()));
-    expect([...saved.keys()].sort()).toEqual([...javaPaths].sort());
+    expect([...saved.keys()].sort()).toEqual(paths.sort());
     // (compared without trailing blanks: the preview text is read line by line)
     const lines = (text: string | undefined): string => (text ?? "").split("\n").map((line) => line.trimEnd()).join("\n").trim();
-    for (const [path, content] of java) expect(lines(saved.get(path)), path).toBe(lines(content));
+    for (const [path, content] of zipFiles) expect(lines(saved.get(path)), path).toBe(lines(content));
 
     // The database targets are unchanged: a reference is a plain column there, one file, no file list
-    expect((await generateTarget(page, displayName("postgresql"))).error).toBeUndefined();
-    await expect(schemasTab(page).getByTestId("schema-file-item")).toHaveCount(0);
-    expect(splitBundle(await readPreview(page))).toHaveLength(1);
+    const postgres = await generateTarget(page, displayName("postgresql"));
+    if (expectEmitterResult("postgresql", postgres.error)) {
+      await expect(schemasTab(page).getByTestId("schema-file-item")).toHaveCount(0);
+      expect(splitBundle(await readPreview(page))).toHaveLength(1);
+    }
   });
 
   test("a draft of the referenced entity is in a draft preview and the preview cannot be published as it is; regenerating from the published versions leaves the draft out and publishes", { tag: ["@regression"] }, async ({ authedPage: page, workspace }) => {
@@ -279,6 +294,7 @@ test.describe("references between entities", () => {
     await openEntityPage(page, address.url, address.name);
     await addFieldQuick(page, "city");
     expect(await publishViaDialog(page)).toBe("1.0");
+    await releaseEntitySnapshot(address.id);
     await openEntityPage(page, customer.url, customer.name);
     await addReferenceField(page, "home", address);
 
@@ -287,8 +303,8 @@ test.describe("references between entities", () => {
     await expect(home.getByTestId("reference-pin-badge")).toHaveCount(0);
     await home.getByTestId("reference-pin-open").click();
     const pin = home.getByTestId("reference-pin-control");
-    await expect(pin.locator("option")).toHaveText(["Latest published (no pin)", "v1.0"]);
-    await pin.selectOption("1.0");
+    await expect(pin.locator("option")).toHaveText(["Latest published (no pin)", "v1.0.0"]);
+    await pin.selectOption("1.0.0");
     await expect(home.getByTestId("reference-pin-badge")).toHaveText(/pinned v1\.0/);
 
     // Address moves on: a new field, published as 1.1

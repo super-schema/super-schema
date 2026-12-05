@@ -68,8 +68,8 @@
     "fields": [
       { "name": "name", "type": "string", "description": "Event name" },
       { "name": "description", "type": "string", "description": "Event description" },
-      { "name": "startDate", "type": "timestamp", "description": "Event start date/time" },
-      { "name": "endDate", "type": "timestamp", "description": "Event end date/time" },
+      { "name": "startDate", "type": "utcDateTime", "description": "Event start date/time" },
+      { "name": "endDate", "type": "utcDateTime", "description": "Event end date/time" },
       { "name": "location", "type": "string", "description": "Event location" },
       { "name": "organizer", "type": "reference", "description": "Event organizer" },
       { "name": "url", "type": "string", "description": "Event page URL" },

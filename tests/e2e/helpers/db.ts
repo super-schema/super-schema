@@ -76,6 +76,16 @@ export async function activeTenantId(): Promise<string> {
   return (rows[0]?.id as string | undefined) ?? DEFAULT_TENANT_ID;
 }
 
+/** Seed a released baseline for cases that exercise publishing after a release. */
+export async function releaseEntitySnapshot(entityId: string): Promise<void> {
+  const { rows } = await pg().query(
+    `UPDATE entity_versions SET stage='RELEASED', "releasedAt"="publishedAt", "releasedById"="publishedById"
+     WHERE "entityId"=$1 AND stage='SNAPSHOT' RETURNING id`,
+    [entityId],
+  );
+  if (rows.length !== 1) throw new Error(`Expected one snapshot to release for ${entityId}`);
+}
+
 /** Lowercase alphanumeric suffix, unique per call. */
 function suffix() {
   return `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;

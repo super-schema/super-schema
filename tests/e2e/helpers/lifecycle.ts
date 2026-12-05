@@ -14,6 +14,7 @@ import { SCHEMA_TARGETS_FOR_TESTS, UNAVAILABLE_SCHEMA_TARGETS } from "./targets"
 import { previewSignature, readPreviewFrom, settlePreview, type PreviewSource } from "./preview-text";
 import { artifactProblems } from "./artifact-text";
 import { centerPanel } from "./event-builder";
+import { afterServerAction } from "./entity-page";
 
 export { unique };
 
@@ -345,4 +346,8 @@ export async function renameField(page: Page, from: string, to: string): Promise
   await input.fill(to);
   await input.press("Enter");
   await expect(fieldName(page, to)).toBeVisible();
+  const save = page.getByTestId("field-save-btn");
+  await expect(save).toBeEnabled();
+  await afterServerAction(page, () => save.click(), { body: to });
+  await expect(save).toHaveCount(0);
 }

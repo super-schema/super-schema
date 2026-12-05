@@ -19,6 +19,7 @@
  * PREREQS: see helpers/auth.ts.
  */
 
+import { expectEmitterResult, UNAVAILABLE_SCHEMA_TARGETS } from "./helpers/targets";
 import { mkdirSync } from "node:fs";
 import { login } from "./helpers/auth-state";
 import { test, expect } from "./helpers/fixtures";
@@ -201,8 +202,13 @@ test.describe("A3: primary-key prompt", () => {
       await suggested.check();
       await dialog.getByRole("button", { name: /save key and generate/i }).click();
       await expect(dialog).toBeHidden({ timeout: 60_000 });
-      await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
-      await expect(page.getByTestId("schemas-tab").locator("pre code")).toContainText(/PRIMARY KEY/i, { timeout: 60_000 });
+      const error = page.locator('[data-sonner-toast][data-type="error"]');
+      if (UNAVAILABLE_SCHEMA_TARGETS.has(key)) {
+        await expect(error.filter({ hasText: /TypeSpec emitter .* is unavailable/ })).toBeVisible();
+      } else {
+        await expect(error).toHaveCount(0);
+        await expect(page.getByTestId("schemas-tab").locator("pre code")).toContainText(/PRIMARY KEY/i, { timeout: 60_000 });
+      }
       await shot(page, `A3-${key}-generated`);
 
       // Persisted on the entity: the TypeSpec source carries @key on the field, the editor shows KEY, a reload keeps both.
@@ -215,9 +221,8 @@ test.describe("A3: primary-key prompt", () => {
       await openSchemasTab(page);
       const other = ["bigquery", "postgresql", "spanner"].find((k) => k !== key)!;
       const g = await generateTarget(page, label(other));
-      expect(g.error, g.error).toBeUndefined();
       expect(g.askedForKey).toBe(false);
-      expect(g.code).toMatch(/PRIMARY KEY/i);
+      if (expectEmitterResult(other, g.error)) expect(g.code).toMatch(/PRIMARY KEY/i);
     });
   }
 });

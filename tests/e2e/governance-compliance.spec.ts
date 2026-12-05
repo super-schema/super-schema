@@ -681,7 +681,7 @@ test.describe("compliance: query, gaps, audit trail and exports", () => {
     await expect(gapRows(page, entityName, '[data-gap="SENSITIVE_NO_ENCRYPTION"]')).toContainText("Sensitive No Encryption");
 
     await unclassified.click();
-    await expect(page).toHaveURL(/fieldId=.+&panel=classification/);
+    await expect(page).toHaveURL(/\/fields\/[^/?]+\?panel=classification/);
     await expect(page).toHaveURL(new RegExp(`/schemas/${workspace.domainSlug}/${workspace.productSlug}/${workspace.entities[0].slug}`));
   });
 

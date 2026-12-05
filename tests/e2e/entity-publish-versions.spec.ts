@@ -23,6 +23,7 @@
  * Not here: publishing across an ambiguous reference (the `needsReference` pick), which belongs to the multi-entity reference spec.
  */
 import { test, expect, unique } from "./helpers/fixtures";
+import { releaseEntitySnapshot } from "./helpers/db";
 import { centerPanel } from "./helpers/event-builder";
 import {
   addFieldQuick,
@@ -74,7 +75,7 @@ test.describe("publishing an entity", () => {
   }) => {
     const [invoice] = workspace.entities;
     await openEntityPage(page, invoice.url, invoice.name);
-    await expect(versionState(page)).toHaveText("Never published");
+    await expect(versionState(page)).toHaveText("Draft v1.0.0_snapshot · never published");
 
     const dialog = await openPublishDialog(page);
     await expect(dialog.getByTestId(ID.first)).toContainText("v1.0");
@@ -84,19 +85,19 @@ test.describe("publishing an entity", () => {
     await expect(dialog.getByTestId(ID.confirmPublish)).toHaveText(/Publish v1\.0/);
     await dialog.getByTestId(ID.cancelPublish).click();
     await expect(dialog).toBeHidden();
-    await expect(versionState(page)).toHaveText("Never published");
+    await expect(versionState(page)).toHaveText("Draft v1.0.0_snapshot · never published");
 
     expect(await publishViaDialog(page)).toBe("1.0");
-    await expect(successToast(page, `Published ${invoice.name} v1.0`)).toBeVisible();
+    await expect(successToast(page, `Published ${invoice.name} v1.0.0_snapshot`)).toBeVisible();
 
     const tab = await openVersionsTab(page);
-    expect(await publishedLabels(tab)).toEqual(["1.0"]);
+    expect(await publishedLabels(tab)).toEqual(["1.0.0_snapshot"]);
     await expect(tab.getByTestId(ID.versionChangeKind)).toHaveText("INITIAL");
 
     // Persisted, not just on this page's state.
     await openEntityPage(page, invoice.url, invoice.name);
-    await expect(versionState(page)).toHaveText("Published · v1.0");
-    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0"]);
+    await expect(versionState(page)).toHaveText("Published · v1.0.0_snapshot");
+    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0.0_snapshot"]);
   });
 
   test("a later publish offers Minor v1.1 and Major v2.0; a raised bump, the summary and the order (newest first) are recorded", { tag: ["@regression"] }, async ({
@@ -106,18 +107,20 @@ test.describe("publishing an entity", () => {
     const [invoice] = workspace.entities;
     await openEntityPage(page, invoice.url, invoice.name);
     await publishViaDialog(page);
+    await releaseEntitySnapshot(invoice.id);
+    await openEntityPage(page, invoice.url, invoice.name);
 
     // An added field is not breaking: Minor is suggested, and Major can still be chosen (the bump may be raised).
     await addFieldQuick(page, "amount");
-    await expect(versionState(page)).toHaveText("Draft · unpublished changes · latest v1.0");
+    await expect(versionState(page)).toHaveText(/^Draft v[12]\.\d+\.0_snapshot · latest v1\.0\.0$/);
 
     const dialog = await openPublishDialog(page);
     await expect(dialog.getByTestId(ID.latest)).toContainText("Latest published: v1.0");
     await expect(dialog.getByTestId(ID.latest)).toContainText("suggested bump: MINOR");
     const minor = dialog.getByTestId(ID.bump("minor"));
     const major = dialog.getByTestId(ID.bump("major"));
-    await expect(minor).toHaveText("Minor · v1.1");
-    await expect(major).toHaveText("Major · v2.0");
+    await expect(minor).toHaveText("Minor · v1.1.0_snapshot");
+    await expect(major).toHaveText("Major · v2.0.0_snapshot");
     await expect(minor).toHaveAttribute("aria-checked", "true");
     await expect(major).toBeEnabled();
     await expect(dialog.getByTestId(ID.confirmPublish)).toHaveText(/Publish v1\.1/);
@@ -138,7 +141,7 @@ test.describe("publishing an entity", () => {
     expect(await publishViaDialog(page, { bump: "major", summary })).toBe("2.0");
 
     const tab = await openVersionsTab(page);
-    expect(await publishedLabels(tab)).toEqual(["2.0", "1.0"]);
+    expect(await publishedLabels(tab)).toEqual(["2.0.0_snapshot", "1.0.0"]);
     const newest = tab.getByTestId(ID.versionItem).first();
     await expect(newest.getByTestId(ID.versionChangeKind)).toHaveText("MAJOR");
     await expect(newest.getByTestId(ID.versionSummary)).toHaveText(summary);
@@ -146,16 +149,17 @@ test.describe("publishing an entity", () => {
     await expect(oldest.getByTestId(ID.versionChangeKind)).toHaveText("INITIAL");
     await expect(oldest.getByTestId(ID.versionSummary)).toHaveCount(0);
 
-    // A third publish after a small change is a Minor of the line the Major started: v2.1, listed first.
-    await centerPanel(page).getByTestId("tab-editor").click();
+    // After release, a small change starts the next minor snapshot.
+    await releaseEntitySnapshot(invoice.id);
+    await openEntityPage(page, invoice.url, invoice.name);
     await addFieldQuick(page, "currency");
     expect(await publishViaDialog(page, { bump: "minor" })).toBe("2.1");
-    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["2.1", "2.0", "1.0"]);
+    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["2.1.0_snapshot", "2.0.0", "1.0.0"]);
 
     await openEntityPage(page, invoice.url, invoice.name);
-    await expect(versionState(page)).toHaveText("Published · v2.1");
+    await expect(versionState(page)).toHaveText("Published · v2.1.0_snapshot");
     const reloaded = await openVersionsTab(page);
-    expect(await publishedLabels(reloaded)).toEqual(["2.1", "2.0", "1.0"]);
+    expect(await publishedLabels(reloaded)).toEqual(["2.1.0_snapshot", "2.0.0", "1.0.0"]);
     await expect(reloaded.getByTestId(ID.versionChangeKind)).toHaveText(["MINOR", "MAJOR", "INITIAL"]);
     await expect(reloaded.getByTestId(ID.versionSummary)).toHaveText([summary]);
   });
@@ -168,9 +172,11 @@ test.describe("publishing an entity", () => {
     await openEntityPage(page, invoice.url, invoice.name);
     await addFieldQuick(page, "memo");
     await publishViaDialog(page);
+    await releaseEntitySnapshot(invoice.id);
+    await openEntityPage(page, invoice.url, invoice.name);
 
     await deleteField(page, "memo");
-    await expect(versionState(page)).toHaveText("Draft · unpublished changes · latest v1.0");
+    await expect(versionState(page)).toHaveText(/^Draft v[12]\.\d+\.0_snapshot · latest v1\.0\.0$/);
 
     const dialog = await openPublishDialog(page);
     await expect(dialog.getByTestId(ID.latest)).toContainText("suggested bump: MAJOR");
@@ -183,9 +189,9 @@ test.describe("publishing an entity", () => {
     await dialog.getByTestId(ID.confirmPublish).click();
     await expect(dialog).toBeHidden({ timeout: 60_000 });
 
-    await expect(versionState(page)).toHaveText("Published · v2.0");
+    await expect(versionState(page)).toHaveText("Published · v2.0.0_snapshot");
     const tab = await openVersionsTab(page);
-    expect(await publishedLabels(tab)).toEqual(["2.0", "1.0"]);
+    expect(await publishedLabels(tab)).toEqual(["2.0.0_snapshot", "1.0.0"]);
     await expect(tab.getByTestId(ID.versionChangeKind).first()).toHaveText("MAJOR");
   });
 
@@ -201,8 +207,8 @@ test.describe("publishing an entity", () => {
     await expect(centerPanel(page).getByTestId(ID.publishButton)).toBeDisabled();
 
     // The refusal is not a version: still one, and the header unchanged.
-    await expect(versionState(page)).toHaveText("Published · v1.0");
-    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0"]);
+    await expect(versionState(page)).toHaveText("Published · v1.0.0_snapshot");
+    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0.0_snapshot"]);
   });
 
   test("a never-published entity shows 'Not published yet' on the Versions tab", { tag: ["@regression"] }, async ({ authedPage: page, workspace }) => {
@@ -236,7 +242,7 @@ test.describe("publishing an entity that references another", () => {
 
     await expect(centerPanel(page).getByTestId("publish-status")).toContainText(`Publish ${customer.name} first`);
     await expect(centerPanel(page).getByTestId(ID.publishButton)).toBeDisabled();
-    await expect(versionState(page)).toHaveText("Never published");
+    await expect(versionState(page)).toHaveText("Draft v1.0.0_snapshot · never published");
 
     // Publish the referenced entity, then Order is publishable.
     await openEntityPage(page, customer.url, customer.name);
@@ -248,7 +254,7 @@ test.describe("publishing an entity that references another", () => {
     await expect(again.getByTestId(ID.confirmPublish)).toBeEnabled();
     await again.getByTestId(ID.cancelPublish).click();
     expect(await publishViaDialog(page)).toBe("1.0");
-    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0"]);
+    expect(await publishedLabels(await openVersionsTab(page))).toEqual(["1.0.0_snapshot"]);
   });
 
   test("the life cycle: DRAFT to ACTIVE to DEPRECATED (a banner, the replacement linked) to RETIRED (a banner, read-only); a skipped step is refused", { tag: ["@regression"] }, async ({

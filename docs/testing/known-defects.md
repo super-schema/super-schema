@@ -16,7 +16,7 @@ Defects of the product that the browser suite (`tests/e2e`, see `e2e.md`) found 
 
 A pin must fail ONLY on its stated assertion. A bare `test.fail()` at the top of a test passes (as the expected failure) for any reason: a missing fixture, a server that did not
 answer, a page that was slow. So the preconditions of a pin (the API key is accepted, the 25 rows are rendered) run FIRST, and `test.fail()` is called after them, immediately
-before the one assertion that is the defect (`discovery.spec.ts`, KD-019). The marker still belongs to the title of its test, which the guard reads.
+before the one assertion that is the defect. The marker still belongs to the title of its test, which the guard reads.
 
 An entry gives: what a user sees, how to see it, where it is, the suspected cause, and what fixing it costs.
 
@@ -142,14 +142,9 @@ An entry gives: what a user sees, how to see it, where it is, the suspected caus
 
 ## KD-019: Next is enabled on a last page of notifications that is exactly full
 
-- status: open
-- symptom: `/notifications` with exactly 25 notifications enables Next (`notifications.length < pageSize` is the only test), and it leads to an empty
-  page 2 ("No notifications found.").
-- where: `src/app/(dashboard)/notifications/page.tsx`.
-- pinned by: `discovery.spec.ts`, "with exactly 25 notifications Next is disabled".
-- cost to fix: the service has no total to give. `getNotificationsForUser` (`src/services/notification.service.ts`) returns `{ notifications, unreadCount }`, and
-  `unreadCount` counts the UNREAD rows only, whatever the filters (it is the bell's badge). A total needs a new count with the same filters as the list (one more
-  query), or the page asks for one more row than it shows (`take: pageSize + 1`, which needs no new query and no new field).
+- status: fixed
+- fix: the service fetches one extra notification to report whether another page exists. The page uses that result to disable Next on the last page.
+- verified by: `discovery.spec.ts`, "with exactly 25 notifications Next is disabled".
 
 ## KD-020: the command palette finds fields among the first 100 of the tenant
 

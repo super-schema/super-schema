@@ -7,7 +7,7 @@
       { "name": "transactionId", "type": "string", "classification": "INTERNAL", "description": "Unique transaction identifier" },
       { "name": "amount", "type": "decimal", "classification": "SENSITIVE", "description": "Transaction amount" },
       { "name": "currency", "type": "string", "description": "ISO 4217 currency code" },
-      { "name": "timestamp", "type": "timestamp", "description": "Transaction date/time" },
+      { "name": "timestamp", "type": "utcDateTime", "description": "Transaction date/time" },
       { "name": "status", "type": "enum", "description": "Transaction status (pending, completed, failed, reversed)" },
       { "name": "description", "type": "string", "description": "Transaction description or memo" },
       { "name": "merchantName", "type": "string", "description": "Merchant or counterparty name" },
@@ -49,7 +49,7 @@
       { "name": "payeeId", "type": "reference", "classification": "INTERNAL", "description": "Payee reference" },
       { "name": "method", "type": "enum", "description": "Payment method (card, bank_transfer, wallet, cash)" },
       { "name": "status", "type": "enum", "description": "Payment status (initiated, processing, completed, failed)" },
-      { "name": "processedAt", "type": "timestamp", "description": "Processing timestamp" },
+      { "name": "processedAt", "type": "utcDateTime", "description": "Processing timestamp" },
       { "name": "reference", "type": "string", "description": "External payment reference" }
     ],
     "source": "financial",
