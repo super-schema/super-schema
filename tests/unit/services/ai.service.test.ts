@@ -449,6 +449,42 @@ describe("AI Service", () => {
     });
   });
 
+  describe("enterprise pick for unsure fields", () => {
+    async function run(second: (prompt: string) => Response) {
+      const { loadEmbedderFromDisk } = await import("@/lib/ai/embed/load-node");
+      const { buildEnterpriseTaxonomy, createEnterpriseIndex } = await import("@/lib/ai/taxonomy/enterprise");
+      const { DICTIONARY, LIBRARIES } = await import("../lib/ai/taxonomy/enterprise-fixture");
+      const index = createEnterpriseIndex(buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY), await loadEmbedderFromDisk());
+      for (const key of ["AI_PROVIDER", "AI_BASE_URL", "AI_MODEL", "AI_API_KEY", "OLLAMA_HOST", "OPENAI_BASE_URL"]) delete process.env[key];
+      h.findUnique.mockResolvedValue({ id: "default", provider: "custom", baseUrl: "https://gateway.test/chat", model: "m", credentials: null });
+      // "mail" is close to Email Address but not strong: it goes to the pick.
+      const entity = { entityName: "Customer Profile", fields: [{ name: "mail", type: "string", confidence: 0.9 }] };
+      const prompts: string[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+        const prompt = JSON.parse(init?.body as string).messages.at(-1).content as string;
+        prompts.push(prompt);
+        return prompts.length === 1 ? new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(entity) } }] })) : second(prompt);
+      }));
+      const result = await generateEntityFromDescription("a customer profile with a mail", { domainName: "Profiles", existingEntityNames: [] }, index);
+      vi.unstubAllGlobals();
+      return { result, prompts };
+    }
+
+    it("asks the provider once to pick and applies the pick", async () => {
+      const { result, prompts } = await run(() => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ picks: [{ field: "mail", match: "Email Address" }] }) } }] })));
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain("- mail (string): ");
+      expect(result).toMatchObject({ success: true, data: { fields: [{ name: "mail", classification: "PII", dictionaryEntryName: "Email Address" }] } });
+    });
+
+    it("keeps the suggestion when the pick call fails", async () => {
+      const { result, prompts } = await run(() => new Response("down", { status: 500 }));
+      expect(prompts).toHaveLength(2);
+      expect(result).toMatchObject({ success: true, data: { fields: [{ name: "mail", type: "string" }] } });
+      expect(result.success && result.data.fields[0].dictionaryEntryName).toBeFalsy();
+    });
+  });
+
   describe("generateEntityFromDescription", () => {
     const originalEnv = { ...process.env };
 

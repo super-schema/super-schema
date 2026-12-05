@@ -36,3 +36,26 @@ describe("enrichSuggestedFields", () => {
     expect(out[3]).toEqual(fields[2]);
   });
 });
+
+describe("batched pick for unsure fields", () => {
+  it("lists unsure fields with their top candidates and applies valid picks only", async () => {
+    const { planSuggestedFields, buildPickPrompt, applyPicks, PICK_CANDIDATES } = await import("@/lib/ai/taxonomy/suggestions");
+    const fields = [{ name: "email", type: "string", confidence: 0.9 }, { name: "nickname", type: "string", confidence: 0.6 }];
+    const plan = planSuggestedFields(fields, index, "Customer Profile", { strong: 99, low: -1 });
+    expect(plan.unsure.map((u) => u.field)).toEqual(["email", "nickname"]);
+    expect(plan.unsure[0].candidates).toHaveLength(PICK_CANDIDATES);
+    expect(plan.unsure[0].candidates[0].name).toBe("Email Address");
+
+    const prompt = buildPickPrompt("Customer Profile", plan.unsure);
+    expect(prompt).toContain("Entity: Customer Profile");
+    expect(prompt).toContain("- email (string): Email Address (string);");
+    expect(prompt).toContain('{"picks":[{"field":"<field>","match":<candidate name or null>}]}');
+
+    const answer = JSON.stringify({ picks: [{ field: "email", match: "Email Address" }, { field: "nickname", match: "Made Up Field" }] });
+    const out = applyPicks(plan.fields, plan.unsure, answer);
+    expect(out[0]).toMatchObject({ name: "email", classification: "PII", dictionaryEntryName: "Email Address" });
+    expect(out[1]).toEqual(fields[1]);
+    expect(applyPicks(plan.fields, plan.unsure, "not json")).toEqual(plan.fields);
+    expect(applyPicks(plan.fields, plan.unsure, JSON.stringify({ picks: [{ field: "email", match: null }] }))).toEqual(plan.fields);
+  });
+});

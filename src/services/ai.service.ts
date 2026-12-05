@@ -17,7 +17,7 @@ import {
 import { resolveAiConfig, type ResolvedAiConfig } from "@/services/ai-config.service";
 import { SUPER_SCHEMA_MODELING_CONTEXT } from "@/lib/ai/super-schema-context";
 import type { EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
-import { enrichSuggestedFields, enterpriseContext } from "@/lib/ai/taxonomy/suggestions";
+import { applyPicks, buildPickPrompt, enterpriseContext, planSuggestedFields } from "@/lib/ai/taxonomy/suggestions";
 import {
   SUPPORTED_TYPES,
   CLASSIFICATION_OPTIONS,
@@ -406,8 +406,15 @@ export async function generateEntityFromDescription(
 
   const suggestion = parseEntitySuggestion(result.data);
   if (!suggestion.success || !enterprise) return suggestion;
-  // The provider's fields matched to the enterprise model: strong matches get type, classification and the dictionary link.
-  return ok({ ...suggestion.data, fields: enrichSuggestedFields(suggestion.data.fields, enterprise, suggestion.data.entityName) });
+  // The provider's fields matched to the enterprise model: strong matches get type, classification and the dictionary link; the fields no
+  // match was strong enough for go back to the provider in ONE call to pick a candidate or none (a failed pick keeps them as they are).
+  const plan = planSuggestedFields(suggestion.data.fields, enterprise, suggestion.data.entityName);
+  let fields = plan.fields;
+  if (plan.unsure.length > 0) {
+    const picked = await client.complete(buildPickPrompt(suggestion.data.entityName, plan.unsure));
+    if (picked.success) fields = applyPicks(fields, plan.unsure, picked.data);
+  }
+  return ok({ ...suggestion.data, fields });
 }
 
 /**
