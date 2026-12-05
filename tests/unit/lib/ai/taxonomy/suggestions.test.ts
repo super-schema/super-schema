@@ -59,3 +59,9 @@ describe("batched pick for unsure fields", () => {
     expect(applyPicks(plan.fields, plan.unsure, JSON.stringify({ picks: [{ field: "email", match: null }] }))).toEqual(plan.fields);
   });
 });
+
+it("turns an enterprise name the provider copied verbatim into a field name", async () => {
+  const { planSuggestedFields } = await import("@/lib/ai/taxonomy/suggestions");
+  const plan = planSuggestedFields([{ name: "Postal Area Code", type: "string" }], index, "Postal Location");
+  expect(plan.fields[0].name).toBe("postalAreaCode");
+});

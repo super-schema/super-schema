@@ -39,10 +39,12 @@ export const PICK_CANDIDATES = 5;
  * left unsure are listed for one batched pick by the provider (`buildPickPrompt` / `applyPicks`).
  */
 export function planSuggestedFields<F extends SuggestedField>(fields: readonly F[], index: EnterpriseIndex, entityName: string | null, thresholds?: Partial<MatchThresholds>): { fields: F[]; unsure: UnsureField[] } {
-  const taken = new Set(fields.map((f) => f.name.toLowerCase()));
+  // The prompt shows enterprise names ("Payment Status Code"); a provider that copies one verbatim gets a field name ("paymentStatusCode").
+  const named = fields.map((f) => (/\s/.test(f.name.trim()) ? { ...f, name: toFieldName(f.name) } : f));
+  const taken = new Set(named.map((f) => f.name.toLowerCase()));
   const out: F[] = [];
   const unsure: UnsureField[] = [];
-  for (const field of fields) {
+  for (const field of named) {
     const decision = decideField(index, spokenName(field.name), entityName, { thresholds });
     if (decision.kind === "strong") out.push(withConcept(field, decision.concept));
     else if (decision.kind === "pair") {
