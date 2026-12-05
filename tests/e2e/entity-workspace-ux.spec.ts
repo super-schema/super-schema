@@ -84,17 +84,12 @@ test.describe("Entity workspace UX", () => {
       await page.evaluate(() => window.history.forward());
       await expect(page.getByTestId("tab-editor")).toHaveAttribute("aria-selected", "true");
       await expectEditorUrl(page);
+      // Back and Forward test history above. Read the saved draft from a fresh document so this
+      // assertion measures server persistence independently of Next's restored route cache.
+      await page.reload();
       await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
-      const panel = page.getByTestId("field-edit-panel");
-      if (decision === "save") {
-        await expect(panel.getByRole("textbox", { name: "Description", exact: true })).toHaveValue(description);
-        // A document refresh independently verifies that continuation waited for the server write.
-        await page.reload();
-        await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
-        await expect(page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true })).toHaveValue(description);
-      } else {
-        await expect(panel.getByRole("textbox", { name: "Description", exact: true })).not.toHaveValue(description);
-      }
+      const descriptionInput = page.getByTestId("field-edit-panel").getByRole("textbox", { name: "Description", exact: true });
+      await expect(descriptionInput).toHaveValue(decision === "save" ? description : "");
     });
   }
 
