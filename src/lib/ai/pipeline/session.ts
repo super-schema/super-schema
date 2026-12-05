@@ -1,6 +1,7 @@
 import { replay, type EntityDraft, type NeedsLook, type StagedChange } from "@/lib/ai/edit/entity-ops";
 import type { AiEngine } from "@/lib/ai/engine/types";
 import type { TaxonomyPack } from "@/lib/ai/taxonomy/types";
+import type { EnterpriseOptions } from "./enrich";
 import { createTaskCache, runPhrase, type PhraseResult, type TaskCache } from "./run-phrase";
 import type { Strategy } from "./strategy";
 
@@ -18,6 +19,7 @@ export class PhraseSession {
   private readonly engine: AiEngine | null;
   private readonly strategy: Strategy;
   private readonly tasks: TaskCache | null;
+  private readonly enterprise: EnterpriseOptions | undefined;
   private readonly abort = new AbortController();
   private readonly listeners = new Set<() => void>();
   private utterances: Utterance[] = [];
@@ -25,11 +27,12 @@ export class PhraseSession {
   private counter = 0;
   private snapshot: SessionState;
 
-  constructor(args: { base: EntityDraft; pack: TaxonomyPack; engine: AiEngine | null; strategy: Strategy }) {
+  constructor(args: { base: EntityDraft; pack: TaxonomyPack; engine: AiEngine | null; strategy: Strategy; enterprise?: EnterpriseOptions }) {
     this.base = args.base;
     this.pack = args.pack;
     this.engine = args.engine;
     this.strategy = args.strategy;
+    this.enterprise = args.enterprise;
     this.tasks = args.engine ? createTaskCache(args.engine, args.strategy) : null;
     this.snapshot = this.compute();
   }
@@ -69,7 +72,7 @@ export class PhraseSession {
 
   private async execute(utterance: Utterance): Promise<PhraseResult> {
     const draft = replay(this.base, this.keptChanges(), this.pack.preferredTypes).draft;
-    const result = await runPhrase({ phrase: utterance.phrase, draft, pack: this.pack, engine: this.engine, strategy: this.strategy, signal: this.abort.signal, tasks: this.tasks ?? undefined });
+    const result = await runPhrase({ phrase: utterance.phrase, draft, pack: this.pack, engine: this.engine, strategy: this.strategy, signal: this.abort.signal, tasks: this.tasks ?? undefined, enterprise: this.enterprise });
     if (!this.utterances.includes(utterance)) return result; // undone while it ran
     if (result.command) {
       // The target is the nearest earlier kept utterance, never a later queued phrase.

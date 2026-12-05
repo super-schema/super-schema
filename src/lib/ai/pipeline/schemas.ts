@@ -34,6 +34,16 @@ export function typeSchema(pack: TaxonomyPack): JsonSchema {
   return { type: "object", properties: { type: { type: "string", enum: pack.preferredTypes } }, required: ["type"], additionalProperties: false };
 }
 
+/** The match task's answer: one of the candidate names or null, and a type of the pack. */
+export function matchSchema(pack: TaxonomyPack, candidates: string[]): JsonSchema {
+  return {
+    type: "object",
+    properties: { match: { anyOf: [{ type: "string", enum: candidates }, { type: "null" }] }, type: { type: "string", enum: pack.preferredTypes } },
+    required: ["match", "type"],
+    additionalProperties: false,
+  };
+}
+
 /** The operations list the model must produce; every type and classification is an enum of the pack's values. */
 export function opsSchema(pack: TaxonomyPack, intents?: Intent[]): JsonSchema {
   const str = { type: "string" };

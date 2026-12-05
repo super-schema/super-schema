@@ -1,7 +1,7 @@
 import type { TaskSpec } from "@/lib/ai/engine/types";
 import type { TaxonomyField } from "@/lib/ai/taxonomy/types";
 
-export type TaskKind = "intent" | "ops" | "single" | "type" | "repair";
+export type TaskKind = "intent" | "ops" | "single" | "type" | "repair" | "match";
 
 const RULES = [
   "Output only operations, never a whole schema.",
@@ -64,6 +64,20 @@ const REPAIR_EXAMPLES: { input: string; output: string }[] = [
   { input: repairInput("Product: sku string", "price is a number", '{"ops":[{"op":"setType","field":"cost","type":"decimal"}]}', ['No field matches "cost".']), output: json({ ops: [{ op: "addField", name: "price", type: "decimal" }] }) },
 ];
 
+/** The input of the match task: the entity, the person's field and the enterprise candidates as `name (type)`. */
+export function matchInput(entity: string, field: string, candidates: { name: string; type: string }[]): string {
+  return `Entity: ${entity}\nField: ${field}\nCandidates: ${candidates.map((c) => `${c.name} (${c.type})`).join("; ")}`;
+}
+
+const MATCH_EXAMPLES: { input: string; output: string }[] = [
+  { input: matchInput("Shipment", "parcel weight", [{ name: "Package Weight Amount", type: "decimal" }, { name: "Package Count", type: "integer" }]), output: json({ match: "Package Weight Amount", type: "decimal" }) },
+  { input: matchInput("Ticket", "is urgent", [{ name: "Urgency Level Code", type: "string" }, { name: "Is Escalated", type: "boolean" }]), output: json({ match: null, type: "boolean" }) },
+  { input: matchInput("Member", "joined at", [{ name: "Time Joined MS", type: "timestamp" }, { name: "Join Channel Code", type: "string" }]), output: json({ match: "Time Joined MS", type: "timestamp" }) },
+  { input: matchInput("Booking", "late fee", [{ name: "Fee Credit Limit", type: "decimal" }, { name: "Late Charge Amount", type: "decimal" }]), output: json({ match: "Late Charge Amount", type: "decimal" }) },
+  { input: matchInput("Store", "opening hours", [{ name: "Store Open Flag", type: "boolean" }, { name: "Time Store Opened MS", type: "timestamp" }]), output: json({ match: null, type: "string" }) },
+  { input: matchInput("Vehicle", "plate", [{ name: "License Plate Text", type: "string" }, { name: "Plate Region Code", type: "string" }]), output: json({ match: "License Plate Text", type: "string" }) },
+];
+
 export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
   intent: {
     id: "intent",
@@ -76,6 +90,11 @@ export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
     id: "type",
     system: `Pick the data type of one field from a phrase. Prefer the supported types verbatim: string, integer, decimal, boolean, enum, array, map, reference, date, timestamp. Answer with JSON {"type":"..."}.`,
     examples: TYPE_EXAMPLES,
+  },
+  match: {
+    id: "match",
+    system: `Match one field a person names for a data entity to the enterprise data dictionary. Choose the candidate that means the same thing, or null when none does. A candidate whose meaning or type differs from the person's field is not a match. Answer with JSON {"match": <candidate name or null>, "type": <type>}.`,
+    examples: MATCH_EXAMPLES,
   },
   repair: {
     id: "repair",

@@ -14,7 +14,7 @@ const Text = z.string();
 export type EntityOp =
   | { op: "setEntityName"; name: string }
   | { op: "setEntityDescription"; text: string }
-  | { op: "addField"; name: string; type: SupportedType; required?: boolean; description?: string; classification?: Classification }
+  | { op: "addField"; name: string; type: SupportedType; required?: boolean; description?: string; classification?: Classification; dictionaryEntryName?: string }
   | { op: "renameField"; field: string; to: string }
   | { op: "setType"; field: string; type: SupportedType }
   | { op: "setRequired"; field: string; required: boolean }
@@ -25,7 +25,7 @@ export type EntityOp =
 export const EntityOpSchema: z.ZodType<EntityOp> = z.discriminatedUnion("op", [
   z.object({ op: z.literal("setEntityName"), name: Text }),
   z.object({ op: z.literal("setEntityDescription"), text: Text }),
-  z.object({ op: z.literal("addField"), name: Text, type: Type, required: z.boolean().optional(), description: Text.optional(), classification: Cls.optional() }),
+  z.object({ op: z.literal("addField"), name: Text, type: Type, required: z.boolean().optional(), description: Text.optional(), classification: Cls.optional(), dictionaryEntryName: Text.optional() }),
   z.object({ op: z.literal("renameField"), field: Text, to: Text }),
   z.object({ op: z.literal("setType"), field: Text, type: Type }),
   z.object({ op: z.literal("setRequired"), field: Text, required: z.boolean() }),
@@ -34,7 +34,8 @@ export const EntityOpSchema: z.ZodType<EntityOp> = z.discriminatedUnion("op", [
   z.object({ op: z.literal("removeField"), field: Text }),
 ]);
 
-export interface DraftField { name: string; type: string; required: boolean; description?: string; classification?: string }
+/** `dictionaryEntryName`: the tenant enterprise attribute (field dictionary entry) this field was matched to, linked by name on save. */
+export interface DraftField { name: string; type: string; required: boolean; description?: string; classification?: string; dictionaryEntryName?: string }
 export interface EntityDraft { name: string | null; description: string | null; fields: DraftField[] }
 export interface StagedChange { utteranceId: string; op: EntityOp }
 export interface NeedsLook { utteranceId: string; text: string; reason: string }
@@ -129,6 +130,7 @@ export function applyEntityOp(draft: EntityDraft, op: EntityOp): EntityDraft {
     const field: DraftField = { name: toFieldName(op.name), type: op.type, required: op.required ?? false };
     if (op.description !== undefined) field.description = op.description;
     if (op.classification !== undefined) field.classification = op.classification;
+    if (op.dictionaryEntryName !== undefined) field.dictionaryEntryName = op.dictionaryEntryName;
     return { ...draft, fields: [...draft.fields, field] };
   }
   const target = resolveFieldRef(draft, op.field);
