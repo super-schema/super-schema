@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   entityFindMany: vi.fn(),
   resolveAiEngine: vi.fn(),
   listFieldDictionary: vi.fn(),
+  loadEnterpriseTaxonomy: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
@@ -17,6 +18,7 @@ vi.mock("@/lib/active-tenant", () => ({ getActiveTenantId: mocks.getActiveTenant
 vi.mock("@/lib/db", () => ({ prisma: { domain: { findFirst: mocks.findFirst }, entity: { findMany: mocks.entityFindMany } } }));
 vi.mock("@/services/ai-config.service", () => ({ resolveAiEngine: mocks.resolveAiEngine }));
 vi.mock("@/services/field-dictionary.service", () => ({ listFieldDictionary: mocks.listFieldDictionary }));
+vi.mock("@/services/enterprise-taxonomy.service", () => ({ loadEnterpriseTaxonomy: mocks.loadEnterpriseTaxonomy }));
 
 import { GET as rawGet } from "@/app/api/ai/taxonomy-pack/route";
 
@@ -31,6 +33,7 @@ beforeEach(() => {
   mocks.findFirst.mockResolvedValue(DOMAIN);
   mocks.entityFindMany.mockResolvedValue([{ name: "Invoice" }]);
   mocks.resolveAiEngine.mockResolvedValue({ kind: "builtin", source: "default" });
+  mocks.loadEnterpriseTaxonomy.mockResolvedValue({ success: true, data: null });
   mocks.listFieldDictionary.mockResolvedValue({
     success: true,
     data: [{ name: "loyaltyTier", aliases: ["tier"], type: "enum", description: "Tier", classification: null }],
@@ -63,6 +66,16 @@ describe("GET /api/ai/taxonomy-pack", () => {
     expect(pack.existingEntityNames).toEqual(["Invoice"]);
     expect(pack.dictionary[0]).toMatchObject({ name: "loyaltyTier", origin: "dictionary", aliases: ["tier"] });
     expect(pack.standards.length).toBeGreaterThan(0);
+  });
+
+  it("carries the tenant's enterprise concepts, and null when they cannot be read", async () => {
+    const enterprise = { concepts: [{ name: "Email Address", type: "string", classification: "PII", dictionaryEntryName: "Email Address" }], entities: [] };
+    mocks.loadEnterpriseTaxonomy.mockResolvedValue({ success: true, data: enterprise });
+    expect((await (await GET()).json()).pack.enterprise).toEqual(enterprise);
+    mocks.loadEnterpriseTaxonomy.mockResolvedValue({ success: false, error: { code: "DB_ERROR", message: "down" } });
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect((await res.json()).pack.enterprise).toBeNull();
   });
 
   it("reports the server engine when one is configured", async () => {
