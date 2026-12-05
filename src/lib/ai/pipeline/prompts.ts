@@ -1,0 +1,85 @@
+import type { TaskSpec } from "@/lib/ai/engine/types";
+import type { TaxonomyField } from "@/lib/ai/taxonomy/types";
+
+export type TaskKind = "intent" | "ops" | "single" | "type" | "repair";
+
+const RULES = [
+  "Output only operations, never a whole schema.",
+  "Prefer the candidate field names and types verbatim.",
+  "Field names are camelCase.",
+  "One phrase may hold several operations.",
+  'Ignore filler words and self-corrections: "actually make that ..." replaces the previous value in the same phrase.',
+].join(" ");
+
+const OPS_SYSTEM = `You turn one spoken or typed phrase about a data entity into edit operations. ${RULES} Operations: setEntityName, setEntityDescription, addField, renameField, setType, setRequired, setDescription, setClassification, removeField. Answer with JSON {"ops":[...]}.`;
+
+export function formatCandidates(fields: TaxonomyField[]): string {
+  return fields.length ? fields.map((f) => `${f.name} ${f.type}`).join("; ") : "none";
+}
+
+/** The input the ops and single tasks receive; the examples use the same layout. */
+export function opsInput(entity: string, candidates: string, phrase: string): string {
+  return `Entity: ${entity}\nCandidates: ${candidates}\nPhrase: ${phrase}`;
+}
+
+export function repairInput(entity: string, phrase: string, previous: string, problems: string[]): string {
+  return `Entity: ${entity}\nPhrase: ${phrase}\nPrevious answer: ${previous}\nProblems:\n${problems.map((p) => `- ${p}`).join("\n")}`;
+}
+
+const json = (value: unknown): string => JSON.stringify(value);
+
+const OPS_EXAMPLES: { input: string; output: string }[] = [
+  { input: opsInput("Order: orderId string required", "total decimal; currency string", "add a total and a currency"), output: json({ ops: [{ op: "addField", name: "total", type: "decimal" }, { op: "addField", name: "currency", type: "string" }] }) },
+  { input: opsInput("Shipment: trackingCode string", "none", "tracking code should be mandatory"), output: json({ ops: [{ op: "setRequired", field: "trackingCode", required: true }] }) },
+  { input: opsInput("Ticket: subject string; openedAt timestamp", "none", "drop the subject"), output: json({ ops: [{ op: "removeField", field: "subject" }] }) },
+  { input: opsInput("Member: memberId string", "birthDate date", "add birth date, it is personal data"), output: json({ ops: [{ op: "addField", name: "birthDate", type: "date", classification: "PII" }] }) },
+  { input: opsInput("Product: sku string; price decimal", "none", "call it catalog item and say it is something we sell"), output: json({ ops: [{ op: "setEntityName", name: "CatalogItem" }, { op: "setEntityDescription", text: "Something we sell." }] }) },
+  { input: opsInput("Booking: bookingId string; guests integer", "none", "guests are text, no wait, make that a number and rename it to guestCount"), output: json({ ops: [{ op: "setType", field: "guests", type: "integer" }, { op: "renameField", field: "guests", to: "guestCount" }] }) },
+];
+
+const INTENT_EXAMPLES: { input: string; output: string }[] = [
+  { input: "Entity: Order: orderId string\nPhrase: add a total and make orderId required", output: json({ intents: ["addFields", "setRequired"] }) },
+  { input: "Entity: Shipment: trackingCode string\nPhrase: rename trackingCode to parcelNumber", output: json({ intents: ["rename"] }) },
+  { input: "Entity: Ticket: subject string\nPhrase: get rid of the subject", output: json({ intents: ["remove"] }) },
+  { input: "Entity: Member: birthDate date\nPhrase: birth date is sensitive personal information", output: json({ intents: ["classify"] }) },
+  { input: "Entity: (unnamed): \nPhrase: this is a catalog item that we sell", output: json({ intents: ["nameEntity", "describe"] }) },
+  { input: "Entity: Booking: guests string\nPhrase: guests should be a whole number", output: json({ intents: ["setType"] }) },
+];
+
+const TYPE_EXAMPLES: { input: string; output: string }[] = [
+  { input: "Field: total\nPhrase: add a total", output: json({ type: "decimal" }) },
+  { input: "Field: guestCount\nPhrase: how many guests", output: json({ type: "integer" }) },
+  { input: "Field: birthDate\nPhrase: add the birth date", output: json({ type: "date" }) },
+  { input: "Field: isGift\nPhrase: whether it is a gift", output: json({ type: "boolean" }) },
+  { input: "Field: openedAt\nPhrase: when the ticket was opened", output: json({ type: "timestamp" }) },
+  { input: "Field: trackingCode\nPhrase: the tracking code", output: json({ type: "string" }) },
+];
+
+const REPAIR_EXAMPLES: { input: string; output: string }[] = [
+  { input: repairInput("Order: orderId string", "add a total", '{"ops":[{"op":"addField","name":"total","type":"float"}]}', ['Type "float" is not one of: string, integer, decimal, boolean, enum, array, map, reference, date, timestamp.']), output: json({ ops: [{ op: "addField", name: "total", type: "decimal" }] }) },
+  { input: repairInput("Ticket: subject string", "drop the title", '{"ops":[{"op":"removeField","field":"title"}]}', ['No field matches "title".']), output: json({ ops: [{ op: "removeField", field: "subject" }] }) },
+  { input: repairInput("Member: memberId string", "add nickname", '{"ops":[{"op":"addField","name":"nickname"}]}', ["The answer does not match the operation shape."]), output: json({ ops: [{ op: "addField", name: "nickname", type: "string" }] }) },
+  { input: repairInput("Booking: guests integer", "rename guests to guest count", '{"ops":[{"op":"renameField","field":"guests","to":""}]}', ['"" is not a usable field name.']), output: json({ ops: [{ op: "renameField", field: "guests", to: "guestCount" }] }) },
+  { input: repairInput("Shipment: parcelId string", "add parcel id", '{"ops":[{"op":"addField","name":"parcelId","type":"string"}]}', ['A field named "parcelId" already exists (same name as "parcelId" once slugged).']), output: json({ ops: [] }) },
+  { input: repairInput("Product: sku string", "price is a number", '{"ops":[{"op":"setType","field":"cost","type":"decimal"}]}', ['No field matches "cost".']), output: json({ ops: [{ op: "addField", name: "price", type: "decimal" }] }) },
+];
+
+export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
+  intent: {
+    id: "intent",
+    system: `Classify what one phrase about a data entity asks for. Choose every intent that applies from: addFields, rename, setType, setRequired, describe, classify, remove, nameEntity, other. Ignore filler and self-corrections. Answer with JSON {"intents":[...]}.`,
+    examples: INTENT_EXAMPLES,
+  },
+  ops: { id: "ops", system: OPS_SYSTEM, examples: OPS_EXAMPLES },
+  single: { id: "single", system: OPS_SYSTEM, examples: OPS_EXAMPLES },
+  type: {
+    id: "type",
+    system: `Pick the data type of one field from a phrase. Prefer the supported types verbatim: string, integer, decimal, boolean, enum, array, map, reference, date, timestamp. Answer with JSON {"type":"..."}.`,
+    examples: TYPE_EXAMPLES,
+  },
+  repair: {
+    id: "repair",
+    system: `A previous answer had problems. Fix it. ${RULES} Answer with the complete corrected JSON {"ops":[...]}; leave out an operation that cannot be made valid.`,
+    examples: REPAIR_EXAMPLES,
+  },
+};
