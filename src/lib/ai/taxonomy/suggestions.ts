@@ -16,13 +16,13 @@ export function enterpriseContext(index: EnterpriseIndex, description: string, c
   const [best] = matchEntities(index, description, 1);
   if (best === undefined) return null;
   const entity = index.taxonomy.entities[best];
-  return { entityName: entity.name, fields: entity.concepts.slice(0, cap).map((i) => ({ name: index.taxonomy.concepts[i].name, type: index.taxonomy.concepts[i].type })) };
+  return { entityName: entity.name, fields: entity.concepts.slice(0, cap).map((i) => ({ name: index.taxonomy.concepts[i].name, type: index.taxonomy.concepts[i].type ?? "custom" })) };
 }
 
 interface SuggestedField { name: string; type: string; classification?: Classification; dictionaryEntryName?: string }
 
 function withConcept<F extends SuggestedField>(field: F, concept: EnterpriseConcept): F {
-  const out: F = { ...field, type: concept.type };
+  const out: F = { ...field, type: concept.type ?? field.type };
   if (concept.classification && field.classification === undefined) out.classification = concept.classification;
   if (concept.dictionaryEntryName) out.dictionaryEntryName = concept.dictionaryEntryName;
   return out;
@@ -48,12 +48,18 @@ export function planSuggestedFields<F extends SuggestedField>(fields: readonly F
     const decision = decideField(index, spokenName(field.name), entityName, { thresholds });
     if (decision.kind === "strong") out.push(withConcept(field, decision.concept));
     else if (decision.kind === "pair") {
-      decision.concepts.forEach((concept, i) => {
+      // Each enterprise field once: a name another field already has is skipped; when both are taken the field stays, with the top match.
+      taken.delete(field.name.toLowerCase());
+      const added = decision.concepts.filter((concept) => !taken.has(toFieldName(concept.name).toLowerCase()));
+      for (const concept of added) {
         const name = toFieldName(concept.name);
-        if (i > 0 && taken.has(name.toLowerCase())) return;
         taken.add(name.toLowerCase());
         out.push(withConcept({ ...field, name }, concept));
-      });
+      }
+      if (added.length === 0) {
+        taken.add(field.name.toLowerCase());
+        out.push(withConcept(field, decision.concepts[0]));
+      }
     } else {
       if (decision.kind === "unsure") unsure.push({ position: out.length, field: field.name, type: field.type, candidates: decision.candidates.slice(0, PICK_CANDIDATES).map((c) => c.concept) });
       out.push(field);
@@ -68,7 +74,7 @@ export function enrichSuggestedFields<F extends SuggestedField>(fields: readonly
 
 /** One prompt asking the provider to pick, for every unsure field, the enterprise candidate that means the same thing, or null. */
 export function buildPickPrompt(entityName: string, unsure: readonly UnsureField[]): string {
-  const lines = unsure.map((u) => `- ${u.field} (${u.type}): ${u.candidates.map((c) => `${c.name} (${c.type})`).join("; ")}`);
+  const lines = unsure.map((u) => `- ${u.field} (${u.type}): ${u.candidates.map((c) => `${c.name} (${c.type ?? "custom"})`).join("; ")}`);
   return [
     "You match the fields of a data entity to the tenant's enterprise data dictionary.",
     "For each field, choose the candidate that means the same thing, or null when none does. A candidate whose meaning or type differs from the field is not a match.",

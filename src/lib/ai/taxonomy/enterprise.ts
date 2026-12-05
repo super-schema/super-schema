@@ -4,11 +4,12 @@
  * conventions, its dictionary classification and the dictionary entry it links to. Pure and browser-safe.
  */
 import type { Embedder } from "@/lib/ai/embed/embedder";
-import { CLASSIFICATION_OPTIONS, normalizeType, type Classification, type SupportedType } from "@/lib/ai/vocabulary";
+import { CLASSIFICATION_OPTIONS, isKnownTypeWord, normalizeType, type Classification, type SupportedType } from "@/lib/ai/vocabulary";
 
 export interface EnterpriseConcept {
   name: string;
-  type: SupportedType;
+  /** Null when the enterprise type has no AI equivalent (a custom scalar or enum): a match then keeps the field's own type. */
+  type: SupportedType | null;
   classification: Classification | null;
   dictionaryEntryName: string | null;
 }
@@ -42,8 +43,8 @@ export const BOOSTED_ENTITIES = 3;
 
 const VARIANT = / (Encrypt|Hashed)$/;
 
-/** An enterprise logical type read as the AI vocabulary, using the enterprise naming conventions. */
-export function mapEnterpriseType(name: string, logicalType: string): SupportedType {
+/** An enterprise logical type read as the AI vocabulary, using the enterprise naming conventions; null for a type it has no word for. */
+export function mapEnterpriseType(name: string, logicalType: string): SupportedType | null {
   const n = name.trim();
   const t = logicalType.trim();
   const numeric = t === "numeric" || t === "integer";
@@ -66,7 +67,7 @@ export function mapEnterpriseType(name: string, logicalType: string): SupportedT
     case "plainTime":
       return "string";
     default:
-      return normalizeType(t) as SupportedType;
+      return isKnownTypeWord(t) ? (normalizeType(t) as SupportedType) : null;
   }
 }
 
@@ -113,9 +114,11 @@ export function buildEnterpriseTaxonomy(libraries: readonly LibraryInput[], dict
   const used = new Set<string>();
   const concepts: EnterpriseConcept[] = order.map((name) => {
     const d = drafts.get(name)!;
-    const dictionaryEntryName = d.baseDictionary ?? d.variantDictionary ?? null;
-    const entry = (dictionaryEntryName && byName.get(dictionaryEntryName)) || byName.get(name);
+    const named = d.baseDictionary ?? d.variantDictionary ?? null;
+    const entry = (named && byName.get(named)) || byName.get(name);
     if (entry) used.add(entry.name);
+    // Only an entry the tenant holds is a link: a name it does not hold would be dropped on create anyway.
+    const dictionaryEntryName = entry?.name ?? null;
     const logical = entry?.type ?? mostCommon(d.baseTypes) ?? mostCommon(d.variantTypes) ?? "string";
     return { name, type: mapEnterpriseType(name, logical), classification: asClassification(entry?.classification), dictionaryEntryName };
   });

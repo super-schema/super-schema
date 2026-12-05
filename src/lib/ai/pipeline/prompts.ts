@@ -65,8 +65,8 @@ const REPAIR_EXAMPLES: { input: string; output: string }[] = [
 ];
 
 /** The input of the match task: the entity, the person's field and the enterprise candidates as `name (type)`. */
-export function matchInput(entity: string, field: string, candidates: { name: string; type: string }[]): string {
-  return `Entity: ${entity}\nField: ${field}\nCandidates: ${candidates.map((c) => `${c.name} (${c.type})`).join("; ")}`;
+export function matchInput(entity: string, field: string, candidates: { name: string; type: string | null }[]): string {
+  return `Entity: ${entity}\nField: ${field}\nCandidates: ${candidates.map((c) => `${c.name} (${c.type ?? "custom"})`).join("; ")}`;
 }
 
 const MATCH_EXAMPLES: { input: string; output: string }[] = [

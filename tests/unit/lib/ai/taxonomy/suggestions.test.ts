@@ -65,3 +65,12 @@ it("turns an enterprise name the provider copied verbatim into a field name", as
   const plan = planSuggestedFields([{ name: "Postal Area Code", type: "string" }], index, "Postal Location");
   expect(plan.fields[0].name).toBe("postalAreaCode");
 });
+
+it("does not duplicate a field the provider already suggested when a pair expands", async () => {
+  const { planSuggestedFields } = await import("@/lib/ai/taxonomy/suggestions");
+  const [a, b] = retrieveFields(index, "device kind", "Device");
+  const plan = planSuggestedFields([{ name: "deviceKindCode", type: "string" }, { name: "deviceKind", type: "string" }], index, "Device", { strong: b.score - 0.001, gap: a.score - b.score + 0.001, low: 0 });
+  const names = plan.fields.map((f) => f.name);
+  expect(names.filter((n) => n === "deviceKindCode")).toHaveLength(1);
+  expect(names).toContain("deviceKindName");
+});

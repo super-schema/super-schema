@@ -22,6 +22,7 @@ describe("mapEnterpriseType", () => {
     ["Opened Time", "utcDateTime", "timestamp"],
     ["Active", "boolean", "boolean"],
     ["City Name", "string", "string"],
+    ["Amount", "MoneyScalar", null],
   ])("%s (%s) -> %s", (name, type, expected) => {
     expect(mapEnterpriseType(name, type)).toBe(expected);
   });
@@ -43,6 +44,12 @@ describe("buildEnterpriseTaxonomy", () => {
     expect(concept("City Name")?.classification).toBeNull();
     expect(concept("Loyalty Tier")).toMatchObject({ type: "string", classification: "INTERNAL" });
   });
+  it("links only to dictionary entries the tenant holds, and keeps no type for an unknown dictionary type", () => {
+    expect(concept("City Name")?.dictionaryEntryName).toBeNull();
+    const custom = buildEnterpriseTaxonomy([], [{ name: "Price Value", type: "MoneyScalar", classification: null }]);
+    expect(custom.concepts[0]).toMatchObject({ name: "Price Value", type: null, dictionaryEntryName: "Price Value" });
+  });
+
   it("maps types and lists each entity's concepts once, libraries in name order", () => {
     expect(concept("Time Profile Created MS")?.type).toBe("timestamp");
     expect(concept("Is Verified")?.type).toBe("boolean");

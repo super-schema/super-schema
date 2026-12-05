@@ -66,7 +66,9 @@ export async function getEnterpriseIndex(tenantId: string): Promise<EnterpriseIn
   if (hit && hit.key === key) return hit.index;
   const index = (async () => {
     const taxonomy = await loadEnterpriseTaxonomy(tenantId);
-    if (!taxonomy.success || !taxonomy.data) return null;
+    // A read error must not be cached as "no enterprise model": the catch below drops the entry so the next call retries.
+    if (!taxonomy.success) throw new Error(taxonomy.error.message);
+    if (!taxonomy.data) return null;
     return createEnterpriseIndex(taxonomy.data, await loadEmbedderFromDisk());
   })().catch((e) => {
     console.error("[enterprise-taxonomy] could not build the enterprise index", e);

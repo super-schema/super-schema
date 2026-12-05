@@ -54,6 +54,22 @@ describe("enrichOps", () => {
     expect(again.map((o) => o.op === "addField" && o.name)).toEqual(["deviceKindName"]);
   });
 
+  it("keeps the person's field, with the top match, when both enterprise fields of a pair already exist, and never duplicates", async () => {
+    const t = around("device kind", "device");
+    const both = await enrichOps([add("deviceKind")], "add device kind", draft("Device", ["deviceKindCode", "deviceKindName"]), opts(t.pair), null);
+    expect(both).toEqual([{ op: "addField", name: "deviceKind", type: t.a.concept.type }]);
+    const sameAdds = await enrichOps([add("deviceKind"), add("deviceKindCode")], "add device kind and device kind code", draft("Device"), opts(t.pair), null);
+    const names = sameAdds.map((o) => o.op === "addField" && o.name);
+    expect(names.filter((n) => n === "deviceKindCode")).toHaveLength(1);
+  });
+
+  it("keeps the field's type when the match has no AI type", async () => {
+    const tax = buildEnterpriseTaxonomy([], [{ name: "Email Address", type: "MoneyScalar", classification: "PII" }]);
+    const custom = createEnterpriseIndex(tax, index.embedder);
+    const [op] = await enrichOps([add("emailAddress", "decimal")], "add email address", draft(null), { index: custom, llmPick: false, thresholds: { strong: 0.5, low: 0 } }, null);
+    expect(op).toMatchObject({ type: "decimal", classification: "PII", dictionaryEntryName: "Email Address" });
+  });
+
   it("asks the model when unsure: a picked candidate is applied, null keeps the field with the model's type", async () => {
     const t = around("email", "customer");
     const pick = vi.fn().mockResolvedValueOnce(JSON.stringify({ match: "Email Address", type: "string" })).mockResolvedValueOnce(JSON.stringify({ match: null, type: "integer" }));

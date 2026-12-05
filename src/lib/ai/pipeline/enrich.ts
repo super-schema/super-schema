@@ -33,7 +33,7 @@ export function statedType(phrase: string, op: AddField): boolean {
 }
 
 function applyConcept(op: AddField, concept: EnterpriseConcept, keepType: boolean): AddField {
-  const out: AddField = { ...op, type: keepType ? op.type : concept.type };
+  const out: AddField = { ...op, type: keepType || concept.type === null ? op.type : concept.type };
   if (concept.classification && op.classification === undefined) out.classification = concept.classification;
   if (concept.dictionaryEntryName) out.dictionaryEntryName = concept.dictionaryEntryName;
   return out;
@@ -57,7 +57,8 @@ export async function enrichOps(
 ): Promise<EntityOp[]> {
   const named = ops.find((o): o is Extract<EntityOp, { op: "setEntityName" }> => o.op === "setEntityName");
   const entityTerm = draft.name ?? named?.name ?? null;
-  const taken = new Set(draft.fields.map((f) => f.name.toLowerCase()));
+  // The draft's fields and every field this phrase adds, so a pair never duplicates one of them.
+  const taken = new Set([...draft.fields.map((f) => f.name.toLowerCase()), ...ops.flatMap((o) => (o.op === "addField" ? [toFieldName(o.name).toLowerCase()] : []))]);
   const out: EntityOp[] = [];
 
   for (const op of ops) {
@@ -71,11 +72,16 @@ export async function enrichOps(
     if (decision.kind === "strong") {
       out.push(applyConcept(op, decision.concept, stated));
     } else if (decision.kind === "pair") {
-      for (const concept of decision.concepts) {
-        const name = toFieldName(concept.name);
-        if (taken.has(name.toLowerCase())) continue;
-        taken.add(name.toLowerCase());
-        out.push(applyConcept({ ...op, name }, concept, false));
+      // Each enterprise field once; when both already exist the person's field stays, with the top match.
+      taken.delete(toFieldName(op.name).toLowerCase());
+      const added = decision.concepts.filter((concept) => !taken.has(toFieldName(concept.name).toLowerCase()));
+      for (const concept of added) {
+        taken.add(toFieldName(concept.name).toLowerCase());
+        out.push(applyConcept({ ...op, name: toFieldName(concept.name) }, concept, false));
+      }
+      if (added.length === 0) {
+        taken.add(toFieldName(op.name).toLowerCase());
+        out.push(applyConcept(op, decision.concepts[0], stated));
       }
     } else if (decision.kind === "unsure" && enterprise.llmPick && pick) {
       const names = decision.candidates.map((c) => c.concept.name);

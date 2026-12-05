@@ -58,6 +58,12 @@ describe("getEnterpriseIndex", () => {
     expect(second).not.toBe(first);
     expect(m.libFindMany).toHaveBeenCalledTimes(2);
   });
+  it("does not cache a read error as no model: the next call retries", async () => {
+    m.listFieldDictionary.mockResolvedValueOnce({ success: false, error: { code: "DB_ERROR", message: "down" } });
+    expect(await getEnterpriseIndex("t-retry")).toBeNull();
+    expect((await getEnterpriseIndex("t-retry"))?.taxonomy.concepts.length).toBeGreaterThan(0);
+  });
+
   it("is null when the tenant has no enterprise model", async () => {
     m.libFindMany.mockResolvedValue([]);
     m.listFieldDictionary.mockResolvedValue({ success: true, data: [] });

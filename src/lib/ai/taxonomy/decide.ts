@@ -47,8 +47,9 @@ export function decideField(
   if (!first || first.score < t.low) return { kind: "none" };
   if (first.score < t.strong) return { kind: "unsure", candidates: ranked };
   const cue = typeCue(spoken);
-  if (cue && !cue.includes(first.concept.type)) return { kind: "unsure", candidates: ranked };
-  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap && areSiblings(first.concept.name, second.concept.name) && (!cue || cue.includes(second.concept.type))) {
+  const fits = (type: SupportedType | null) => !cue || type === null || cue.includes(type);
+  if (!fits(first.concept.type)) return { kind: "unsure", candidates: ranked };
+  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap && areSiblings(first.concept.name, second.concept.name) && fits(second.concept.type)) {
     return { kind: "pair", concepts: [first.concept, second.concept] };
   }
   return { kind: "strong", concept: first.concept };
