@@ -354,10 +354,7 @@ export async function renameField(page: Page, from: string, to: string): Promise
   const input = page.locator("input:focus");
   await expect(input).toBeVisible();
   await input.fill(to);
-  await input.press("Enter");
+  await afterServerAction(page, () => input.press("Enter"), { body: to });
   await expect(fieldName(page, to)).toBeVisible();
-  const save = page.getByTestId("field-save-btn");
-  await expect(save).toBeEnabled();
-  await afterServerAction(page, () => save.click(), { body: to });
-  await expect(save).toHaveCount(0);
+  await expect(page.getByTestId("field-save-btn")).toHaveCount(0);
 }

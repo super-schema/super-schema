@@ -366,9 +366,10 @@ test.describe("importers", () => {
     // `additionalProperties` is a standard keyword the app cannot use: listed as ignored on the entity, and in the warnings.
     await expect(main.getByTestId(ID.entityIgnored)).toContainText("additionalProperties");
     await expect(main.getByTestId(ID.warnings)).toContainText("JSON Schema keyword `additionalProperties` is not supported and was ignored");
-    // ... and per field: `readOnly` on id, `default` on priority; the other fields have none.
+    // The importer uses readOnly as visibility and preserves the unsupported enum default.
     await openImportFieldDetails(main, "id");
-    await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldIgnored)).toContainText("readOnly");
+    await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("Visibility");
+    await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("Read");
     await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("The ticket's identifier.");
     await expect(main.getByTestId(ID.fieldDetails("id")).getByTestId(ID.fieldUsed)).toContainText("uuid");
     await openImportFieldDetails(main, "priority");

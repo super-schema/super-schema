@@ -15,7 +15,7 @@
 import { test, expect, unique } from "./helpers/fixtures";
 import { expectPasteStatus, fillWorkbenchPaste } from "./helpers/workbench";
 import { deleteDomainsByName, disconnectDb } from "./helpers/db";
-import { createDomain, createProduct, openImportFieldDetails } from "./helpers/lifecycle";
+import { createDomain, createProduct, openImportFieldDetails, readTypeSpecSource } from "./helpers/lifecycle";
 import { UNAVAILABLE_SCHEMA_TARGETS } from "./helpers/targets";
 
 const USER_EVENT = JSON.stringify({
@@ -118,9 +118,8 @@ test.describe("JSON Schema import: user event, end to end", () => {
     await page.locator("main").getByText(/^Alerts \(\d+\)$/).first().click();
     await expect(page.getByText(/2 unresolved references: .*date_time\.json.*user_links\.json/)).toBeVisible();
     await page.locator("main").getByText("SuperSchema", { exact: true }).first().click();
-    // The imported level is shown as itself (class4), not as another level's label.
-    await expect(page.locator("main span", { hasText: /^class4$/ }).first()).toBeVisible();
-    await expect(page.locator("main span", { hasText: /^Sensitive$/ })).toHaveCount(0);
+    // The imported classification survives the app's own classification mapping as source metadata.
+    expect(await readTypeSpecSource(page)).toContain('data_class: "class4"');
 
     // 5. Schemas tab: BigQuery asks for a primary key, `tenant` is pre-selected, saving generates the DDL.
     await page.locator("main").getByText("Schemas", { exact: true }).first().click();

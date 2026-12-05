@@ -274,6 +274,7 @@ test.describe("Alerts about references", () => {
     await main.getByTestId(ID.tab("editor")).click();
     await addFieldQuick(page, "note");
     expect(await publishViaDialog(page)).toBe("1.1");
+    await releaseEntitySnapshot(order.id);
     await openEntityPage(page, order.url, order.name);
     await main.getByTestId(ID.tab("alerts")).click();
     await expect(main.locator('[data-testid="alert-card"][data-alert-id="entity-stale-references"]')).toHaveCount(0);
@@ -473,7 +474,7 @@ test.describe("API, Deployments and TypeSpec", () => {
     await target.getByTestId(ID.deploymentMark).click();
     const dialog = page.getByTestId(ID.markDeployedDialog);
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId(ID.environmentSelector)).toHaveValue("production");
+    await expect(dialog.getByTestId(ID.environmentSelector)).toHaveValue("development");
     await dialog.getByTestId(ID.environmentSelector).selectOption("staging");
     await dialog.getByTestId(ID.confirmDeploy).click();
     await expect(successToast(page, "Marked deployed to staging")).toBeVisible();

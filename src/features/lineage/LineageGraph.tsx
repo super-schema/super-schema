@@ -144,29 +144,31 @@ function LineageGraphInner({ entities }: LineageGraphProps) {
       )}
 
       {/* Graph */}
-      <div className="flex-1">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onInit={onInit}
-          fitView
-          minZoom={0.1}
-          maxZoom={2.0}
-          className="bg-background"
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background color="#333340" gap={32} size={1} />
-          <Controls
-            showInteractive={false}
-            className="bg-card border border-border rounded-lg"
-          />
-          <MiniMap
-            nodeColor="#A477B2"
-            maskColor="rgba(0,0,0,0.6)"
-            className="bg-card border border-border rounded-lg"
-          />
-        </ReactFlow>
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onInit={onInit}
+            fitView
+            minZoom={0.1}
+            maxZoom={2.0}
+            className="bg-background"
+            proOptions={{ hideAttribution: true }}
+          >
+            <Background color="#333340" gap={32} size={1} />
+            <Controls
+              showInteractive={false}
+              className="bg-card border border-border rounded-lg"
+            />
+            <MiniMap
+              nodeColor="#A477B2"
+              maskColor="rgba(0,0,0,0.6)"
+              className="bg-card border border-border rounded-lg"
+            />
+          </ReactFlow>
+        </div>
       </div>
     </div>
   );

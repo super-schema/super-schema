@@ -254,8 +254,9 @@ test.describe("A4: x-securityClassification", () => {
     await expect(table).toContainText("Intrinsic");
     await shot(page, "A4-review");
     await createEntityFromReview(page, productUrl, "Subscriber");
-    await expect(page.locator("main span", { hasText: /^class3$/ }).first()).toBeVisible();
-    await expect(page.locator("main span", { hasText: /^class4$/ }).first()).toBeVisible();
+    const source = await readTypeSpecSource(page);
+    expect(source).toContain('data_class: "class3"');
+    expect(source).toContain('data_class: "class4"');
     await shot(page, "A4-editor");
   });
 });
