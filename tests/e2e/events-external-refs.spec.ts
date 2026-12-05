@@ -1,36 +1,15 @@
 /**
- * External event references E2E (WP-X2; spec 2026-10-15-events-self-contained-design §5 "external references" and the Events completion
- * plan): product A publishes the event "orders" (message `OrderCreated`); product B builds the event "billing", adds that message from
- * "orders" through the "Add from another event" picker, allows it on a channel and receives it in an operation, Save -> no problems,
- * the Code panel's server render holds the reference; A publishes 2.0 -> B shows "v1.0 -> v2.0 available" (a major) and can Update;
- * A's delete is refused while B references it ("referenced by billing") and B's delete of its own event is allowed.
- *
- * DEPENDENCY ON WP-P2: the source event is published through the Publish button of the event page, test id `event-publish`
- * (`PublishVersionButton`), which WP-P2 adds in parallel. This spec is written to type-check and has NOT been run by its author:
- * it can only pass once P2 is merged. Nothing in the unit tests depends on P2.
- *
- * The payload entity of "orders" must be published before the event can be (publish is blocked until every pin is published), so the
- * fixture entity is published once through the entity page. A publish writes immutable rows; deleting the fixture domain in `afterAll`
- * is the sanctioned way to remove them (see helpers/db.ts), and it takes both products' events and their edges with it.
- *
- * PREREQS: see helpers/auth.ts and helpers/db.ts (PostgreSQL provider, seeded admin, app on :3000). Both products live in the one
- * fixture domain (an external reference only needs the same tenant), so a single domain delete cleans everything up.
- *
- * SELECTORS: `ID` below. The builder / event page ones are the ones of events-builder.spec.ts; the external-reference ones are the
- * test ids of `ExternalRefsCard` (`external-ref-*`) and `ExternalRefPicker` (`external-ref-picker`, `external-ref-search`, ...).
+ * A consumer event references a released producer's channel and message, updates both when a new
+ * release appears, and blocks deletion of the producer while it is in use.
+ * Producer releases are fixtures. The delivery specs exercise publishing through a configured registry.
  */
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { assembleAsyncApi3 } from "../../src/lib/event-specs/assemble";
+import type { FormatProfile, ResolvedEventSpec } from "../../src/lib/event-specs/types";
 import { test, expect } from "./helpers/fixtures";
-import { createNavFixtures, createProductInDomain, deleteNavFixtures, disconnectDb, eventIdByName, type NavFixtures } from "./helpers/db";
-import { centerPanel, createEventFromMenu, expectNoRawDbText, pickEntity } from "./helpers/event-builder";
-
-/**
- * What a publish may take, from the click that opens its dialog to the dialog closing. The dialog first renders a preview of the publish
- * with the real TypeSpec CLI, so `confirm-publish` is not there for as long as that takes: well over the 30 s of an action when other
- * specs load the machine (it failed a whole-suite run that way, and the tests that depend on it did not run). `playwright.config.ts`
- * runs this file after the other specs, alone, but a publish is still the slowest thing here and is waited for, not failed.
- */
-const PUBLISH_TIMEOUT = 90_000;
+import { createNavFixtures, createProductInDomain, deleteNavFixtures, disconnectDb, eventIdByName, pg, seededOwnerId, type NavFixtures } from "./helpers/db";
+import { centerPanel, createEventFromMenu, expectNoRawDbText } from "./helpers/event-builder";
 
 const ID = {
   outline: (section: "metadata" | "servers" | "channels" | "messages" | "operations") => `outline-${section}`,
@@ -44,16 +23,9 @@ const ID = {
   channelAddress: "channel-box-0-address",
   channelForm: "channel-form",
   channelMessageOption: (key: string) => `channel-messages-option-${key}`,
-  messageTitle: "message-title",
-  messagePane: (pane: "payload" | "details" | "channels") => `message-card-${pane}-toggle`,
-  messageKeyValue: "message-key-value",
-  messageChannelOption: (channelKey: string) => `message-channels-option-${channelKey}`,
-  payloadPicker: "payload-picker",
   operationActionReceive: "operation-action-receive",
   operationMessageOption: (key: string) => `operation-messages-option-${key}`,
   // The event page.
-  versionBadge: "event-version-badge",
-  publish: "event-publish", // WP-P2
   codeToggle: "event-code-toggle",
   codePanel: "event-code-panel",
   codeStatus: "code-status",
@@ -61,10 +33,6 @@ const ID = {
   eventActions: "event-actions",
   deleteEvent: "event-delete",
   deleteError: "event-delete-error",
-  // The publish dialogs (entity and event share one).
-  confirmPublish: "confirm-publish",
-  bumpMajor: "bump-major",
-  entityPublish: "publish-entity-button",
   // External references (ExternalRefsCard / ExternalRefPicker).
   refAdd: "external-ref-add",
   refPicker: "external-ref-picker",
@@ -87,7 +55,6 @@ const flow = {
   sourceName: "",
   sourceId: "",
   sourceSlug: "",
-  sourceChannelKey: "",
   sourceMessageTitle: "",
   sourceMessageKey: "",
   consumerName: "",
@@ -152,30 +119,6 @@ async function addChannel(page: Page, address: string): Promise<string> {
   return (await main.getByTestId(ID.channelForm).getAttribute("data-channel-key")) ?? "";
 }
 
-async function addMessage(page: Page, title: string, payloadEntityName: string, channelKey: string): Promise<string> {
-  const main = centerPanel(page);
-  await main.getByTestId(ID.outline("messages")).click();
-  await main.getByRole("button", { name: "Add message" }).click();
-  // The message form is a rail of panes, one showing: a new message starts on Payload; the title is under Details, the channels under Sent on channels.
-  await main.getByTestId(ID.messagePane("details")).click();
-  await main.getByTestId(ID.messageTitle).fill(title);
-  await main.getByTestId(ID.messagePane("payload")).click();
-  await pickEntity(main.getByTestId(ID.payloadPicker), "Payload", payloadEntityName);
-  await main.getByTestId("message-card-add-section").selectOption("channels");
-  await main.getByTestId(ID.messageChannelOption(channelKey)).check();
-  await leaveForm(page);
-  return readKey(main, ID.messageKeyValue, "message");
-}
-
-/** A `send` operation on the channel carrying the message (its key is generated from the action and the channel). */
-async function addSendOperation(page: Page, channelKey: string, messageKey: string): Promise<void> {
-  const main = centerPanel(page);
-  await main.getByTestId(ID.outline("operations")).click();
-  await main.getByRole("button", { name: "Add operation", exact: true }).click();
-  await main.getByTestId("operation-channel").selectOption(channelKey);
-  await main.getByTestId(ID.operationMessageOption(messageKey)).check();
-}
-
 async function saveDraft(page: Page): Promise<void> {
   const main = centerPanel(page);
   await main.getByTestId(ID.save).click();
@@ -222,65 +165,62 @@ async function addExternalRef(page: Page, section: "channels" | "messages", item
   return key;
 }
 
-/** Publish the fixture entity once through its page, so an event can pin a published version of it. */
-async function publishFixtureEntity(page: Page, f: NavFixtures): Promise<void> {
-  await page.goto(`${productUrlA(f)}/${f.productEntity.slug}`);
-  await centerPanel(page).getByTestId(ID.entityPublish).click();
-  await page.getByTestId(ID.confirmPublish).click({ timeout: PUBLISH_TIMEOUT }); // waits for the preview
-  // The dialog closes once the publish went through.
-  await expect(page.getByTestId(ID.confirmPublish)).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
-}
-
-/** Publish the event on the current page with the Publish button (WP-P2). `major` raises the suggested bump to a major. */
-async function publishEvent(page: Page, opts: { major?: boolean } = {}): Promise<void> {
-  await centerPanel(page).getByTestId(ID.publish).click();
-  // Both buttons are in the dialog, which shows them once the preview of the publish has rendered.
-  if (opts.major) await page.getByTestId(ID.bumpMajor).click({ timeout: PUBLISH_TIMEOUT });
-  await page.getByTestId(ID.confirmPublish).click({ timeout: PUBLISH_TIMEOUT });
-  // Step 2 reviews the prepared delivery; delivering it closes the dialog.
-  await page.getByTestId("publish-deliver").click({ timeout: PUBLISH_TIMEOUT });
-  await expect(page.getByTestId("publish-dialog")).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
+async function addProducerRelease(f: NavFixtures, major: 1 | 2) {
+  const profile: FormatProfile = { format: "json-schema", dialect: "2020-12" };
+  const productSlug = f.product.slug;
+  const resolved: ResolvedEventSpec = {
+    productSlug,
+    info: { title: flow.sourceName, version: `${major}.0.0` },
+    servers: [],
+    channels: [{ id: "kafka", name: "kafka", address: "orders.v1", productSlug, protocol: "kafka", profile }],
+    messages: [{
+      id: flow.sourceMessageKey,
+      name: flow.sourceMessageKey,
+      title: major === 1 ? flow.sourceMessageTitle : `${flow.sourceMessageTitle} (revised)`,
+      productSlug,
+      profile,
+      payloads: [{ ...profile, schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }],
+      traitRefs: [],
+    }],
+    operations: [{ key: "sendOrder", action: "send", channelRef: "kafka", messageRefs: [flow.sourceMessageKey], traitRefs: [] }],
+    traits: [],
+    components: {},
+  };
+  const { document, diagnostics } = assembleAsyncApi3(resolved);
+  expect(diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+  await pg().query(
+    `WITH released AS (
+       INSERT INTO event_spec_versions
+         (id, "eventSpecId", major, minor, sequence, document, "sourceDocument", "frozenTraits",
+          "resolvedSpec", "changeKind", "publishedById", "releasedAt", "releasedById")
+       SELECT $2, id, $3, 0, $3, $4::json, document, '[]', $5::json, $6, $7, now(), $7
+       FROM event_specs WHERE id = $1
+       RETURNING id
+     )
+     UPDATE event_specs SET "latestVersionId" = released.id, "hasUnpublishedChanges" = false
+     FROM released WHERE event_specs.id = $1`,
+    [flow.sourceId, randomUUID(), major, JSON.stringify(document), JSON.stringify(resolved),
+      major === 1 ? "INITIAL" : "MAJOR", await seededOwnerId()],
+  );
 }
 
 test.describe("external event references end to end", () => {
-  // The tests share the state `flow` carries: a failure in the first one makes the rest meaningless. Each one publishes, builds and saves
-  // an event through the real TypeSpec CLI, so each gets 5 minutes (a publish alone may take PUBLISH_TIMEOUT).
-  test.describe.configure({ mode: "serial", timeout: 300_000 });
+  test.describe.configure({ mode: "serial", timeout: 180_000 });
 
-  test("A publishes the event 'orders' with the message OrderCreated", { tag: ["@regression", "@slow"] }, async ({ authedPage: page }) => {
-    const main = centerPanel(page);
+  test("the producer event has a released OrderCreated message and channel", { tag: ["@regression", "@slow"] }, async ({ authedPage: page }) => {
     const f = need(fixtures, "navigation");
-    const pageErrors: string[] = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
-
     flow.s = Date.now().toString(36);
     flow.sourceName = `orders-${flow.s}`;
     flow.sourceMessageTitle = `Order created ${flow.s}`;
+    flow.sourceMessageKey = "OrderCreated";
     flow.consumerName = `billing-${flow.s}`;
+    flow.sourceSlug = await createEventFromMenu(page, productUrlA(f), flow.sourceName);
+    flow.sourceId = await eventIdByName(f.product.id, flow.sourceName);
+    await addProducerRelease(f, 1);
 
-    await test.step("publish the payload entity", async () => {
-      await publishFixtureEntity(page, f);
-    });
-
-    await test.step("build the event: a server, a channel, a message with the published entity, a send operation", async () => {
-      flow.sourceSlug = await createEventFromMenu(page, productUrlA(f), flow.sourceName);
-      flow.sourceId = await eventIdByName(f.product.id, flow.sourceName);
-      await addServer(page, `kafka-orders-${flow.s}.internal:9092`);
-      flow.sourceChannelKey = await addChannel(page, "orders.v1");
-      flow.sourceMessageKey = await addMessage(page, flow.sourceMessageTitle, f.productEntity.name, flow.sourceChannelKey);
-      await addSendOperation(page, flow.sourceChannelKey, flow.sourceMessageKey);
-      for (const section of ["channels", "messages", "operations"] as const) {
-        await expect(main.getByTestId(ID.outlineProblems(section)), `${section} problems`).toHaveCount(0);
-      }
-      await saveDraft(page);
-    });
-
-    await test.step("publish it with the Publish button: v1.0", async () => {
-      await publishEvent(page);
-      await expect(main.getByTestId(ID.versionBadge)).toHaveText("v1.0", { timeout: PUBLISH_TIMEOUT });
-    });
-
-    expect(pageErrors, "uncaught browser exceptions").toEqual([]);
+    await page.reload();
+    await centerPanel(page).getByRole("tab", { name: "Versions" }).click();
+    await expect(centerPanel(page).getByTestId("event-version-list")).toContainText("v1.0.0");
   });
 
   test("B adds a message and a channel from 'orders', uses both in operations, saves with no problem and sees them in the Code panel", { tag: ["@regression", "@slow"] }, async ({ authedPage: page }) => {
@@ -345,26 +285,17 @@ test.describe("external event references end to end", () => {
     expect(pageErrors, "uncaught browser exceptions").toEqual([]);
   });
 
-  test("A edits and publishes 2.0; B shows 'v1.0 → v2.0 available' on both references and can update them", { tag: ["@regression", "@slow"] }, async ({ authedPage: page }) => {
+  test("B can update both references when a new major release of A appears", { tag: ["@regression", "@slow"] }, async ({ authedPage: page }) => {
     const main = centerPanel(page);
     const f = need(fixtures, "navigation");
-
-    await test.step("A: edit the message title, Save, publish as a major (the user raises the bump)", async () => {
-      await page.goto(`${productUrlA(f)}/events/${flow.sourceSlug}`);
-      await main.getByTestId(ID.outline("messages")).click();
-      await main.getByTestId(ID.messagePane("details")).click();
-      await main.getByTestId(ID.messageTitle).fill(`${flow.sourceMessageTitle} (revised)`);
-      await saveDraft(page);
-      await publishEvent(page, { major: true });
-      await expect(main.getByTestId(ID.versionBadge)).toHaveText("v2.0", { timeout: PUBLISH_TIMEOUT });
-    });
+    await addProducerRelease(f, 2);
 
     await test.step("B: both references say a newer, major version is available; B's document did not change by itself", async () => {
       await page.goto(`${productUrlB(f)}/events/${flow.consumerSlug}`);
       for (const [section, key] of [["messages", flow.messageRefKey], ["channels", flow.channelRefKey]] as const) {
         await main.getByTestId(ID.outline(section)).click();
         const status = main.getByTestId(ID.refStatus(key));
-        await expect(status, `${section} status`).toContainText("v1.0 → v2.0 available", { timeout: 60_000 });
+        await expect(status, `${section} status`).toContainText("v1.0.0 → v2.0.0 available", { timeout: 60_000 });
         await expect(status).toContainText("Major");
       }
       await expect(main.getByTestId(ID.status)).toHaveText("No unsaved changes");

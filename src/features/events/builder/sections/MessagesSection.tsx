@@ -25,6 +25,7 @@ import { usePinJsonSchemaState } from "../use-pin-json-schema";
 import {
   allMessageKeys, blockedText, channelLabel, CheckboxGroup, messageLabel, Notice, plural, renameAndSelect, setMessageAllowed,
 } from "./graph-parts";
+import { ExternalRefsCard } from "./ExternalRefsCard";
 import { bindingCount, cardsWithProblems, cardTemplate, mergeValue, pickValue, setFieldCount } from "./form-cards";
 import { pruneMessageOverrides, traitsResolve } from "../header-source-rows";
 import { MessageHeadersCard } from "./MessageHeadersCard";
@@ -188,7 +189,7 @@ export function MessagesSection({ draft, options, selectedItem, onSelectItem, on
           />
         </div>
       )}
-
+      <ExternalRefsCard kind="message" draft={draft} problems={problems} />
     </section>
   );
 }

@@ -31,6 +31,7 @@ import { problemMessage, problemsByField, uniqueProblems } from "../problems";
 import { buildReferenceContext } from "../references";
 import { TemplateForm, type TemplateFormContext } from "../template";
 import type { DraftState } from "../use-event-draft";
+import { ExternalRefsCard } from "./ExternalRefsCard";
 import { useFocusOnAdd } from "./focus-on-add";
 import { AddPicker } from "./AddPicker";
 import { OptionalFields } from "./OptionalFields";
@@ -181,6 +182,7 @@ export function ChannelsSection({ draft, options, onSelectItem }: SectionProps) 
           />
         </div>
       )}
+      <ExternalRefsCard kind="channel" draft={draft} problems={problems} />
     </section>
   );
 }
