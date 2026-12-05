@@ -36,5 +36,6 @@ describe("scoreEnterpriseEval", () => {
     const unsure = scoreEnterpriseEval([{ entity: "Customer Profile", said: "email", expect: ["Email Address"] }], index, { thresholds: { strong: 9, low: 0 } });
     expect(unsure.llmRate).toBe(1);
     expect(unsure.fieldRight).toBe(0);
+    expect(unsure.typeRight).toBeNull();
   });
 });

@@ -21,8 +21,8 @@ export interface EnterpriseEvalReport {
   fieldRight: number;
   /** Out-of-model cases not given a strong or pair match. */
   noneRight: number;
-  /** Decided cases with a `type` whose matched type equals it. */
-  typeRight: number;
+  /** Decided cases with a `type` whose matched type equals it; null when no decided case has a `type`. */
+  typeRight: number | null;
   /** Cases left to the model's match task. */
   llmRate: number;
   perCase: { said: string; entity: string; decision: FieldDecision["kind"]; top: string[]; ok: boolean }[];
@@ -66,5 +66,5 @@ export function scoreEnterpriseEval(cases: readonly EnterpriseEvalCase[], index:
     }
     return { said: c.said, entity: c.entity, decision: decision.kind, top: retrieveFields(index, c.said, c.entity, 3).map((r) => r.concept.name), ok };
   });
-  return { fieldRight: share(fieldHits, inModel), noneRight: share(noneHits, outModel), typeRight: share(typeHits, typed), llmRate: share(unsure, cases.length), perCase };
+  return { fieldRight: share(fieldHits, inModel), noneRight: share(noneHits, outModel), typeRight: typed === 0 ? null : share(typeHits, typed), llmRate: share(unsure, cases.length), perCase };
 }

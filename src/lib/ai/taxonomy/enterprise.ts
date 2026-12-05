@@ -120,7 +120,8 @@ export function buildEnterpriseTaxonomy(libraries: readonly LibraryInput[], dict
     return { name, type: mapEnterpriseType(name, logical), classification: asClassification(entry?.classification), dictionaryEntryName };
   });
   for (const entry of dictionary) {
-    if (used.has(entry.name) || drafts.has(entry.name)) continue;
+    // A storage variant ("X Encrypt") of a field already folded into "X" is that concept, not a new one.
+    if (used.has(entry.name) || drafts.has(entry.name) || drafts.has(entry.name.replace(VARIANT, ""))) continue;
     concepts.push({ name: entry.name, type: mapEnterpriseType(entry.name, entry.type), classification: asClassification(entry.classification), dictionaryEntryName: entry.name });
   }
 

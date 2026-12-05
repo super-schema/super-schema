@@ -32,7 +32,7 @@ describe("buildEnterpriseTaxonomy", () => {
   const concept = (name: string) => tax.concepts.find((c) => c.name === name);
 
   it("folds Encrypt and Hashed variants into one concept", () => {
-    expect(tax.concepts.filter((c) => c.name.startsWith("Email Address"))).toHaveLength(1);
+    expect(tax.concepts.filter((c) => c.name.startsWith("Email Address")), "a dictionary entry of a variant is not a new concept").toHaveLength(1);
     expect(concept("Tax Number")).toMatchObject({ dictionaryEntryName: "Tax Number Encrypt" });
     expect(concept("Email Address")).toMatchObject({ dictionaryEntryName: "Email Address" });
   });

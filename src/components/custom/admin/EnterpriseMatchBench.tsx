@@ -54,7 +54,7 @@ export function EnterpriseMatchBench({ index, loading }: { index: EnterpriseInde
       {report && (
         <>
           <p data-testid="enterprise-metrics" className="text-body-small text-foreground">
-            Field right {pct(report.fieldRight)} · none right {pct(report.noneRight)} · type right {pct(report.typeRight)} · left to the model {pct(report.llmRate)}
+            Field right {pct(report.fieldRight)} · none right {pct(report.noneRight)} · type right {report.typeRight === null ? "–" : pct(report.typeRight)} · left to the model {pct(report.llmRate)}
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-body-small text-foreground">

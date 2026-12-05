@@ -31,4 +31,5 @@ export const DICTIONARY = [
   { name: "Balance Amount", type: "decimal", classification: "SENSITIVE" },
   { name: "Tax Number Encrypt", type: "string", classification: "NEVER_STORED" },
   { name: "Loyalty Tier", type: "string", classification: "INTERNAL" },
+  { name: "Email Address Hashed", type: "string", classification: "SENSITIVE" },
 ];
