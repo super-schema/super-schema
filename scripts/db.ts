@@ -1,6 +1,6 @@
 // Database migration helper for both backends.
 //
-//   tsx scripts/db.ts dev      — apply pending PGlite migrations and bootstrap a local dev admin.
+//   tsx scripts/db.ts dev      — apply pending PGlite migrations and bootstrap the local dev database.
 //   tsx scripts/db.ts ensure    — PGlite: apply pending migrations.
 //   tsx scripts/db.ts deploy    — PGlite: apply pending migrations; PostgreSQL: `prisma migrate deploy`.
 //
@@ -34,14 +34,19 @@ if (mode === "dev") {
   loadDotenv({ quiet: true });
 }
 
-async function bootstrapDevAdmin(prisma: PrismaClient): Promise<void> {
-  const { ensureBootstrapAdmin, planSeedAdmin } = await import("../src/lib/admin-bootstrap");
-  const plan = planSeedAdmin(process.env);
-  if (plan.kind === "invalid") throw new Error(plan.message);
-  if (plan.kind === "none") return;
-
-  const { scopeKey } = await import("../src/lib/access/scope");
+async function bootstrapDevDatabase(prisma: PrismaClient): Promise<void> {
   try {
+    const { ensureBootstrapAdmin, planSeedAdmin } = await import("../src/lib/admin-bootstrap");
+    const plan = planSeedAdmin(process.env);
+    if (plan.kind === "invalid") throw new Error(plan.message);
+    if (plan.kind === "none") return;
+
+    if (!await prisma.tenant.findFirst({ select: { id: true } })) {
+      const { ensureDefaultTenantId } = await import("../src/lib/org-defaults");
+      await ensureDefaultTenantId(prisma);
+    }
+
+    const { scopeKey } = await import("../src/lib/access/scope");
     // An existing global administrator takes precedence over the fallback account.
     if (plan.kind === "development-default" && await prisma.userRole.findFirst({
       where: { role: "ADMIN", scopeKey: scopeKey({ kind: "GLOBAL" }) },
@@ -73,7 +78,7 @@ async function runPglite(): Promise<void> {
     if (isDevStartup) {
       const { PrismaClient } = await import("../src/generated/prisma/client");
       const { PrismaPGlite } = await import("../src/lib/pglite-adapter");
-      await bootstrapDevAdmin(new PrismaClient({ adapter: new PrismaPGlite(db) }));
+      await bootstrapDevDatabase(new PrismaClient({ adapter: new PrismaPGlite(db) }));
     }
   } finally {
     await db.close();
@@ -90,7 +95,7 @@ function isLoopbackPostgres(connectionString: string): boolean {
     && !url.searchParams.has("hostaddr");
 }
 
-async function bootstrapLoopbackPostgres(): Promise<void> {
+async function prepareLoopbackPostgres(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString || !isLoopbackPostgres(connectionString)) return;
 
@@ -98,9 +103,9 @@ async function bootstrapLoopbackPostgres(): Promise<void> {
     const { PrismaClient } = await import("../src/generated/prisma/client");
     const { PrismaPg } = await import("@prisma/adapter-pg");
     const adapter = new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 });
-    await bootstrapDevAdmin(new PrismaClient({ adapter }));
+    await bootstrapDevDatabase(new PrismaClient({ adapter }));
   } catch {
-    console.warn("[db] Development administrator setup failed. Check your PostgreSQL connection, run npm run db:deploy, and verify your bootstrap settings.");
+    console.warn("[db] Local development database setup failed. Check your PostgreSQL connection, run npm run db:deploy, and verify your bootstrap settings.");
   }
 }
 
@@ -109,7 +114,7 @@ async function runPostgres(): Promise<void> {
     console.log(
       "[db] DB_PROVIDER=postgresql — skipping auto-migrate. Run `npm run db:deploy` against your database.",
     );
-    if (isDevStartup) await bootstrapLoopbackPostgres();
+    if (isDevStartup) await prepareLoopbackPostgres();
     return;
   }
   const { execSync } = await import("node:child_process");

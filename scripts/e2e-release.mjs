@@ -14,7 +14,7 @@
 //   1. refuses when Docker is not running;
 //   2. a throwaway PostgreSQL: `docker run -d --rm --name ss-e2e-<id> postgres:16` on a free loopback port, data on tmpfs, a random
 //      password; waits until it accepts connections;
-//   3. `prisma migrate deploy`, then `npm run db:seed` (the database is migrated and seeded before the app starts, so the app never
+//   3. `npm run db:generate`, `prisma migrate deploy`, then `npm run db:seed` (the database is migrated and seeded before the app starts, so the app never
 //      sees a half-made one; PostgreSQL has no single-process lock, unlike the embedded PGlite);
 //   4. a production build, `npm run build -- --webpack` (Turbopack refuses a symlinked node_modules, which is what a worktree has),
 //      unless --reuse-build finds a build in .next that was made from the same inputs (a hash of the sources, config files, lockfile,
@@ -92,7 +92,7 @@ import { SIGNALS, createInterrupt, exitCodeForSignal, killTree, parseMillis, sig
  * @typedef {FixedPlan & {
  *   ports: { app: number, db: number, second?: number }, databaseUrl: string, baseUrl: string, secondBaseUrl?: string,
  *   env: { db: Record<string, string>, app: Record<string, string>, secondApp?: Record<string, string>, phases: Record<string, string> },
- *   commands: { migrate: CommandSpec, seed: CommandSpec, build: CommandSpec, server: CommandSpec, secondServer?: CommandSpec, phases: CommandSpec },
+ *   commands: { generate: CommandSpec, migrate: CommandSpec, seed: CommandSpec, build: CommandSpec, server: CommandSpec, secondServer?: CommandSpec, phases: CommandSpec },
  * }} RunPlan
  */
 
@@ -394,6 +394,7 @@ export function withPorts(fixed, ports) {
     ...(secondBaseUrl ? { secondBaseUrl } : {}),
     env: { db: app, app, ...(secondApp ? { secondApp } : {}), phases },
     commands: {
+      generate: { command: "npm", args: ["run", "db:generate"], env: app, cwd: fixed.root },
       migrate: { command: node, args: [fixed.bins.prisma, "migrate", "deploy"], env: app, cwd: fixed.root },
       seed: { command: "npm", args: ["run", "db:seed"], env: app, cwd: fixed.root },
       build: { command: "npm", args: ["run", "build", "--", "--webpack"], env: app, cwd: fixed.root },
@@ -715,6 +716,7 @@ export async function runRelease(initialPlan, deps) {
         if (exit !== 0) throw new SetupError(`${label} failed (exit ${exit})`);
       });
     };
+    await exec("generate", "npm run db:generate");
     await exec("migrate", "prisma migrate deploy");
     await exec("seed", "npm run db:seed");
 

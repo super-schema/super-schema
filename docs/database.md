@@ -68,7 +68,7 @@ npm run dev
 
 | Script | Behavior |
 |--------|----------|
-| `npm run dev` | `dev` runs `db:generate` + `db.ts dev`. PGlite gets pending migrations, the dev administrator and the built-in message properties. PostgreSQL gets the built-in message properties and, for loopback URLs, dev admin setup (best effort). PostgreSQL migrations still run through `db:deploy`. |
+| `npm run dev` | `dev` runs `db:generate` + `db.ts dev`. PGlite gets pending migrations, the dev administrator and the built-in message properties. PostgreSQL gets the built-in message properties and, for loopback URLs, dev tenant and admin setup (best effort). PostgreSQL migrations still run through `db:deploy`. |
 | `npm run build` | `prebuild` runs `db:generate` and the parser worker. A build writes no rows to any database (on PGlite it can still create the embedded directory, which `src/lib/db.ts` opens when it loads) |
 | `npm run db:generate` | `prisma generate` |
 | `npm run db:deploy` | PGlite: apply pending migrations in-process · PostgreSQL: `prisma migrate deploy`. Then, for either, install the built-in message properties into every tenant. A failure fails the command (exit 1): the production step does not finish without them |

@@ -375,10 +375,11 @@ describe("planRun: the environment of every child", () => {
   });
 
   it("migrates with prisma's own bin, seeds and builds with the project's npm scripts (the build is webpack's)", () => {
+    expect(p.commands.generate).toMatchObject({ command: "npm", args: ["run", "db:generate"] });
     expect(p.commands.migrate.args).toEqual([BINS.prisma, "migrate", "deploy"]);
     expect(p.commands.seed).toMatchObject({ command: "npm", args: ["run", "db:seed"] });
     expect(p.commands.build).toMatchObject({ command: "npm", args: ["run", "build", "--", "--webpack"] });
-    for (const spec of [p.commands.migrate, p.commands.seed, p.commands.build]) expect(spec.env.DATABASE_URL).toBe(p.databaseUrl);
+    for (const spec of [p.commands.generate, p.commands.migrate, p.commands.seed, p.commands.build]) expect(spec.env.DATABASE_URL).toBe(p.databaseUrl);
   });
 
   it("hermeticEnv drops a developer's settings and keeps the rest", () => {
@@ -630,6 +631,7 @@ const FULL_RUN = [
   "free ports",
   "start container",
   "wait db",
+  "exec generate",
   "exec migrate",
   "exec seed",
   "register run",
@@ -690,7 +692,7 @@ describe("runRelease", () => {
   it("tears down when a step fails: what was set up so far, in reverse, and nothing after the failure", async () => {
     const { deps, events } = fakeDeps({ fail: "exec migrate" });
     expect(await runRelease(plan(), deps)).toBe(EXIT.setup);
-    expect(events).toEqual(["check docker", "make dirs", "free ports", "start container", "wait db", "exec migrate", "remove container", "remove tmp", "signals off"]);
+    expect(events).toEqual(["check docker", "make dirs", "free ports", "start container", "wait db", "exec generate", "exec migrate", "remove container", "remove tmp", "signals off"]);
   });
 
   it("tears down when the build fails: the run is registered, so it is unregistered too, and the server never started", async () => {

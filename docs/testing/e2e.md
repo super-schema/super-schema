@@ -145,7 +145,7 @@ decides what a baseline looks like. Firefox and WebKit (`firefox-smoke`, `webkit
 2. Picks a port for the app and one for the database (random, 20000-32000: below the ports Linux gives outgoing connections; never 3000,
    5432 or 5380-5410; checked free on loopback when the run starts, and the app's again after the build).
 3. `docker run -d --rm --name ss-e2e-<id> postgres:16`, bound to `127.0.0.1`, data on tmpfs, a random password; waits until it accepts connections.
-4. `prisma migrate deploy`, then `npm run db:seed` (admin user `admin@admin.com` / `admin`, the default tenant, the system domains).
+4. `npm run db:generate`, `prisma migrate deploy`, then `npm run db:seed` (admin user `admin@admin.com` / `admin`, the default tenant, the system domains).
 5. `npm run build -- --webpack` (about a minute), or nothing with `--reuse-build` when `.next` can be used again.
 6. `AUTH_TRUST_HOST=true next start -p <port> -H 127.0.0.1` with a random secret and `http://localhost:<port>` as its origin (both under
    the names `AUTH_*` and `NEXTAUTH_*`); waits until the app prints `Ready` and `/api/v1/health` answers (a port that was taken in
