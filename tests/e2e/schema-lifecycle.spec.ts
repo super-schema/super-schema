@@ -47,12 +47,10 @@ async function importEntityFromTsp(page: import("@playwright/test").Page, produc
   await page.getByTestId("workbench-review-button").click();
   // TypeSpec imports go to the multi-model review screen.
   await expect(page.getByText(/AllTypes/i).first()).toBeVisible();
-  // Register AllTypes as an entity only (uncheck the model to avoid a same-named
-  // model+entity collision in the domain).
-  const entityToggle = page.getByLabel(/AllTypes entity/i);
-  if (await entityToggle.count()) await entityToggle.check().catch(() => {});
-  const modelToggle = page.getByLabel(/AllTypes model/i);
-  if (await modelToggle.count()) await modelToggle.uncheck().catch(() => {});
+  // Registering an entity requires the model to remain selected.
+  const entityToggle = page.getByRole("checkbox", { name: "AllTypes entity", exact: true });
+  await entityToggle.check();
+  await expect(entityToggle).toBeChecked();
   await page.getByRole("button", { name: /import \d+ asset\(s\)/i }).click();
 }
 
