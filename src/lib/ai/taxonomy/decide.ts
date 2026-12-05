@@ -2,6 +2,7 @@
  * What to do with one field a person names, given the enterprise index: take one strong match, add two equally strong matches
  * (e.g. a Code and a Name), ask the model to pick among the candidates, or leave the field alone. Pure and browser-safe.
  */
+import type { SupportedType } from "@/lib/ai/vocabulary";
 import { retrieveFields, type EnterpriseConcept, type EnterpriseIndex } from "./enterprise";
 
 /** Scores are cosine plus the entity boost (they can exceed 1). Defaults from the 2026-12-05 spike; the bench varies them. */
@@ -13,6 +14,18 @@ export type FieldDecision =
   | { kind: "pair"; concepts: [EnterpriseConcept, EnterpriseConcept] }
   | { kind: "unsure"; candidates: { concept: EnterpriseConcept; score: number }[] }
   | { kind: "none" };
+
+/**
+ * The types a spoken name implies on its own ("is active" -> boolean, "created at" -> timestamp/date, "shipping cost" -> a number), or null
+ * when it implies none. A match of another type is not taken without the model ("is business account" is not "Account Name").
+ */
+export function typeCue(spoken: string): SupportedType[] | null {
+  const s = spoken.toLowerCase().trim();
+  if (/^(is|has|was|can|should) /.test(s)) return ["boolean"];
+  if (/(\bat|\btime|\bdate|\bdeadline|\bwhen)$/.test(s)) return ["timestamp", "date"];
+  if (/\b(amount|cost|price|fee|balance|total)$/.test(s)) return ["decimal", "integer"];
+  return null;
+}
 
 export function decideField(
   index: EnterpriseIndex,
@@ -26,7 +39,9 @@ export function decideField(
   const [first, second] = ranked;
   if (!first || first.score < t.low) return { kind: "none" };
   if (first.score < t.strong) return { kind: "unsure", candidates: ranked };
-  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap) {
+  const cue = typeCue(spoken);
+  if (cue && !cue.includes(first.concept.type)) return { kind: "unsure", candidates: ranked };
+  if (!opts.statedType && second && second.score >= t.strong && first.score - second.score <= t.gap && (!cue || cue.includes(second.concept.type))) {
     return { kind: "pair", concepts: [first.concept, second.concept] };
   }
   return { kind: "strong", concept: first.concept };

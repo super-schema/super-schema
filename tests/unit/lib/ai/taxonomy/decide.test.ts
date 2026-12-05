@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadEmbedderFromDisk } from "@/lib/ai/embed/load-node";
-import { decideField, MATCH_DEFAULTS } from "@/lib/ai/taxonomy/decide";
+import { decideField, MATCH_DEFAULTS, typeCue } from "@/lib/ai/taxonomy/decide";
 import { buildEnterpriseTaxonomy, createEnterpriseIndex, retrieveFields, type EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
 import { DICTIONARY, LIBRARIES } from "./enterprise-fixture";
 
@@ -32,6 +32,20 @@ describe("decideField", () => {
     const d = decideField(index, "favorite color", "customer", { thresholds: { low: a.score - 0.01, strong: a.score + 0.01, k: 4 } });
     expect(d.kind).toBe("unsure");
     expect(d.kind === "unsure" && d.candidates.length).toBe(4);
+  });
+
+  it("reads the type a name implies", () => {
+    expect(typeCue("is business account")).toEqual(["boolean"]);
+    expect(typeCue("charged back at")).toEqual(["timestamp", "date"]);
+    expect(typeCue("shipping cost")).toEqual(["decimal", "integer"]);
+    expect(typeCue("first name")).toBeNull();
+  });
+
+  it("does not take a strong match whose type the name contradicts", () => {
+    const [top] = retrieveFields(index, "is given name", "customer");
+    expect(top.concept.type).toBe("string");
+    expect(decideField(index, "is given name", "customer", { thresholds: { strong: 0, low: -1 } }).kind).toBe("unsure");
+    expect(decideField(index, "is verified", "customer", { thresholds: { strong: 0, low: -1, gap: 0 } })).toMatchObject({ kind: "strong", concept: { name: "Is Verified" } });
   });
 
   it("is none for a name with no known word", () => {
