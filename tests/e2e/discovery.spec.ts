@@ -120,6 +120,8 @@ test.describe("command palette: entities", () => {
     await paletteInput(page).fill(entityName);
     await entityOption(page, entityName, workspace.domainName).click();
     await expect(page).toHaveURL(new RegExp(`/${workspace.entities[0].slug}$`));
+    await expect(centerPanel(page).getByRole("heading", { level: 1, name: entityName })).toBeVisible();
+    await expect(paletteInput(page)).toHaveCount(0);
 
     await openPalette(page);
     const recent = page.getByRole("group", { name: "Recent" });
