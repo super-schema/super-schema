@@ -1,0 +1,1006 @@
+[
+ {
+  "id": "add-and-require",
+  "kind": "edit",
+  "start": {
+   "name": "Invoice",
+   "description": null,
+   "fields": [
+    {
+     "name": "invoiceNumber",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a due date",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "dueDate",
+      "type": "date"
+     }
+    ]
+   },
+   {
+    "phrase": "make it required",
+    "ops": [
+     {
+      "op": "setRequired",
+      "field": "dueDate",
+      "required": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "add-pronoun-classify",
+  "kind": "edit",
+  "start": {
+   "name": "Employee",
+   "description": null,
+   "fields": [
+    {
+     "name": "employeeId",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "we need the salary, it's money",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "salary",
+      "type": "decimal"
+     }
+    ]
+   },
+   {
+    "phrase": "mark it as sensitive",
+    "ops": [
+     {
+      "op": "setClassification",
+      "field": "salary",
+      "value": "SENSITIVE"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "self-correct-type",
+  "kind": "edit",
+  "start": {
+   "name": "Event",
+   "description": null,
+   "fields": [
+    {
+     "name": "title",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add attendee count as text, actually no, a whole number",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "attendeeCount",
+      "type": "integer"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "self-correct-name",
+  "kind": "edit",
+  "start": {
+   "name": "Shipment",
+   "description": null,
+   "fields": [
+    {
+     "name": "carrier",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a shipped on date, sorry, a delivered on date",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "deliveredOn",
+      "type": "date"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "multi-op-add",
+  "kind": "edit",
+  "start": {
+   "name": "Order",
+   "description": null,
+   "fields": [
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "required": false
+    },
+    {
+     "name": "status",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "shippedDate",
+     "type": "date",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a customer reference and a notes field",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "customerId",
+      "type": "reference"
+     },
+     {
+      "op": "addField",
+      "name": "notes",
+      "type": "string"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "multi-op-mixed",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "make email required and drop the phone",
+    "ops": [
+     {
+      "op": "setRequired",
+      "field": "email",
+      "required": true
+     },
+     {
+      "op": "removeField",
+      "field": "phone"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "rename-simple",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "rename loyalty level to membership tier",
+    "ops": [
+     {
+      "op": "renameField",
+      "field": "loyaltyLevel",
+      "to": "membershipTier"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "rename-misheard",
+  "kind": "edit",
+  "start": {
+   "name": "Patient",
+   "description": null,
+   "fields": [
+    {
+     "name": "givenName",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "familyName",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "rename family name to last name",
+    "ops": [
+     {
+      "op": "renameField",
+      "field": "familyName",
+      "to": "lastName"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "remove-misheard",
+  "kind": "edit",
+  "start": {
+   "name": "Account",
+   "description": null,
+   "fields": [
+    {
+     "name": "accountNumber",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "routingNumber",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "balance",
+     "type": "decimal",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "remove the routing numbers",
+    "ops": [
+     {
+      "op": "removeField",
+      "field": "routingNumber"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "remove-simple",
+  "kind": "edit",
+  "start": {
+   "name": "Order",
+   "description": null,
+   "fields": [
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "required": false
+    },
+    {
+     "name": "status",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "shippedDate",
+     "type": "date",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "get rid of the shipped date",
+    "ops": [
+     {
+      "op": "removeField",
+      "field": "shippedDate"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "settype-enum",
+  "kind": "edit",
+  "start": {
+   "name": "Order",
+   "description": null,
+   "fields": [
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "required": false
+    },
+    {
+     "name": "status",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "shippedDate",
+     "type": "date",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "status should be an enum",
+    "ops": [
+     {
+      "op": "setType",
+      "field": "status",
+      "type": "enum"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "settype-ref",
+  "kind": "edit",
+  "start": {
+   "name": "Order",
+   "description": null,
+   "fields": [
+    {
+     "name": "customer",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "customer is really a link to the customer entity",
+    "ops": [
+     {
+      "op": "setType",
+      "field": "customer",
+      "type": "reference"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "settype-decimal-correction",
+  "kind": "edit",
+  "start": {
+   "name": "Product",
+   "description": null,
+   "fields": [
+    {
+     "name": "price",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "price is a string, no, make it a decimal number",
+    "ops": [
+     {
+      "op": "setType",
+      "field": "price",
+      "type": "decimal"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "set-required-false",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "nickname",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "nickname does not have to be filled in",
+    "ops": [
+     {
+      "op": "setRequired",
+      "field": "nickname",
+      "required": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "describe-field",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "describe email as the primary contact address for the customer",
+    "ops": [
+     {
+      "op": "setDescription",
+      "field": "email",
+      "text": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "describe-entity",
+  "kind": "edit",
+  "start": {
+   "name": "Warehouse",
+   "description": null,
+   "fields": [
+    {
+     "name": "code",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "this entity is a physical place where we store stock",
+    "ops": [
+     {
+      "op": "setEntityDescription",
+      "text": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "name-entity",
+  "kind": "edit",
+  "start": {
+   "name": null,
+   "description": null,
+   "fields": [
+    {
+     "name": "sku",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "price",
+     "type": "decimal",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "let's call this one product listing",
+    "ops": [
+     {
+      "op": "setEntityName",
+      "name": "ProductListing"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "name-and-describe",
+  "kind": "edit",
+  "start": {
+   "name": null,
+   "description": null,
+   "fields": [
+    {
+     "name": "flightNumber",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "call it flight and say it is a scheduled air journey",
+    "ops": [
+     {
+      "op": "setEntityName",
+      "name": "Flight"
+     },
+     {
+      "op": "setEntityDescription",
+      "text": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "classify-pii",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "the phone number is personal information",
+    "ops": [
+     {
+      "op": "setClassification",
+      "field": "phone",
+      "value": "PII"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "classify-internal-public",
+  "kind": "edit",
+  "start": {
+   "name": "Article",
+   "description": null,
+   "fields": [
+    {
+     "name": "slug",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "internalNotes",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "slug is public and internal notes are internal only",
+    "ops": [
+     {
+      "op": "setClassification",
+      "field": "slug",
+      "value": "PUBLIC"
+     },
+     {
+      "op": "setClassification",
+      "field": "internalNotes",
+      "value": "INTERNAL"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "add-with-class-required",
+  "kind": "edit",
+  "start": {
+   "name": "Member",
+   "description": null,
+   "fields": [
+    {
+     "name": "memberId",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a national id number, required, and it is sensitive",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "nationalIdNumber",
+      "type": "string",
+      "required": true,
+      "classification": "SENSITIVE"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "add-flag-timestamp",
+  "kind": "edit",
+  "start": {
+   "name": "Subscription",
+   "description": null,
+   "fields": [
+    {
+     "name": "planCode",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add auto renew flag and the time it was cancelled",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "autoRenew",
+      "type": "boolean"
+     },
+     {
+      "op": "addField",
+      "name": "cancelledAt",
+      "type": "timestamp"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "add-list-map",
+  "kind": "edit",
+  "start": {
+   "name": "Document",
+   "description": null,
+   "fields": [
+    {
+     "name": "title",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a list of authors and a map of custom attributes",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "authors",
+      "type": "array"
+     },
+     {
+      "op": "addField",
+      "name": "customAttributes",
+      "type": "map"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "chain-three",
+  "kind": "edit",
+  "start": {
+   "name": "Booking",
+   "description": null,
+   "fields": [
+    {
+     "name": "bookingId",
+     "type": "string",
+     "required": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a guest email",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "guestEmail",
+      "type": "string"
+     }
+    ]
+   },
+   {
+    "phrase": "that one identifies a person, flag it PII",
+    "ops": [
+     {
+      "op": "setClassification",
+      "field": "guestEmail",
+      "value": "PII"
+     }
+    ]
+   },
+   {
+    "phrase": "and rename it to contact email",
+    "ops": [
+     {
+      "op": "renameField",
+      "field": "guestEmail",
+      "to": "contactEmail"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "chain-with-noop",
+  "kind": "edit",
+  "start": {
+   "name": "Task",
+   "description": null,
+   "fields": [
+    {
+     "name": "title",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "add a due date",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "dueDate",
+      "type": "date"
+     }
+    ]
+   },
+   {
+    "phrase": "hmm let me think about that for a second",
+    "ops": []
+   },
+   {
+    "phrase": "make it required",
+    "ops": [
+     {
+      "op": "setRequired",
+      "field": "dueDate",
+      "required": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "noop-chatter",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "okay so that's what I wanted to say about customers",
+    "ops": []
+   }
+  ]
+ },
+ {
+  "id": "noop-question",
+  "kind": "edit",
+  "start": {
+   "name": "Order",
+   "description": null,
+   "fields": [
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "required": true
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "required": false
+    },
+    {
+     "name": "status",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "shippedDate",
+     "type": "date",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "uh sorry could you repeat that, I lost my train of thought",
+    "ops": []
+   }
+  ]
+ },
+ {
+  "id": "noop-filler",
+  "kind": "edit",
+  "start": {
+   "name": "Customer",
+   "description": null,
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "required": false
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "yeah so basically um right",
+    "ops": []
+   }
+  ]
+ },
+ {
+  "id": "filler-heavy",
+  "kind": "edit",
+  "start": {
+   "name": "Supplier",
+   "description": null,
+   "fields": [
+    {
+     "name": "supplierName",
+     "type": "string",
+     "required": false
+    }
+   ]
+  },
+  "steps": [
+   {
+    "phrase": "so um let's see, I think we should, you know, add a lead time in days",
+    "ops": [
+     {
+      "op": "addField",
+      "name": "leadTimeDays",
+      "type": "integer"
+     }
+    ]
+   }
+  ]
+ }
+]

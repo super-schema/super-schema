@@ -1,0 +1,1112 @@
+[
+ {
+  "id": "person-basic",
+  "kind": "create",
+  "phrases": [
+   "okay so this is a person record",
+   "um it needs their first name and last name, the family name I mean",
+   "and an email address plus a phone number",
+   "oh and their date of birth"
+  ],
+  "expect": {
+   "entityName": "Person",
+   "fields": [
+    {
+     "name": "givenName",
+     "type": "string",
+     "accept": [
+      "firstName"
+     ]
+    },
+    {
+     "name": "familyName",
+     "type": "string",
+     "accept": [
+      "lastName",
+      "surname"
+     ]
+    },
+    {
+     "name": "email",
+     "type": "string",
+     "accept": [
+      "emailAddress"
+     ]
+    },
+    {
+     "name": "telephone",
+     "type": "string",
+     "accept": [
+      "phone",
+      "phoneNumber"
+     ]
+    },
+    {
+     "name": "birthDate",
+     "type": "date",
+     "accept": [
+      "dateOfBirth",
+      "dob"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "customer-profile",
+  "kind": "create",
+  "phrases": [
+   "let's model a customer",
+   "they have an email and a phone",
+   "we also track whether they are active",
+   "and a loyalty level, either bronze silver or gold"
+  ],
+  "expect": {
+   "entityName": "Customer",
+   "fields": [
+    {
+     "name": "email",
+     "type": "string",
+     "accept": [
+      "emailAddress"
+     ]
+    },
+    {
+     "name": "phone",
+     "type": "string",
+     "accept": [
+      "telephone",
+      "phoneNumber"
+     ]
+    },
+    {
+     "name": "active",
+     "type": "boolean",
+     "accept": [
+      "isActive"
+     ]
+    },
+    {
+     "name": "loyaltyLevel",
+     "type": "enum",
+     "accept": [
+      "loyaltyTier"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "customer-address",
+  "kind": "create",
+  "phrases": [
+   "new entity called customer, uh customer account actually",
+   "store the full name, and the mailing address",
+   "and the time they signed up",
+   "how many orders they placed in total"
+  ],
+  "expect": {
+   "entityName": "Customer",
+   "fields": [
+    {
+     "name": "name",
+     "type": "string",
+     "accept": [
+      "fullName",
+      "customerName"
+     ]
+    },
+    {
+     "name": "address",
+     "type": "string",
+     "accept": [
+      "mailingAddress"
+     ]
+    },
+    {
+     "name": "signedUpAt",
+     "type": "timestamp",
+     "accept": [
+      "createdAt",
+      "signupDate",
+      "registeredAt"
+     ]
+    },
+    {
+     "name": "totalOrders",
+     "type": "integer",
+     "accept": [
+      "orderCount",
+      "numberOfOrders"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "payment-core",
+  "kind": "create",
+  "phrases": [
+   "we need a payment entity",
+   "with the amount and the currency code",
+   "who paid it, that links to a customer, and the payment method like card or bank transfer or cash",
+   "status of the payment and when it was processed"
+  ],
+  "expect": {
+   "entityName": "Payment",
+   "fields": [
+    {
+     "name": "amount",
+     "type": "decimal"
+    },
+    {
+     "name": "currency",
+     "type": "string",
+     "accept": [
+      "currencyCode"
+     ]
+    },
+    {
+     "name": "payerId",
+     "type": "reference",
+     "accept": [
+      "customerId",
+      "payer"
+     ]
+    },
+    {
+     "name": "method",
+     "type": "enum",
+     "accept": [
+      "paymentMethod"
+     ]
+    },
+    {
+     "name": "status",
+     "type": "enum",
+     "accept": [
+      "paymentStatus"
+     ]
+    },
+    {
+     "name": "processedAt",
+     "type": "timestamp",
+     "accept": [
+      "paidAt",
+      "processedDate"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "payment-refund",
+  "kind": "create",
+  "phrases": [
+   "a refund record",
+   "the refunded amount, money obviously",
+   "the original payment it belongs to",
+   "a reason in free text",
+   "was it approved yes or no"
+  ],
+  "expect": {
+   "entityName": "Refund",
+   "fields": [
+    {
+     "name": "amount",
+     "type": "decimal",
+     "accept": [
+      "refundAmount",
+      "refundedAmount"
+     ]
+    },
+    {
+     "name": "paymentId",
+     "type": "reference",
+     "accept": [
+      "payment",
+      "originalPayment"
+     ]
+    },
+    {
+     "name": "reason",
+     "type": "string",
+     "accept": [
+      "refundReason"
+     ]
+    },
+    {
+     "name": "approved",
+     "type": "boolean",
+     "accept": [
+      "isApproved"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "order-header",
+  "kind": "create",
+  "phrases": [
+   "order, I want to capture orders",
+   "an order number as text, and the order date",
+   "the total price",
+   "which customer placed it",
+   "the status, pending shipped delivered or cancelled"
+  ],
+  "expect": {
+   "entityName": "Order",
+   "fields": [
+    {
+     "name": "orderNumber",
+     "type": "string",
+     "accept": [
+      "orderId"
+     ]
+    },
+    {
+     "name": "orderDate",
+     "type": "date",
+     "accept": [
+      "orderedAt",
+      "placedAt"
+     ]
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "accept": [
+      "total",
+      "totalPrice",
+      "price"
+     ]
+    },
+    {
+     "name": "customerId",
+     "type": "reference",
+     "accept": [
+      "customer"
+     ]
+    },
+    {
+     "name": "status",
+     "type": "enum",
+     "accept": [
+      "orderStatus"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "order-lines",
+  "kind": "create",
+  "phrases": [
+   "order line items",
+   "the product being ordered, a link to the product",
+   "quantity as a whole number",
+   "unit price",
+   "and a discount percentage"
+  ],
+  "expect": {
+   "entityName": "OrderLine",
+   "fields": [
+    {
+     "name": "productId",
+     "type": "reference",
+     "accept": [
+      "product"
+     ]
+    },
+    {
+     "name": "quantity",
+     "type": "integer",
+     "accept": [
+      "qty"
+     ]
+    },
+    {
+     "name": "unitPrice",
+     "type": "decimal",
+     "accept": [
+      "price"
+     ]
+    },
+    {
+     "name": "discountPercentage",
+     "type": "decimal",
+     "accept": [
+      "discount",
+      "discountPercent"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "product-catalog",
+  "kind": "create",
+  "phrases": [
+   "product entity",
+   "name, description and a sku",
+   "price and the brand",
+   "weight in kilograms with decimals",
+   "and is it currently available"
+  ],
+  "expect": {
+   "entityName": "Product",
+   "fields": [
+    {
+     "name": "name",
+     "type": "string",
+     "accept": [
+      "productName"
+     ]
+    },
+    {
+     "name": "description",
+     "type": "string"
+    },
+    {
+     "name": "sku",
+     "type": "string"
+    },
+    {
+     "name": "price",
+     "type": "decimal"
+    },
+    {
+     "name": "brand",
+     "type": "string"
+    },
+    {
+     "name": "weight",
+     "type": "decimal"
+    },
+    {
+     "name": "available",
+     "type": "boolean",
+     "accept": [
+      "isAvailable",
+      "availability"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "product-inventory",
+  "kind": "create",
+  "phrases": [
+   "inventory item",
+   "how many units are in stock",
+   "reorder level, also a count",
+   "warehouse location text",
+   "last restocked date and time"
+  ],
+  "expect": {
+   "entityName": "InventoryItem",
+   "fields": [
+    {
+     "name": "unitsInStock",
+     "type": "integer",
+     "accept": [
+      "quantity",
+      "stockQuantity",
+      "quantityOnHand"
+     ]
+    },
+    {
+     "name": "reorderLevel",
+     "type": "integer",
+     "accept": [
+      "reorderPoint"
+     ]
+    },
+    {
+     "name": "location",
+     "type": "string",
+     "accept": [
+      "warehouseLocation"
+     ]
+    },
+    {
+     "name": "lastRestockedAt",
+     "type": "timestamp",
+     "accept": [
+      "restockedAt",
+      "lastRestocked"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "organization-core",
+  "kind": "create",
+  "phrases": [
+   "organization",
+   "legal name and display name",
+   "the website url and a contact email",
+   "year founded, just the date they were founded",
+   "number of employees"
+  ],
+  "expect": {
+   "entityName": "Organization",
+   "fields": [
+    {
+     "name": "legalName",
+     "type": "string"
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "accept": [
+      "displayName"
+     ]
+    },
+    {
+     "name": "url",
+     "type": "string",
+     "accept": [
+      "website"
+     ]
+    },
+    {
+     "name": "email",
+     "type": "string",
+     "accept": [
+      "contactEmail"
+     ]
+    },
+    {
+     "name": "foundingDate",
+     "type": "date",
+     "accept": [
+      "foundedDate",
+      "dateFounded"
+     ]
+    },
+    {
+     "name": "numberOfEmployees",
+     "type": "integer",
+     "accept": [
+      "employeeCount"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "organization-dept",
+  "kind": "create",
+  "phrases": [
+   "department of a company",
+   "its name and a code",
+   "the parent organization it sits in",
+   "manager, that is another employee",
+   "annual budget"
+  ],
+  "expect": {
+   "entityName": "Department",
+   "fields": [
+    {
+     "name": "name",
+     "type": "string",
+     "accept": [
+      "departmentName"
+     ]
+    },
+    {
+     "name": "code",
+     "type": "string",
+     "accept": [
+      "departmentCode"
+     ]
+    },
+    {
+     "name": "organizationId",
+     "type": "reference",
+     "accept": [
+      "organization",
+      "parentOrganization"
+     ]
+    },
+    {
+     "name": "managerId",
+     "type": "reference",
+     "accept": [
+      "manager"
+     ]
+    },
+    {
+     "name": "annualBudget",
+     "type": "decimal",
+     "accept": [
+      "budget"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "patient-core",
+  "kind": "create",
+  "phrases": [
+   "patient record for the clinic",
+   "first and last name, birth date",
+   "gender, male female or other",
+   "are they still an active patient",
+   "phone number"
+  ],
+  "expect": {
+   "entityName": "Patient",
+   "fields": [
+    {
+     "name": "givenName",
+     "type": "string",
+     "accept": [
+      "firstName"
+     ]
+    },
+    {
+     "name": "familyName",
+     "type": "string",
+     "accept": [
+      "lastName"
+     ]
+    },
+    {
+     "name": "birthDate",
+     "type": "date",
+     "accept": [
+      "dateOfBirth"
+     ]
+    },
+    {
+     "name": "gender",
+     "type": "enum"
+    },
+    {
+     "name": "active",
+     "type": "boolean",
+     "accept": [
+      "isActive"
+     ]
+    },
+    {
+     "name": "telecom",
+     "type": "string",
+     "accept": [
+      "telephone",
+      "phone",
+      "phoneNumber"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "encounter",
+  "kind": "create",
+  "phrases": [
+   "an encounter, so a visit by a patient",
+   "the patient it is for, reference",
+   "status planned arrived finished",
+   "start time and end time of the visit",
+   "the practitioner who saw them"
+  ],
+  "expect": {
+   "entityName": "Encounter",
+   "fields": [
+    {
+     "name": "subject",
+     "type": "reference",
+     "accept": [
+      "patientId",
+      "patient"
+     ]
+    },
+    {
+     "name": "status",
+     "type": "enum"
+    },
+    {
+     "name": "startTime",
+     "type": "timestamp",
+     "accept": [
+      "start",
+      "startedAt",
+      "periodStart"
+     ]
+    },
+    {
+     "name": "endTime",
+     "type": "timestamp",
+     "accept": [
+      "end",
+      "endedAt",
+      "periodEnd"
+     ]
+    },
+    {
+     "name": "practitionerId",
+     "type": "reference",
+     "accept": [
+      "practitioner",
+      "performer"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "observation",
+  "kind": "create",
+  "phrases": [
+   "clinical observation such as a blood pressure reading",
+   "the measured value as a number with decimals and its unit",
+   "when it was taken",
+   "which patient",
+   "status of the result like preliminary or final"
+  ],
+  "expect": {
+   "entityName": "Observation",
+   "fields": [
+    {
+     "name": "valueQuantity",
+     "type": "decimal",
+     "accept": [
+      "value"
+     ]
+    },
+    {
+     "name": "valueUnit",
+     "type": "string",
+     "accept": [
+      "unit"
+     ]
+    },
+    {
+     "name": "effectiveDateTime",
+     "type": "timestamp",
+     "accept": [
+      "observedAt",
+      "effectiveAt"
+     ]
+    },
+    {
+     "name": "subject",
+     "type": "reference",
+     "accept": [
+      "patientId",
+      "patient"
+     ]
+    },
+    {
+     "name": "status",
+     "type": "enum"
+    }
+   ]
+  }
+ },
+ {
+  "id": "account-bank",
+  "kind": "create",
+  "phrases": [
+   "bank account",
+   "the account number and routing number as text",
+   "the type, checking savings or credit",
+   "current balance",
+   "the date it was opened and the owner customer"
+  ],
+  "expect": {
+   "entityName": "Account",
+   "fields": [
+    {
+     "name": "accountNumber",
+     "type": "string"
+    },
+    {
+     "name": "routingNumber",
+     "type": "string"
+    },
+    {
+     "name": "accountType",
+     "type": "enum",
+     "accept": [
+      "type"
+     ]
+    },
+    {
+     "name": "balance",
+     "type": "decimal",
+     "accept": [
+      "currentBalance"
+     ]
+    },
+    {
+     "name": "openDate",
+     "type": "date",
+     "accept": [
+      "openedDate",
+      "openedAt"
+     ]
+    },
+    {
+     "name": "ownerId",
+     "type": "reference",
+     "accept": [
+      "customerId",
+      "owner"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "transaction-core",
+  "kind": "create",
+  "phrases": [
+   "a financial transaction",
+   "amount, currency",
+   "timestamp of the transaction",
+   "the account it hit, link to the account",
+   "debit or credit, and the merchant name"
+  ],
+  "expect": {
+   "entityName": "Transaction",
+   "fields": [
+    {
+     "name": "amount",
+     "type": "decimal"
+    },
+    {
+     "name": "currency",
+     "type": "string"
+    },
+    {
+     "name": "timestamp",
+     "type": "timestamp",
+     "accept": [
+      "transactionDate",
+      "transactedAt"
+     ]
+    },
+    {
+     "name": "accountId",
+     "type": "reference",
+     "accept": [
+      "account"
+     ]
+    },
+    {
+     "name": "type",
+     "type": "enum",
+     "accept": [
+      "transactionType",
+      "direction"
+     ]
+    },
+    {
+     "name": "merchantName",
+     "type": "string",
+     "accept": [
+      "merchant"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "invoice",
+  "kind": "create",
+  "phrases": [
+   "invoice entity please",
+   "invoice number text",
+   "issue date and due date, both just dates",
+   "total amount and tax amount",
+   "the customer being billed and whether it is paid"
+  ],
+  "expect": {
+   "entityName": "Invoice",
+   "fields": [
+    {
+     "name": "invoiceNumber",
+     "type": "string"
+    },
+    {
+     "name": "issueDate",
+     "type": "date"
+    },
+    {
+     "name": "dueDate",
+     "type": "date"
+    },
+    {
+     "name": "totalAmount",
+     "type": "decimal",
+     "accept": [
+      "total"
+     ]
+    },
+    {
+     "name": "taxAmount",
+     "type": "decimal",
+     "accept": [
+      "tax"
+     ]
+    },
+    {
+     "name": "customerId",
+     "type": "reference",
+     "accept": [
+      "customer"
+     ]
+    },
+    {
+     "name": "paid",
+     "type": "boolean",
+     "accept": [
+      "isPaid"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "vehicle-fleet",
+  "kind": "create",
+  "phrases": [
+   "we track vehicles in the fleet, no standard for that I guess",
+   "license plate and the vin",
+   "make and model, text",
+   "the year it was manufactured as a number",
+   "odometer reading in kilometers",
+   "whether it is in service right now"
+  ],
+  "expect": {
+   "entityName": "Vehicle",
+   "fields": [
+    {
+     "name": "licensePlate",
+     "type": "string",
+     "accept": [
+      "plate",
+      "registrationNumber"
+     ]
+    },
+    {
+     "name": "vin",
+     "type": "string"
+    },
+    {
+     "name": "make",
+     "type": "string",
+     "accept": [
+      "manufacturer"
+     ]
+    },
+    {
+     "name": "model",
+     "type": "string"
+    },
+    {
+     "name": "manufactureYear",
+     "type": "integer",
+     "accept": [
+      "year",
+      "modelYear"
+     ]
+    },
+    {
+     "name": "odometer",
+     "type": "integer",
+     "accept": [
+      "mileage",
+      "odometerKm"
+     ]
+    },
+    {
+     "name": "inService",
+     "type": "boolean",
+     "accept": [
+      "isInService",
+      "active"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "library-book",
+  "kind": "create",
+  "phrases": [
+   "library loans",
+   "the book that was borrowed, a reference",
+   "the member who borrowed it",
+   "borrowed on and due back on dates",
+   "returned at a timestamp, can be empty",
+   "number of renewals"
+  ],
+  "expect": {
+   "entityName": "LibraryLoan",
+   "fields": [
+    {
+     "name": "bookId",
+     "type": "reference",
+     "accept": [
+      "book"
+     ]
+    },
+    {
+     "name": "memberId",
+     "type": "reference",
+     "accept": [
+      "member",
+      "borrower"
+     ]
+    },
+    {
+     "name": "borrowedOn",
+     "type": "date",
+     "accept": [
+      "borrowedAt",
+      "loanDate"
+     ]
+    },
+    {
+     "name": "dueDate",
+     "type": "date",
+     "accept": [
+      "dueOn",
+      "dueBackOn"
+     ]
+    },
+    {
+     "name": "returnedAt",
+     "type": "timestamp",
+     "accept": [
+      "returnedOn",
+      "returnDate"
+     ]
+    },
+    {
+     "name": "renewals",
+     "type": "integer",
+     "accept": [
+      "renewalCount",
+      "numberOfRenewals"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "sensor-reading",
+  "kind": "create",
+  "phrases": [
+   "iot sensor reading",
+   "the device id as text",
+   "temperature as a decimal number",
+   "humidity too",
+   "reading time with timezone, a timestamp",
+   "a list of tags"
+  ],
+  "expect": {
+   "entityName": "SensorReading",
+   "fields": [
+    {
+     "name": "deviceId",
+     "type": "string",
+     "accept": [
+      "sensorId"
+     ]
+    },
+    {
+     "name": "temperature",
+     "type": "decimal"
+    },
+    {
+     "name": "humidity",
+     "type": "decimal"
+    },
+    {
+     "name": "readingTime",
+     "type": "timestamp",
+     "accept": [
+      "recordedAt",
+      "readAt",
+      "timestamp"
+     ]
+    },
+    {
+     "name": "tags",
+     "type": "array"
+    }
+   ]
+  }
+ },
+ {
+  "id": "support-ticket",
+  "kind": "create",
+  "phrases": [
+   "help desk ticket",
+   "title and a long description",
+   "priority low medium high urgent",
+   "who it is assigned to, a user reference",
+   "opened at, resolved at timestamps",
+   "is it escalated"
+  ],
+  "expect": {
+   "entityName": "SupportTicket",
+   "fields": [
+    {
+     "name": "title",
+     "type": "string",
+     "accept": [
+      "subject"
+     ]
+    },
+    {
+     "name": "description",
+     "type": "string"
+    },
+    {
+     "name": "priority",
+     "type": "enum"
+    },
+    {
+     "name": "assigneeId",
+     "type": "reference",
+     "accept": [
+      "assignedTo",
+      "assignee"
+     ]
+    },
+    {
+     "name": "openedAt",
+     "type": "timestamp",
+     "accept": [
+      "createdAt"
+     ]
+    },
+    {
+     "name": "resolvedAt",
+     "type": "timestamp",
+     "accept": [
+      "closedAt"
+     ]
+    },
+    {
+     "name": "escalated",
+     "type": "boolean",
+     "accept": [
+      "isEscalated"
+     ]
+    }
+   ]
+  }
+ }
+]
