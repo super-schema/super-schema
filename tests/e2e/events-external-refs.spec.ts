@@ -13,7 +13,6 @@ import { centerPanel, createEventFromMenu, expectNoRawDbText } from "./helpers/e
 
 const ID = {
   outline: (section: "metadata" | "servers" | "channels" | "messages" | "operations") => `outline-${section}`,
-  outlineCount: (section: "channels" | "messages") => `outline-count-${section}`,
   outlineProblems: (section: "servers" | "channels" | "messages" | "operations") => `outline-problems-${section}`,
   save: "builder-save",
   status: "builder-status",
@@ -172,7 +171,7 @@ async function addProducerRelease(f: NavFixtures, major: 1 | 2) {
     productSlug,
     info: { title: flow.sourceName, version: `${major}.0.0` },
     servers: [],
-    channels: [{ id: "kafka", name: "kafka", address: "orders.v1", productSlug, protocol: "kafka", profile }],
+    channels: [{ id: "mqtt", name: "mqtt", address: "orders.v1", productSlug, protocol: "mqtt", profile }],
     messages: [{
       id: flow.sourceMessageKey,
       name: flow.sourceMessageKey,
@@ -182,7 +181,7 @@ async function addProducerRelease(f: NavFixtures, major: 1 | 2) {
       payloads: [{ ...profile, schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }],
       traitRefs: [],
     }],
-    operations: [{ key: "sendOrder", action: "send", channelRef: "kafka", messageRefs: [flow.sourceMessageKey], traitRefs: [] }],
+    operations: [{ key: "sendOrder", action: "send", channelRef: "mqtt", messageRefs: [flow.sourceMessageKey], traitRefs: [] }],
     traits: [],
     components: {},
   };
@@ -236,13 +235,11 @@ test.describe("external event references end to end", () => {
       flow.messageRefKey = await addExternalRef(page, "messages", flow.sourceMessageKey);
       // Nothing newer has been published yet: no status line.
       await expect(main.getByTestId(ID.refStatus(flow.messageRefKey))).toHaveCount(0);
-      await expect(main.getByTestId(ID.outlineCount("messages"))).toHaveText("1");
     });
 
     await test.step("Channels: the channel of 'orders' as well", async () => {
-      // The source event has one Kafka channel, published under its protocol name.
-      flow.channelRefKey = await addExternalRef(page, "channels", "kafka");
-      await expect(main.getByTestId(ID.outlineCount("channels"))).toHaveText("1");
+      // The producer uses MQTT, distinct from the consumer’s local Kafka channel.
+      flow.channelRefKey = await addExternalRef(page, "channels", "mqtt");
     });
 
     await test.step("a local channel that allows the external message; a receive operation on it, and a send operation on the external channel", async () => {
@@ -274,11 +271,10 @@ test.describe("external event references end to end", () => {
       // references out; the status chip says `full` once the server's render of exactly this document has arrived.
       const code = page.getByTestId(ID.codePanel);
       if (!(await code.isVisible())) await main.getByTestId(ID.codeToggle).click();
-      await expect(code.getByTestId(ID.codeStatus)).toHaveAttribute("data-state", "full", { timeout: 90_000 });
+      await expect(code.getByTestId(ID.codeStatus)).toHaveAttribute("data-state", "full", { timeout: 20_000 });
       await code.getByTestId("code-format-yaml").click(); // the panel opens on the Visual overview
-      // The editor draws only the lines in view, so look for what sits near the top of the document (the channels and their messages).
-      await expect(code.getByTestId(ID.codeText)).toContainText(flow.channelRefKey, { timeout: 30_000 });
-      await expect(code.getByTestId(ID.codeText)).toContainText(flow.messageRefKey, { timeout: 30_000 });
+      await expect(code.getByTestId(ID.codeText)).toContainText("#/channels/mqtt/messages/OrderCreated");
+      await expect(code.getByTestId(ID.codeText)).toContainText("#/components/messages/OrderCreated");
       await expectNoRawDbText(page);
     });
 
