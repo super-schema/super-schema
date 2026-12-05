@@ -8,6 +8,7 @@ import type { AiEngine } from "@/lib/ai/engine/types";
 import { PhraseSession } from "@/lib/ai/pipeline/session";
 import { DEFAULT_STRATEGY } from "@/lib/ai/pipeline/strategy";
 import type { PhraseResult } from "@/lib/ai/pipeline/run-phrase";
+import type { EnterpriseOptions } from "@/lib/ai/pipeline/enrich";
 
 const FIELD_CLASS = "w-full rounded-md border border-input bg-background px-space-3 py-space-2 text-body-small text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 const CELL = "px-space-2 py-1 text-left";
@@ -21,18 +22,18 @@ const describeOp = (op: EntityOp): string => {
 interface LogEntry { id: string; phrase: string; result: PhraseResult | null }
 
 /** Phrases typed here run against one session that starts from an empty draft; the engine label is always shown. */
-export function AiPlayground({ engine }: { engine: AiEngine | null }) {
+export function AiPlayground({ engine, enterprise }: { engine: AiEngine | null; enterprise?: EnterpriseOptions }) {
   const [session, setSession] = useState<PhraseSession | null>(null);
   const [text, setText] = useState("");
   const [log, setLog] = useState<LogEntry[]>([]);
 
   useEffect(() => {
-    const next = new PhraseSession({ base: EMPTY_DRAFT, pack: benchPack(), engine, strategy: DEFAULT_STRATEGY });
+    const next = new PhraseSession({ base: EMPTY_DRAFT, pack: benchPack(), engine, strategy: DEFAULT_STRATEGY, enterprise });
     // The session is an external object that only exists once mounted (dispose aborts it for good).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSession(next);
     return () => { next.dispose(); setSession(null); setLog([]); };
-  }, [engine]);
+  }, [engine, enterprise]);
 
   const state = useSyncExternalStore(
     (fn) => (session ? session.subscribe(fn) : () => undefined),
@@ -59,7 +60,7 @@ export function AiPlayground({ engine }: { engine: AiEngine | null }) {
     <section aria-label="Playground" className="space-y-space-3 rounded-lg border border-border p-space-4">
       <div className="flex items-baseline justify-between gap-space-3">
         <h3 className="text-heading-4 text-foreground">Playground</h3>
-        <span data-testid="engine-label" className="text-body-small text-muted-foreground">{engine ? "On-device (Chrome)" : "Rules only"}</span>
+        <span data-testid="engine-label" className="text-body-small text-muted-foreground">{engine ? "On-device (Chrome)" : "Rules only"}{enterprise ? " · enterprise matching on" : ""}</span>
       </div>
       <label className="block text-body-small text-foreground">
         Phrase
@@ -74,10 +75,10 @@ export function AiPlayground({ engine }: { engine: AiEngine | null }) {
 
       <table data-testid="draft-table" className="w-full text-body-small text-foreground">
         <caption className="text-left text-muted-foreground">{state?.draft.name ? `Entity: ${state.draft.name}` : "Draft entity"}</caption>
-        <thead><tr><th className={CELL}>Field</th><th className={CELL}>Type</th><th className={CELL}>Required</th><th className={CELL}>Classification</th></tr></thead>
+        <thead><tr><th className={CELL}>Field</th><th className={CELL}>Type</th><th className={CELL}>Required</th><th className={CELL}>Classification</th><th className={CELL}>Enterprise field</th></tr></thead>
         <tbody>
           {(state?.draft.fields ?? []).map((f) => (
-            <tr key={f.name}><td className={CELL}>{f.name}</td><td className={CELL}>{f.type}</td><td className={CELL}>{f.required ? "yes" : "no"}</td><td className={CELL}>{f.classification ?? ""}</td></tr>
+            <tr key={f.name}><td className={CELL}>{f.name}</td><td className={CELL}>{f.type}</td><td className={CELL}>{f.required ? "yes" : "no"}</td><td className={CELL}>{f.classification ?? ""}</td><td className={CELL}>{f.dictionaryEntryName ?? ""}</td></tr>
           ))}
         </tbody>
       </table>

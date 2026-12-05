@@ -8,6 +8,10 @@ import { BENCH_STRATEGIES } from "@/lib/ai/pipeline/strategy";
 const h = vi.hoisted(() => ({ probeNano: vi.fn(), createNanoEngine: vi.fn(), startNanoDownload: vi.fn(), runBench: vi.fn() }));
 vi.mock("@/lib/ai/engine/nano", () => ({ probeNano: h.probeNano, createNanoEngine: h.createNanoEngine, startNanoDownload: h.startNanoDownload }));
 vi.mock("@/lib/ai/bench/run", () => ({ runBench: h.runBench }));
+vi.mock("@/lib/ai/embed/embedder", async (orig) => ({
+  ...(await orig<typeof import("@/lib/ai/embed/embedder")>()),
+  loadEmbedderFromUrl: async () => (await import("@/lib/ai/embed/load-node")).loadEmbedderFromDisk(),
+}));
 import { AiBench } from "@/components/custom/admin/AiBench";
 
 const metrics = { opExactMatch: 0.9, fieldF1: 0.9, typeAccuracy: 0.95, preferredTypeCompliance: 1, taxonomyReuse: 0.5, repairRate: 0, needsLookRate: 0.1, latencyP50Ms: 400, latencyP95Ms: 900, warmupMs: 100, phrases: 10 };
@@ -22,6 +26,7 @@ const fakeEngine = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
   h.createNanoEngine.mockResolvedValue(fakeEngine);
   h.runBench.mockImplementation(async (args: { strategies: BenchReport["results"][number]["strategy"][] }) => ({
     startedAt: "2026-12-04T10:00:00.000Z", userAgent: "test", engine: "nano: fake",
@@ -108,4 +113,29 @@ it("lowers the default with the number of selected strategies", async () => {
   const count = await screen.findByLabelText("Phrases to run");
   fireEvent.click(screen.getByLabelText(BENCH_STRATEGIES[1].id));
   expect(count).toHaveValue((BENCH_STRATEGIES.length - 1) * 140);
+});
+
+it("loads the enterprise model, turns matching on in the playground and scores an uploaded eval set", async () => {
+  const { buildEnterpriseTaxonomy } = await import("@/lib/ai/taxonomy/enterprise");
+  const { DICTIONARY, LIBRARIES } = await import("../lib/ai/taxonomy/enterprise-fixture");
+  const taxonomy = buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ enterprise: taxonomy }))));
+  h.probeNano.mockResolvedValue({ state: "available" });
+  render(<AiBench />);
+  expect(await screen.findByText(/enterprise fields in 4 entities/)).toBeInTheDocument();
+  expect(await screen.findByText(/enterprise matching on/)).toBeInTheDocument();
+  const file = new File([JSON.stringify([{ entity: "Customer Profile", said: "email address", expect: ["Email Address"], type: "string" }])], "eval.json", { type: "application/json" });
+  fireEvent.change(screen.getByLabelText("Enterprise eval (JSON)"), { target: { files: [file] } });
+  expect(await screen.findByText("1 cases loaded.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Score" }));
+  expect(screen.getByTestId("enterprise-metrics")).toHaveTextContent("Field right 100%");
+});
+
+it("keeps the playground working when the enterprise model cannot be loaded", async () => {
+  h.probeNano.mockResolvedValue({ state: "available" });
+  render(<AiBench />);
+  expect(await screen.findByText(/has no enterprise model/)).toBeInTheDocument();
+  expect(await screen.findByText("On-device (Chrome)")).toBeInTheDocument();
+  await say("add amount");
+  await waitFor(() => expect(within(screen.getByTestId("draft-table")).getByText("amount")).toBeInTheDocument());
 });
