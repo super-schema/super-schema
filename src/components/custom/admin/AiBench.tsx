@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { NanoStatusPanel } from "@/components/custom/admin/NanoStatusPanel";
+import { NanoStatusPanel, useNanoStatus } from "@/components/custom/admin/NanoStatusPanel";
 import { AiPlayground } from "@/components/custom/admin/AiPlayground";
 import { AiBenchRunner } from "@/components/custom/admin/AiBenchRunner";
 import { createNanoEngine, probeNano } from "@/lib/ai/engine/nano";
@@ -13,6 +13,7 @@ type EngineState = AiEngine | null | undefined;
 /** The admin bench page body: browser status, a phrase playground and the strategy benchmark, sharing one on-device engine when there is one. */
 export function AiBench() {
   const [engine, setEngine] = useState<EngineState>(undefined);
+  const nano = useNanoStatus();
 
   useEffect(() => {
     let live = true;
@@ -29,7 +30,7 @@ export function AiBench() {
 
   return (
     <div className="space-y-space-4">
-      <NanoStatusPanel />
+      <div className="rounded-lg border border-border p-space-4"><NanoStatusPanel nano={nano} /></div>
       {engine !== undefined && <AiPlayground engine={engine} />}
       <AiBenchRunner engine={engine ?? null} />
     </div>

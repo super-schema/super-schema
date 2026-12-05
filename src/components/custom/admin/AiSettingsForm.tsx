@@ -1,19 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Loader2, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { getAiSettingsAction, testAiConnectionAction, updateAiSettingsAction } from "@/app/(dashboard)/admin/actions";
 import type { AiConfigSource, AiSettingsView } from "@/services/ai-config.service";
+import { NanoStatusPanel, nanoTag, useNanoStatus } from "@/components/custom/admin/NanoStatusPanel";
 
-import { NativeSelect } from "@/components/ui/native-select";
 const FIELD_CLASS = "w-full rounded-md border border-input bg-background px-space-3 py-space-2 text-body-small text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 const SOURCE_LABEL: Record<AiConfigSource | "default", string> = {
   db: "Saved on this page", env: "Server environment (AI_PROVIDER, AI_BASE_URL)",
   legacy: "Server environment (OLLAMA_HOST / OPENAI_BASE_URL)", none: "Not configured", default: "Default",
 };
-const PROVIDER_LABEL = { builtin: "Built-in (no setup)", ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
+const PROVIDER_LABEL = { builtin: "On-device (Gemini Nano)", ollama: "Ollama", vllm: "vLLM / OpenAI-compatible", custom: "Custom provider" };
+/** The provider cards, in order. `""` stores no provider: the server environment decides. */
+const PROVIDER_CARDS: ReadonlyArray<{ value: string; title: string; hint: string }> = [
+  { value: "builtin", title: PROVIDER_LABEL.builtin, hint: "Runs in each person's Chrome. No server, no keys." },
+  { value: "ollama", title: PROVIDER_LABEL.ollama, hint: "A local or self-hosted Ollama server." },
+  { value: "vllm", title: PROVIDER_LABEL.vllm, hint: "vLLM or any server with an OpenAI-compatible API." },
+  { value: "custom", title: PROVIDER_LABEL.custom, hint: "Your own OpenAI-compatible chat endpoint, with authentication." },
+  { value: "", title: "Server environment", hint: "Nothing saved here: AI_PROVIDER and AI_BASE_URL on the server decide." },
+];
+const SERVER_ONLY_NOTE = "Entity suggestions in the creation wizard and AI import still need a server provider (Ollama, vLLM or custom) for now.";
 const BUILTIN_EFFECTIVE: AiSettingsView["effective"] = { provider: "builtin", baseUrl: null, model: null, source: "default" };
 type Draft = { provider: string; baseUrl: string; model: string; apiKey: string; headers: string; clearCredentials: boolean };
 const EMPTY: Draft = { provider: "", baseUrl: "", model: "", apiKey: "", headers: "", clearCredentials: false };
@@ -46,6 +57,7 @@ export function AiSettingsForm() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [test, setTest] = useState<{ reachable: boolean; detail: string } | null>(null);
+  const nano = useNanoStatus();
 
   const load = useCallback(async () => {
     try {
@@ -97,33 +109,60 @@ export function AiSettingsForm() {
   const dirty = stored !== undefined && (draft.provider !== (stored.provider ?? "") || draft.baseUrl !== (stored.baseUrl ?? "") || draft.model !== (stored.model ?? "") || !!draft.apiKey.trim() || !!draft.headers.trim() || draft.clearCredentials);
   const custom = draft.provider === "custom";
   const builtin = draft.provider === "builtin";
+  const fromEnv = draft.provider === "";
+  const server = !builtin && !fromEnv;
+  const tag = nanoTag(nano.status);
 
   return (
     <div className="flex max-w-3xl flex-col gap-space-4" data-testid="ai-settings">
       {error && <div role="alert" data-testid="ai-settings-error" className="rounded-md border border-destructive bg-destructive/5 px-space-3 py-space-2 text-body-small text-destructive">{error}</div>}
-      <section aria-labelledby="ai-effective-title" data-testid="ai-settings-effective" className="flex flex-col gap-1 rounded-lg border border-border p-space-4">
-        <h3 id="ai-effective-title" className="text-heading-3 text-foreground">In use now</h3>
-        {effective.baseUrl ? <p className="break-words text-body-small text-foreground">
-          <span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span> at{" "}
-          <code className="text-caption">{effective.baseUrl}</code>, model <code className="text-caption">{effective.model}</code>
-        </p> : <p className="text-body-small text-muted-foreground"><span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span>: runs in the browser, no server needed.</p>}
-        {effective.provider === "builtin" && <p className="text-caption text-muted-foreground">Entity suggestions in the creation wizard and AI import still need a server provider (Ollama, vLLM or custom) for now.</p>}
-        <p className="text-caption text-muted-foreground" data-testid="ai-settings-source">Source: {SOURCE_LABEL[effective.source]}</p>
+      <section aria-label="In use now" data-testid="ai-settings-effective" className="flex flex-col gap-1 rounded-lg bg-muted/50 px-space-4 py-space-3 text-body-small">
+        <p className="break-words text-foreground">
+          <span className="font-medium">In use now: </span>
+          <span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span>
+          {effective.baseUrl ? <> at <code className="text-caption">{effective.baseUrl}</code>, model <code className="text-caption">{effective.model}</code></> : ", runs in the browser"}
+          <span className="text-muted-foreground" data-testid="ai-settings-source"> · Source: {SOURCE_LABEL[effective.source]}</span>
+        </p>
+        {effective.provider === "builtin" && !builtin && <p className="text-caption text-muted-foreground">{SERVER_ONLY_NOTE}</p>}
       </section>
       <form onSubmit={(event) => { event.preventDefault(); void save(draft); }}>
         <fieldset disabled={busy !== null || !view} className="min-w-0">
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="ai-provider">Provider</FieldLabel>
-              <NativeSelect id="ai-provider" data-testid="ai-settings-provider" value={draft.provider} onChange={(e) => change("provider", e.target.value)}>
-                <option value="builtin">Built-in (no setup)</option>
-                <option value="">Not set (use the server environment)</option>
-                <option value="ollama">Ollama</option>
-                <option value="vllm">vLLM / OpenAI-compatible</option>
-                <option value="custom">Custom provider (OpenAI-compatible chat)</option>
-              </NativeSelect>
-            </Field>
-            {builtin ? <FieldDescription>Runs Gemini Nano on-device in each person&apos;s Chrome. Nothing is sent to a server.</FieldDescription> : <>
+            <fieldset data-testid="ai-settings-provider" className="min-w-0">
+              <legend className="mb-space-2 text-body-small font-medium text-foreground">Provider</legend>
+              <div className="grid gap-space-2 sm:grid-cols-2">
+                {PROVIDER_CARDS.map((card) => (
+                  <label key={card.value || "env"} className="flex cursor-pointer items-start gap-space-3 rounded-lg border border-border p-space-3 transition-colors hover:bg-muted/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring">
+                    <input type="radio" name="ai-provider" value={card.value} checked={draft.provider === card.value} onChange={() => change("provider", card.value)} className="mt-1 accent-primary" />
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="flex flex-wrap items-center gap-space-2 text-body-small font-medium text-foreground">
+                        {card.title}
+                        {card.value === "builtin" && tag && <Badge variant={tag.variant} data-testid="ai-settings-builtin-tag">{tag.label}</Badge>}
+                      </span>
+                      <span className="text-caption text-muted-foreground">{card.hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {builtin && (
+              <section aria-label="On-device model" className="flex flex-col gap-space-3 rounded-lg border border-border p-space-4">
+                <FieldDescription>Runs Gemini Nano on-device in each person&apos;s Chrome. Nothing is sent to a server.</FieldDescription>
+                <p className="text-body-small text-foreground" data-testid="ai-settings-builtin-model"><span className="text-muted-foreground">Model: </span>Gemini Nano (built into Chrome)</p>
+                <NanoStatusPanel nano={nano} />
+                <p className="text-caption text-muted-foreground">The download covers this browser only. Each person&apos;s Chrome downloads the model once.</p>
+                <p className="text-caption text-muted-foreground">{SERVER_ONLY_NOTE}</p>
+                <p className="text-body-small"><Link href="/admin/ai/bench" className="text-foreground underline">Run the on-device AI benchmark</Link></p>
+              </section>
+            )}
+            {fromEnv && (
+              <section aria-label="Server environment" data-testid="ai-settings-env" className="flex flex-col gap-1 rounded-lg border border-border p-space-4 text-body-small text-foreground">
+                <p>The server decides: AI_PROVIDER with AI_BASE_URL (or OLLAMA_HOST / OPENAI_BASE_URL). Without them, on-device is used.</p>
+                {view?.envHint.baseUrlEnv && <p className="text-muted-foreground">Environment: <code>{view.envHint.baseUrlEnv}</code></p>}
+                <p className="text-muted-foreground">{view?.apiKeyConfigured ? "An API key is configured on the server." : "Set AI_API_KEY on the server if the provider requires a bearer token."}</p>
+              </section>
+            )}
+            {server && <>
             <Field>
               <FieldLabel htmlFor="ai-base-url">{custom ? "Chat completions endpoint" : "Base URL"}</FieldLabel>
               <input id="ai-base-url" data-testid="ai-settings-base-url" type="url" autoComplete="off" spellCheck={false}
@@ -166,15 +205,15 @@ export function AiSettingsForm() {
                 <FieldDescription>Changing the endpoint or provider discards its saved credentials. Enter credentials again for the new endpoint.</FieldDescription>
               </fieldset>
             )}
-            {!custom && !builtin && <FieldDescription data-testid="ai-settings-api-key">{view?.apiKeyConfigured ? "An API key is configured on the server." : "Set AI_API_KEY on the server if this provider requires a bearer token."}</FieldDescription>}
+            {server && !custom && <FieldDescription data-testid="ai-settings-api-key">{view?.apiKeyConfigured ? "An API key is configured on the server." : "Set AI_API_KEY on the server if this provider requires a bearer token."}</FieldDescription>}
             {custom && <FieldDescription>Testing sends a short chat request and may consume tokens from the selected model.</FieldDescription>}
             <div className="flex flex-wrap items-center gap-space-2">
               <Button type="submit" data-testid="ai-settings-save" disabled={busy !== null || !dirty}>
                 {busy === "save" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Save
               </Button>
-              <Button type="button" variant="outline" data-testid="ai-settings-test" disabled={busy !== null} onClick={() => void runTest()}>
+              {server && <Button type="button" variant="outline" data-testid="ai-settings-test" disabled={busy !== null} onClick={() => void runTest()}>
                 {busy === "test" && <Loader2 className="size-4 animate-spin" aria-hidden="true" />} Test connection
-              </Button>
+              </Button>}
               {hasOverride && <Button type="button" variant="ghost" data-testid="ai-settings-clear" onClick={() => void save({ ...EMPTY, clearCredentials: true })}>Clear saved settings</Button>}
             </div>
             <div aria-live="polite" className="min-h-5">
