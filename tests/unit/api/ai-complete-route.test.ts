@@ -39,11 +39,32 @@ beforeEach(() => {
 });
 
 describe("POST /api/ai/complete", () => {
-  it("answers 503 when the engine is builtin", async () => {
+  it("answers 503 when the engine is builtin (valid body, authorized domain)", async () => {
     mocks.resolveAiConfig.mockResolvedValue(null);
     const response = await POST(BODY);
     expect(response.status).toBe(503);
     expect(mocks.complete).not.toHaveBeenCalled();
+  });
+
+  it("checks the body and the domain before the provider: builtin with a bad body is 400, with a foreign domain 404", async () => {
+    mocks.resolveAiConfig.mockResolvedValue(null);
+    expect((await POST({ domainId: "domain-1" })).status).toBe(400);
+    mocks.findFirst.mockResolvedValue(null);
+    expect((await POST(BODY)).status).toBe(404);
+  });
+
+  it("rejects a schema over 20000 characters with 400", async () => {
+    const response = await POST({ ...BODY, schema: { type: "object", title: "x".repeat(20001) } });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/schema/i);
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+
+  it("rejects a whole body over 64000 characters with 400", async () => {
+    const big = "x".repeat(4000);
+    const response = await POST({ ...BODY, examples: Array.from({ length: 12 }, () => ({ input: big, output: big })), system: "s".repeat(8000), schema: { t: "y".repeat(15000) } });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/too large/i);
   });
 
   it("builds one prompt with system, examples, schema and input and returns the text", async () => {
@@ -71,5 +92,14 @@ describe("POST /api/ai/complete", () => {
   it("answers 404 for a domain outside the tenant", async () => {
     mocks.findFirst.mockResolvedValue(null);
     expect((await POST(BODY)).status).toBe(404);
+  });
+
+  it("answers 429 with the AI-request copy once a user is over the allowance", async () => {
+    signInAs(principalOf([assign.tenant("AUTHOR", "tenant-a")], { userId: "ai-complete-rate-limited-user" }));
+    for (let i = 0; i < 100; i += 1) expect((await POST(BODY)).status).toBe(200);
+    const refused = await POST(BODY);
+    expect(refused.status).toBe(429);
+    const seconds = Number(refused.headers.get("Retry-After"));
+    expect(await refused.json()).toEqual({ error: `Too many AI requests in a short time. Try again in ${seconds} seconds.` });
   });
 });

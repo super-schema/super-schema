@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 const h = vi.hoisted(() => ({ getAiSettingsAction: vi.fn(), updateAiSettingsAction: vi.fn(), testAiConnectionAction: vi.fn() }));
 vi.mock("@/app/(dashboard)/admin/actions", () => h);
@@ -79,4 +79,16 @@ it("shows the built-in default as in use, not an unconfigured provider", async (
   expect(await screen.findByTestId("ai-settings-effective-provider")).toHaveTextContent("Built-in (no setup)");
   expect(screen.getByTestId("ai-settings-source")).toHaveTextContent(/default/i);
   expect(screen.queryByText(/No AI provider is configured/)).not.toBeInTheDocument();
+});
+const SERVER_ONLY_NOTE = "Entity suggestions in the creation wizard and AI import still need a server provider (Ollama, vLLM or custom) for now.";
+it("notes that wizard suggestions and AI import need a server provider when the effective provider is built-in", async () => {
+  render(<AiSettingsForm />);
+  await screen.findByTestId("ai-settings-effective-provider");
+  expect(within(screen.getByTestId("ai-settings-effective")).getByText(SERVER_ONLY_NOTE)).toBeInTheDocument();
+});
+it("does not show that note when the effective provider is a server", async () => {
+  h.getAiSettingsAction.mockResolvedValue({ data: { ...view, effective: { provider: "ollama", baseUrl: "http://x:11434", model: "llama3", source: "env" } } });
+  render(<AiSettingsForm />);
+  await screen.findByTestId("ai-settings-effective-provider");
+  expect(screen.queryByText(SERVER_ONLY_NOTE)).not.toBeInTheDocument();
 });

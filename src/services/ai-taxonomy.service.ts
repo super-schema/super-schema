@@ -11,8 +11,14 @@ import type { Result } from "@/types/result";
 export async function buildTaxonomyPack(tenantId: string, domainId: string): Promise<Result<TaxonomyPack>> {
   const dictionary = await listFieldDictionary(tenantId);
   if (!dictionary.success) return err(dictionary.error);
-  const entities = await prisma.entity.findMany({ where: { domainId, domain: { tenantId } }, select: { name: true }, orderBy: { name: "asc" } });
-  const engine = await resolveAiEngine();
+  let entities: { name: string }[];
+  let engine: Awaited<ReturnType<typeof resolveAiEngine>>;
+  try {
+    entities = await prisma.entity.findMany({ where: { domainId, domain: { tenantId } }, select: { name: true }, orderBy: { name: "asc" } });
+    engine = await resolveAiEngine();
+  } catch {
+    return err({ code: "DB_ERROR", message: "Could not load the domain's AI context", suggestedFix: "Try again. If it keeps failing, check the database connection." });
+  }
 
   const standards = getAllStandards().map((t) => ({
     entityName: t.entityName,

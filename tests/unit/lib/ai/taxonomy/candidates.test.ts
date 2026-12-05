@@ -59,4 +59,22 @@ describe("selectCandidates", () => {
     const out = selectCandidates(p, "name", draft("Customer"), 5);
     expect(out[0].name).toBe("givenName");
   });
+
+  it("fills the free slots with the matched standard's fields, in order, after overlap-scored fields", () => {
+    const p = pack({
+      dictionary: [{ name: "cardNumber", type: "string", description: "card purchases", origin: "dictionary" }],
+      standards: [{ entityName: "Person", source: "schema.org", fields: [
+        { name: "givenName", type: "string", description: "first", origin: "standard" },
+        { name: "familyName", type: "string", description: "last", origin: "standard" },
+        { name: "birthDate", type: "date", description: "born", origin: "standard" },
+      ] }],
+    });
+    const out = selectCandidates(p, "for card purchases", draft("Customer"), 3);
+    expect(out.map((f) => f.name)).toEqual(["cardNumber", "givenName", "familyName"]);
+  });
+
+  it("matches a plural phrase word to a singular name token", () => {
+    const p = pack({ dictionary: [{ name: "loyaltyTier", type: "enum", description: null, origin: "dictionary" }] });
+    expect(selectCandidates(p, "add tiers", draft(null), 5).map((f) => f.name)).toEqual(["loyaltyTier"]);
+  });
 });

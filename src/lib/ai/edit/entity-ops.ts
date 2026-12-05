@@ -64,13 +64,14 @@ export function resolveFieldRef(draft: EntityDraft, spoken: string): string | nu
   const names = draft.fields.map((f) => f.name);
   const text = spoken.trim();
   const lower = text.toLowerCase();
-  const stem = (s: string): string => s.replace(/(es|s)$/, "");
+  // A field that is a plural of the spoken word ("emails" for "email"); words that end in s by nature ("status", "address", "analysis") are not plurals.
+  const pluralOf = (a: string): boolean => (a === lower + "s" && !/(us|ss|is)$/.test(a)) || (a === lower + "es" && !/(ss|us)es$/.test(a));
   const rules: Array<(n: string) => boolean> = [
     (n) => n === text,
     (n) => generateSlug(n) === generateSlug(text),
     (n) => {
       const a = n.toLowerCase();
-      return a === lower || a + "s" === lower || a + "es" === lower || stem(a) === lower || stem(a) === stem(lower);
+      return a === lower || a + "s" === lower || a + "es" === lower || pluralOf(a);
     },
     (n) => squash(n) === squash(text),
   ];
@@ -79,8 +80,13 @@ export function resolveFieldRef(draft: EntityDraft, spoken: string): string | nu
     if (hits.length === 1) return hits[0];
     if (hits.length > 1) return null;
   }
-  if (text.length < 5) return null;
-  const near = names.filter((n) => distance(squash(n), squash(text)) <= 2);
+  const spokenKey = squash(text);
+  if (spokenKey.length < 5) return null;
+  // A truncated word ("statu" for "status") is a different word, not a slip of the tongue.
+  const near = names.filter((n) => {
+    const k = squash(n);
+    return k.length >= 5 && !k.startsWith(spokenKey) && distance(k, spokenKey) <= 2;
+  });
   return near.length === 1 ? near[0] : null;
 }
 

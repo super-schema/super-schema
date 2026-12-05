@@ -6,7 +6,7 @@ import type { PhraseResult } from "@/lib/ai/pipeline/run-phrase";
 import type { EntityDraft } from "@/lib/ai/edit/entity-ops";
 
 const pack = benchPack();
-const phrase = (over: Partial<PhraseResult> = {}): PhraseResult => ({ ops: [], needsLook: [], via: "model", repairs: 0, modelMs: 10, totalMs: 100, ...over });
+const phrase = (over: Partial<PhraseResult> = {}): PhraseResult => ({ ops: [], needsLook: [], rawTypes: [], via: "model", repairs: 0, modelMs: 10, totalMs: 100, ...over });
 const draftOf = (...fields: [string, string][]): EntityDraft => ({ name: "Payment", description: null, fields: fields.map(([name, type]) => ({ name, type, required: false })) });
 
 const create: CreateCase = {
@@ -78,5 +78,12 @@ describe("scoring", () => {
   it("passes the gate on good metrics", () => {
     const m = summarize([scoreCase(create, { draft: perfectCreate, perPhrase: [phrase()] }, pack), scoreCase(edit, { draft: draftOf(), perPhrase: perfectEdit }, pack)], 0);
     expect(passesShipGate(m)).toEqual({ pass: true, failures: [] });
+  });
+
+  it("judges preferred-type compliance on the raw model types, not the repaired ones", () => {
+    const repaired = [phrase({ ops: [{ op: "addField", name: "Currency", type: "string" }], rawTypes: ["varchar"], repairs: 1 }), perfectEdit[1]];
+    const m = summarize([scoreCase(edit, { draft: draftOf(), perPhrase: repaired }, pack)], 0);
+    expect(m.preferredTypeCompliance).toBe(0);
+    expect(passesShipGate({ ...m, opExactMatch: 1, typeAccuracy: 1, latencyP50Ms: 1 }).failures).toContain("preferredTypeCompliance");
   });
 });

@@ -13,18 +13,28 @@ const BodySchema = z.object({
   schema: z.record(z.string(), z.unknown()),
 });
 
+const MAX_SCHEMA_CHARS = 20_000;
+const MAX_BODY_CHARS = 64_000;
+
 /** One on-device-pipeline model step answered by the configured server provider. Called only when the taxonomy pack reports a server engine. */
 export const POST = withApiAuth(
   "ai.generate",
   async (req, api) => {
-    const client = createAiClient(await resolveAiConfig());
-    if (!client) return NextResponse.json({ error: "No server AI provider is configured." }, { status: 503 });
-
-    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    const body: unknown = await req.json().catch(() => null);
+    const parsed = BodySchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
+    if (JSON.stringify(parsed.data.schema).length > MAX_SCHEMA_CHARS) {
+      return NextResponse.json({ error: `The schema is too large (over ${MAX_SCHEMA_CHARS} characters).` }, { status: 400 });
+    }
+    if (JSON.stringify(body).length > MAX_BODY_CHARS) {
+      return NextResponse.json({ error: `The request is too large (over ${MAX_BODY_CHARS} characters).` }, { status: 400 });
+    }
 
     const access = await authorizeAiDomain(api, parsed.data.domainId);
     if ("response" in access) return access.response;
+
+    const client = createAiClient(await resolveAiConfig());
+    if (!client) return NextResponse.json({ error: "No server AI provider is configured." }, { status: 503 });
 
     const { system, examples, input, schema } = parsed.data;
     const prompt = [
@@ -44,7 +54,7 @@ export const POST = withApiAuth(
     rateLimit: true,
     respondLimited: ({ retryAfterSeconds }) =>
       NextResponse.json(
-        { error: `Too many suggestions in a short time. Try again in ${retryAfterSeconds} seconds.` },
+        { error: `Too many AI requests in a short time. Try again in ${retryAfterSeconds} seconds.` },
         { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } }
       ),
   }

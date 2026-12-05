@@ -39,8 +39,6 @@ export interface DomainContext {
   existingEntityNames: string[];
 }
 
-// ── Supported Type System (shared with prompts) ────────────────────────
-
 // ── AI Client Implementations ──────────────────────────────────────────
 
 /** The headers of a completion request: the bearer key only when one is configured (AI_API_KEY; a local server usually needs none). */

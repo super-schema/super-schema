@@ -85,8 +85,11 @@ export function scoreCase(c: GoldenCase, produced: { draft: EntityDraft; perPhra
     });
   }
 
-  score.typesProduced = producedTypes.length;
-  score.typesCompliant = producedTypes.filter((t) => pack.preferredTypes.includes(t)).length;
+  // Compliance is judged on what the model wrote before validation and repair; produced types (always valid by then) are the fallback.
+  const rawTypes = produced.perPhrase.flatMap((p) => p.rawTypes);
+  const judged = rawTypes.length > 0 ? rawTypes : producedTypes;
+  score.typesProduced = judged.length;
+  score.typesCompliant = judged.filter((t) => pack.preferredTypes.includes(t)).length;
   score.producedNames = producedNames.length;
   score.reusedNames = producedNames.filter((n) => known.has(key(n))).length;
   return score;

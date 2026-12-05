@@ -107,6 +107,7 @@ export function AiSettingsForm() {
           <span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span> at{" "}
           <code className="text-caption">{effective.baseUrl}</code>, model <code className="text-caption">{effective.model}</code>
         </p> : <p className="text-body-small text-muted-foreground"><span data-testid="ai-settings-effective-provider">{PROVIDER_LABEL[effective.provider]}</span>: runs in the browser, no server needed.</p>}
+        {effective.provider === "builtin" && <p className="text-caption text-muted-foreground">Entity suggestions in the creation wizard and AI import still need a server provider (Ollama, vLLM or custom) for now.</p>}
         <p className="text-caption text-muted-foreground" data-testid="ai-settings-source">Source: {SOURCE_LABEL[effective.source]}</p>
       </section>
       <form onSubmit={(event) => { event.preventDefault(); void save(draft); }}>

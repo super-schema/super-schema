@@ -32,6 +32,7 @@ describe("runPhrase", () => {
     const r = await runPhrase({ phrase: "add loyalty tier", draft: DRAFT, pack: PACK, engine, strategy: DEFAULT_STRATEGY });
     expect(r.ops).toEqual([{ op: "addField", name: "loyaltyTier", type: "string" }]);
     expect(r.repairs).toBe(1);
+    expect(r.rawTypes).toEqual(["varchar", "string"]);
     expect(r.via).toBe("model");
     expect(calls.map((c) => c.task)).toEqual(["intent", "ops", "repair"]);
     expect(calls[1].input).toContain("loyaltyTier");

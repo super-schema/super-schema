@@ -37,6 +37,13 @@ describe("resolveFieldRef", () => {
   it("exact wins over singular/plural", () => {
     expect(resolveFieldRef(draftOf("amount", "amounts"), "amount")).toBe("amount");
   });
+  it("does not fuzzy-match short field names or short spoken text", () => {
+    expect(resolveFieldRef(draftOf("tax"), "taxid")).toBeNull();
+    expect(resolveFieldRef(draftOf("status"), "statu")).toBeNull();
+  });
+  it("matches a plural field to a singular spoken word", () => {
+    expect(resolveFieldRef(draftOf("emails"), "email")).toBe("emails");
+  });
   it("uses Levenshtein for longer text with a unique match", () => {
     expect(resolveFieldRef(d, "statuss")).toBe("status");
     expect(resolveFieldRef(d, "emial")).toBe("email");

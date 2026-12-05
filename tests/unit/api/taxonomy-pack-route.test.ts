@@ -70,4 +70,16 @@ describe("GET /api/ai/taxonomy-pack", () => {
     const { pack } = await (await GET()).json();
     expect(pack.serverEngine).toEqual({ provider: "ollama", model: "llama3" });
   });
+
+  it("500 JSON when reading the domain's entities fails", async () => {
+    mocks.entityFindMany.mockRejectedValue(new Error("db down"));
+    const response = await GET();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toHaveProperty("error");
+  });
+
+  it("500 JSON when resolving the engine fails", async () => {
+    mocks.resolveAiEngine.mockRejectedValue(new Error("boom"));
+    expect((await GET()).status).toBe(500);
+  });
 });

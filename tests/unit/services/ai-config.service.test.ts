@@ -685,3 +685,19 @@ describe("the builtin engine", () => {
     expect((await resolveAiEngine()).kind).toBe("server");
   });
 });
+
+describe("builtin engine edge cases", () => {
+  it("tests the builtin provider as reachable without calling a server", async () => {
+    const result = await testAiConnection({ provider: "builtin" }, admin());
+    expect(result).toMatchObject({ success: true, data: { reachable: true } });
+    expect(result.success && result.data.detail).toContain("runs in the browser");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("falls back to the builtin default when stored credentials cannot be decrypted", async () => {
+    process.env.AUTH_SECRET = "a-test-only-encryption-secret-at-least-32-characters";
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    h.row = { ...storedRow({ provider: "custom", baseUrl: "https://gateway.example.test/chat", model: "m" }), credentials: "enc:v1:not-a-valid-ciphertext" };
+    expect(await resolveAiEngine()).toEqual({ kind: "builtin", source: "default" });
+    expect(await resolveAiConfig()).toBeNull();
+  });
+});

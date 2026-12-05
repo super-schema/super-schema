@@ -12,6 +12,8 @@ export interface PhraseResult {
   ops: EntityOp[];
   command?: "undo" | "apply" | "cancel";
   needsLook: { text: string; reason: string }[];
+  /** Every `type` the model wrote on an addField/setType op, before validation and repair (empty for rules/none); the ship gate's compliance input. */
+  rawTypes: string[];
   via: "rules" | "model" | "none";
   repairs: number;
   modelMs: number;
@@ -43,7 +45,7 @@ export function createTaskCache(engine: AiEngine, strategy: Strategy): TaskCache
   };
 }
 
-interface Attempt { ops: EntityOp[]; problems: string[] }
+interface Attempt { ops: EntityOp[]; problems: string[]; rawTypes: string[] }
 
 /** Parses a model answer into ops, resolves spoken field refs and validates each op against the draft as earlier ops leave it. */
 function check(raw: string, draft: EntityDraft, pack: TaxonomyPack): Attempt {
@@ -52,13 +54,16 @@ function check(raw: string, draft: EntityDraft, pack: TaxonomyPack): Attempt {
     const parsed: unknown = JSON.parse(extractJsonFromResponse(raw));
     list = Array.isArray(parsed) ? parsed : (parsed as { ops?: unknown } | null)?.ops;
   } catch {
-    return { ops: [], problems: ["The answer is not valid JSON."] };
+    return { ops: [], problems: ["The answer is not valid JSON."], rawTypes: [] };
   }
-  if (!Array.isArray(list)) return { ops: [], problems: ['The answer has no "ops" list.'] };
+  if (!Array.isArray(list)) return { ops: [], problems: ['The answer has no "ops" list.'], rawTypes: [] };
   const ops: EntityOp[] = [];
+  const rawTypes: string[] = [];
   const problems: string[] = [];
   let working = draft;
   for (const item of list) {
+    const rawOp = item as { op?: unknown; type?: unknown } | null;
+    if ((rawOp?.op === "addField" || rawOp?.op === "setType") && typeof rawOp.type === "string") rawTypes.push(rawOp.type);
     const shaped = EntityOpSchema.safeParse(item);
     if (!shaped.success) {
       problems.push(`The operation ${JSON.stringify(item)} does not match the operation shape.`);
@@ -77,7 +82,7 @@ function check(raw: string, draft: EntityDraft, pack: TaxonomyPack): Attempt {
     working = applyEntityOp(working, op);
     ops.push(op);
   }
-  return { ops, problems };
+  return { ops, problems, rawTypes };
 }
 
 const parseIntents = (raw: string): Intent[] => {
@@ -102,6 +107,7 @@ export async function runPhrase(args: {
   const started = performance.now();
   const result = (r: Pick<PhraseResult, "ops" | "needsLook" | "via"> & Partial<PhraseResult>): PhraseResult => ({
     repairs: 0,
+    rawTypes: [],
     modelMs: 0,
     totalMs: performance.now() - started,
     ...r,
@@ -140,14 +146,16 @@ export async function runPhrase(args: {
     let attempt = check(raw, draft, pack);
     if (strategy.typeStep) attempt = await retype(attempt, phrase, pack, run);
     let repairs = 0;
+    const rawTypes = [...attempt.rawTypes];
     if (attempt.problems.length > 0) {
       repairs = 1;
       raw = await run("repair", repairInput(entity, phrase, raw, attempt.problems), opsSchema(pack));
       attempt = check(raw, draft, pack);
+      rawTypes.push(...attempt.rawTypes);
     }
     const needsLook = attempt.problems.map((reason) => ({ text: phrase, reason }));
     if (attempt.ops.length === 0 && needsLook.length === 0) needsLook.push({ text: phrase, reason: "No edit was understood." });
-    return result({ ops: attempt.ops, needsLook, via: "model", repairs, modelMs });
+    return result({ ops: attempt.ops, needsLook, via: "model", repairs, rawTypes, modelMs });
   } catch (error) {
     const reason = error instanceof Error && error.name === "ContextOverflow" ? "The phrase was too long for the on-device model." : "The model could not answer.";
     return result({ ops: [], needsLook: [{ text: phrase, reason }], via: "model", modelMs });
@@ -178,5 +186,5 @@ async function retype(
       ops.push(op);
     }
   }
-  return { ops, problems: attempt.problems };
+  return { ops, problems: attempt.problems, rawTypes: attempt.rawTypes };
 }
