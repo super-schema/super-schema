@@ -9,8 +9,20 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test as setup } from "@playwright/test";
 import { AUTH_STATE_PATH, cookiesOnly, login } from "./helpers/auth-state";
+import { activeTenantId, disconnectDb, pg } from "./helpers/db";
 
 setup("log in once as the seeded admin and save the session", { tag: ["@smoke", "@regression"] }, async ({ page }) => {
+  // The API authoring specs exercise an opt-in tenant feature.
+  if (process.env.E2E_DATABASE_URL) {
+    try {
+      await pg().query(
+        `UPDATE tenants SET "eventAuthoring" = COALESCE("eventAuthoring", '{}'::jsonb) || '{"apis":true}'::jsonb WHERE id = $1`,
+        [await activeTenantId()],
+      );
+    } finally {
+      await disconnectDb();
+    }
+  }
   await login(page);
   // Past the login form AND an authenticated page: the session cookie is what every other project loads.
   await page.goto("/schemas");

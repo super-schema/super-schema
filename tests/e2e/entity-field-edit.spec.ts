@@ -81,8 +81,7 @@ test.describe("entity field edit through the tenant-guarded actions", () => {
     const panel = page.getByTestId("field-edit-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
 
-    await panel.getByRole("button", { name: "Add description..." }).click();
-    await panel.getByPlaceholder("Add description...").fill(description);
+    await panel.getByRole("group", { name: "Field documentation" }).getByRole("textbox").fill(description);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("workspace-draft-status")).toHaveText("Unsaved changes");
 
@@ -93,9 +92,10 @@ test.describe("entity field edit through the tenant-guarded actions", () => {
     await expect(page.getByTestId("field-save-btn")).toHaveCount(0);
     await expect(errorToast(page)).toHaveCount(0);
 
-    // Persisted: a fresh load of the page shows the description on the field row.
+    // Persisted: the field documentation editor reads the saved description after a fresh load.
     await openEntity(page);
-    await expect(centerPanel(page).getByTitle(description, { exact: true })).toBeVisible();
+    await centerPanel(page).getByLabel("Row 1", { exact: true }).click();
+    await expect(panel.getByRole("group", { name: "Field documentation" }).getByRole("textbox")).toHaveValue(description);
     await expect(errorToast(page)).toHaveCount(0);
   });
 

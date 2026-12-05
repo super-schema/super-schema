@@ -199,7 +199,7 @@ test.describe("command palette: closing and actions", () => {
     await openPalette(page);
 
     const actions = page.getByRole("group", { name: "Actions" });
-    await expect(actions.getByRole("option", { name: /^New Entity/ })).toContainText(/(Ctrl|⌘)\+N$/);
+    await expect(actions.getByRole("option", { name: /^New Entity/ })).toContainText(/(Ctrl|Cmd|⌘)\+N$/);
     // Only actions that do something everywhere are offered: Save and Emit belong to the pages that can save or emit (their own Mod+S/E).
     for (const gone of ["Save", "Emit TypeSpec", "Show Diff", "Export"]) {
       await expect(actions.getByRole("option", { name: gone, exact: true })).toHaveCount(0);

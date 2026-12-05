@@ -37,7 +37,6 @@ export async function afterServerAction(page: Page, trigger: () => Promise<void>
 export const successToast = (page: Page, text: RegExp | string): Locator =>
   page.locator('[data-sonner-toast][data-type="success"]').filter({ hasText: text });
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Open the entity page and wait for the field editor to be there. */
 export async function openEntityPage(page: Page, url: string, name: string): Promise<void> {
@@ -118,12 +117,13 @@ export async function publishViaDialog(page: Page, options: { bump?: "minor" | "
   if (options.summary) await dialog.getByTestId("publish-change-summary").fill(options.summary);
   const confirm = dialog.getByTestId("confirm-publish");
   await expect(confirm).toBeEnabled();
-  const label = /v(\d+\.\d+)/.exec(await confirm.innerText())?.[1];
-  if (!label) throw new Error("the Publish button names no version");
+  const version = /v((\d+\.\d+)(?:\.\d+(?:_[a-z0-9-]+)?)?)/i.exec(await confirm.innerText());
+  if (!version) throw new Error("the Publish button names no version");
+  const [, label, majorMinor] = version;
   await confirm.click();
   await expect(dialog).toBeHidden({ timeout: 60_000 });
-  await expect(versionState(page)).toHaveText(new RegExp(`^Published · v${escapeRegExp(label)}$`), { timeout: 30_000 });
-  return label;
+  await expect(versionState(page)).toHaveText(`Published · v${label}`, { timeout: 30_000 });
+  return majorMinor;
 }
 
 /** Open the Versions tab and wait for the published versions to have loaded. */

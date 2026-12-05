@@ -39,6 +39,8 @@ import {
   getErrorSummary,
   _resetHealthStore,
 } from "@/services/health.service";
+import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
+import { hasTypeSpecEmitter } from "@/lib/typespec-official/package-availability";
 import type { ServiceContext } from "@/types/service-context";
 import { assign } from "../../helpers/access-mocks";
 
@@ -151,6 +153,15 @@ describe("the compiler and emitters checks look at what is installed", () => {
     expect(none.message).toBe("0 of 3 emitter packages installed");
   });
 
+  it("reports an unbuilt emitter as degraded even when its package manifest is present", async () => {
+    const name = "@typespec/unbuilt";
+    const root = installed([name, "1.0.0"]);
+    expect(await checkInstalledPackages("Emitters", [name], root, "optional", hasTypeSpecEmitter)).toMatchObject({
+      status: "degraded",
+      message: "0 of 1 emitter packages installed",
+    });
+  });
+
   it("a package whose package.json cannot be read is not installed", async () => {
     const root = installed();
     mkdirSync(join(root, "node_modules", "@typespec", "avro"), { recursive: true });
@@ -160,6 +171,8 @@ describe("the compiler and emitters checks look at what is installed", () => {
   it("the default checks run against this project and find the compiler and the emitters of the catalog", async () => {
     _resetHealthStore();
     expect((await checkCompiler(adminCtx)).status).toBe("healthy");
-    expect((await checkEmitters(adminCtx)).status).toBe("healthy");
+    const emitters = getSchemaTargetCatalog().flatMap((t) => t.enabledInSchemaTab && t.packageName ? [t.packageName] : []);
+    const missing = emitters.filter((pkg) => !hasTypeSpecEmitter(pkg));
+    expect((await checkEmitters(adminCtx)).status).toBe(missing.length ? "degraded" : "healthy");
   });
 });

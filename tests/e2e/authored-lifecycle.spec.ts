@@ -262,11 +262,12 @@ test.describe("authored entities: full lifecycle through the UI", () => {
         await page.getByRole("button", { name: /start blank/i }).first().click();
         await page.getByPlaceholder("EntityName").fill("Reading");
         await page.getByRole("button", { name: "Add Field", exact: true }).click();
-        await page.getByPlaceholder("field_name").fill("reading_id");
-        await page.getByPlaceholder("field_name").press("Enter");
-        await page.getByRole("button", { name: "Add Field", exact: true }).click();
-        await page.getByPlaceholder("field_name").fill("note");
-        await page.getByPlaceholder("field_name").press("Enter");
+        for (const name of ["reading_id", "note"]) {
+          const field = page.getByPlaceholder("field_name");
+          await field.fill(name);
+          await field.press("Enter");
+          await expect(page.locator(`input[value="${name}"]`).first()).toBeVisible();
+        }
         await page.getByRole("button", { name: /create entity/i }).click();
         await expect(page).not.toHaveURL(/\/new$/, { timeout: 30_000 });
         await openEntityFromProduct(page, productUrl, "Reading");

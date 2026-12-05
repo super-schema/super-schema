@@ -372,7 +372,7 @@ test.describe("domains", () => {
       await expect(row).toBeVisible();
       await expect(row.getByRole("cell").nth(1)).not.toHaveText("");
     }
-    await expect(domainRow(page, "Public").getByRole("cell").nth(3)).toHaveText("No template");
+    await expect(domainRow(page, "Public").getByRole("cell").nth(3).getByText("No template", { exact: true })).toBeVisible();
 
     // The workspace fixture holds no entity: the count is 0. (Its domain was made in the database: the tab lists what the database holds.)
     await centerPanel(page).getByTestId(ID.domainFilter).fill(workspace.domainName);
@@ -399,7 +399,7 @@ test.describe("domains", () => {
     await expect(row).toBeVisible();
     await expect(row.getByRole("cell").nth(1)).toHaveText("Made in the admin tab");
     await expect(row.getByRole("cell").nth(2)).toHaveText("0");
-    await expect(row.getByRole("cell").nth(3)).toHaveText("No template");
+    await expect(row.getByRole("cell").nth(3).getByText("No template", { exact: true })).toBeVisible();
 
     // The explorer of the page that is open: no reload.
     await expect(explorerDomain(page, name)).toBeVisible();

@@ -614,10 +614,12 @@ export function EntityWorkspace({ level, entity, fields, domainPolicy, metadataA
           toast.warning(
             `Emitted to ${pluralize(summary.totalTargets, "target")} — ${pluralize(summary.warningCount, "warning")}`
           );
-        } else {
-          toast.error(
-            `Emission failed: ${summary.invalidCount} target${summary.invalidCount !== 1 ? "s" : ""} invalid`
+        } else if (summary.invalidCount < summary.totalTargets) {
+          toast.warning(
+            `Emitted to ${pluralize(summary.totalTargets - summary.invalidCount, "target")} — ${summary.invalidCount} invalid`
           );
+        } else {
+          toast.error(`Emission failed: ${summary.invalidCount} target${summary.invalidCount !== 1 ? "s" : ""} invalid`);
         }
       }
     } catch {

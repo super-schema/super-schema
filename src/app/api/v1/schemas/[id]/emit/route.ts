@@ -8,7 +8,7 @@
  *
  * The closure targets (JSON Schema, OpenAPI 3, Protobuf, Avro, Java POJO) emit the entity together with everything it references,
  * one file per entity, from the entity's current saved state (draft mode: `resolution.preview` is then true). A target result is
- * `{ target, output, files?, validationStatus, warnings }`: `files` (path, content, target, entityId) is the structured form of
+ * `{ target, output, files?, validationStatus, warnings, errors? }`: `files` (path, content, target, entityId) is the structured form of
  * `output`, which is their bundled `===== path =====` string; the DB targets emit one string and have no `files`. `data.files` is
  * every file of the run in one list, each tagged by its target. A bare-name reference that matches several entities is not guessed:
  * the whole request fails with 422 `AMBIGUOUS_REFERENCE` and `error.details` = `{ field, name, candidates, entityId, fieldId }`.
@@ -85,6 +85,7 @@ export const POST = withApiAuth<{ id: string }>("entity.read", async (request, a
       ...(result.files ? { files: result.files } : {}),
       validationStatus: result.validationStatus,
       warnings: result.warnings,
+      ...(result.errors.length > 0 ? { errors: result.errors.map((error) => error.message) } : {}),
     }));
 
     const validCount = results.filter((r) => r.validationStatus === "VALID").length;

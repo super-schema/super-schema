@@ -216,8 +216,7 @@ test.describe("Governance and Alerts", () => {
     await cards.first().getByTestId(ID.alertAction).click();
     const panel = page.getByTestId(ID.fieldEditPanel);
     await expect(panel).toBeVisible({ timeout: 30_000 });
-    await panel.getByRole("button", { name: "Add description..." }).click();
-    await panel.getByPlaceholder("Add description...").fill("The key of the ledger entry");
+    await panel.getByRole("group", { name: "Field documentation" }).getByRole("textbox").fill("The key of the ledger entry");
     await page.keyboard.press("Enter");
     // The Save bar goes at once; the server's answer is what says the field is stored (a load before it would read the old field).
     await afterServerAction(page, () => page.getByTestId("field-save-btn").click(), { body: "The key of the ledger entry" });

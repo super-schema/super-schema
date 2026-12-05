@@ -64,6 +64,16 @@ describe("runTypeSpecEmitterFiles requires imported libraries to be installed", 
     expect(existsSync(marker)).toBe(false);
   }, 90_000);
 
+  it("reports a missing emitter before starting a compile", async () => {
+    const mkdtemp = vi.spyOn(fs, "mkdtemp");
+    const r = await runTypeSpecEmitterFiles("@typespec/zzz-nope", "model A {}", {});
+    expect(r).toMatchObject({ success: false, error: {
+      code: "EMITTER_UNAVAILABLE",
+      message: 'TypeSpec emitter "@typespec/zzz-nope" is unavailable. Install and build it to generate this target.',
+    } });
+    expect(mkdtemp).not.toHaveBeenCalled();
+  });
+
   it("lets installed libraries (including the symlinked governance package) through to the workspace step", async () => {
     vi.spyOn(fs, "mkdtemp").mockRejectedValueOnce(new Error("EACCES: stop here"));
     const source = 'import "@typespec/json-schema";\nimport "@typespec/http";\nimport "@superschema/typespec-enterprise";\nmodel A { x: string; }\n';

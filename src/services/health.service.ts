@@ -11,6 +11,7 @@ import path from "node:path";
 import { ctxCan } from "@/lib/access";
 import { prisma } from "@/lib/db";
 import { getSchemaTargetCatalog } from "@/lib/schema-targets/catalog";
+import { hasTypeSpecEmitter } from "@/lib/typespec-official/package-availability";
 import { countPendingRequests } from "@/services/governance.service";
 import { ok, err } from "@/types/result";
 import type { Result } from "@/types/result";
@@ -188,9 +189,17 @@ export type PackageRole = "core" | "optional";
  * The names and versions are in `detail`, which only the administrators' Health view keeps (see `runHealthCheck`), and the missing names go
  * to the server's log.
  */
-export async function checkInstalledPackages(name: string, packages: readonly string[], root: string = process.cwd(), role: PackageRole = "core"): Promise<ComponentStatus> {
+export async function checkInstalledPackages(
+  name: string,
+  packages: readonly string[],
+  root: string = process.cwd(),
+  role: PackageRole = "core",
+  isUsable: (pkg: string, root: string) => boolean = () => true,
+): Promise<ComponentStatus> {
   const start = Date.now();
-  const found = await Promise.all(packages.map(async (pkg) => ({ pkg, version: await installedVersion(pkg, root) })));
+  const found = await Promise.all(packages.map(async (pkg) => ({
+    pkg, version: isUsable(pkg, root) ? await installedVersion(pkg, root) : null,
+  })));
   const latencyMs = Date.now() - start;
   const missing = found.filter((f) => f.version === null).map((f) => f.pkg);
   if (missing.length > 0) console.error(`[health] ${name}: not installed: ${missing.join(", ")}`);
@@ -209,7 +218,7 @@ async function defaultCompilerCheck(): Promise<ComponentStatus> {
 async function defaultEmitterCheck(): Promise<ComponentStatus> {
   // The emitter packages of the targets the application generates (`enabledInSchemaTab`).
   const packages = [...new Set(getSchemaTargetCatalog().flatMap((target) => (target.enabledInSchemaTab && target.packageName ? [target.packageName] : [])))];
-  return checkInstalledPackages("Emitters", packages, process.cwd(), "optional");
+  return checkInstalledPackages("Emitters", packages, process.cwd(), "optional", hasTypeSpecEmitter);
 }
 
 // ---------------------------------------------------------------------------

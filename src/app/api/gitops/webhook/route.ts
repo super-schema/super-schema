@@ -3,6 +3,9 @@ import { GitOpsError } from "@/lib/gitops/contracts";
 import { receiveWebhook } from "@/services/gitops/sync";
 export const runtime = "nodejs";
 export async function POST(request: Request) {
+  const signature = request.headers.get("x-hub-signature-256");
+  if (!signature) return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+
   const reader = request.body?.getReader();
   if (!reader)
     return NextResponse.json(
@@ -27,7 +30,7 @@ export async function POST(request: Request) {
     }
     const queued = await receiveWebhook(
       Buffer.concat(chunks).toString("utf8"),
-      request.headers.get("x-hub-signature-256"),
+      signature,
       request.headers.get("x-github-event") ?? "",
       request.headers.get("x-github-delivery") ?? "",
     );

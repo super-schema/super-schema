@@ -26,6 +26,7 @@ import { withUnionFieldsAsString } from "@/lib/compiler/union-fields";
 import { ok, err, type Result, type ServiceError } from "@/types/result";
 import { checkTypeSpecImports, TYPESPEC_IMPORT_NOT_ALLOWED } from "@/lib/typespec/import-guard";
 import { bundleFileContents } from "./bundle";
+import { hasTypeSpecEmitter } from "./package-availability";
 import { attributeKeysIn, skippedAttributeWarning, stripInternal, type MetadataEmissionContext } from "@/lib/metadata-attributes/emission";
 import { Semaphore, SemaphoreCancelledError, SemaphoreFullError, SemaphoreWaitTimeoutError } from "@/lib/concurrency/semaphore";
 
@@ -558,6 +559,10 @@ export async function runTypeSpecEmitterWithWarnings(
 ): Promise<Result<EmitterRun>> {
   const imports = checkTypeSpecImports(source);
   if (!imports.success) return imports;
+  if (runOptions.signal?.aborted) return cancelledRun(packageName);
+  if (!hasTypeSpecEmitter(packageName)) {
+    return err({ code: "EMITTER_UNAVAILABLE", message: `TypeSpec emitter "${packageName}" is unavailable. Install and build it to generate this target.` });
+  }
   const uninstalled = await findUninstalledLibrary(imports.data.imports.map((i) => i.specifier));
   if (uninstalled !== null) {
     return err({
@@ -566,7 +571,6 @@ export async function runTypeSpecEmitterWithWarnings(
       details: { specifier: uninstalled },
     });
   }
-  if (runOptions.signal?.aborted) return cancelledRun(packageName);
   // A run takes its slot before its workspace is made: a run that waits holds no temp directory, and its timeout (inside the run) starts when
   // its process starts (`onStart`), not while it waits. A run refused by a full waiting line is answered at once and starts no process. A run
   // whose caller goes away leaves the line at once; a run that waits longer than TSP_MAX_WAIT_MS is refused as busy.

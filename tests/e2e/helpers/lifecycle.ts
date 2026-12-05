@@ -10,7 +10,7 @@ import path from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { unique } from "./unique";
 import { expectPasteStatus, fillWorkbenchPaste } from "./workbench";
-import { SCHEMA_TARGETS_FOR_TESTS } from "./targets";
+import { SCHEMA_TARGETS_FOR_TESTS, UNAVAILABLE_SCHEMA_TARGETS } from "./targets";
 import { previewSignature, readPreviewFrom, settlePreview, type PreviewSource } from "./preview-text";
 import { artifactProblems } from "./artifact-text";
 import { centerPanel } from "./event-builder";
@@ -288,6 +288,12 @@ export async function generateAllTargets(
   for (const t of ENABLED_TARGETS) {
     const g = await generateTarget(page, t.displayName, { primaryKey: opts.primaryKey });
     outputs.set(t.key, g);
+    if (UNAVAILABLE_SCHEMA_TARGETS.has(t.key)) {
+      if (!g.error?.includes(`TypeSpec emitter "${t.packageName}" is unavailable`)) {
+        problems.push(`${t.key}: expected the unavailable emitter message, got ${g.error ?? "successful generation"}`);
+      }
+      continue;
+    }
     const known = opts.known?.[t.key];
     if (known) {
       if (!g.error) problems.push(`${t.key}: known defect "${known.why}" no longer reproduces: remove it from the table`);

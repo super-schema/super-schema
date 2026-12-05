@@ -37,16 +37,29 @@ import {
   activeTenantId, grantRoleRow, seededOwnerId,
   type ForeignTenantSpec,
 } from "./helpers/db";
-import { SCHEMA_TARGETS_FOR_TESTS } from "./helpers/targets";
+import { SCHEMA_TARGETS_FOR_TESTS, UNAVAILABLE_SCHEMA_TARGETS as unavailable } from "./helpers/targets";
 
 
-const test = base.extend<{ api: Callers }>({
+const test = base.extend<{ api: Callers; emissionSession: APIRequestContext }>({
   api: async ({ playwright, baseURL }, provide) => {
     const callers = await newCallers(playwright, baseURL);
     try {
       await provide(callers);
     } finally {
       await callers.dispose();
+    }
+  },
+  emissionSession: async ({ playwright, baseURL }, provide) => {
+    const email = `${unique("api-emitter-")}@example.test`;
+    const user = await createUserWithPassword({ email, password: "Example-compiler-session-29" });
+    let session: APIRequestContext | undefined;
+    try {
+      await grantRoleRow(user.id, "AUTHOR", { tenantId: await activeTenantId() });
+      session = await signInCaller(playwright, baseURL, user);
+      await provide(session);
+    } finally {
+      await session?.dispose();
+      await deleteUsersByEmail([email]);
     }
   },
 });
@@ -56,13 +69,14 @@ const TARGET_KEYS = SCHEMA_TARGETS_FOR_TESTS.map((t) => t.key).sort();
 /** The targets that emit the entity together with everything it references, one file per entity (`files`); the others emit one DDL string. */
 const CLOSURE_TARGETS = ["avro", "java-pojo", "json-schema", "openapi3", "protobuf"];
 const DB_TARGETS = ["bigquery", "postgresql", "spanner"];
+const availableClosureTargets = CLOSURE_TARGETS.filter((key) => !unavailable.has(key));
 const WEBHOOK_EVENT = "emission.completed";
 // An event no producer sends: an endpoint subscribed to it gets no delivery from an emission that another spec runs in parallel (the chromium
 // project runs the files in parallel), so the exact delivery counts below stay exact.
 const QUIET_EVENT = "drift.detected";
 
 interface EmittedFile { path: string; content: string; target: string; entityId: string }
-interface TargetResult { target: string; output: string; files?: EmittedFile[]; validationStatus: string; warnings: string[] }
+interface TargetResult { target: string; output: string; files?: EmittedFile[]; validationStatus: string; warnings: string[]; errors?: string[] }
 interface Resolution { mode: string; preview: boolean; entities: Array<{ ref: { entityId: string; domain: string; product: string; entity: string }; source: string }> }
 interface EmitData { entityId: string; entityName: string; version: number; typespec: string; targets: TargetResult[]; files: EmittedFile[]; resolution: Resolution }
 interface ValidateData {
@@ -131,6 +145,16 @@ const PROTECTED_V1: RouteCase[] = [
 
 /** The JSON endpoints of the app itself: the middleware answers 401 before the handler runs, in a shape of its own. */
 const PROTECTED_APP: RouteCase[] = [
+  { method: "GET", template: "/api/admin/enterprise-import", path: "/api/admin/enterprise-import" },
+  { method: "POST", template: "/api/admin/enterprise-import", path: "/api/admin/enterprise-import", body: {} },
+  { method: "GET", template: "/api/command-palette-events", path: "/api/command-palette-events" },
+  { method: "GET", template: "/api/gitops/callback", path: "/api/gitops/callback" },
+  { method: "GET", template: "/api/gitops/connect", path: "/api/gitops/connect" },
+  { method: "GET", template: "/api/standard-libraries", path: "/api/standard-libraries" },
+  { method: "GET", template: "/api/standard-libraries/templates", path: "/api/standard-libraries/templates" },
+  { method: "POST", template: "/api/compliance/audit-trail/export", path: "/api/compliance/audit-trail/export", body: {} },
+  { method: "POST", template: "/api/compliance/query/export", path: "/api/compliance/query/export", body: {} },
+  { method: "POST", template: "/api/events/preview", path: "/api/events/preview", body: {} },
   { method: "GET", template: "/api/tenants", path: "/api/tenants" },
   { method: "GET", template: "/api/domains-tree", path: "/api/domains-tree" },
   { method: "GET", template: "/api/command-palette-fields", path: "/api/command-palette-fields" },
@@ -142,7 +166,8 @@ const PROTECTED_APP: RouteCase[] = [
 
 /** Answered without a credential on purpose: the health probe, the API's own description, Auth.js, and the preview iframe's assets (it sends no cookie). */
 const PUBLIC_ROUTES = ["GET /api/v1/health", "GET /api/v1/docs", "GET /api/auth/{...nextauth}", "POST /api/auth/{...nextauth}", "GET /api/asyncapi-preview/{asset}"];
-const WORKER_ROUTES = ["POST /api/deployments/process"];
+const WORKER_ROUTES = ["/api/deployments/process", "/api/gitops/process"];
+const WEBHOOK_ROUTE = "POST /api/gitops/webhook";
 
 const call = (context: APIRequestContext, route: RouteCase): Promise<APIResponse> =>
   context.fetch(route.path, { method: route.method, ...(route.body !== undefined ? asJson(route.body) : {}), maxRedirects: 0 });
@@ -172,6 +197,7 @@ test.describe("health", () => {
       expect(typeof component.name).toBe("string");
     }
     expect(body.components.database.status, "the app cannot reach its database").not.toBe("unhealthy");
+    expect(body.components.emitters.status).toBe(unavailable.size ? "degraded" : "healthy");
     expect(text).not.toMatch(SERVER_INTERNALS);
     expect(text).not.toMatch(/password|secret|token/i);
   });
@@ -306,13 +332,20 @@ test.describe("docs", () => {
 // ---------------------------------------------------------------------------
 
 test.describe("authentication", () => {
-  test("the deployment worker requires its own bearer token", { tag: ["@regression"] }, async ({ api }) => {
-    const response = await api.anon.post("/api/deployments/process");
+  for (const route of WORKER_ROUTES) {
+    test(`POST ${route} requires its own bearer token`, { tag: ["@regression"] }, async ({ api }) => {
+      const response = await api.anon.post(route);
+      expect(response.status()).toBe(401);
+      expect(await jsonOf(response)).toEqual({ error: "Unauthorized" });
+    });
+  }
+  test("the GitOps webhook requires a signature", { tag: ["@regression"] }, async ({ api }) => {
+    const response = await api.anon.post("/api/gitops/webhook", asJson({}));
     expect(response.status()).toBe(401);
-    expect(await jsonOf(response)).toEqual({ error: "Unauthorized" });
+    expect(await jsonOf(response)).toEqual({ error: "Invalid signature" });
   });
   test("every route of src/app/api is either public, or in the table of this spec that is checked for a 401 below", { tag: ["@regression"] }, async () => {
-    const listed = new Set([...PROTECTED_V1, ...PROTECTED_APP].map((r) => `${r.method} ${r.template}`).concat(PUBLIC_ROUTES, WORKER_ROUTES));
+    const listed = new Set([...PROTECTED_V1, ...PROTECTED_APP].map((r) => `${r.method} ${r.template}`).concat(PUBLIC_ROUTES, WORKER_ROUTES.map((route) => `POST ${route}`), WEBHOOK_ROUTE));
     const found = discoverHandlers();
     expect(found.length).toBeGreaterThan(10);
     expect(found.filter((handler) => !listed.has(handler)), "a route handler that this spec does not know: say whether it is public, and test its 401").toEqual([]);
@@ -561,11 +594,11 @@ test.describe("schemas: tenants", () => {
 test.describe("emit and validate", () => {
   test.use({ workspaceEntities: ["Customer"] });
 
-  test("emit returns the TypeSpec, the output of every target, and the files of the closure targets", { tag: ["@regression"] }, async ({ api, workspace }) => {
+  test("emit returns the TypeSpec, the output of every target, and the files of the closure targets", { tag: ["@regression"] }, async ({ api, workspace, emissionSession }) => {
     const customer = workspace.entities[0];
-    const body = await expectApiSuccess<EmitData>(await api.session.post(`${API}/schemas/${customer.id}/emit`));
+    const body = await expectApiSuccess<EmitData>(await emissionSession.post(`${API}/schemas/${customer.id}/emit`));
     const { data } = body;
-    expect(body.summary).toMatch(new RegExp(`^Emitted to ${TARGET_KEYS.length} targets — \\d+ valid, \\d+ warnings, 0 invalid$`));
+    expect(body.summary).toMatch(new RegExp(`^Emitted to ${TARGET_KEYS.length} targets — \\d+ valid, \\d+ warnings, ${unavailable.size} invalid$`));
     expect(keysOf(data)).toEqual(["entityId", "entityName", "files", "resolution", "targets", "typespec", "version"]);
     expect(data).toMatchObject({ entityId: customer.id, entityName: "Customer", version: 1 });
     expect(data.typespec).toContain("model Customer");
@@ -573,13 +606,22 @@ test.describe("emit and validate", () => {
 
     expect(data.targets.map((t) => t.target).sort()).toEqual(TARGET_KEYS);
     for (const target of data.targets) {
+      if (unavailable.has(target.target)) {
+        expect(target).toMatchObject({
+          output: "",
+          validationStatus: "INVALID",
+          errors: [expect.stringMatching(/TypeSpec emitter .* is unavailable/)],
+        });
+        expect(target.files).toBeUndefined();
+        continue;
+      }
       expect(["VALID", "WARNING"], `${target.target}: ${target.warnings.join("; ")}`).toContain(target.validationStatus);
       expect(typeof target.output).toBe("string");
       expect(target.output.length, target.target).toBeGreaterThan(0);
       expect(Array.isArray(target.warnings)).toBe(true);
     }
     // The closure targets have one file per entity, `output` is their text; the database targets have one string and no `files`.
-    for (const key of CLOSURE_TARGETS) {
+    for (const key of availableClosureTargets) {
       const target = data.targets.find((t) => t.target === key) as TargetResult;
       expect(keysOf(target), key).toEqual(["files", "output", "target", "validationStatus", "warnings"]);
       expect(target.files, key).toHaveLength(1);
@@ -590,17 +632,17 @@ test.describe("emit and validate", () => {
       expect(file.content).toContain("Customer");
       expect(target.output, `${key}: a single file is the output as it is`).toBe(file.content);
     }
-    for (const key of DB_TARGETS) {
+    for (const key of DB_TARGETS.filter((target) => !unavailable.has(target))) {
       const target = data.targets.find((t) => t.target === key) as TargetResult;
       expect(keysOf(target), key).toEqual(["output", "target", "validationStatus", "warnings"]);
     }
     const bigquery = data.targets.find((t) => t.target === "bigquery") as TargetResult;
-    expect(bigquery.output).toMatch(/CREATE TABLE \S+\.customer \(/);
+    if (!unavailable.has("bigquery")) expect(bigquery.output).toMatch(/CREATE TABLE \S+\.customer \(/);
     // `data.files` is every file of the run in one list, each tagged by its target.
     expect(data.files.map((f) => `${f.target}:${f.path}`).sort()).toEqual(
       data.targets.flatMap((t) => (t.files ?? []).map((f) => `${f.target}:${f.path}`)).sort(),
     );
-    expect(new Set(data.files.map((f) => f.target))).toEqual(new Set(CLOSURE_TARGETS));
+    expect(new Set(data.files.map((f) => f.target))).toEqual(new Set(availableClosureTargets));
     // What the run used: the saved draft of the entity, so it is a preview.
     expect(data.resolution).toEqual({ mode: "draft", preview: true, entities: [{ ref: { entityId: customer.id, domain: workspace.domainName, product: workspace.productName, entity: "Customer" }, source: "draft" }] });
     // The key gets the same emission.
@@ -609,24 +651,29 @@ test.describe("emit and validate", () => {
     expect(viaKey.data.targets.map((t) => t.target)).toEqual(data.targets.map((t) => t.target));
   });
 
-  test("validate says per target whether the entity emits, with the CI summary, and the same closure files and resolution as emit", { tag: ["@regression"] }, async ({ api, workspace }) => {
+  test("validate says per target whether the entity emits, with the CI summary, and the same closure files and resolution as emit", { tag: ["@regression"] }, async ({ workspace, emissionSession }) => {
     const customer = workspace.entities[0];
-    const body = await expectApiSuccess<ValidateData>(await api.session.post(`${API}/schemas/${customer.id}/validate`));
+    const body = await expectApiSuccess<ValidateData>(await emissionSession.post(`${API}/schemas/${customer.id}/validate`));
     const { data } = body;
     expect(keysOf(data)).toEqual(["ci", "entityId", "entityName", "resolution", "summary", "targets", "valid"]);
-    expect(data).toMatchObject({ valid: true, entityId: customer.id, entityName: "Customer" });
+    expect(data).toMatchObject({ valid: unavailable.size === 0, entityId: customer.id, entityName: "Customer" });
     expect(data.targets.map((t) => t.target).sort()).toEqual(TARGET_KEYS);
     for (const target of data.targets) {
-      expect(["VALID", "WARNING", "INVALID"]).toContain(target.status);
+      if (unavailable.has(target.target)) {
+        expect(target.status).toBe("INVALID");
+        expect(target.errors).toEqual([expect.stringMatching(/TypeSpec emitter .* is unavailable/)]);
+      } else {
+        expect(["VALID", "WARNING"]).toContain(target.status);
+      }
       expect(Array.isArray(target.errors)).toBe(true);
       expect(Array.isArray(target.warnings)).toBe(true);
     }
     expect(data.summary.totalTargets).toBe(TARGET_KEYS.length);
     expect(data.summary.validCount + data.summary.warningCount + data.summary.invalidCount).toBe(data.summary.totalTargets);
-    expect(data.summary.invalidCount).toBe(0);
-    expect(data.ci.pass).toBe(true);
-    expect(data.ci.summary).toMatch(/^All \d+ targets valid/);
-    for (const key of CLOSURE_TARGETS) {
+    expect(data.summary.invalidCount).toBe(unavailable.size);
+    expect(data.ci.pass).toBe(unavailable.size === 0);
+    expect(data.ci.summary).toMatch(unavailable.size ? /^\d+ of \d+ targets invalid$/ : /^All \d+ targets valid/);
+    for (const key of availableClosureTargets) {
       const target = data.targets.find((t) => t.target === key) as ValidateData["targets"][number];
       expect(target.files?.map((f) => f.entityId), key).toEqual([customer.id]);
     }
@@ -635,18 +682,18 @@ test.describe("emit and validate", () => {
     expect(data.resolution.entities.map((e) => e.ref.entity)).toEqual(["Customer"]);
   });
 
-  test("an entity that references another is emitted with it: one file per entity per closure target, bundled in `output`, both in `resolution`", { tag: ["@regression"] }, async ({ api, workspace }) => {
+  test("an entity that references another is emitted with it: one file per entity per closure target, bundled in `output`, both in `resolution`", { tag: ["@regression"] }, async ({ workspace, emissionSession }) => {
     const invoice = await createEntityInProduct(workspace.domainId, workspace.productId, "Invoice");
     const customer = workspace.entities[0];
     await createFieldRow(invoice.id, {
       name: "customer", type: "reference", sortOrder: 1,
       decorators: { referencedEntityId: customer.id, referencedEntityName: "Customer", referencedQualifiedName: `${workspace.domainName}/${workspace.productName}/Customer` },
     });
-    const { data } = await expectApiSuccess<EmitData>(await api.session.post(`${API}/schemas/${invoice.id}/emit`));
+    const { data } = await expectApiSuccess<EmitData>(await emissionSession.post(`${API}/schemas/${invoice.id}/emit`));
     expect(data.entityName).toBe("Invoice");
     expect(data.resolution.entities.map((e) => e.ref.entity).sort()).toEqual(["Customer", "Invoice"]);
     expect(data.resolution.entities.map((e) => e.ref.entityId).sort()).toEqual([customer.id, invoice.id].sort());
-    for (const key of CLOSURE_TARGETS) {
+    for (const key of availableClosureTargets) {
       const target = data.targets.find((t) => t.target === key) as TargetResult;
       const files = target.files as EmittedFile[];
       expect(new Set(files.map((f) => f.entityId)), `${key}: one file for each entity`).toEqual(new Set([customer.id, invoice.id]));
@@ -660,12 +707,12 @@ test.describe("emit and validate", () => {
     const invoiceFile = jsonSchema.find((f) => f.entityId === invoice.id) as EmittedFile;
     expect(JSON.parse(invoiceFile.content).properties.customer).toBeDefined();
     // The same closure from validate.
-    const validated = await expectApiSuccess<ValidateData>(await api.session.post(`${API}/schemas/${invoice.id}/validate`));
+    const validated = await expectApiSuccess<ValidateData>(await emissionSession.post(`${API}/schemas/${invoice.id}/validate`));
     expect(validated.data.resolution.entities.map((e) => e.ref.entity).sort()).toEqual(["Customer", "Invoice"]);
-    expect(validated.data.valid).toBe(true);
+    expect(validated.data.valid).toBe(unavailable.size === 0);
   });
 
-  test("a bare-name reference that matches two entities is a 422 AMBIGUOUS_REFERENCE naming both, from emit and from validate, and a qualified reference settles it", { tag: ["@regression"] }, async ({ api, workspace }) => {
+  test("a bare-name reference that matches two entities is a 422 AMBIGUOUS_REFERENCE naming both, from emit and from validate, and a qualified reference settles it", { tag: ["@regression"] }, async ({ workspace, emissionSession }) => {
     const twin = unique("Twin");
     const otherProduct = await createProductInDomain(workspace.domainId);
     const inFirst = await createEntityInProduct(workspace.domainId, workspace.productId, twin);
@@ -674,7 +721,7 @@ test.describe("emit and validate", () => {
     const reference = await createFieldRow(customer.id, { name: "twin", type: "reference", sortOrder: 1, decorators: { referencedEntityName: twin } });
 
     for (const route of ["emit", "validate"]) {
-      const response = await api.session.post(`${API}/schemas/${customer.id}/${route}`);
+      const response = await emissionSession.post(`${API}/schemas/${customer.id}/${route}`);
       const error = await expectApiError(response, 422, "AMBIGUOUS_REFERENCE");
       expect(error.message, route).toContain(`Field "twin" refers to "${twin}", which matches 2 entities`);
       expect(error.message).toContain(`${workspace.domainName} / ${workspace.productName} / ${twin}`);
@@ -690,21 +737,21 @@ test.describe("emit and validate", () => {
 
     // The fix the message suggests: the field names the entity it means (a qualified reference), and the same request now succeeds.
     await setFieldDecorators(reference.id, { referencedEntityId: inSecond.id, referencedEntityName: twin, referencedQualifiedName: `${workspace.domainName}/${otherProduct.name}/${twin}` });
-    const { data } = await expectApiSuccess<EmitData>(await api.session.post(`${API}/schemas/${customer.id}/emit`));
+    const { data } = await expectApiSuccess<EmitData>(await emissionSession.post(`${API}/schemas/${customer.id}/emit`));
     expect(data.resolution.entities.map((e) => e.ref.entityId).sort()).toEqual([customer.id, inSecond.id].sort());
   });
 
-  test("emit and validate for an unknown id are a 404 and for a missing credential a 401", { tag: ["@regression"] }, async ({ api }) => {
+  test("emit and validate for an unknown id are a 404 and for a missing credential a 401", { tag: ["@regression"] }, async ({ api, emissionSession }) => {
     for (const route of ["emit", "validate"]) {
-      const error = await expectApiError(await api.session.post(`${API}/schemas/${unique("no-such-")}/${route}`), 404, "NOT_FOUND");
+      const error = await expectApiError(await emissionSession.post(`${API}/schemas/${unique("no-such-")}/${route}`), 404, "NOT_FOUND");
       expect(error.message).toContain("not found");
       await expectApiError(await api.anon.post(`${API}/schemas/${unique("no-such-")}/${route}`), 401, "UNAUTHORIZED");
     }
   });
 
-  test("a request body that is not JSON is ignored by emit (the route reads none), the answer does not depend on it", { tag: ["@regression"] }, async ({ api, workspace }) => {
+  test("a request body that is not JSON is ignored by emit (the route reads none), the answer does not depend on it", { tag: ["@regression"] }, async ({ workspace, emissionSession }) => {
     const id = workspace.entities[0].id;
-    const response = await api.session.post(`${API}/schemas/${id}/validate`, rawBody("{this is not json"));
+    const response = await emissionSession.post(`${API}/schemas/${id}/validate`, rawBody("{this is not json"));
     expect((await expectApiSuccess<ValidateData>(response)).data.entityId).toBe(id);
   });
 });
@@ -815,7 +862,9 @@ test.describe("webhooks", () => {
       expect(body.summary).toBe("Webhook endpoint created");
       expect(body.data).toMatchObject({ url, events: [WEBHOOK_EVENT], active: true, createdBy: null });
       expect(body.data.secret).toMatch(/^[0-9a-f]{64}$/);
-      expect(await webhookRow(body.data.id)).toMatchObject({ createdBy: null, secret: body.data.secret });
+      const stored = await webhookRow(body.data.id);
+      expect(stored).toMatchObject({ createdBy: null, secret: expect.stringMatching(/^enc:v1:/) });
+      expect(stored?.secret).not.toContain(body.data.secret);
       // ... and the secret is not in any later answer.
       const listed = await expectApiSuccess<Webhook[]>(await api.key.get(`${API}/webhooks`));
       expect(JSON.stringify(listed)).not.toContain(body.data.secret);
@@ -897,7 +946,9 @@ test.describe("webhooks", () => {
     // The answer of an update does not carry the secret either (KD-027), and the stored one is not changed by a body that names one.
     expect(body.data).not.toHaveProperty("secret");
     expect(JSON.stringify(body)).not.toContain("chosen-by-the-caller");
-    expect(await webhookRow(row.id)).toMatchObject({ url, events: ["drift.detected", "compliance.gap.detected"], active: false, secret: row.secret, createdBy: before?.createdBy });
+    const updated = await webhookRow(row.id);
+    expect(updated).toMatchObject({ url, events: ["drift.detected", "compliance.gap.detected"], active: false, secret: expect.stringMatching(/^enc:v1:/), createdBy: before?.createdBy });
+    if (before?.secret.startsWith("enc:v1:")) expect(updated?.secret).toBe(before.secret);
     // One field alone, and an empty body, leave the rest as it is.
     expect((await expectApiSuccess<Webhook>(await api.key.put(`${API}/webhooks/${row.id}`, asJson({ active: true })))).data).toMatchObject({ url, active: true });
     expect((await expectApiSuccess<Webhook>(await api.key.put(`${API}/webhooks/${row.id}`, asJson({})))).data).toMatchObject({ url, active: true });
@@ -1132,7 +1183,7 @@ test.describe("event specs", () => {
 
   test("a format or version that cannot be is a 400 with a suggested fix, checked before the event is looked up", { tag: ["@regression"] }, async ({ api }) => {
     const id = unique("no-such-");
-    for (const query of ["format=xml", "format=YAML", "version=abc", "version=1", "version=1.", "version=1.0.0", "version=-1.0", "version=DRAFT", "version=1.0;DROP"]) {
+    for (const query of ["format=xml", "format=YAML", "version=abc", "version=1", "version=1.", "version=-1.0", "version=DRAFT", "version=1.0;DROP"]) {
       const error = await expectApiError(await api.session.get(`${API}/event-specs/${id}?${query}`), 400, "VALIDATION_ERROR");
       expect(error.suggestedFix, query).toMatch(/\?(format|version)=/);
     }

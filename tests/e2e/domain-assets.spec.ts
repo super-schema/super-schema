@@ -134,6 +134,7 @@ test.describe("data types of a domain", () => {
     await expect(typeCard(tab, name).getByTestId("data-type-member")).toHaveText(["ACTIVE", "INACTIVE", "PENDING"]);
     await expect(typeCard(tab, name)).toContainText("3 values");
     await typeCard(tab, name).getByRole("button", { name: "Remove INACTIVE" }).click();
+    await page.getByTestId("enum-value-remove-confirm").click();
     await expect(typeCard(tab, name).getByTestId("data-type-member")).toHaveText(["ACTIVE", "PENDING"]);
     await expect.poll(async () => (await pg().query(`SELECT "values" FROM shared_enums WHERE name = $1`, [name])).rows[0]?.values).toEqual(["ACTIVE", "PENDING"]);
 
