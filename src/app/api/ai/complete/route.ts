@@ -33,7 +33,8 @@ export const POST = withApiAuth(
     const access = await authorizeAiDomain(api, parsed.data.domainId);
     if ("response" in access) return access.response;
 
-    const client = createAiClient(await resolveAiConfig());
+    const config = await resolveAiConfig();
+    const client = createAiClient(config);
     if (!client) return NextResponse.json({ error: "No server AI provider is configured." }, { status: 503 });
 
     const { system, examples, input, schema } = parsed.data;
@@ -44,7 +45,8 @@ export const POST = withApiAuth(
       `Input: ${input}\nOutput:`,
     ].join("\n\n");
 
-    const result = await client.complete(prompt, { temperature: 0 });
+    // A custom endpoint keeps its own default: some gateways reject `temperature` for newer models (HTTP 400 on every call).
+    const result = await client.complete(prompt, config?.provider === "custom" ? {} : { temperature: 0 });
     if (!result.success) return NextResponse.json({ error: result.error.message }, { status: 502 });
     return NextResponse.json({ text: result.data });
   },

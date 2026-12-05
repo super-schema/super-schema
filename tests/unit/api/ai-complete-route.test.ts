@@ -80,6 +80,14 @@ describe("POST /api/ai/complete", () => {
     expect(prompt).toContain("add a loyalty tier");
   });
 
+  it("asks a local server for temperature 0 but leaves a custom endpoint on its own default", async () => {
+    await POST(BODY);
+    expect(mocks.complete.mock.calls[0][1]).toEqual({ temperature: 0 });
+    mocks.resolveAiConfig.mockResolvedValue({ provider: "custom", baseUrl: "https://gw.test/v1/chat/completions", model: "m", apiKey: null, source: "db" });
+    await POST(BODY);
+    expect(mocks.complete.mock.calls[1][1]).toEqual({});
+  });
+
   it("rejects an invalid body with 400", async () => {
     expect((await POST({ domainId: "domain-1" })).status).toBe(400);
   });
