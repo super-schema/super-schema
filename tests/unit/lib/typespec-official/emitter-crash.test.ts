@@ -17,6 +17,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 });
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
+vi.mock("@/lib/typespec-official/package-availability", () => ({ hasTypeSpecEmitter: () => true }));
+
 import { emitOfficialTypeSpecTargetFromData } from "@/lib/typespec-official/emitter.service";
 import { GENERIC_EMITTER_FAILURE, MAX_LOGGED_EMITTER_OUTPUT } from "@/lib/typespec-official/emitter-diagnostics";
 

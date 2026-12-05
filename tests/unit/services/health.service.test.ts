@@ -30,6 +30,8 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+vi.mock("@/lib/typespec-official/package-availability", () => ({ hasTypeSpecEmitter: () => true }));
+
 import {
   checkDatabase,
   checkCompiler,
