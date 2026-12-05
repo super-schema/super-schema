@@ -2,7 +2,7 @@
  * The first platform administrator (access-control design, decision 7).
  *
  * There is no "the first user to register becomes the administrator" and no administrator made as a side effect of a read: the only ways
- * to get a global ADMIN are `ensureBootstrapAdmin` below, called from `prisma/seed.ts` and `scripts/admin-create.mjs` (never from a
+ * to get a global ADMIN are `ensureBootstrapAdmin` below, called from the seed, dev setup and `admin:create` (never from a
  * request path: a test scans `src/` for importers), and an existing administrator granting the role in the app.
  *
  * Plain Prisma client in, no `@/lib/db` import: the seed and the script own their own connection.
@@ -112,7 +112,7 @@ async function grantGlobalAdmin(db: AdminBootstrapClient, userId: string): Promi
  *     could register the operator's e-mail address before the first seed would otherwise become the administrator. A mismatch is a
  *     `refused` result, nothing is changed.
  * The password policy is the caller's (`validateBootstrapPassword`): the development default `admin` has to get through here.
- * Run only from `prisma/seed.ts` and `scripts/admin-create.mjs`.
+ * Run only from explicit operator commands and local dev setup.
  */
 export async function ensureBootstrapAdmin(
   input: { email: string; password: string },

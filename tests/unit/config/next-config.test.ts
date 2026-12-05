@@ -45,7 +45,7 @@ describe("next.config — the AsyncAPI parser worker", () => {
   it("builds the worker before `next dev` and `next build` (npm run build:parser-worker), so nobody has to remember it", () => {
     const scripts = (JSON.parse(readFileSync(path.join(process.cwd(), "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
     expect(scripts["build:parser-worker"]).toBe("node scripts/build-parser-worker.mjs");
-    expect(scripts.predev).toContain("npm run build:parser-worker");
+    expect(scripts.dev).toContain("npm run build:parser-worker");
     expect(scripts.prebuild).toContain("npm run build:parser-worker");
   });
 });

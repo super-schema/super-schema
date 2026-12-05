@@ -215,27 +215,26 @@ cd super-schema
 npm ci
 
 cp .env.example .env    # set NEXTAUTH_SECRET; development accepts any value
-npm run dev             # generates the Prisma client and applies migrations to PGlite
+npm run dev             # generates Prisma, migrates PGlite, and prepares the dev login
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
 `npm run dev` needs no database server. Data is stored in `./data/pglite/`, which is gitignored.
 
-### Create the first administrator
+### Sign in as administrator
 
-```bash
-npm run db:seed
-```
-
-Outside production, the seed creates the development administrator **`admin@admin.com` /
-`admin`**. Production never gets that account. Create a real administrator with:
+`npm run dev` and `pnpm run dev` create **`admin@admin.com` / `admin`**
+when the database has no global administrator. This applies to PGlite and to
+migrated PostgreSQL databases with a loopback URL.
+Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` together to use your own
+dev credentials. For remote PostgreSQL or production, create an administrator explicitly:
 
 ```bash
 npm run admin:create -- --email you@example.com
 ```
 
-Or set both `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` before seeding. Nobody becomes an administrator just
+You can also set both variables before running `npm run db:seed`. Nobody becomes an administrator just
 by registering first. See [`docs/auth-ops.md`](docs/auth-ops.md).
 
 To try event specs with sample data, run `npm run db:seed-events-demo`.
@@ -244,7 +243,7 @@ To try event specs with sample data, run `npm run db:seed-events-demo`.
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` | Development server (`predev` generates Prisma, migrates PGlite, builds the parser worker) |
+| `npm run dev` | Development server (generates Prisma, prepares PGlite and its dev login, builds the parser worker) |
 | `npm run build` / `npm start` | Production build and server |
 | `npm run lint` | ESLint |
 | `npm test` | Vitest (watch mode in a terminal; `npx vitest run` runs once) |

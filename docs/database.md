@@ -21,7 +21,7 @@ so there is **one Prisma schema and one migration history** for both.
 
 ```bash
 npm install
-npm run dev          # predev auto-runs `prisma generate` + applies migrations to PGlite
+npm run dev          # generates Prisma, migrates PGlite, and prepares the dev login
 ```
 
 That's it. A fresh checkout with **no `.env`** boots on embedded PGlite, storing data
@@ -68,7 +68,7 @@ npm run dev
 
 | Script | Behavior |
 |--------|----------|
-| `npm run dev` | `predev` runs `db:generate` + `db.ts ensure`: PGlite gets its pending migrations and the built-in message properties; PostgreSQL gets the built-in message properties only (best effort, no migrations) |
+| `npm run dev` | `dev` runs `db:generate` + `db.ts dev`. PGlite gets pending migrations, the dev administrator and the built-in message properties. PostgreSQL gets the built-in message properties and, for loopback URLs, dev admin setup (best effort). PostgreSQL migrations still run through `db:deploy`. |
 | `npm run build` | `prebuild` runs `db:generate` and the parser worker. A build writes no rows to any database (on PGlite it can still create the embedded directory, which `src/lib/db.ts` opens when it loads) |
 | `npm run db:generate` | `prisma generate` |
 | `npm run db:deploy` | PGlite: apply pending migrations in-process · PostgreSQL: `prisma migrate deploy`. Then, for either, install the built-in message properties into every tenant. A failure fails the command (exit 1): the production step does not finish without them |
@@ -120,7 +120,7 @@ DB_PROVIDER=postgresql DATABASE_URL=postgresql://... npm run db:migrate -- --nam
 ```
 
 Commit the generated `prisma/migrations/<timestamp>_my_change/` folder. The PGlite
-path picks it up automatically on the next `db:deploy` / `predev`.
+path picks it up automatically on the next `db:deploy` / `dev`.
 
 ### Migration name ordering (read before generating the next migration)
 
@@ -183,7 +183,7 @@ has no creator: delete those, or give each a creator, first.
 
 - Run `npm run db:deploy` **before** `npm start`. It is the production step: it applies the migrations and installs the built-in message
   properties into every tenant that lacks them, and it exits 1 when that install fails, so a deploy that did not finish does not look done.
-  `predev` covers dev only. `npm run build` writes no rows to any database, so a build against a production or staging `DATABASE_URL` changes
+  `db.ts dev` runs during development startup. `npm run build` writes no rows to any database, so a build against a production or staging `DATABASE_URL` changes
   nothing there. The compose stack runs this step in its `migrate` service (see Docker Compose below).
 - **PGlite is single-connection, single-process.** Do not use it for multi-instance
   or serverless fan-out — use `DB_PROVIDER=postgresql` there.

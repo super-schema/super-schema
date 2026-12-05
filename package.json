@@ -13,7 +13,7 @@
     "node": ">=22.22.2 <25"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm run db:generate && tsx scripts/db.ts dev && npm run build:parser-worker && next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -31,7 +31,6 @@
     "test:e2e:release:smoke": "node scripts/e2e-release.mjs --tier smoke",
     "lockfile:registry": "node scripts/lockfile-registry.mjs",
     "db:generate": "prisma generate",
-    "predev": "npm run db:generate && tsx scripts/db.ts ensure && npm run build:parser-worker",
     "prebuild": "npm run db:generate && npm run build:parser-worker",
     "build:parser-worker": "node scripts/build-parser-worker.mjs",
     "db:deploy": "tsx scripts/db.ts deploy",

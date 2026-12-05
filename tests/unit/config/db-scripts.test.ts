@@ -12,8 +12,10 @@ describe("npm scripts: which steps touch a database", () => {
     expect(scripts.prebuild).toBe("npm run db:generate && npm run build:parser-worker");
   });
 
-  it("predev still prepares the local database for `npm run dev` (PGlite: pending migrations and the built-in traits)", () => {
-    expect(scripts.predev).toContain("tsx scripts/db.ts ensure");
+  it("dev prepares PGlite directly so npm and pnpm both run setup before Next.js", () => {
+    expect(scripts.dev.split(" && ")).toEqual([
+      "npm run db:generate", "tsx scripts/db.ts dev", "npm run build:parser-worker", "next dev",
+    ]);
   });
 
   it("db:deploy is the production step: the migrations, then the built-in traits, for either provider", () => {
