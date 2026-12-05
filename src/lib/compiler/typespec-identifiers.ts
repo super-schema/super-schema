@@ -33,7 +33,7 @@ export const TYPESPEC_HARD_KEYWORDS: ReadonlySet<string> = new Set([
  */
 export const TYPESPEC_RESERVED_FUTURE_WORDS: ReadonlySet<string> = new Set([
   "extern", "internal", "statemachine", "macro", "package", "metadata", "env", "arg", "declare", "array", "struct",
-  "record", "module", "mod", "sym", "context", "prop", "property", "scenario", "pub", "sub", "typeref", "trait",
+  "record", "module", "mod", "sym", "context", "prop", "property", "scenario", "pub", "sub", "trait",
   "this", "self", "super", "keyof", "with", "implements", "impl", "satisfies", "flag", "auto", "partial", "private",
   "public", "protected", "sealed", "local", "async",
 ]);
@@ -57,7 +57,7 @@ export const TYPESPEC_STD_TYPE_NAMES: ReadonlySet<string> = new Set([
   "string", "boolean", "bytes", "numeric", "integer", "float", "decimal", "decimal128",
   "int8", "int16", "int32", "int64", "safeint", "uint8", "uint16", "uint32", "uint64", "float32", "float64",
   "plainDate", "plainTime", "utcDateTime", "offsetDateTime", "duration", "url", "unixTimestamp32",
-  "Record", "Array",
+  "Record", "Array", "TypeRef",
 ]);
 
 /** An ASCII identifier that is valid as-is in TypeSpec (and in a `.proto` field name). */

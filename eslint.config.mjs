@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated / bundled artifacts, never hand-written source:
+    "worker-dist/**",
+    "src/generated/**",
+    "vendor/**/dist/**",
+    ".github/actions/**/*.cjs",
   ]),
 ]);
 

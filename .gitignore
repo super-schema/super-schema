@@ -2,21 +2,17 @@
 
 # dependencies
 node_modules/
-/.pnp
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+/tools/codegen/node_modules/
+/tools/codegen/zenwave/target/
 
-_bmad
-_bmad-output
-.idea
-.gemini
-.claude
-.agents
-.continue
+# editor / agent tooling (local, per developer)
+_bmad/
+_bmad-output/
+.idea/
+.gemini/
+.claude/
+.agents/
+.continue/
 .trail/
 
 # testing
@@ -35,10 +31,7 @@ _bmad-output
 *.pem
 
 # debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
+*.log
 
 # env files (can opt-in for committing if needed)
 .env
@@ -75,7 +68,6 @@ next-env.d.ts
 /playwright-report
 # the browser suite's saved admin login (tests/e2e/auth.setup.ts): rewritten by every run, never committed
 /playwright/.auth/
-
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
