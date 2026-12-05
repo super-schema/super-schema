@@ -10,8 +10,11 @@ import { BENCH_STRATEGIES } from "@/lib/ai/pipeline/strategy";
 import goldenCreate from "@/lib/ai/bench/golden-create.json";
 import goldenEdit from "@/lib/ai/bench/golden-edit.json";
 import type { GoldenCase } from "@/lib/ai/bench/types";
+import { phraseCount, selectCases } from "@/lib/ai/bench/subset";
 
 const CASES = [...goldenCreate, ...goldenEdit] as unknown as GoldenCase[];
+const PER_STRATEGY = phraseCount(CASES);
+const FIELD_CLASS = "w-28 rounded-md border border-input bg-background px-space-2 py-1 text-body-small text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 const METRIC_KEYS: (keyof Metrics)[] = ["opExactMatch", "fieldF1", "typeAccuracy", "preferredTypeCompliance", "taxonomyReuse", "repairRate", "needsLookRate", "latencyP50Ms", "latencyP95Ms", "warmupMs", "phrases"];
 const CELL = "px-space-2 py-1 text-left";
 const fmt = (key: keyof Metrics, v: number) => (key.endsWith("Ms") || key === "phrases" ? String(Math.round(v)) : v.toFixed(2));
@@ -22,8 +25,16 @@ export function AiBenchRunner({ engine }: { engine: AiEngine | null }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [report, setReport] = useState<BenchReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the person typed in "Phrases to run"; null follows the full count for the selected strategies. */
+  const [countText, setCountText] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const running = progress !== null;
+  const strategyCount = selected.size;
+  const maxPhrases = strategyCount * PER_STRATEGY;
+  const typed = countText === null ? NaN : Number.parseInt(countText, 10);
+  const phraseLimit = Number.isFinite(typed) && typed > 0 ? Math.min(typed, maxPhrases) : maxPhrases;
+  const cases = selectCases(CASES, Math.floor(phraseLimit / Math.max(1, strategyCount)));
+  const subset = cases.length < CASES.length;
 
   function toggle(id: string) {
     setSelected((cur) => { const next = new Set(cur); if (!next.delete(id)) next.add(id); return next; });
@@ -35,9 +46,9 @@ export function AiBenchRunner({ engine }: { engine: AiEngine | null }) {
     setError(null); setReport(null); setProgress({ done: 0, total: 0 });
     try {
       setReport(await runBench({
-        strategies: BENCH_STRATEGIES.filter((s) => selected.has(s.id)), cases: CASES, engine, signal: abort.signal,
+        strategies: BENCH_STRATEGIES.filter((s) => selected.has(s.id)), cases, engine, signal: abort.signal,
         onProgress: (done, total) => setProgress({ done, total }),
-      }));
+      }).then((r) => ({ ...r, subset: { cases: cases.length, totalCases: CASES.length } })));
     } catch (e) {
       setError(abort.signal.aborted ? "Stopped." : `The benchmark failed: ${e instanceof Error ? e.message : "unknown error"}`);
     } finally { controller.current = null; setProgress(null); }
@@ -64,6 +75,16 @@ export function AiBenchRunner({ engine }: { engine: AiEngine | null }) {
           </label>
         ))}
       </fieldset>
+      <div className="flex flex-wrap items-center gap-space-2">
+        <label htmlFor="bench-phrase-count" className="text-body-small text-foreground">Phrases to run</label>
+        <input id="bench-phrase-count" type="number" min={1} max={maxPhrases} step={1} disabled={running} className={FIELD_CLASS}
+          value={countText ?? String(maxPhrases)} onChange={(e) => setCountText(e.target.value)} />
+        {countText !== null && <Button type="button" variant="ghost" size="sm" disabled={running} onClick={() => setCountText(null)}>All</Button>}
+        <span data-testid="bench-subset-hint" className="text-caption text-muted-foreground">
+          {phraseCount(cases) * strategyCount} phrases: {cases.length} of {CASES.length} cases × {strategyCount} {strategyCount === 1 ? "strategy" : "strategies"}
+        </span>
+      </div>
+      {subset && <p className="text-caption text-muted-foreground">A subset gives a quick read. Decide the ship gate on all cases.</p>}
       <div className="flex items-center gap-space-3">
         <Button type="button" disabled={!engine || running || selected.size === 0} onClick={() => void run()}>Run</Button>
         <Button type="button" variant="outline" disabled={!running} onClick={() => controller.current?.abort()}>Stop</Button>
@@ -75,6 +96,9 @@ export function AiBenchRunner({ engine }: { engine: AiEngine | null }) {
         {report && <Button type="button" variant="outline" onClick={download}>Download JSON</Button>}
       </div>
       {error && <p role="alert" className="text-body-small text-destructive">{error}</p>}
+      {report?.subset && report.subset.cases < report.subset.totalCases && (
+        <p className="text-caption text-muted-foreground">Ran {report.subset.cases} of {report.subset.totalCases} cases: the gate below is indicative only.</p>
+      )}
       {report && (
         <div className="overflow-x-auto">
           <table className="w-full text-body-small text-foreground">

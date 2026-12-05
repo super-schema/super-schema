@@ -78,3 +78,34 @@ it("disables Run without on-device AI but still accepts rule phrases", async () 
   expect(await screen.findByTestId("needs-look")).toHaveTextContent("add amount: Needs Chrome's on-device AI");
   expect(within(screen.getByTestId("draft-table")).queryByText("amount")).not.toBeInTheDocument();
 });
+
+it("runs all phrases by default and a smaller subset when the count is lowered", async () => {
+  h.probeNano.mockResolvedValue({ state: "available" });
+  render(<AiBench />);
+  const count = await screen.findByLabelText("Phrases to run");
+  const strategies = BENCH_STRATEGIES.length;
+  expect(count).toHaveValue(strategies * 140);
+  expect(count).toHaveAttribute("max", String(strategies * 140));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await waitFor(() => expect(h.runBench).toHaveBeenCalledTimes(1));
+  expect(h.runBench.mock.calls[0][0].cases).toHaveLength(50);
+
+  fireEvent.change(count, { target: { value: String(strategies * 20) } });
+  expect(screen.getByTestId("bench-subset-hint")).toHaveTextContent(/of 50 cases/);
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await waitFor(() => expect(h.runBench).toHaveBeenCalledTimes(2));
+  const cases = h.runBench.mock.calls[1][0].cases as { kind: string; phrases?: string[]; steps?: unknown[] }[];
+  const phrases = cases.reduce((n, c) => n + (c.kind === "create" ? c.phrases!.length : c.steps!.length), 0);
+  expect(phrases).toBeLessThanOrEqual(20);
+  expect(cases.length).toBeGreaterThan(0);
+  expect(new Set(cases.map((c) => c.kind))).toEqual(new Set(["create", "edit"]));
+});
+
+it("lowers the default with the number of selected strategies", async () => {
+  h.probeNano.mockResolvedValue({ state: "available" });
+  render(<AiBench />);
+  const count = await screen.findByLabelText("Phrases to run");
+  fireEvent.click(screen.getByLabelText(BENCH_STRATEGIES[1].id));
+  expect(count).toHaveValue((BENCH_STRATEGIES.length - 1) * 140);
+});

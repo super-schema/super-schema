@@ -56,5 +56,7 @@ export interface BenchReport {
   startedAt: string;
   userAgent: string;
   engine: string;
+  /** Set when the run used part of the golden set ("Phrases to run" lowered); the gate on a subset is indicative only. */
+  subset?: { cases: number; totalCases: number };
   results: { strategy: Strategy; metrics: Metrics; gate: GateResult; cases: CaseScore[] }[];
 }
