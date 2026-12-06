@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
   createTenantEntityAction: vi.fn(),
   probeNano: vi.fn(),
   generateEntityOnDevice: vi.fn(),
+  confirm: vi.fn(),
 }));
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => ({ confirm: mocks.confirm, confirmDialog: null }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }),
 }));
@@ -129,5 +131,106 @@ describe("EntityCreationWizard: AI and Natural Language on a server engine", () 
     expect(fetchSpy).toHaveBeenCalledWith("/api/ai/generate-entity", expect.anything());
     expect(mocks.generateEntityOnDevice).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("EntityCreationWizard: a description naming no fields", () => {
+  const GIVEN = {
+    name: "givenName", type: "string", required: false, dictionaryEntryName: "Given Name",
+    origin: { source: "enterprise", enterprise: { name: "Given Name", usageCount: 2, entities: ["Customer Profile", "Postal Location"] }, fromEntity: "Customer Profile" },
+  };
+  const NICK = { name: "nickname", type: "string", required: false, origin: { source: "ai" } };
+  const draftOf = (field: object) => ({ name: "Customer", description: null, fields: [field] });
+
+  function stubProposer(over: Record<string, unknown> = {}) {
+    return {
+      modes: { enterprise: { ok: true }, ai: { ok: true } },
+      defaultMode: "enterprise",
+      propose: vi.fn(async (mode: string) => draftOf(mode === "enterprise" ? GIVEN : NICK)),
+      dispose: vi.fn(),
+      ...over,
+    };
+  }
+
+  async function generate(proposer: ReturnType<typeof stubProposer>) {
+    mocks.generateEntityOnDevice.mockResolvedValue({ kind: "choose", entityName: "Customer", description: "create a customer", proposer });
+    openNaturalLanguage({ aiEngine: "builtin" });
+    await waitFor(() => expect((screen.getByTestId("nl-description") as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(screen.getByTestId("nl-description"), { target: { value: "create a customer" } });
+    fireEvent.click(screen.getByTestId("nl-generate"));
+    await screen.findByDisplayValue("Customer");
+  }
+
+  it("opens the review from the enterprise model, with the switch, field sources and usage", async () => {
+    const proposer = stubProposer();
+    await generate(proposer);
+    expect(await screen.findByDisplayValue("givenName")).toBeDefined();
+    expect(proposer.propose).toHaveBeenCalledWith("enterprise");
+    expect(screen.getByTestId("wizard-mode-enterprise").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("wizard-mode-ai").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByTestId("wizard-field-source").textContent).toBe("Enterprise match");
+    expect(screen.getByTestId("wizard-field-usage").textContent).toBe("Used in 2 enterprise entities: Customer Profile, Postal Location · from Customer Profile");
+  });
+
+  it("regenerates the fields when the person switches to AI suggestions", async () => {
+    const proposer = stubProposer();
+    await generate(proposer);
+    await screen.findByDisplayValue("givenName");
+    fireEvent.click(screen.getByTestId("wizard-mode-ai"));
+    expect(await screen.findByDisplayValue("nickname")).toBeDefined();
+    expect(proposer.propose).toHaveBeenLastCalledWith("ai");
+    expect(screen.getByTestId("wizard-field-source").textContent).toBe("AI suggestion");
+    expect(screen.queryByTestId("wizard-field-usage")).toBeNull();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks before replacing edited fields; cancelling keeps the edits", async () => {
+    const proposer = stubProposer();
+    await generate(proposer);
+    fireEvent.change(await screen.findByDisplayValue("givenName"), { target: { value: "firstName" } });
+    mocks.confirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByTestId("wizard-mode-ai"));
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByDisplayValue("firstName")).toBeDefined();
+    expect(proposer.propose).toHaveBeenCalledTimes(1);
+    mocks.confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByTestId("wizard-mode-ai"));
+    expect(await screen.findByDisplayValue("nickname")).toBeDefined();
+  });
+
+  it("shows why a mode is unavailable and does not offer it", async () => {
+    const proposer = stubProposer({ modes: { enterprise: { ok: true }, ai: { ok: false, reason: "On-device model unavailable" } } });
+    await generate(proposer);
+    await screen.findByDisplayValue("givenName");
+    expect((screen.getByTestId("wizard-mode-ai") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("wizard-mode-reason-ai").textContent).toContain("On-device model unavailable");
+  });
+
+  it("disposes the proposer on Back, and a proposal finishing later does not change the wizard", async () => {
+    let finish: (d: unknown) => void = () => undefined;
+    const proposer = stubProposer();
+    await generate(proposer);
+    await screen.findByDisplayValue("givenName");
+    proposer.propose.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve as (d: unknown) => void; }));
+    fireEvent.click(screen.getByTestId("wizard-mode-ai"));
+    fireEvent.click(screen.getByTestId("wizard-back"));
+    expect(proposer.dispose).toHaveBeenCalled();
+    finish(draftOf(NICK));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId("nl-description")).toBeDefined();
+    expect(screen.queryByDisplayValue("nickname")).toBeNull();
+  });
+
+  it("does not send where a field came from when the entity is created", async () => {
+    mocks.createEntityWithFieldsAction.mockResolvedValue({ entityId: "e1" });
+    const proposer = stubProposer();
+    await generate(proposer);
+    await screen.findByDisplayValue("givenName");
+    fireEvent.click(screen.getByTestId("wizard-create-entity"));
+    await waitFor(() => expect(mocks.createEntityWithFieldsAction).toHaveBeenCalled());
+    const fields = mocks.createEntityWithFieldsAction.mock.calls[0][1].fields as Record<string, unknown>[];
+    expect(fields[0]).toMatchObject({ name: "givenName", dictionaryEntryName: "Given Name" });
+    expect("origin" in fields[0]).toBe(false);
+    expect(proposer.dispose).toHaveBeenCalled();
   });
 });

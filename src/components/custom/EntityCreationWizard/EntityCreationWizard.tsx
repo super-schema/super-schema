@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TemplateSelector, type CreationMethod } from "./TemplateSelector";
 import { StandardsBrowser, type BrowsableTemplate } from "./StandardsBrowser";
 import { NaturalLanguageInput } from "./NaturalLanguageInput";
 import { SchemaWorkbench } from "@/components/custom/SchemaWorkbench";
 import { FieldPreview, type PreviewField } from "./FieldPreview";
+import type { FieldProposer, ModeAvailability } from "./on-device-generate";
+import type { EntityDraft } from "@/lib/ai/edit/entity-ops";
+import type { ProposalMode } from "@/lib/ai/pipeline/propose-fields";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { createEntityWithFieldsAction, type CreateFieldInput } from "@/app/(dashboard)/schemas/[domainSlug]/actions";
 import { createTenantEntityAction } from "@/app/(dashboard)/schemas/enterprise/actions";
 import type { StandardTemplate } from "@/lib/schema-standards";
@@ -47,6 +51,8 @@ interface WizardState {
   importWarnings?: string[];
   /** Entity-level import facts shown next to the preview. */
   importedEntity?: ParsedEntity;
+  /** A whole-entity AI proposal: the mode that made `fields`, which modes can run, and the list as generated (to tell edits apart). */
+  proposal?: { mode: ProposalMode; modes: ModeAvailability; generated: PreviewField[] };
 }
 
 const INITIAL_STATE: WizardState = {
@@ -91,6 +97,19 @@ interface EntityCreationWizardProps {
 let tempIdCounter = 0;
 function makeTempId() {
   return `wiz-${++tempIdCounter}`;
+}
+
+/** An on-device draft as preview rows; `origin` rides along for the review only. */
+function previewFieldsFromDraft(draft: EntityDraft): PreviewField[] {
+  return draft.fields.map((f) => ({
+    tempId: makeTempId(),
+    name: f.name,
+    type: f.type,
+    classification: f.classification ?? null,
+    description: f.description ?? "",
+    ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
+    ...(f.origin ? { origin: f.origin } : {}),
+  }));
 }
 
 /**
@@ -144,11 +163,34 @@ export function EntityCreationWizard({
   const [detectedFormat, setDetectedFormat] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [typeSpecResult, setTypeSpecResult] = useState<TypeSpecImportResult | null>(null);
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
+  // The whole-entity proposer keeps the on-device engine alive while its review is open. Every dispose bumps the generation, so a proposal
+  // that finishes after the person left the review is dropped.
+  const proposerRef = useRef<FieldProposer | null>(null);
+  const generationRef = useRef(0);
+
+  function disposeProposer() {
+    proposerRef.current?.dispose();
+    proposerRef.current = null;
+    generationRef.current += 1;
+    setProposalBusy(false);
+  }
+
+  useEffect(
+    () => () => {
+      proposerRef.current?.dispose();
+      proposerRef.current = null;
+      generationRef.current += 1;
+    },
+    []
+  );
   const [reviewRevision, setReviewRevision] = useState(0);
 
   // ── Step transitions ──────────────────────────────────────────────
 
   function goToSelectMethod() {
+    disposeProposer();
     setState(INITIAL_STATE);
     setError(null);
     setDetectedFormat(null);
@@ -174,7 +216,8 @@ export function EntityCreationWizard({
     entityName: string,
     description: string,
     fields: PreviewField[],
-    imported?: { warnings: string[]; entity: ParsedEntity }
+    imported?: { warnings: string[]; entity: ParsedEntity },
+    proposal?: WizardState["proposal"]
   ) {
     setState({
       step: "preview-fields",
@@ -183,8 +226,33 @@ export function EntityCreationWizard({
       entityDescription: description,
       fields,
       ...(imported ? { importWarnings: imported.warnings, importedEntity: imported.entity } : {}),
+      ...(proposal ? { proposal } : {}),
     });
     setError(null);
+  }
+
+  /** Regenerates the field list in the other whole-entity mode; edits to the list are replaced only after the person confirms. */
+  async function switchProposalMode(mode: ProposalMode) {
+    const proposer = proposerRef.current;
+    const proposal = state.proposal;
+    if (!proposer || !proposal || proposal.mode === mode) return;
+    if (state.fields !== proposal.generated) {
+      const ok = await confirm({ title: "Replace the field list?", description: "Your edits to the fields will be lost.", confirmLabel: "Replace" });
+      if (!ok) return;
+    }
+    const generation = generationRef.current;
+    setProposalBusy(true);
+    setError(null);
+    try {
+      const draft = await proposer.propose(mode);
+      if (generation !== generationRef.current) return;
+      const fields = previewFieldsFromDraft(draft);
+      setState((s) => (s.proposal ? { ...s, fields, proposal: { ...s.proposal, mode, generated: fields } } : s));
+    } catch (e) {
+      if (generation === generationRef.current) setError(e instanceof Error ? e.message : "Failed to propose fields");
+    } finally {
+      if (generation === generationRef.current) setProposalBusy(false);
+    }
   }
 
   // ── Standards handler ─────────────────────────────────────────────
@@ -208,6 +276,7 @@ export function EntityCreationWizard({
       if (aiEngine === "builtin") {
         // Loaded on demand: the on-device pipeline and the embedder stay out of the wizard's initial chunk.
         const { generateEntityOnDevice } = await import("./on-device-generate");
+        disposeProposer();
         const outcome = await generateEntityOnDevice(description, product.domainId);
         if (outcome.kind === "error") {
           setError(outcome.message);
@@ -215,15 +284,28 @@ export function EntityCreationWizard({
         }
         if (outcome.kind === "draft") {
           const { draft } = outcome;
-          const fields: PreviewField[] = draft.fields.map((f) => ({
-            tempId: makeTempId(),
-            name: f.name,
-            type: f.type,
-            classification: f.classification ?? null,
-            description: f.description ?? "",
-            ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
-          }));
-          goToPreview(draft.name ?? "", draft.description ?? description, fields);
+          goToPreview(draft.name ?? "", draft.description ?? description, previewFieldsFromDraft(draft));
+          return;
+        }
+        if (outcome.kind === "choose") {
+          const { proposer } = outcome;
+          proposerRef.current = proposer;
+          const generation = generationRef.current;
+          let draft: EntityDraft;
+          try {
+            draft = await proposer.propose(proposer.defaultMode);
+          } catch (e) {
+            // No review to keep the engine for.
+            if (generation === generationRef.current) disposeProposer();
+            throw e;
+          }
+          if (generation !== generationRef.current) return;
+          const fields = previewFieldsFromDraft(draft);
+          goToPreview(draft.name ?? outcome.entityName ?? "", draft.description ?? outcome.description, fields, undefined, {
+            mode: proposer.defaultMode,
+            modes: proposer.modes,
+            generated: fields,
+          });
           return;
         }
         // The server engine was configured since the page loaded: the server generates.
@@ -506,6 +588,7 @@ export function EntityCreationWizard({
           setError(result.error);
           return;
         }
+        disposeProposer();
         invalidateDomainsTree();
         router.push(
           assetHref({ kind: "entity", slug: result.entity.slug, domainSlug: null, productSlug: null })
@@ -519,6 +602,7 @@ export function EntityCreationWizard({
       if (result?.error) {
         setError(result.error);
       } else {
+        disposeProposer();
         invalidateDomainsTree();
         // An imported entity opens on its own page (the user reviews what was kept and what is pending there, and generates from
         // it); a blank or generated one returns to the product page. The entity route takes the id as well as the slug.
@@ -542,6 +626,7 @@ export function EntityCreationWizard({
 
   return (
     <div className="animate-auth-fade-up">
+      {confirmDialog}
       {/* Progress indicator */}
       <div className="flex items-center gap-space-2 mb-space-6">
         {["Choose Method", "Configure", "Review & Create"].map((label, i) => {
@@ -639,6 +724,7 @@ export function EntityCreationWizard({
             onEntityNameChange={(entityName) => setState((s) => ({ ...s, entityName }))}
             onEntityDescriptionChange={(entityDescription) => setState((s) => ({ ...s, entityDescription }))}
             onBack={() => {
+              disposeProposer();
               if (state.method === "blank") {
                 goToSelectMethod();
               } else {
@@ -651,6 +737,11 @@ export function EntityCreationWizard({
             warnings={state.importWarnings}
             importedEntity={state.importedEntity}
             fallbackName={state.importedEntity ? IMPORTED_ENTITY_FALLBACK_NAME : undefined}
+            modeSwitch={
+              state.proposal
+                ? { mode: state.proposal.mode, modes: state.proposal.modes, busy: proposalBusy, onChange: (mode) => void switchProposalMode(mode) }
+                : undefined
+            }
           />
         )}
 

@@ -22,6 +22,8 @@ import {
   ParsedFieldSummaryBadges,
 } from "@/components/custom/ImportDialog/ParsedFieldDetails";
 import type { ParsedEntity, ParsedField } from "@/lib/importers/types";
+import type { FieldOrigin } from "@/lib/ai/edit/entity-ops";
+import type { ProposalMode } from "@/lib/ai/pipeline/propose-fields";
 import { convertReadableFieldNames, countReadableFieldNames } from "@/lib/importers/readable-field-names";
 import { ReadableFieldNamesNotice } from "@/components/custom/ImportDialog/ReadableFieldNamesNotice";
 
@@ -55,6 +57,66 @@ export interface PreviewField {
   displayName?: string;
   /** The importer's full view of this field (for the read-only "used / preserved / ignored" details). */
   parsed?: ParsedField;
+  /** Where an AI-generated field came from (enterprise match, AI suggestion, the person's words): shown here, never saved. */
+  origin?: FieldOrigin;
+}
+
+/** The whole-entity mode switch of an AI proposal: which mode made the list, which can run (and why not), and the change handler. */
+export interface ProposalModeSwitch {
+  mode: ProposalMode;
+  modes: Record<ProposalMode, { ok: true } | { ok: false; reason: string }>;
+  busy: boolean;
+  onChange: (mode: ProposalMode) => void;
+}
+
+const MODE_LABELS: Record<ProposalMode, string> = { enterprise: "Enterprise model", ai: "AI suggestions" };
+const SOURCE_LABELS: Record<FieldOrigin["source"], string> = { enterprise: "Enterprise match", ai: "AI suggestion", stated: "From your description" };
+
+/** "Used in 40 enterprise entities: Customer, Account, +38 · from Customer" */
+export function usageLine(origin: FieldOrigin): string | null {
+  const usage = origin.enterprise;
+  if (!usage) return null;
+  const n = usage.usageCount;
+  const shown = usage.entities.slice(0, 2);
+  const more = n > shown.length ? `, +${n - shown.length}` : "";
+  const from = origin.fromEntity ? ` · from ${origin.fromEntity}` : "";
+  return `Used in ${n} enterprise ${n === 1 ? "entity" : "entities"}${shown.length ? `: ${shown.join(", ")}${more}` : ""}${from}`;
+}
+
+function ModeSwitch({ value }: { value: ProposalModeSwitch }) {
+  return (
+    <div className="flex flex-wrap items-center gap-space-2" data-testid="wizard-mode-switch">
+      <span id="wizard-mode-label" className="text-caption text-muted-foreground">Fields from</span>
+      <div role="radiogroup" aria-labelledby="wizard-mode-label" className="flex flex-wrap items-center gap-space-2">
+        {(Object.keys(MODE_LABELS) as ProposalMode[]).map((mode) => {
+          const state = value.modes[mode];
+          const checked = value.mode === mode;
+          return (
+            <span key={mode} className="flex items-center gap-1">
+              <Button
+                type="button"
+                role="radio"
+                size="xs"
+                variant={checked ? "default" : "outline"}
+                aria-checked={checked}
+                disabled={!state.ok || value.busy}
+                data-testid={`wizard-mode-${mode}`}
+                onClick={() => !checked && value.onChange(mode)}
+              >
+                {MODE_LABELS[mode]}
+              </Button>
+              {!state.ok && (
+                <span className="text-caption text-muted-foreground" data-testid={`wizard-mode-reason-${mode}`}>
+                  {state.reason}
+                </span>
+              )}
+            </span>
+          );
+        })}
+      </div>
+      {value.busy && <span className="text-caption text-muted-foreground">Proposing fields…</span>}
+    </div>
+  );
 }
 
 interface FieldPreviewProps {
@@ -74,6 +136,8 @@ interface FieldPreviewProps {
   importedEntity?: Pick<ParsedEntity, "name" | "description" | "extends" | "extensions" | "ignoredKeywords" | "sourceFormat">;
   /** The importer's fallback entity name: while the name field still holds it, it is highlighted as "needs a name". */
   fallbackName?: string;
+  /** Present when the fields are a whole-entity AI proposal: lets the person switch between the enterprise model and AI suggestions. */
+  modeSwitch?: ProposalModeSwitch;
 }
 
 function makeTempId() {
@@ -153,6 +217,7 @@ export function FieldPreview({
   warnings = [],
   importedEntity,
   fallbackName,
+  modeSwitch,
 }: FieldPreviewProps) {
   const nameInputId = useId();
   const descriptionInputId = useId();
@@ -163,6 +228,7 @@ export function FieldPreview({
   const importedFields = fields.filter((f) => f.parsed);
   const allExpanded = importedFields.length > 0 && importedFields.every((f) => expandedFields.has(f.tempId));
   const needsName = fallbackName !== undefined && entityName.trim() === fallbackName;
+  const showSources = fields.some((f) => f.origin);
   const entityNames = useMemo(() => new Set([importedEntity?.name ?? entityName]), [importedEntity?.name, entityName]);
 
   function toggleExpandAll() {
@@ -270,6 +336,8 @@ export function FieldPreview({
         </div>
       </div>
 
+      {modeSwitch && <ModeSwitch value={modeSwitch} />}
+
       {importedEntity && (
         <div data-testid="import-entity-details">
           <ParsedEntityDetails entity={importedEntity} warnings={warnings} />
@@ -358,12 +426,30 @@ export function FieldPreview({
                     </div>
                   )}
                   {field.dictionaryEntryName && <TemplateFieldFacts field={field} />}
+                  {showSources && (
+                    <div className="flex flex-wrap items-center gap-1 mt-1 pl-1">
+                      <Badge variant="outline" className="text-[10px] h-4 px-1" data-testid="wizard-field-source">
+                        {SOURCE_LABELS[field.origin?.source ?? "stated"]}
+                      </Badge>
+                      {field.origin && usageLine(field.origin) && (
+                        <span className="text-caption text-muted-foreground" data-testid="wizard-field-usage">
+                          {usageLine(field.origin)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
                   <TypePicker
                     value={field.type}
                     // A linked field keeps its enterprise attribute only while it has the attribute's type: a change of type unlinks it.
-                    onChange={(v) => updateField(field.tempId, { type: v, ...(v !== field.type ? { dictionaryEntryName: undefined } : {}) })}
+                    onChange={(v) =>
+                      updateField(field.tempId, {
+                        type: v,
+                        // The usage line belongs to the enterprise attribute, so it goes with the link; the source label stays.
+                        ...(v !== field.type ? { dictionaryEntryName: undefined, ...(field.origin ? { origin: { source: field.origin.source } } : {}) } : {}),
+                      })
+                    }
                     compact
                   />
                 </TableCell>
