@@ -37,7 +37,7 @@ describe("proposeFromEnterprise", () => {
     const { draft } = await proposeFromEnterprise(mcpWith(null), { entityName: "customer location", description: "", min: 2 });
     const given = draft.fields.filter((f) => f.name === "givenName");
     expect(given).toHaveLength(1);
-    expect(given[0].origin?.fromEntity).toBe(kept[0].name);
+    expect(given[0].origin?.fromEntity).toBe([...kept].sort((a, b) => b.score - a.score)[0].name);
     expect(new Set(names(draft.fields)).size).toBe(draft.fields.length);
   });
 
@@ -60,6 +60,22 @@ describe("proposeFromEnterprise", () => {
     await proposeFromEnterprise(mcpWith(choose), { entityName: "Customer", description: "", min: 2, cap: 2 });
     const schema = choose.mock.calls[0][2] as { properties: { fields: { items: { enum: string[] } } } };
     expect(schema.properties.fields.items.enum).toHaveLength(2);
+  });
+});
+
+describe("proposeFromEnterprise labels", () => {
+  it("names the highest-scoring kept entity, not the first lexical one", async () => {
+    const lib = { name: "L", entities: [
+      { name: "Customer Tax Fee", fields: [{ name: "Given Name", type: "string" }] },
+      { name: "Customer Accounts", fields: [{ name: "Given Name", type: "string" }, { name: "Email Address", type: "string" }] },
+    ] };
+    const idx = createEnterpriseIndex(buildEnterpriseTaxonomy([lib], []), index.embedder);
+    const mcp = createSuperSchemaMcp({ pack: PACK, enterprise: { index: idx, llmPick: false }, choose: null });
+    const kept = nearestEnterpriseEntities(mcp, { entityName: "customer", description: "", min: 2 });
+    const best = [...kept].sort((a, b) => b.score - a.score)[0].name;
+    expect(kept[0].name).not.toBe(best); // lexical order differs from score order in this fixture
+    const { draft } = await proposeFromEnterprise(mcp, { entityName: "customer", description: "", min: 2 });
+    expect(draft.fields.find((f) => f.name === "givenName")?.origin?.fromEntity).toBe(best);
   });
 });
 

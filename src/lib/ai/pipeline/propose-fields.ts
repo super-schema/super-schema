@@ -55,9 +55,10 @@ export async function proposeFromEnterprise(mcp: SuperSchemaMcp, args: ProposalA
   const kept = index ? nearestEnterpriseEntities(mcp, args) : [];
   if (!index || kept.length === 0) return { draft: emptyDraft(args), entities: [] };
 
-  // Each concept once: how many kept entities hold it, its usage, the first (highest-ranked) kept entity holding it, first appearance.
+  // Each concept once: how many kept entities hold it, its usage, the highest-scoring kept entity holding it, first appearance.
+  const byScore = [...kept].sort((a, b) => b.score - a.score);
   const seen = new Map<number, { count: number; from: string; order: number }>();
-  for (const entity of kept) {
+  for (const entity of byScore) {
     for (const ci of new Set(index.taxonomy.entities[entity.index].concepts)) {
       const s = seen.get(ci);
       if (s) s.count += 1;
@@ -82,7 +83,7 @@ export async function proposeFromEnterprise(mcp: SuperSchemaMcp, args: ProposalA
   if (chosen === null) {
     // No model: what every kept entity shares; when they share nothing, the closest entity's fields.
     const shared = candidates.filter((c) => c.count === kept.length).map((c) => c.concept.name);
-    chosen = shared.length > 0 ? shared : candidates.filter((c) => c.from === kept[0].name).map((c) => c.concept.name);
+    chosen = shared.length > 0 ? shared : candidates.filter((c) => c.from === byScore[0].name).map((c) => c.concept.name);
   }
   const keep = new Set(chosen);
   const ops: AddField[] = candidates.filter((c) => keep.has(c.concept.name)).map((c) => conceptOp(mcp, c.concept, c.from));

@@ -228,7 +228,6 @@ export function FieldPreview({
   const importedFields = fields.filter((f) => f.parsed);
   const allExpanded = importedFields.length > 0 && importedFields.every((f) => expandedFields.has(f.tempId));
   const needsName = fallbackName !== undefined && entityName.trim() === fallbackName;
-  const showSources = fields.some((f) => f.origin);
   const entityNames = useMemo(() => new Set([importedEntity?.name ?? entityName]), [importedEntity?.name, entityName]);
 
   function toggleExpandAll() {
@@ -426,12 +425,12 @@ export function FieldPreview({
                     </div>
                   )}
                   {field.dictionaryEntryName && <TemplateFieldFacts field={field} />}
-                  {showSources && (
+                  {field.origin && (
                     <div className="flex flex-wrap items-center gap-1 mt-1 pl-1">
                       <Badge variant="outline" className="text-[10px] h-4 px-1" data-testid="wizard-field-source">
-                        {SOURCE_LABELS[field.origin?.source ?? "stated"]}
+                        {SOURCE_LABELS[field.origin.source]}
                       </Badge>
-                      {field.origin && usageLine(field.origin) && (
+                      {usageLine(field.origin) && (
                         <span className="text-caption text-muted-foreground" data-testid="wizard-field-usage">
                           {usageLine(field.origin)}
                         </span>

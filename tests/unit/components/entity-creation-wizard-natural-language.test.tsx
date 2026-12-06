@@ -233,4 +233,44 @@ describe("EntityCreationWizard: a description naming no fields", () => {
     expect("origin" in fields[0]).toBe(false);
     expect(proposer.dispose).toHaveBeenCalled();
   });
+
+  it("going Back while generating drops the proposal and disposes its proposer", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const proposer = stubProposer();
+    mocks.generateEntityOnDevice.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    openNaturalLanguage({ aiEngine: "builtin" });
+    await waitFor(() => expect((screen.getByTestId("nl-description") as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(screen.getByTestId("nl-description"), { target: { value: "create a customer" } });
+    fireEvent.click(screen.getByTestId("nl-generate"));
+    await waitFor(() => expect(mocks.generateEntityOnDevice).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /Back/ }));
+    finish({ kind: "choose", entityName: "Customer", description: "create a customer", proposer });
+    await waitFor(() => expect(proposer.dispose).toHaveBeenCalled());
+    expect(proposer.propose).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("wizard-create-entity")).toBeNull();
+  });
+
+  it("keeps edits made while a switch is proposing", async () => {
+    let finish: (d: unknown) => void = () => undefined;
+    const proposer = stubProposer();
+    await generate(proposer);
+    await screen.findByDisplayValue("givenName");
+    proposer.propose.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve as (d: unknown) => void; }));
+    fireEvent.click(screen.getByTestId("wizard-mode-ai"));
+    fireEvent.change(screen.getByDisplayValue("givenName"), { target: { value: "firstName" } });
+    finish(draftOf(NICK));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByDisplayValue("firstName")).toBeDefined();
+    expect(screen.queryByDisplayValue("nickname")).toBeNull();
+  });
+
+  it("labels only generated fields with a source, not one the person adds", async () => {
+    await generate(stubProposer());
+    await screen.findByDisplayValue("givenName");
+    fireEvent.click(screen.getByTestId("wizard-add-field"));
+    fireEvent.change(screen.getByTestId("wizard-new-field-name"), { target: { value: "notes" } });
+    fireEvent.keyDown(screen.getByTestId("wizard-new-field-name"), { key: "Enter" });
+    expect(await screen.findByDisplayValue("notes")).toBeDefined();
+    expect(screen.getAllByTestId("wizard-field-source")).toHaveLength(1);
+  });
 });

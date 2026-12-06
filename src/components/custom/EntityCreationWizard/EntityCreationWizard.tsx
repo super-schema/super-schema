@@ -241,13 +241,15 @@ export function EntityCreationWizard({
       if (!ok) return;
     }
     const generation = generationRef.current;
+    const startFields = state.fields;
     setProposalBusy(true);
     setError(null);
     try {
       const draft = await proposer.propose(mode);
       if (generation !== generationRef.current) return;
       const fields = previewFieldsFromDraft(draft);
-      setState((s) => (s.proposal ? { ...s, fields, proposal: { ...s.proposal, mode, generated: fields } } : s));
+      // Edits made while the proposal ran win: the new list is dropped rather than replacing them unasked.
+      setState((s) => (s.proposal && s.fields === startFields ? { ...s, fields, proposal: { ...s.proposal, mode, generated: fields } } : s));
     } catch (e) {
       if (generation === generationRef.current) setError(e instanceof Error ? e.message : "Failed to propose fields");
     } finally {
@@ -275,9 +277,15 @@ export function EntityCreationWizard({
     try {
       if (aiEngine === "builtin") {
         // Loaded on demand: the on-device pipeline and the embedder stay out of the wizard's initial chunk.
-        const { generateEntityOnDevice } = await import("./on-device-generate");
         disposeProposer();
+        const started = generationRef.current;
+        const { generateEntityOnDevice } = await import("./on-device-generate");
         const outcome = await generateEntityOnDevice(description, product.domainId);
+        if (started !== generationRef.current) {
+          // The person left (Back, another submit, unmount) while it ran: drop the result and free its engine.
+          if (outcome.kind === "choose") outcome.proposer.dispose();
+          return;
+        }
         if (outcome.kind === "error") {
           setError(outcome.message);
           return;
