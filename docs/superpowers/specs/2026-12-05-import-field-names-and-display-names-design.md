@@ -1,6 +1,6 @@
 # Importing schemas: field names as identifiers, readable names as display names
 
-Date: 2026-12-05. Status: built for the enterprise model import (commit `919ef1ed`). Other importers are open (R7).
+Date: 2026-12-05. Status: built for the enterprise model import (commit `919ef1ed`) and offered on every other schema import (R7).
 Extends `2026-11-18-enterprise-model-import-design.md` §7 (import semantics) and §8 (surfaces).
 
 ## 1. Original request (product owner, verbatim)
@@ -26,7 +26,7 @@ Follow-up clarification:
 | R4 | The human-readable name is kept on the field as its **display name**, not thrown away. | Done |
 | R5 | The display name is Super Schema metadata. It is emitted into a target schema only where the format has a clear place for it (JSON Schema / OpenAPI `title`), never forced into formats without one (Avro, Protobuf, DDL). | Stored; no emission yet (see §4) |
 | R6 | Existing imported enterprise data (the "pp" enterprise library) is migrated to follow this: field names converted, readable names kept as display names. | Done (migration) |
-| R7 | The same option applies to every schema import that can bring readable names (JSON Schema, OpenAPI, Avro, spreadsheet-style imports), not only the enterprise model import. | Open |
+| R7 | The same option applies to every schema import that can bring readable names (JSON Schema, OpenAPI, TypeSpec, Avro, Protobuf, BigQuery), not only the enterprise model import. These usually name fields as identifiers already, so the fix is **offered only when readable names are found**, not asked up front. | Done (offered on review) |
 | R8 | Two readable names that become the same field name in one entity are reported, not silently merged. | Done |
 | R9 | The display name is visible and editable on the field after import. | Done (field studio; wizard preview shows it) |
 
@@ -43,6 +43,13 @@ Follow-up clarification:
 - **Migration scope.** Tenant library field names were rewritten to camelCase with the old spelling as `displayName`
   (collisions get `2`, `3`, …). Entities already created from a library were **not** renamed: that would be a breaking
   rename of published schemas.
+- **Other importers offer, not ask (R7).** A name counts as readable only when it contains whitespace; kebab, dotted and
+  snake names are identifiers and never touched. When a reviewed import has readable names, a notice above the review
+  (import dialog single and multi-asset review, the wizard's field preview and multi-asset review) offers Convert with a
+  style (camel default; Pascal, snake, kebab). Only readable names change; collisions get `2`, `3`, …; the original is kept
+  as `ParsedField.displayName` and stored on the created field. Converting resets row edits made before it on the dialog's
+  review screens (they are re-seeded from the converted result). Shared models (`ModelFieldDefinition`) have no display
+  name column: their names convert, the readable name is not kept.
 - **Built-in standard libraries** (`src/lib/schema-standards/*.json`) already use camelCase field names; nothing to convert.
 
 ## 4. Open items
@@ -50,8 +57,6 @@ Follow-up clarification:
 - **R5 emission.** Emitting `displayName` as TypeSpec `@summary` would give JSON Schema / OpenAPI a `title`, but the
   TypeSpec source parser reads `@summary` back into `decorators.summary`, not `displayName`, so a source round trip would
   drift. Needs the parser to map it first.
-- **R7 other importers.** The JSON Schema, OpenAPI, Avro and BigQuery importers keep names as written. Adding the style
-  option there needs the same choice in the import dialog and `displayName` on `ParsedField`.
 - Field names that start with a digit after conversion (`1099 Code` → `1099Code`) are not valid identifiers in most
   targets; not handled yet.
 
@@ -59,4 +64,5 @@ Follow-up clarification:
 
 `src/lib/field-name-style.ts` (styles, `formatFieldName`), `src/lib/enterprise-import/plan.ts` (`fieldNameStyle`,
 `duplicate-field-name`), `src/components/custom/admin/EnterpriseImportDialog.tsx` (Field names select),
-`prisma/migrations/20261205100000_field_display_name/migration.sql`, field studio display-name input.
+`prisma/migrations/20261205100000_field_display_name/migration.sql`, field studio display-name input;
+other importers: `src/lib/importers/readable-field-names.ts`, `src/components/custom/ImportDialog/ReadableFieldNamesNotice.tsx`.
