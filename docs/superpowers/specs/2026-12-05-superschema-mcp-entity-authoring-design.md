@@ -1,6 +1,6 @@
 # Super Schema MCP: platform-driven entity authoring with the on-device model
 
-Date: 2026-12-05 · Status: awaiting approval
+Date: 2026-12-05 · Status: approved
 
 ## Intent
 
@@ -183,8 +183,8 @@ replaces today's error.
    original top two.
 5. **Enterprise-mode details.** "from <entity>" names the highest-scoring kept entity that contains the concept. The cap cuts the ranked
    union before the model trims, so the model cannot add a dropped field. The person adds it by hand or switches mode. Provenance
-   (`source`, `enterprise`) rides as optional properties on the wizard's draft and preview field. A rename or type edit keeps it. It is
-   dropped on save.
+   (`source`, `enterprise`) rides as optional properties on the wizard's draft and preview field. A rename keeps it. A type edit unlinks the enterprise
+   attribute, as the preview already does, so the usage line goes too while the source label stays. It is dropped on save.
 6. **Bench data.** Names-only cases extend the existing upload-driven enterprise eval (`enterprise-eval.ts`), so tenant data and labels
    stay out of the repo. The tenant labels them. A small synthetic enterprise fixture in test code covers Vitest only.
 
