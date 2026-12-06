@@ -9,6 +9,8 @@
 export interface FieldSnapshot {
   id: string;
   name: string;
+  /** Human-readable name; absent on snapshots frozen before it existed and on fields without one. */
+  displayName?: string | null;
   type: string;
   precision: number | null;
   scale: number | null;

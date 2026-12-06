@@ -113,6 +113,7 @@ function previewFieldFromTemplateField(f: StandardTemplate["fields"][number] | L
     scale: f.scale ?? null,
     maxLength: f.maxLength ?? null,
     dictionaryEntryName: f.dictionaryEntryName,
+    ...(f.displayName ? { displayName: f.displayName } : {}),
   };
 }
 
@@ -473,6 +474,8 @@ export function EntityCreationWizard({
         ...(Object.keys(finalDecorators).length > 0 ? { decorators: finalDecorators } : {}),
         ...(f.fieldNumber != null ? { fieldNumber: f.fieldNumber } : {}),
         ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
+        // The readable name stays with the field when the reviewer edits the field name: it names the attribute, not the identifier.
+        ...(f.displayName ? { displayName: f.displayName } : {}),
       };
     });
 

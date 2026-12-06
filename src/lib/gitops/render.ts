@@ -76,6 +76,7 @@ function member(d: CanonicalDocument, all: CanonicalDocument[]): ClosureEntity {
   const fields = (d.spec.children.fields ?? []).map((f) => ({
     id: String(f.id),
     name: String(f.name),
+    displayName: typeof f.displayName === "string" && f.displayName ? f.displayName : null,
     type: String(f.type),
     precision: f.precision ?? null,
     scale: f.scale ?? null,

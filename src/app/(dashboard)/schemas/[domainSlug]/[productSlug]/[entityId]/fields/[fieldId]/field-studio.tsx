@@ -56,6 +56,8 @@ import type { MetadataAttributeDefinition } from "@/types/schemas/metadata-attri
 interface FieldData {
   id: string;
   name: string;
+  /** Human-readable name kept apart from the field name (Super Schema only). */
+  displayName?: string | null;
   type: string;
   precision: number | null;
   scale: number | null;
@@ -170,6 +172,7 @@ export function FieldStudio({
     ? assetHref({ kind: "domain", domainSlug: entity.domainSlug })
     : assetHref({ kind: "enterprise" });
   const [fieldName, setFieldName] = useState(field.name);
+  const [displayName, setDisplayName] = useState(field.displayName ?? "");
   const [fieldType, setFieldType] = useState(field.type);
   // A key is never optional (the checkbox is disabled for one, and the save writes it required).
   const [isOptional, setIsOptional] = useState(fieldPresence(field).optional);
@@ -218,6 +221,7 @@ export function FieldStudio({
   const [reference, setReference] = useState<ReferencePick | null>(null);
   const currentRef = useRef({
     fieldName,
+    displayName,
     fieldType,
     isOptional,
     typespec,
@@ -231,6 +235,7 @@ export function FieldStudio({
   });
   currentRef.current = {
     fieldName,
+    displayName,
     fieldType,
     isOptional,
     typespec,
@@ -317,6 +322,7 @@ export function FieldStudio({
         const sent = editRevisionRef.current;
         const {
           fieldName: name,
+          displayName: readable,
           fieldType: type,
           isOptional: optional,
           typespec: ts,
@@ -360,6 +366,7 @@ export function FieldStudio({
           }
           const result = await updateFieldAction(field.id, {
             name,
+            displayName: readable.trim() === "" ? null : readable,
             type,
             description: doc,
             precision: extra.precision,
@@ -515,6 +522,11 @@ export function FieldStudio({
     scheduleSave();
   }
 
+  function handleDisplayNameChange(next: string) {
+    setDisplayName(next);
+    scheduleSave();
+  }
+
   // P10: Warn when type switch orphans existing constraints
   function handleTypeChange(newType: string) {
     const oldCategory = getTypeInfo(fieldType)?.category;
@@ -653,6 +665,17 @@ export function FieldStudio({
             value={fieldName}
             onChange={(e) => handleNameChange(e.target.value)}
             className="h-9 w-64 font-mono text-display text-foreground bg-transparent border-transparent hover:border-border focus:border-border transition-colors"
+          />
+          <Input
+            disabled={isReadOnly}
+            aria-label="Display name"
+            data-testid="field-studio-display-name"
+            placeholder="Display name"
+            title="Human-readable name. Kept in Super Schema; a generated schema carries it only where the format has a place for it."
+            value={displayName}
+            maxLength={256}
+            onChange={(e) => handleDisplayNameChange(e.target.value)}
+            className="h-9 w-56 text-body text-muted-foreground bg-transparent border-transparent hover:border-border focus:border-border transition-colors"
           />
           <TypePicker
             disabled={isReadOnly}

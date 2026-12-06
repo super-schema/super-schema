@@ -4,6 +4,7 @@
  * total size, and each option's value. A refusal is a status and a message the user can act on; nothing from the parser is echoed.
  */
 import { DEFAULT_LIBRARY_NAME } from "@/lib/enterprise-import/plan";
+import { DEFAULT_FIELD_NAME_STYLE, FIELD_NAME_STYLES, type FieldNameStyle } from "@/lib/field-name-style";
 import { MAX_IMPORT_BYTES, type ImportFileInput } from "@/lib/enterprise-import/read";
 
 /** The form's overhead (field names, boundaries) on top of the files. The route refuses a larger request before reading it. */
@@ -15,7 +16,7 @@ export type ImportMode = "preview" | "apply";
 
 export interface ImportRequest {
   files: ImportFileInput[];
-  options: { libraryName: string; libraryId: string | null; createDomains: boolean; updateExisting: boolean };
+  options: { libraryName: string; libraryId: string | null; createDomains: boolean; updateExisting: boolean; fieldNameStyle: FieldNameStyle };
   mode: ImportMode;
 }
 
@@ -98,6 +99,9 @@ export async function readImportForm(request: Request): Promise<ParsedImportForm
   const createDomains = flag(form.get("createDomains"), true);
   const updateExisting = flag(form.get("updateExisting"), false);
   if (createDomains === null || updateExisting === null) return refuse(400, "The import options are not valid");
+  const styleValue = form.get("fieldNameStyle") ?? DEFAULT_FIELD_NAME_STYLE;
+  const fieldNameStyle = FIELD_NAME_STYLES.find((s) => s === styleValue);
+  if (fieldNameStyle === undefined) return refuse(400, "The field name style is not valid");
 
   const mode = form.get("mode") ?? "preview";
   if (mode !== "preview" && mode !== "apply") return refuse(400, "The import mode is not valid");
@@ -111,6 +115,7 @@ export async function readImportForm(request: Request): Promise<ParsedImportForm
         libraryId: typeof libraryId === "string" && libraryId.trim() !== "" ? libraryId.trim() : null,
         createDomains,
         updateExisting,
+        fieldNameStyle,
       },
       mode,
     },

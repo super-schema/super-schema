@@ -10,6 +10,7 @@ export function mapFieldCreateInput(
   return {
     name: field.name,
     slug: generateSlug(field.name),
+    ...(field.displayName?.trim() ? { displayName: field.displayName.trim().slice(0, 256) } : {}),
     type: field.type,
     nullable: field.nullable,
     isKey: field.isKey,

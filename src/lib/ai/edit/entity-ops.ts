@@ -2,6 +2,7 @@
  * Typed entity edit operations: what spoken or typed phrases become. Pure and browser-safe. This module
  * resolves field references, validates, applies and replays operations; it never touches the network or a store.
  */
+import { formatFieldName } from "@/lib/field-name-style";
 import { z } from "zod";
 import { CLASSIFICATION_OPTIONS, SUPPORTED_TYPES, type Classification, type SupportedType } from "@/lib/ai/vocabulary";
 import { reservedFieldNameMessage } from "@/lib/reserved-field-names";
@@ -42,10 +43,7 @@ export interface NeedsLook { utteranceId: string; text: string; reason: string }
 
 /** camelCase of spoken text: "customer email" -> customerEmail, "Order ID" -> orderId; an already camelCase name is kept. */
 export function toFieldName(spoken: string): string {
-  const text = spoken.trim();
-  if (/^[a-z][A-Za-z0-9]*$/.test(text)) return text;
-  const words = text.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return words.map((w, i) => (i === 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join("");
+  return formatFieldName(spoken, "camel");
 }
 
 const squash = (s: string): string => s.toLowerCase().replace(/[\s_-]+/g, "");

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildPlan, summarize, type PlanOptions, type PlanState } from "@/lib/enterprise-import/plan";
 import type { AttributeRecord, EntityRecord, ImportTables } from "@/lib/enterprise-import/read";
 
-const OPTIONS: PlanOptions = { libraryName: "Enterprise Schema", createDomains: true, updateExisting: false };
+// Field names are kept as the sheet spells them here; the field name styles are covered in plan-rules.test.ts.
+const OPTIONS: PlanOptions = { libraryName: "Enterprise Schema", createDomains: true, updateExisting: false, fieldNameStyle: "keep" };
 const EMPTY: PlanState = { domains: [], dictionary: [], libraries: [] };
 
 let row = 1;

@@ -150,6 +150,8 @@ export interface CreateFieldInput {
   precision: number | null;
   scale: number | null;
   aliases?: string[];
+  /** Human-readable name kept apart from the field name (a library field's sheet spelling). */
+  displayName?: string | null;
   decorators?: Record<string, unknown>;
   /** Protobuf field number, preserved by schema imports (Field.fieldNumber). */
   fieldNumber?: number | null;

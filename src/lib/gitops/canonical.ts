@@ -183,6 +183,7 @@ export const CHILDREN: Partial<
         "entityId",
         "name",
         "slug",
+        "displayName",
         "type",
         "precision",
         "scale",

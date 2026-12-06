@@ -19,6 +19,7 @@ import { ctxCan } from "@/lib/access";
 import { getActiveTenantId } from "@/lib/active-tenant";
 import { AuditUserMissingError } from "@/lib/audit";
 import { redactCredentials } from "@/lib/audit-redaction";
+import { DEFAULT_FIELD_NAME_STYLE, FIELD_NAME_STYLES } from "@/lib/field-name-style";
 import { buildPlan, summarize, type ExistingLibrary, type ImportPlan, type ImportReport, type PlanState } from "@/lib/enterprise-import/plan";
 import { readImportFiles, type ImportFileInput, type ImportTables } from "@/lib/enterprise-import/read";
 import { LibraryFieldsSchema, type LibraryField } from "@/lib/enterprise-import/types";
@@ -40,6 +41,8 @@ export const EnterpriseImportOptionsSchema = z.object({
   libraryId: z.string().min(1).nullish(),
   createDomains: z.boolean().default(true),
   updateExisting: z.boolean().default(false),
+  /** How attribute names become field names; the sheet's spelling is kept as each field's display name. */
+  fieldNameStyle: z.enum(FIELD_NAME_STYLES).default(DEFAULT_FIELD_NAME_STYLE),
 });
 export type EnterpriseImportOptionsInput = z.input<typeof EnterpriseImportOptionsSchema>;
 export type EnterpriseImportOptions = z.infer<typeof EnterpriseImportOptionsSchema>;
@@ -188,6 +191,7 @@ async function planAgainst(db: Db, tenantId: string, tables: ImportTables, optio
       libraryId: options.libraryId ?? null,
       createDomains: options.createDomains,
       updateExisting: options.updateExisting,
+      fieldNameStyle: options.fieldNameStyle,
     },
     state,
   );

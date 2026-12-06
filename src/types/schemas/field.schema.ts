@@ -6,6 +6,13 @@ export const CreateFieldInputSchema = z.object({
     .string()
     .min(1, "Field name is required")
     .max(128, "Field name must be 128 characters or less"),
+  /** Human-readable name kept apart from the field name ("Payment Status Code"); null or "" clears it. */
+  displayName: z
+    .string()
+    .trim()
+    .max(256, "Display name must be 256 characters or less")
+    .nullish()
+    .transform((v) => (v ? v : null)),
   type: z.string().min(1, "Field type is required"),
   precision: z.number().int().optional(),
   scale: z.number().int().optional(),

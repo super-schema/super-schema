@@ -4,6 +4,7 @@ import type { FieldSnapshot } from "@/services/version-history/version.types";
 export interface FieldSnapshotSource {
   id: string;
   name: string;
+  displayName?: string | null;
   type: string;
   precision: number | null;
   scale: number | null;
@@ -22,6 +23,7 @@ export function toFieldSnapshot(field: FieldSnapshotSource): FieldSnapshot {
   return {
     id: field.id,
     name: field.name,
+    ...(field.displayName ? { displayName: field.displayName } : {}),
     type: field.type,
     precision: field.precision,
     scale: field.scale,

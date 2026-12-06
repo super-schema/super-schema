@@ -308,6 +308,7 @@ export async function addFieldAction(
  */
 const FIELD_EDITABLE = {
   name: isString,
+  displayName: isStringOrNull,
   type: isString,
   nullable: isBoolean,
   isKey: isBoolean,
@@ -325,6 +326,8 @@ export async function updateFieldAction(
   fieldId: string,
   data: {
     name?: string;
+    /** Human-readable name kept apart from the field name; "" or null clears it. */
+    displayName?: string | null;
     type?: string;
     nullable?: boolean;
     isKey?: boolean;
@@ -354,6 +357,12 @@ export async function updateFieldAction(
     const fieldName = trimmedFieldName(rest.name);
     if ("error" in fieldName) return fieldName;
     rest.name = fieldName.name;
+  }
+  // A display name is stored trimmed, at most 256 characters; blank clears it.
+  if (rest.displayName !== undefined) {
+    const readable = typeof rest.displayName === "string" ? rest.displayName.trim().replace(/\s+/g, " ") : "";
+    if (readable.length > 256) return { error: "Display name must be 256 characters or less", code: "VALIDATION_ERROR" as const };
+    rest.displayName = readable === "" ? null : readable;
   }
 
   // The field's entity, once it is read: a duplicate name is then answered with the field that holds the name (see fieldHoldingSlug).

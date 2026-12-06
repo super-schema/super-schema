@@ -99,6 +99,7 @@ export async function createField(
               entityId,
               name: parsed.data.name,
               slug: generateSlug(parsed.data.name),
+              displayName: parsed.data.displayName,
               type: parsed.data.type,
               precision: parsed.data.precision,
               scale: parsed.data.scale,

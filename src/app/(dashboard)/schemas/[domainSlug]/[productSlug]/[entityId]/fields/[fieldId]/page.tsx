@@ -136,6 +136,7 @@ export default async function FieldDetailPage({ params, searchParams }: Props) {
         description: field.description,
         classification: field.classification,
         aliases: field.aliases,
+        displayName: field.displayName,
         decorators: field.decorators as Record<string, unknown>,
       }}
       entity={{

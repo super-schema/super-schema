@@ -49,6 +49,8 @@ export interface PreviewField {
   maxLength?: number | null;
   /** The tenant enterprise attribute this field comes from, by name: linked on create. */
   dictionaryEntryName?: string;
+  /** Human-readable name kept apart from the field name (a tenant library field's sheet spelling): stored on create. */
+  displayName?: string;
   /** The importer's full view of this field (for the read-only "used / preserved / ignored" details). */
   parsed?: ParsedField;
 }
@@ -338,6 +340,11 @@ export function FieldPreview({
                       className="h-7 font-mono text-body-small border-transparent hover:border-border focus:border-primary/40"
                     />
                   </div>
+                  {field.displayName && (
+                    <p className="mt-0.5 pl-1 text-caption text-muted-foreground" data-testid="wizard-field-display-name">
+                      {field.displayName}
+                    </p>
+                  )}
                   {field.parsed && (
                     <div className="flex flex-wrap gap-1 mt-1 pl-5">
                       <ParsedFieldSummaryBadges field={field.parsed} entityNames={entityNames} />

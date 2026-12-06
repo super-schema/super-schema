@@ -54,7 +54,7 @@ describe("buildPlan: names the wizard refuses", () => {
 
   it("skips an attribute whose name the system reserves, and keeps the rest of its entity", () => {
     const plan = planOk(tables([entity("Customer")], [attr("Customer", "__proto__"), attr("Customer", "Email")]));
-    expect(plan.entities[0].fields.map((f) => f.name)).toEqual(["Email"]);
+    expect(plan.entities[0].fields.map((f) => f.name)).toEqual(["email"]);
     expect(warning(plan, "reserved-field-name")).toMatchObject({ count: 1 });
   });
 });
@@ -121,5 +121,41 @@ describe("buildPlan: library entities", () => {
     const plan = planOk(tables([entity("Customer")], [attr("Customer", "ID")]), { libraryName: "企業モデル" });
     expect(plan.library.slug).toMatch(/^item-[a-z0-9]+$/);
     expect(summarize(plan).library.slug).toBe(plan.library.slug);
+  });
+});
+
+describe("buildPlan: field name style", () => {
+  it("names library fields in camelCase by default and keeps the sheet's spelling as the display name", () => {
+    const plan = planOk(tables([entity("Customer")], [attr("Customer", "Customer ID"), attr("Customer", "email")]));
+    expect(plan.entities[0].fields.map((f) => [f.name, f.displayName])).toEqual([
+      ["customerId", "Customer ID"],
+      ["email", undefined],
+    ]);
+    // The enterprise attribute keeps its readable name; the field links to it by that name.
+    expect(plan.attributes.map((a) => a.name)).toEqual(["Customer ID", "email"]);
+    expect(plan.entities[0].fields[0].dictionaryEntryName).toBe("Customer ID");
+  });
+
+  it.each([
+    ["snake", "customer_id"],
+    ["kebab", "customer-id"],
+    ["pascal", "CustomerId"],
+    ["keep", "Customer ID"],
+  ] as const)("uses the %s style when asked", (fieldNameStyle, expected) => {
+    const plan = planOk(tables([entity("Customer")], [attr("Customer", "Customer ID")]), { fieldNameStyle });
+    expect(plan.entities[0].fields[0].name).toBe(expected);
+    expect(plan.entities[0].fields[0].displayName).toBe(fieldNameStyle === "keep" ? undefined : "Customer ID");
+  });
+
+  it("skips a row whose field name another attribute of the entity already has", () => {
+    const plan = planOk(tables([entity("Customer")], [attr("Customer", "Order ID"), attr("Customer", "Order-ID")]));
+    expect(plan.entities[0].fields.map((f) => f.name)).toEqual(["orderId"]);
+    expect(warning(plan, "duplicate-field-name")).toMatchObject({ count: 1 });
+  });
+
+  it("skips a row with no letter or digit to name a field with", () => {
+    const plan = planOk(tables([entity("Customer")], [attr("Customer", "—"), attr("Customer", "Email")]));
+    expect(plan.entities[0].fields.map((f) => f.name)).toEqual(["email"]);
+    expect(warning(plan, "junk-row")).toMatchObject({ count: 1 });
   });
 });

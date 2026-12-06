@@ -1,7 +1,7 @@
 "use client";
 
 // The enterprise model import, opened from the Dictionaries page's Import button (spec §8). Four stages in one dialog:
-//   1. choose     one .xlsx workbook, or one or two .csv files; the library (new, or one of the tenant's) and the two options.
+//   1. choose     one .xlsx workbook, or one or two .csv files; the library (new, or one of the tenant's) and the options (domains, attributes, field name style).
 //                 Preview asks the server what an import would do and writes nothing.
 //   2. preview    Summary, Warnings and Type mapping tabs: counts per kind (create, update, keep, skip), every warning, the type mapping.
 //                 Import applies the same import in one transaction.
@@ -10,6 +10,7 @@
 //                 during an import has an unknown outcome, so only Close is offered and the page is reloaded.
 // The server does the real checks (`tenant.admin`, limits, the plan); this component checks the same limits first so that a plain mistake
 // is named before the upload.
+import { DEFAULT_FIELD_NAME_STYLE, FIELD_NAME_STYLE_LABELS, FIELD_NAME_STYLES, type FieldNameStyle } from "@/lib/field-name-style";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { domainsTreeQueryKey } from "@/hooks/useDomainsTree";
@@ -110,6 +111,7 @@ function ImportWizard({ libraries, onImported, onLockChange, onClose }: {
   const [libraryName, setLibraryName] = useState(DEFAULT_LIBRARY_NAME);
   const [createDomains, setCreateDomains] = useState(true);
   const [updateExisting, setUpdateExisting] = useState(false);
+  const [fieldNameStyle, setFieldNameStyle] = useState<FieldNameStyle>(DEFAULT_FIELD_NAME_STYLE);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -138,6 +140,7 @@ function ImportWizard({ libraries, onImported, onLockChange, onClose }: {
     if (libraryId) body.append("libraryId", libraryId);
     body.append("createDomains", String(createDomains));
     body.append("updateExisting", String(updateExisting));
+    body.append("fieldNameStyle", fieldNameStyle);
     body.append("mode", mode);
     try {
       const response = await fetch(IMPORT_ENDPOINT, { method: "POST", body, credentials: "same-origin" });
@@ -231,6 +234,8 @@ function ImportWizard({ libraries, onImported, onLockChange, onClose }: {
             onCreateDomains={setCreateDomains}
             updateExisting={updateExisting}
             onUpdateExisting={setUpdateExisting}
+            fieldNameStyle={fieldNameStyle}
+            onFieldNameStyle={setFieldNameStyle}
             error={error}
           />
         )}
@@ -275,6 +280,8 @@ function ChooseStep(props: {
   onCreateDomains: (on: boolean) => void;
   updateExisting: boolean;
   onUpdateExisting: (on: boolean) => void;
+  fieldNameStyle: FieldNameStyle;
+  onFieldNameStyle: (style: FieldNameStyle) => void;
   error: string | null;
 }) {
   const { ids } = props;
@@ -322,6 +329,25 @@ function ChooseStep(props: {
           <Input id={`${ids}-name`} value={props.libraryName} maxLength={MAX_LIBRARY_NAME} onChange={(e) => props.onLibraryName(e.target.value)} />
         </label>
       </div>
+
+      <label className="block space-y-1 text-body-small" htmlFor={`${ids}-field-style`}>
+        Field names
+        <NativeSelect
+          id={`${ids}-field-style`}
+          value={props.fieldNameStyle}
+          onChange={(e) => props.onFieldNameStyle(e.target.value as FieldNameStyle)}
+          data-testid="enterprise-import-field-style"
+        >
+          {FIELD_NAME_STYLES.map((style) => (
+            <option key={style} value={style}>
+              {FIELD_NAME_STYLE_LABELS[style]}
+            </option>
+          ))}
+        </NativeSelect>
+        <span className="block text-muted-foreground">
+          How attribute names become field names. The name as written in the sheet is kept as the field&apos;s display name.
+        </span>
+      </label>
 
       <div className="space-y-space-2">
         <label className="flex items-center gap-2 text-body-small">

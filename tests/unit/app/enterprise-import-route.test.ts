@@ -82,14 +82,14 @@ describe("POST /api/admin/enterprise-import: preview and apply", () => {
     const [, files, options] = h.preview.mock.calls[0];
     expect(files).toEqual([{ name: "model.csv", data: expect.any(Uint8Array) }]);
     expect(new TextDecoder().decode(files[0].data)).toBe(CSV);
-    expect(options).toEqual({ libraryName: "Enterprise Schema", libraryId: null, createDomains: true, updateExisting: false });
+    expect(options).toEqual({ libraryName: "Enterprise Schema", libraryId: null, createDomains: true, updateExisting: false, fieldNameStyle: "camel" });
     expect(h.apply).not.toHaveBeenCalled();
     expect(h.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("applies with mode=apply and reads the library, the flags and the existing library", async () => {
     const response = await post(
-      form({ files: csvFile(), mode: "apply", libraryName: " Operations model ", libraryId: "lib-1", createDomains: "false", updateExisting: "on" }),
+      form({ files: csvFile(), mode: "apply", libraryName: " Operations model ", libraryId: "lib-1", createDomains: "false", updateExisting: "on", fieldNameStyle: "snake" }),
     );
     expect(response.status).toBe(200);
     expect(h.apply).toHaveBeenCalledWith(expect.anything(), expect.any(Array), {
@@ -97,6 +97,7 @@ describe("POST /api/admin/enterprise-import: preview and apply", () => {
       libraryId: "lib-1",
       createDomains: false,
       updateExisting: true,
+      fieldNameStyle: "snake",
     });
     expect(h.preview).not.toHaveBeenCalled();
     // Created domains must show on the schemas pages at once.

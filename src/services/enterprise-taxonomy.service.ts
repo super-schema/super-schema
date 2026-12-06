@@ -24,6 +24,7 @@ export async function loadEnterpriseTaxonomy(tenantId: string): Promise<Result<E
   const dictionary = await listFieldDictionary(tenantId);
   if (!dictionary.success) return err(dictionary.error);
 
+  // Matching embeds readable names: a field's display name ("Payment Status Code") when the import gave its name a style.
   const libraries: LibraryInput[] = rows.map((library) => ({
     name: library.name,
     entities: library.entities.flatMap((entity) => {
@@ -32,7 +33,7 @@ export async function loadEnterpriseTaxonomy(tenantId: string): Promise<Result<E
         console.error(`[enterprise-taxonomy] entity "${entity.name}" of library "${library.name}" has fields that do not parse; left out`);
         return [];
       }
-      return [{ name: entity.name, fields: fields.data.map((f) => ({ name: f.name, type: f.type, dictionaryEntryName: f.dictionaryEntryName })) }];
+      return [{ name: entity.name, fields: fields.data.map((f) => ({ name: f.displayName ?? f.name, type: f.type, dictionaryEntryName: f.dictionaryEntryName })) }];
     }),
   }));
   const taxonomy = buildEnterpriseTaxonomy(

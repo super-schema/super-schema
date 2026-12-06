@@ -29,9 +29,12 @@ export interface MappedType {
   known: boolean;
 }
 
-/** One field of a library entity: its own type, limits, description and flags, and the dictionary entry it is linked to by name. */
+/** One field of a library entity: its name and readable name, its own type, limits, description and flags, and the dictionary entry it is linked to by name. */
 export const LibraryFieldSchema = z.object({
+  /** The field name (an identifier in the import's field name style). */
   name: z.string().min(1).max(128),
+  /** The readable name from the sheet ("Payment Status Code") when it differs from `name`. */
+  displayName: z.string().min(1).max(256).optional(),
   type: z.enum(LOGICAL_FIELD_TYPES),
   precision: z.number().int().positive().optional(),
   scale: z.number().int().min(0).optional(),

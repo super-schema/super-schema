@@ -344,6 +344,8 @@ model Field {
   entityId       String
   name           String
   slug           String   @default("")
+  /// Human-readable name ("Payment Status Code") kept apart from the field name; Super Schema metadata, emitted only where a target has a slot.
+  displayName    String?
   type           String
   precision      Int?
   scale          Int?

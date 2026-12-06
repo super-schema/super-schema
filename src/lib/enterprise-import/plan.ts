@@ -17,6 +17,7 @@
  */
 
 import { entityNameMessage } from "@/lib/entity-name";
+import { DEFAULT_FIELD_NAME_STYLE, displayNameFor, formatFieldName, type FieldNameStyle } from "@/lib/field-name-style";
 import { reservedFieldNameMessage } from "@/lib/reserved-field-names";
 import { generateSlug, isReservedSchemaRouteSlug } from "@/lib/slug";
 import { err, ok, type Result } from "@/types/result";
@@ -62,6 +63,8 @@ export interface PlanOptions {
   updateExisting: boolean;
   /** An existing tenant library to replace; when absent the library is found by its slug (or created). */
   libraryId?: string | null;
+  /** How an attribute name becomes a library field name (the sheet's spelling is kept as the field's display name). Default camelCase. */
+  fieldNameStyle?: FieldNameStyle;
 }
 
 export interface ExistingDomain {
@@ -394,6 +397,7 @@ const SUMMARIES: Record<string, (n: number) => string> = {
   "attribute-kept-differs": (n) => `${n} existing enterprise attribute(s) differ from the sheet and are kept (type, limits or description); choose Update existing to overwrite them`,
   "orphan-attribute": (n) => `${n} attribute row(s) name an entity that the Entities table does not list; skipped, not invented`,
   "duplicate-entity": (n) => `${n} entity row(s) repeat an entity already listed; the first row is kept`,
+  "duplicate-field-name": (n) => `${n} attribute row(s) become a field name another attribute of the same entity already has; the first row is kept`,
   "duplicate-attribute": (n) => `${n} attribute row(s) repeat an attribute already in the same entity; the first row is kept`,
   "attribute-alias-conflict": (n) => `${n} attribute row(s) use a name that is already an alias of another dictionary entry; skipped`,
   "unknown-type": (n) => `${n} attribute row(s) have a data type that is not recognized, or limits the dictionary cannot hold; imported as string`,
@@ -420,9 +424,11 @@ interface EntityDraft {
   /** Where the entity is listed: its Entities row, or its first attribute row when it is derived. */
   source: string;
   line: number;
-  attributes: { record: AttributeRecord; key: string }[];
+  attributes: { record: AttributeRecord; key: string; fieldName: string }[];
   /** The attribute names placed in this entity (by key), with the line of their first row. */
   seen: Map<string, number>;
+  /** The field names placed in this entity (lower case), with the attribute name and line that took each. */
+  seenFieldNames: Map<string, { name: string; line: number }>;
 }
 
 /** One type that the rows of an attribute name map to, with the rows and entities that use it. `first` is the first such row. */
@@ -452,6 +458,7 @@ interface AttributeAggregate {
  */
 export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: PlanState): Result<ImportPlan> {
   const options: PlanOptions = { ...rawOptions, libraryName: rawOptions.libraryName.trim() };
+  const fieldNameStyle = options.fieldNameStyle ?? DEFAULT_FIELD_NAME_STYLE;
   const notices = new Notices(SUMMARIES);
   const skipped: SkippedRow[] = [];
   const entitySource = tables.entities?.source ?? "";
@@ -528,6 +535,7 @@ export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: 
         line: rec.row,
         attributes: [],
         seen: new Map(),
+        seenFieldNames: new Map(),
       });
     }
   }
@@ -554,7 +562,12 @@ export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: 
       continue;
     }
     const entityKey = keyOf(entityName);
-    const fieldRefusal = reservedFieldNameMessage(attrName);
+    const fieldName = formatFieldName(attrName, fieldNameStyle);
+    if (fieldName === "") {
+      skip("attributes", "junk-row", at("The attribute name has no letter or digit to make a field name of"));
+      continue;
+    }
+    const fieldRefusal = reservedFieldNameMessage(attrName) ?? reservedFieldNameMessage(fieldName);
     if (fieldRefusal !== null) {
       skip("attributes", "reserved-field-name", at(fieldRefusal));
       continue;
@@ -586,6 +599,7 @@ export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: 
         line: rec.row,
         attributes: [],
         seen: new Map(),
+        seenFieldNames: new Map(),
       };
       drafts.set(entityKey, draft);
     }
@@ -595,8 +609,18 @@ export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: 
       skip("attributes", "duplicate-attribute", at(`Already in "${draft.name}" at line ${firstLine}; the first row is kept`));
       continue;
     }
+    const sameField = draft.seenFieldNames.get(fieldName.toLowerCase());
+    if (sameField !== undefined) {
+      skip(
+        "attributes",
+        "duplicate-field-name",
+        at(`Becomes the field name "${fieldName}", which "${sameField.name}" at line ${sameField.line} already has in "${draft.name}"; the first row is kept`),
+      );
+      continue;
+    }
     draft.seen.set(attrKey, rec.row);
-    draft.attributes.push({ record: rec, key: attrKey });
+    draft.seenFieldNames.set(fieldName.toLowerCase(), { name: attrName, line: rec.row });
+    draft.attributes.push({ record: rec, key: attrKey, fieldName });
     if (rec.domain.trim()) draft.attributeDomains.push(rec.domain.trim());
   }
 
@@ -756,12 +780,14 @@ export function buildPlan(tables: ImportTables, rawOptions: PlanOptions, state: 
   const existingEntities = new Map((target?.entities ?? []).map((e) => [keyOf(e.name), e]));
   for (const d of entityDrafts) {
     const fields: LibraryField[] = [];
-    for (const { record, key } of d.attributes) {
+    for (const { record, key, fieldName } of d.attributes) {
       const entryName = entryNameByKey.get(key);
       if (!entryName) continue;
       const mapped = mapSourceType(record.dataType);
+      const displayName = displayNameFor(record.name, fieldName);
       fields.push({
-        name: record.name.trim(),
+        name: fieldName,
+        ...(displayName !== undefined ? { displayName } : {}),
         type: mapped.type,
         ...(mapped.precision !== undefined ? { precision: mapped.precision } : {}),
         ...(mapped.scale !== undefined ? { scale: mapped.scale } : {}),
