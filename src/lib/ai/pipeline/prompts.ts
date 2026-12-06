@@ -1,7 +1,7 @@
 import type { TaskSpec } from "@/lib/ai/engine/types";
 import type { TaxonomyField } from "@/lib/ai/taxonomy/types";
 
-export type TaskKind = "intent" | "ops" | "single" | "type" | "repair" | "match";
+export type TaskKind = "intent" | "ops" | "single" | "type" | "repair" | "match" | "trim" | "concepts";
 
 const RULES = [
   "Output only operations, never a whole schema.",
@@ -78,6 +78,34 @@ const MATCH_EXAMPLES: { input: string; output: string }[] = [
   { input: matchInput("Customer", "mobile", [{ name: "Mobile App Version", type: "string" }, { name: "Device Kind Code", type: "string" }]), output: json({ match: null, type: "string", lookup: "phone number" }) },
 ];
 
+/** The input of the trim task: the entity, its description and the enterprise fields Super Schema proposes. */
+export function trimInput(entity: string, description: string, candidates: string[]): string {
+  return `Entity: ${entity}\nDescription: ${description}\nCandidates: ${candidates.join("; ")}`;
+}
+
+/** The input of the concepts task: the entity and its description. */
+export function conceptsInput(entity: string, description: string): string {
+  return `Entity: ${entity}\nDescription: ${description}`;
+}
+
+const TRIM_EXAMPLES: { input: string; output: string }[] = [
+  { input: trimInput("Customer", "a customer we sell to", ["Given Name", "Family Name", "Email Address", "Engine Serial Number", "Time Profile Created MS"]), output: json({ fields: ["Given Name", "Family Name", "Email Address", "Time Profile Created MS"] }) },
+  { input: trimInput("Shipment", "a parcel we send, tracked to delivery", ["Tracking Code", "Package Weight Amount", "Time Delivered MS", "Loyalty Tier"]), output: json({ fields: ["Tracking Code", "Package Weight Amount", "Time Delivered MS"] }) },
+  { input: trimInput("Invoice", "", ["Invoice Number", "Total Amount", "Currency Code", "Due Date Value"]), output: json({ fields: ["Invoice Number", "Total Amount", "Currency Code", "Due Date Value"] }) },
+  { input: trimInput("Device", "a phone a member signs in from", ["Device Kind Code", "Operating System Name", "Balance Amount"]), output: json({ fields: ["Device Kind Code", "Operating System Name"] }) },
+  { input: trimInput("Store", "a physical shop, no online data", ["Store Name", "City Name", "Website Url", "Opening Time"]), output: json({ fields: ["Store Name", "City Name", "Opening Time"] }) },
+  { input: trimInput("Ledger Account", "the money account of a member", ["Account Number", "Balance Amount", "Opened Time", "Given Name"]), output: json({ fields: ["Account Number", "Balance Amount", "Opened Time"] }) },
+];
+
+const CONCEPTS_EXAMPLES: { input: string; output: string }[] = [
+  { input: conceptsInput("Customer", "a customer we sell to"), output: json({ fields: [{ name: "customer id", type: "string" }, { name: "first name", type: "string" }, { name: "last name", type: "string" }, { name: "email", type: "string" }, { name: "created at", type: "timestamp" }] }) },
+  { input: conceptsInput("Shipment", "an entity to track shipments"), output: json({ fields: [{ name: "tracking code", type: "string" }, { name: "status", type: "enum" }, { name: "weight", type: "decimal" }, { name: "shipped at", type: "timestamp" }, { name: "delivered at", type: "timestamp" }] }) },
+  { input: conceptsInput("Invoice", "an invoice we send"), output: json({ fields: [{ name: "invoice number", type: "string" }, { name: "total amount", type: "decimal" }, { name: "currency", type: "string" }, { name: "due date", type: "date" }, { name: "is paid", type: "boolean" }] }) },
+  { input: conceptsInput("Review", "a product review written by a customer"), output: json({ fields: [{ name: "rating", type: "integer" }, { name: "text", type: "string" }, { name: "product", type: "reference" }, { name: "posted at", type: "timestamp" }] }) },
+  { input: conceptsInput("(unnamed)", "something to log sign-ins"), output: json({ fields: [{ name: "user id", type: "string" }, { name: "signed in at", type: "timestamp" }, { name: "ip address", type: "string" }, { name: "succeeded", type: "boolean" }] }) },
+  { input: conceptsInput("Booking", "a table booking at a restaurant"), output: json({ fields: [{ name: "booking id", type: "string" }, { name: "guest count", type: "integer" }, { name: "booked for", type: "timestamp" }, { name: "guest name", type: "string" }] }) },
+];
+
 export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
   intent: {
     id: "intent",
@@ -95,6 +123,16 @@ export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
     id: "match",
     system: `Match one field a person names for a data entity to the enterprise data dictionary. Choose the candidate that means the same thing, or null when none does. A candidate whose meaning or type differs from the person's field is not a match. Answer with JSON {"match": <candidate name or null>, "type": <type>}. If none fits but a different search term would find it, answer {"match": null, "type": <type>, "lookup": "<term>"}.`,
     examples: MATCH_EXAMPLES,
+  },
+  trim: {
+    id: "trim",
+    system: `Given an entity description and enterprise field names, keep only the fields that belong in this entity. Answer with JSON {"fields":[...]}.`,
+    examples: TRIM_EXAMPLES,
+  },
+  concepts: {
+    id: "concepts",
+    system: `List the fields a data entity needs, from its description. Use short plain names and a type each. Answer with JSON {"fields":[{"name":...,"type":...}]}.`,
+    examples: CONCEPTS_EXAMPLES,
   },
   repair: {
     id: "repair",

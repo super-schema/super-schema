@@ -82,3 +82,34 @@ export function opsSchema(pack: TaxonomyPack, intents?: Intent[]): JsonSchema {
     additionalProperties: false,
   };
 }
+
+/** The trim task's answer: the subset of the candidate names that belong in the entity. */
+export function trimSchema(candidates: string[]): JsonSchema {
+  return {
+    type: "object",
+    properties: { fields: { type: "array", items: { type: "string", enum: candidates } } },
+    required: ["fields"],
+    additionalProperties: false,
+  };
+}
+
+/** The concepts task's answer: at most `cap` fields, each a plain name and a type of the pack. */
+export function conceptsSchema(pack: TaxonomyPack, cap: number): JsonSchema {
+  return {
+    type: "object",
+    properties: {
+      fields: {
+        type: "array",
+        maxItems: cap,
+        items: {
+          type: "object",
+          properties: { name: { type: "string" }, type: { type: "string", enum: pack.preferredTypes } },
+          required: ["name", "type"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["fields"],
+    additionalProperties: false,
+  };
+}
