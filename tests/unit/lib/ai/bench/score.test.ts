@@ -6,7 +6,7 @@ import type { PhraseResult } from "@/lib/ai/pipeline/run-phrase";
 import type { EntityDraft } from "@/lib/ai/edit/entity-ops";
 
 const pack = benchPack();
-const phrase = (over: Partial<PhraseResult> = {}): PhraseResult => ({ ops: [], needsLook: [], rawTypes: [], via: "model", repairs: 0, modelMs: 10, totalMs: 100, ...over });
+const phrase = (over: Partial<PhraseResult> = {}): PhraseResult => ({ ops: [], needsLook: [], rawTypes: [], via: "model", repairs: 0, modelMs: 10, totalMs: 100, trace: [], ...over });
 const draftOf = (...fields: [string, string][]): EntityDraft => ({ name: "Payment", description: null, fields: fields.map(([name, type]) => ({ name, type, required: false })) });
 
 const create: CreateCase = {

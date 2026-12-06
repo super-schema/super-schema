@@ -75,7 +75,7 @@ const MATCH_EXAMPLES: { input: string; output: string }[] = [
   { input: matchInput("Member", "joined at", [{ name: "Time Joined MS", type: "timestamp" }, { name: "Join Channel Code", type: "string" }]), output: json({ match: "Time Joined MS", type: "timestamp" }) },
   { input: matchInput("Booking", "late fee", [{ name: "Fee Credit Limit", type: "decimal" }, { name: "Late Charge Amount", type: "decimal" }]), output: json({ match: "Late Charge Amount", type: "decimal" }) },
   { input: matchInput("Store", "opening hours", [{ name: "Store Open Flag", type: "boolean" }, { name: "Time Store Opened MS", type: "timestamp" }]), output: json({ match: null, type: "string" }) },
-  { input: matchInput("Vehicle", "plate", [{ name: "License Plate Text", type: "string" }, { name: "Plate Region Code", type: "string" }]), output: json({ match: "License Plate Text", type: "string" }) },
+  { input: matchInput("Customer", "mobile", [{ name: "Mobile App Version", type: "string" }, { name: "Device Kind Code", type: "string" }]), output: json({ match: null, type: "string", lookup: "phone number" }) },
 ];
 
 export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
@@ -93,7 +93,7 @@ export const TASK_SPECS: Record<TaskKind, TaskSpec> = {
   },
   match: {
     id: "match",
-    system: `Match one field a person names for a data entity to the enterprise data dictionary. Choose the candidate that means the same thing, or null when none does. A candidate whose meaning or type differs from the person's field is not a match. Answer with JSON {"match": <candidate name or null>, "type": <type>}.`,
+    system: `Match one field a person names for a data entity to the enterprise data dictionary. Choose the candidate that means the same thing, or null when none does. A candidate whose meaning or type differs from the person's field is not a match. Answer with JSON {"match": <candidate name or null>, "type": <type>}. If none fits but a different search term would find it, answer {"match": null, "type": <type>, "lookup": "<term>"}.`,
     examples: MATCH_EXAMPLES,
   },
   repair: {

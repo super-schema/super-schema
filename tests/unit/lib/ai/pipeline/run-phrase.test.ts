@@ -111,6 +111,7 @@ describe("runPhrase", () => {
 
   it("slices few-shot examples to the strategy and ships six per task", async () => {
     expect(Object.values(TASK_SPECS).every((s) => s.examples.length === 6)).toBe(true);
+    expect(TASK_SPECS.match.examples.some((e) => e.output.includes('"lookup"'))).toBe(true);
     const { engine, created } = fakeEngine(() => ops());
     const strategy = BENCH_STRATEGIES.find((s) => s.id === "fewshot-0")!;
     await runPhrase({ phrase: "add loyalty tier", draft: DRAFT, pack: PACK, engine, strategy });
@@ -122,5 +123,22 @@ describe("runPhrase", () => {
     for (const t of PACK.preferredTypes) expect(text).toContain(`"${t}"`);
     expect(text).toContain('"PII"');
     expect(JSON.stringify(opsSchema(PACK, ["remove"]))).not.toContain("addField");
+  });
+});
+
+describe("runPhrase trace", () => {
+  it("returns a trace of the Super Schema operations it ran", async () => {
+    const { loadEmbedderFromDisk } = await import("@/lib/ai/embed/load-node");
+    const { buildEnterpriseTaxonomy, createEnterpriseIndex } = await import("@/lib/ai/taxonomy/enterprise");
+    const { DICTIONARY, LIBRARIES } = await import("../taxonomy/enterprise-fixture");
+    const index = createEnterpriseIndex(buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY), await loadEmbedderFromDisk());
+    const enterprise = { index, llmPick: false };
+    const rules = await runPhrase({ phrase: "make email required", draft: DRAFT, pack: PACK, engine: null, strategy: DEFAULT_STRATEGY, enterprise });
+    expect(rules.via).toBe("rules");
+    expect(rules.trace.map((t) => t.op)).not.toContain("model.choose");
+    const answer = (task: string) => (task === "intent" ? JSON.stringify({ intents: ["addFields"] }) : JSON.stringify({ ops: [{ op: "addField", name: "nickname", type: "string" }] }));
+    const model = await runPhrase({ phrase: "we also keep what friends call them", draft: DRAFT, pack: PACK, engine: fakeEngine(answer).engine, strategy: DEFAULT_STRATEGY, enterprise });
+    expect(model.via).toBe("model");
+    expect(model.trace.map((t) => t.op)).toEqual(expect.arrayContaining(["model.choose", "taxonomy.candidates", "entity.applyOps", "enterprise.decideField"]));
   });
 });

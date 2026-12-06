@@ -34,11 +34,15 @@ export function typeSchema(pack: TaxonomyPack): JsonSchema {
   return { type: "object", properties: { type: { type: "string", enum: pack.preferredTypes } }, required: ["type"], additionalProperties: false };
 }
 
-/** The match task's answer: one of the candidate names or null, and a type of the pack. */
-export function matchSchema(pack: TaxonomyPack, candidates: string[]): JsonSchema {
+/** The match task's answer: one of the candidate names or null, and a type of the pack; with `allowLookup`, optionally a search term. */
+export function matchSchema(pack: TaxonomyPack, candidates: string[], allowLookup = false): JsonSchema {
   return {
     type: "object",
-    properties: { match: { anyOf: [{ type: "string", enum: candidates }, { type: "null" }] }, type: { type: "string", enum: pack.preferredTypes } },
+    properties: {
+      match: { anyOf: [{ type: "string", enum: candidates }, { type: "null" }] },
+      type: { type: "string", enum: pack.preferredTypes },
+      ...(allowLookup ? { lookup: { type: "string" } } : {}),
+    },
     required: ["match", "type"],
     additionalProperties: false,
   };

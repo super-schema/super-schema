@@ -103,7 +103,11 @@ export function AiPlayground({ engine, enterprise }: { engine: AiEngine | null; 
       {log.length > 0 && (
         <ul aria-label="Phrases" className="text-body-small text-muted-foreground">
           {log.map((e) => (
-            <li key={e.id}>{e.phrase}: {e.result ? `via ${e.result.via}, ${Math.round(e.result.totalMs)} ms` : "working…"}</li>
+            <li key={e.id}>{e.phrase}: {e.result ? `via ${e.result.via}, ${Math.round(e.result.totalMs)} ms` : "working…"}
+              {e.result && e.result.trace.length > 0 && (
+                <span data-testid="playground-trace" className="block text-caption text-muted-foreground">ops: {e.result.trace.map((t) => t.op).join(" → ")}</span>
+              )}
+            </li>
           ))}
         </ul>
       )}

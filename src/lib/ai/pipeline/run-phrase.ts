@@ -1,12 +1,12 @@
-import { applyEntityOp, EntityOpSchema, resolveFieldRef, summarizeEntity, validateEntityOp, type EntityDraft, type EntityOp } from "@/lib/ai/edit/entity-ops";
+import { EntityOpSchema, resolveFieldRef, type EntityDraft, type EntityOp } from "@/lib/ai/edit/entity-ops";
 import type { AiEngine, AiTask, JsonSchema } from "@/lib/ai/engine/types";
+import { createSuperSchemaMcp, type SuperSchemaMcp, type TraceEntry } from "@/lib/ai/mcp/superschema-mcp";
 import { matchRules } from "@/lib/ai/rules/entity-rules";
-import { selectCandidates } from "@/lib/ai/taxonomy/candidates";
 import type { TaxonomyPack } from "@/lib/ai/taxonomy/types";
 import { extractJsonFromResponse } from "@/lib/ai/vocabulary";
 import { enrichOps, type EnterpriseOptions } from "./enrich";
 import { formatCandidates, opsInput, repairInput, TASK_SPECS, type TaskKind } from "./prompts";
-import { INTENTS, intentSchema, matchSchema, opsSchema, typeSchema, type Intent } from "./schemas";
+import { INTENTS, intentSchema, opsSchema, typeSchema, type Intent } from "./schemas";
 import type { Strategy } from "./strategy";
 
 export interface PhraseResult {
@@ -19,6 +19,8 @@ export interface PhraseResult {
   repairs: number;
   modelMs: number;
   totalMs: number;
+  /** The Super Schema operations this phrase ran, in order. */
+  trace: TraceEntry[];
 }
 
 export interface TaskCache {
@@ -49,7 +51,7 @@ export function createTaskCache(engine: AiEngine, strategy: Strategy): TaskCache
 interface Attempt { ops: EntityOp[]; problems: string[]; rawTypes: string[] }
 
 /** Parses a model answer into ops, resolves spoken field refs and validates each op against the draft as earlier ops leave it. */
-function check(raw: string, draft: EntityDraft, pack: TaxonomyPack): Attempt {
+function check(raw: string, draft: EntityDraft, mcp: SuperSchemaMcp): Attempt {
   let list: unknown;
   try {
     const parsed: unknown = JSON.parse(extractJsonFromResponse(raw));
@@ -75,12 +77,12 @@ function check(raw: string, draft: EntityDraft, pack: TaxonomyPack): Attempt {
       const field = resolveFieldRef(working, op.field);
       if (field !== null) op = { ...op, field };
     }
-    const problem = validateEntityOp(working, op, pack.preferredTypes);
-    if (problem) {
-      problems.push(problem);
+    const applied = mcp.entityApplyOps(working, [op]);
+    if (applied.problems.length > 0) {
+      problems.push(...applied.problems);
       continue;
     }
-    working = applyEntityOp(working, op);
+    working = applied.draft;
     ops.push(op);
   }
   return { ops, problems, rawTypes };
@@ -111,18 +113,19 @@ export async function runPhrase(args: {
   let ownTasks = null as TaskCache | null;
   const taskCache = (live: AiEngine): TaskCache => args.tasks ?? (ownTasks ??= createTaskCache(live, strategy));
   let modelMs = 0;
-  const pick = engine && args.enterprise?.llmPick
-    ? async (input: string, candidates: string[]): Promise<string> => {
-        const task = await taskCache(engine).get("match");
+  const choose = engine
+    ? async (kind: TaskKind, input: string, schema: JsonSchema): Promise<string> => {
+        const task = await taskCache(engine).get(kind);
         const t0 = performance.now();
         try {
-          return await task.run(input, matchSchema(pack, candidates), { inlineSchema: strategy.inlineSchema, signal });
+          return await task.run(input, schema, { inlineSchema: strategy.inlineSchema, signal });
         } finally {
           modelMs += performance.now() - t0;
         }
       }
     : null;
-  const enrich = (ops: EntityOp[]): Promise<EntityOp[]> => (args.enterprise ? enrichOps(ops, phrase, draft, args.enterprise, pick) : Promise.resolve(ops));
+  const mcp = createSuperSchemaMcp({ pack, enterprise: args.enterprise, choose });
+  const enrich = (ops: EntityOp[]): Promise<EntityOp[]> => enrichOps(ops, phrase, draft, mcp);
   try {
     return await phraseResult();
   } finally {
@@ -135,6 +138,7 @@ export async function runPhrase(args: {
       rawTypes: [],
       modelMs: 0,
       totalMs: performance.now() - started,
+      trace: mcp.trace,
       ...r,
     });
 
@@ -145,20 +149,11 @@ export async function runPhrase(args: {
     }
     if (!engine) return result({ ops: [], needsLook: [{ text: phrase, reason: "Needs Chrome's on-device AI" }], via: "none" });
 
-    const tasks = taskCache(engine);
-    const run = async (kind: TaskKind, input: string, schema: JsonSchema): Promise<string> => {
-      const task = await tasks.get(kind);
-      const t0 = performance.now();
-      try {
-        return await task.run(input, schema, { inlineSchema: strategy.inlineSchema, signal });
-      } finally {
-        modelMs += performance.now() - t0;
-      }
-    };
+    const run = (kind: TaskKind, input: string, schema: JsonSchema): Promise<string> => mcp.modelChoose(kind, input, schema);
 
     try {
-      const entity = summarizeEntity(draft);
-      const input = opsInput(entity, formatCandidates(selectCandidates(pack, phrase, draft, strategy.topK)), phrase);
+      const entity = mcp.entityGet(draft).summary;
+      const input = opsInput(entity, formatCandidates(mcp.taxonomyCandidates(phrase, draft, strategy.topK)), phrase);
       let raw: string;
       if (strategy.decomposed) {
         const intents = parseIntents(await run("intent", `Entity: ${entity}\nPhrase: ${phrase}`, intentSchema()));
@@ -167,14 +162,14 @@ export async function runPhrase(args: {
         raw = await run("single", input, opsSchema(pack));
       }
 
-      let attempt = check(raw, draft, pack);
+      let attempt = check(raw, draft, mcp);
       if (strategy.typeStep) attempt = await retype(attempt, phrase, pack, run);
       let repairs = 0;
       const rawTypes = [...attempt.rawTypes];
       if (attempt.problems.length > 0) {
         repairs = 1;
         raw = await run("repair", repairInput(entity, phrase, raw, attempt.problems), opsSchema(pack));
-        attempt = check(raw, draft, pack);
+        attempt = check(raw, draft, mcp);
         rawTypes.push(...attempt.rawTypes);
       }
       const needsLook = attempt.problems.map((reason) => ({ text: phrase, reason }));
