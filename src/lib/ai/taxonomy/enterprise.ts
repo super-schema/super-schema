@@ -25,6 +25,10 @@ export interface EnterpriseIndex {
   embedder: Embedder;
   conceptVectors: Float32Array[];
   entityVectors: Float32Array[];
+  /** Per concept: how many enterprise entities use it. */
+  usage: number[];
+  /** Per concept: the indexes of the entities that use it, in taxonomy order. */
+  conceptEntities: number[][];
 }
 
 export interface LibraryInput {
@@ -40,6 +44,12 @@ export interface DictionaryInput {
 /** Entity boost: the top entities for the entity being built raise their fields by this share of the query's score range. */
 export const ENTITY_BOOST = 0.2;
 export const BOOSTED_ENTITIES = 3;
+
+/**
+ * Whole-entity proposals from the enterprise model: an entity is close when it shares a word with the entity name or its cosine is at least
+ * `min`; at most `k` entities are kept and `cap` candidate fields offered. Defaults until the bench tunes them.
+ */
+export const ENTITY_MATCH_DEFAULTS = { min: 0.6, k: 3, cap: 20 };
 
 const VARIANT = / (Encrypt|Hashed)$/;
 
@@ -133,12 +143,26 @@ export function buildEnterpriseTaxonomy(libraries: readonly LibraryInput[], dict
 }
 
 export function createEnterpriseIndex(taxonomy: EnterpriseTaxonomy, embedder: Embedder): EnterpriseIndex {
+  const conceptEntities: number[][] = taxonomy.concepts.map(() => []);
+  taxonomy.entities.forEach((e, ei) => {
+    for (const ci of new Set(e.concepts)) conceptEntities[ci]?.push(ei);
+  });
   return {
     taxonomy,
     embedder,
     conceptVectors: taxonomy.concepts.map((c) => embedder.embed(c.name)),
     entityVectors: taxonomy.entities.map((e) => embedder.embed(e.name)),
+    usage: conceptEntities.map((list) => list.length),
+    conceptEntities,
   };
+}
+
+/** Where an enterprise field is used: the number of entities and their names (taxonomy order); null for a name that is not a concept. */
+export function conceptUsage(index: EnterpriseIndex, conceptName: string): { name: string; usageCount: number; entities: string[] } | null {
+  const i = index.taxonomy.concepts.findIndex((c) => c.name === conceptName);
+  if (i < 0) return null;
+  const entities = index.conceptEntities[i].map((ei) => index.taxonomy.entities[ei].name);
+  return { name: conceptName, usageCount: entities.length, entities };
 }
 
 const dot = (a: Float32Array, b: Float32Array): number => {
@@ -148,24 +172,28 @@ const dot = (a: Float32Array, b: Float32Array): number => {
 };
 const words = (text: string): string[] => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
 
+/**
+ * The enterprise entities closest to a query, with a score each (cosine of the query against the entity name). Entities sharing a word with the
+ * query come first (`lexical`, by overlap then shorter name), then the rest by score. `lexical: false` ranks by score only.
+ */
+export function searchEntities(index: EnterpriseIndex, query: string, opts: { k?: number; lexical?: boolean } = {}): { index: number; name: string; score: number; lexical: boolean }[] {
+  const k = opts.k ?? BOOSTED_ENTITIES;
+  const term = new Set(opts.lexical === false ? [] : words(query));
+  const q = index.embedder.embed(query);
+  return index.taxonomy.entities
+    .map((e, i) => ({ index: i, name: e.name, score: dot(index.entityVectors[i], q), overlap: words(e.name).filter((w) => term.has(w)).length }))
+    .sort((a, b) => {
+      if ((a.overlap > 0) !== (b.overlap > 0)) return a.overlap > 0 ? -1 : 1;
+      if (a.overlap > 0) return b.overlap - a.overlap || a.name.length - b.name.length;
+      return b.score - a.score || a.index - b.index;
+    })
+    .slice(0, Math.max(0, k))
+    .map(({ index: i, name, score, overlap }) => ({ index: i, name, score, lexical: overlap > 0 }));
+}
+
 /** The enterprise entities closest to the entity being built: shared words first, then embedding similarity. */
 export function matchEntities(index: EnterpriseIndex, entityTerm: string, top = BOOSTED_ENTITIES): number[] {
-  const term = new Set(words(entityTerm));
-  const lexical = index.taxonomy.entities
-    .map((e, i) => ({ i, overlap: words(e.name).filter((w) => term.has(w)).length, length: e.name.length }))
-    .filter((e) => e.overlap > 0)
-    .sort((a, b) => b.overlap - a.overlap || a.length - b.length)
-    .map((e) => e.i);
-  const picked = lexical.slice(0, top);
-  if (picked.length < top) {
-    const q = index.embedder.embed(entityTerm);
-    const byEmbedding = index.entityVectors.map((v, i) => ({ i, s: dot(v, q) })).sort((a, b) => b.s - a.s);
-    for (const { i } of byEmbedding) {
-      if (picked.length >= top) break;
-      if (!picked.includes(i)) picked.push(i);
-    }
-  }
-  return picked;
+  return searchEntities(index, entityTerm, { k: top }).map((r) => r.index);
 }
 
 /** The top `k` concepts for a spoken field name, the entity being built boosting its own fields. */

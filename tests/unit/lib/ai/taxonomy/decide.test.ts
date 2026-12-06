@@ -67,3 +67,42 @@ describe("decideField", () => {
     expect(decideField(index, "🙂", null).kind).toBe("none");
   });
 });
+
+describe("decideField usage tie-break", () => {
+  let usageIndex: EnterpriseIndex;
+  beforeAll(async () => {
+    const lib = { name: "L", entities: [
+      { name: "A", fields: [{ name: "Given Name", type: "string" }] },
+      { name: "B", fields: [{ name: "Given Name", type: "string" }] },
+      { name: "C", fields: [{ name: "First Name Text", type: "string" }] },
+    ] };
+    usageIndex = createEnterpriseIndex(buildEnterpriseTaxonomy([lib], []), index.embedder);
+  });
+
+  it("breaks a strong near-tie toward the more-used concept only when it also clears the bar", () => {
+    const ranked = retrieveFields(usageIndex, "first name", null);
+    const [a, b] = ranked;
+    expect(a.concept.name).toBe("First Name Text"); // the less-used concept ranks first, so usage has something to change
+    const both = { strong: Math.min(a.score, b.score) - 0.001, gap: Math.abs(a.score - b.score) + 0.001, low: -1 };
+    expect(decideField(usageIndex, "first name", null, { thresholds: both })).toMatchObject({ kind: "strong", concept: { name: "Given Name" } });
+    expect(decideField(usageIndex, "first name", null, { thresholds: both, usage: false })).toEqual({ kind: "strong", concept: a.concept });
+    const onlyTop = { strong: (a.score + b.score) / 2, gap: 9, low: -1 };
+    expect(decideField(usageIndex, "first name", null, { thresholds: onlyTop })).toEqual({ kind: "strong", concept: a.concept });
+  });
+
+  it("never lifts a weak match", () => {
+    const [a] = retrieveFields(usageIndex, "first name", null);
+    expect(decideField(usageIndex, "first name", null, { thresholds: { low: a.score + 0.01 } })).toEqual({ kind: "none" });
+  });
+
+  it("reorders unsure candidates within the gap only", () => {
+    const ranked = retrieveFields(usageIndex, "first name", null);
+    const t = { strong: 5, low: -1, gap: Math.abs(ranked[0].score - ranked[1].score) + 0.001 };
+    const d = decideField(usageIndex, "first name", null, { thresholds: t });
+    expect(d.kind).toBe("unsure");
+    const names = d.kind === "unsure" ? d.candidates.map((c) => c.concept.name) : [];
+    expect(names[0]).toBe("Given Name");
+    const off = decideField(usageIndex, "first name", null, { thresholds: t, usage: false });
+    expect(off.kind === "unsure" && off.candidates.map((c) => c.concept.name)).toEqual(ranked.map((r) => r.concept.name));
+  });
+});

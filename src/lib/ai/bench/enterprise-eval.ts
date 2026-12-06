@@ -43,10 +43,10 @@ export function parseEnterpriseEval(json: unknown): EnterpriseEvalCase[] {
 const fold = (name: string): string => name.replace(/ (Encrypt|Hashed)$/, "");
 const share = (hits: number, total: number): number => (total === 0 ? 0 : hits / total);
 
-export function scoreEnterpriseEval(cases: readonly EnterpriseEvalCase[], index: EnterpriseIndex, opts: { thresholds?: Partial<MatchThresholds> } = {}): EnterpriseEvalReport {
+export function scoreEnterpriseEval(cases: readonly EnterpriseEvalCase[], index: EnterpriseIndex, opts: { thresholds?: Partial<MatchThresholds>; usage?: boolean } = {}): EnterpriseEvalReport {
   let inModel = 0, fieldHits = 0, outModel = 0, noneHits = 0, typed = 0, typeHits = 0, unsure = 0;
   const perCase = cases.map((c) => {
-    const decision = decideField(index, c.said, c.entity, { thresholds: opts.thresholds });
+    const decision = decideField(index, c.said, c.entity, { thresholds: opts.thresholds, usage: opts.usage });
     const chosen = decision.kind === "strong" ? [decision.concept] : decision.kind === "pair" ? decision.concepts : [];
     const expected = new Set(c.expect.map(fold));
     let ok: boolean;

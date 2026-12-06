@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadEmbedderFromDisk } from "@/lib/ai/embed/load-node";
-import { buildEnterpriseTaxonomy, createEnterpriseIndex, mapEnterpriseType, matchEntities, retrieveFields, type EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
+import { buildEnterpriseTaxonomy, conceptUsage, createEnterpriseIndex, mapEnterpriseType, matchEntities, retrieveFields, searchEntities, type EnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
 import { DICTIONARY, LIBRARIES } from "./enterprise-fixture";
 
 describe("mapEnterpriseType", () => {
@@ -77,5 +77,27 @@ describe("retrieveFields", () => {
     const rs = retrieveFields(index, "🙂", "customer", 5);
     expect(rs).toHaveLength(5);
     expect(rs.every((r) => Number.isFinite(r.score))).toBe(true);
+  });
+});
+
+describe("usage and entity search", () => {
+  let index: EnterpriseIndex;
+  beforeAll(async () => { index = createEnterpriseIndex(buildEnterpriseTaxonomy(LIBRARIES, DICTIONARY), await loadEmbedderFromDisk()); });
+  const at = (name: string) => index.taxonomy.concepts.findIndex((c) => c.name === name);
+
+  it("counts in how many entities each concept is used", () => {
+    expect(index.usage[at("Given Name")]).toBe(2);
+    expect(index.usage[at("Email Address")]).toBe(1);
+    expect(conceptUsage(index, "Given Name")).toEqual({ name: "Given Name", usageCount: 2, entities: ["Customer Profile", "Postal Location"] });
+    expect(conceptUsage(index, "Nope")).toBeNull();
+  });
+
+  it("scores entities and marks word overlap", () => {
+    const [first] = searchEntities(index, "customer");
+    expect(first).toMatchObject({ name: "Customer Profile", lexical: true });
+    const plain = searchEntities(index, "customer", { lexical: false });
+    expect(plain.every((r) => !r.lexical)).toBe(true);
+    expect(plain.every((r) => r.score >= -1.0001 && r.score <= 1.0001)).toBe(true);
+    expect(searchEntities(index, "customer", { k: 2 })).toHaveLength(2);
   });
 });
