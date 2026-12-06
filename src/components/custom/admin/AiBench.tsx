@@ -50,7 +50,7 @@ export function AiBench() {
     <div className="space-y-space-4">
       <div className="rounded-lg border border-border p-space-4"><NanoStatusPanel nano={nano} /></div>
       {engine !== undefined && index !== undefined && <AiPlayground engine={engine} enterprise={enterprise} />}
-      <EnterpriseMatchBench index={index ?? null} loading={index === undefined} />
+      <EnterpriseMatchBench index={index ?? null} loading={index === undefined} engine={engine ?? null} />
       <AiBenchRunner engine={engine ?? null} />
     </div>
   );

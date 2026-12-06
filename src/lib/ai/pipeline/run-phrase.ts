@@ -1,6 +1,6 @@
 import { EntityOpSchema, resolveFieldRef, type EntityDraft, type EntityOp } from "@/lib/ai/edit/entity-ops";
 import type { AiEngine, AiTask, JsonSchema } from "@/lib/ai/engine/types";
-import { createSuperSchemaMcp, type SuperSchemaMcp, type TraceEntry } from "@/lib/ai/mcp/superschema-mcp";
+import { createSuperSchemaMcp, type ModelChoose, type SuperSchemaMcp, type TraceEntry } from "@/lib/ai/mcp/superschema-mcp";
 import { matchRules } from "@/lib/ai/rules/entity-rules";
 import type { TaxonomyPack } from "@/lib/ai/taxonomy/types";
 import { extractJsonFromResponse } from "@/lib/ai/vocabulary";
@@ -45,6 +45,15 @@ export function createTaskCache(engine: AiEngine, strategy: Strategy): TaskCache
       for (const task of tasks.values()) task.then((t) => t.dispose(), () => undefined);
       tasks.clear();
     },
+  };
+}
+
+/** The engine as the MCP's `ModelChoose`, reusing one session per task kind until `dispose`. */
+export function createModelChoose(engine: AiEngine, strategy: Strategy): { choose: ModelChoose; dispose(): void } {
+  const tasks = createTaskCache(engine, strategy);
+  return {
+    choose: async (kind, input, schema) => (await tasks.get(kind)).run(input, schema, { inlineSchema: strategy.inlineSchema }),
+    dispose: () => tasks.dispose(),
   };
 }
 

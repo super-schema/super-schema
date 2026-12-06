@@ -1,13 +1,12 @@
 import type { EntityDraft } from "@/lib/ai/edit/entity-ops";
 import { loadEmbedderFromUrl, type Embedder } from "@/lib/ai/embed/embedder";
 import { createNanoEngine } from "@/lib/ai/engine/nano";
-import type { AiEngine, JsonSchema } from "@/lib/ai/engine/types";
-import { createSuperSchemaMcp, type ModelChoose } from "@/lib/ai/mcp/superschema-mcp";
+import type { AiEngine } from "@/lib/ai/engine/types";
+import { createSuperSchemaMcp } from "@/lib/ai/mcp/superschema-mcp";
 import { describeEntity } from "@/lib/ai/pipeline/describe-entity";
 import type { EnterpriseOptions } from "@/lib/ai/pipeline/enrich";
-import type { TaskKind } from "@/lib/ai/pipeline/prompts";
 import { nearestEnterpriseEntities, proposeFromAi, proposeFromEnterprise, type ProposalMode } from "@/lib/ai/pipeline/propose-fields";
-import { createTaskCache } from "@/lib/ai/pipeline/run-phrase";
+import { createModelChoose } from "@/lib/ai/pipeline/run-phrase";
 import { DEFAULT_STRATEGY } from "@/lib/ai/pipeline/strategy";
 import { createEnterpriseIndex } from "@/lib/ai/taxonomy/enterprise";
 import type { TaxonomyPack } from "@/lib/ai/taxonomy/types";
@@ -113,11 +112,9 @@ function createProposer(args: {
   description: string;
 }): FieldProposer {
   const { pack, engine, enterprise, modes, entityName, description } = args;
-  const tasks = engine ? createTaskCache(engine, DEFAULT_STRATEGY) : null;
+  const model = engine ? createModelChoose(engine, DEFAULT_STRATEGY) : null;
+  const choose = model?.choose ?? null;
   let disposed = false;
-  const choose: ModelChoose | null = tasks
-    ? async (kind: TaskKind, input: string, schema: JsonSchema) => (await tasks.get(kind)).run(input, schema, { inlineSchema: DEFAULT_STRATEGY.inlineSchema })
-    : null;
 
   return {
     modes,
@@ -133,7 +130,7 @@ function createProposer(args: {
     dispose() {
       if (disposed) return;
       disposed = true;
-      tasks?.dispose();
+      model?.dispose();
       engine?.dispose();
     },
   };
