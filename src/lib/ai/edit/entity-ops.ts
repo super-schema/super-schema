@@ -12,10 +12,20 @@ const Type = z.enum(SUPPORTED_TYPES);
 const Cls = z.enum(CLASSIFICATION_OPTIONS);
 const Text = z.string();
 
+/**
+ * Where a draft field came from, for the review screen only (never saved): an enterprise field (with where the enterprise model uses it and,
+ * for a whole-entity proposal, the enterprise entity that proposed it), a model suggestion, or the person's own words.
+ */
+export interface FieldOrigin {
+  source: "enterprise" | "ai" | "stated";
+  enterprise?: { name: string; usageCount: number; entities: string[] };
+  fromEntity?: string;
+}
+
 export type EntityOp =
   | { op: "setEntityName"; name: string }
   | { op: "setEntityDescription"; text: string }
-  | { op: "addField"; name: string; type: SupportedType; required?: boolean; description?: string; classification?: Classification; dictionaryEntryName?: string }
+  | { op: "addField"; name: string; type: SupportedType; required?: boolean; description?: string; classification?: Classification; dictionaryEntryName?: string; origin?: FieldOrigin }
   | { op: "renameField"; field: string; to: string }
   | { op: "setType"; field: string; type: SupportedType }
   | { op: "setRequired"; field: string; required: boolean }
@@ -36,7 +46,7 @@ export const EntityOpSchema: z.ZodType<EntityOp> = z.discriminatedUnion("op", [
 ]);
 
 /** `dictionaryEntryName`: the tenant enterprise attribute (field dictionary entry) this field was matched to, linked by name on save. */
-export interface DraftField { name: string; type: string; required: boolean; description?: string; classification?: string; dictionaryEntryName?: string }
+export interface DraftField { name: string; type: string; required: boolean; description?: string; classification?: string; dictionaryEntryName?: string; origin?: FieldOrigin }
 export interface EntityDraft { name: string | null; description: string | null; fields: DraftField[] }
 export interface StagedChange { utteranceId: string; op: EntityOp }
 export interface NeedsLook { utteranceId: string; text: string; reason: string }
@@ -129,6 +139,7 @@ export function applyEntityOp(draft: EntityDraft, op: EntityOp): EntityDraft {
     if (op.description !== undefined) field.description = op.description;
     if (op.classification !== undefined) field.classification = op.classification;
     if (op.dictionaryEntryName !== undefined) field.dictionaryEntryName = op.dictionaryEntryName;
+    if (op.origin !== undefined) field.origin = op.origin;
     return { ...draft, fields: [...draft.fields, field] };
   }
   const target = resolveFieldRef(draft, op.field);
@@ -143,6 +154,23 @@ export function applyEntityOp(draft: EntityDraft, op: EntityOp): EntityDraft {
     }
   };
   return { ...draft, fields: draft.fields.map((f) => (f.name === target ? { ...f, ...patch() } : f)) };
+}
+
+/** Validates and applies `ops` in order against the draft as earlier ops leave it; an invalid op is skipped with its problem. */
+export function applyEntityOps(draft: EntityDraft, ops: readonly EntityOp[], preferredTypes: readonly string[]): { draft: EntityDraft; applied: EntityOp[]; problems: string[] } {
+  let working = draft;
+  const applied: EntityOp[] = [];
+  const problems: string[] = [];
+  for (const op of ops) {
+    const problem = validateEntityOp(working, op, preferredTypes);
+    if (problem) {
+      problems.push(problem);
+      continue;
+    }
+    working = applyEntityOp(working, op);
+    applied.push(op);
+  }
+  return { draft: working, applied, problems };
 }
 
 const describeOp = (op: EntityOp): string => ("field" in op ? `${op.op} ${op.field}` : op.op);

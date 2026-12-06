@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEntityOp,
+  applyEntityOps,
   EntityOpSchema,
   replay,
   resolveFieldRef,
@@ -117,5 +118,27 @@ describe("EntityOpSchema and summarizeEntity", () => {
   it("summarizes", () => {
     const d: EntityDraft = { name: "Payment", description: null, fields: [f("paymentId", "string", true), f("amount", "decimal")] };
     expect(summarizeEntity(d)).toBe("Payment: paymentId string required; amount decimal");
+  });
+});
+
+describe("field origin", () => {
+  const origin = { source: "enterprise" as const, enterprise: { name: "Email Address", usageCount: 3, entities: ["A", "B", "C"] }, fromEntity: "A" };
+  const empty: EntityDraft = { name: "Customer", description: null, fields: [] };
+
+  it("keeps an addField origin on the draft, through rename and setType, and never parses one from model output", () => {
+    const parsed = EntityOpSchema.parse({ op: "addField", name: "a", type: "string", origin: { source: "ai" } });
+    expect("origin" in parsed).toBe(false);
+    let draft = applyEntityOp(empty, { op: "addField", name: "email", type: "string", origin });
+    draft = applyEntityOp(draft, { op: "renameField", field: "email", to: "contactEmail" });
+    draft = applyEntityOp(draft, { op: "setType", field: "contactEmail", type: "enum" });
+    expect(draft.fields[0]).toMatchObject({ name: "contactEmail", type: "enum", origin });
+  });
+
+  it("applyEntityOps applies valid ops in order and reports the invalid ones", () => {
+    const result = applyEntityOps(empty, [{ op: "addField", name: "email", type: "string" }, { op: "addField", name: "email", type: "string" }], ["string"]);
+    expect(result.draft.fields.map((f) => f.name)).toEqual(["email"]);
+    expect(result.applied).toHaveLength(1);
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toContain("already exists");
   });
 });

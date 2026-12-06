@@ -15,6 +15,10 @@ export interface EnterpriseOptions {
   /** Let the model pick among the candidates when no match is strong. */
   llmPick: boolean;
   thresholds?: Partial<MatchThresholds>;
+  /** Break near-tie matches toward the field more enterprise entities use (default on). */
+  usage?: boolean;
+  /** Let the model ask for one more search when no candidate fits (default on). */
+  lookup?: boolean;
 }
 
 type AddField = Extract<EntityOp, { op: "addField" }>;
