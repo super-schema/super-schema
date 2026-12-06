@@ -136,6 +136,9 @@ Parse → normalize → plan (pure) → apply (one transaction, tenant advisory 
 - **Library**: created when the name is new, else updated (option to pick an existing tenant library). Entities are
   upserted by name; entities no longer in the sheet are removed from the library (it is a reference catalog, not owned
   data). Each field keeps its own per-entity type/limits/description and its `dictionaryEntryName`.
+- **Field names**: each attribute name becomes a field name in the chosen style (camelCase by default); the sheet's
+  spelling is kept as the field's `displayName`. Requirements and decisions:
+  `2026-12-05-import-field-names-and-display-names-design.md`.
 - **Result report**: created/updated/kept/skipped counts per kind plus all warnings; audited (`withAudit` /
   `auditInTransaction`, entityType `StandardLibrary`).
 
@@ -147,7 +150,7 @@ Parse → normalize → plan (pure) → apply (one transaction, tenant advisory 
 - **Parser/mapping** `src/lib/enterprise-import/` (`read.ts` turns uploads into row tables: xlsx via `exceljs`, CSV via
   `papaparse`; `headers.ts`, `types.ts` mapping, `plan.ts` pure planner). No vendor strings.
 - **Route** `POST /api/admin/enterprise-import` (multipart: `files` (1–2), `libraryName`, `createDomains`,
-  `updateExisting`, `mode=preview|apply`); route handler avoids the 1 MB server-action body limit. `GET ?format=xlsx|csv`
+  `updateExisting`, `fieldNameStyle`, `mode=preview|apply`); route handler avoids the 1 MB server-action body limit. `GET ?format=xlsx|csv`
   returns a blank template (xlsx workbook, or the attributes CSV header).
 - **UI**: Import button in the `DictionariesAdmin` header → `EnterpriseImportDialog` (stages: choose file + options →
   preview with tabs Summary / Warnings / Type mapping → importing → result). Tenant libraries also listed (with delete) in
