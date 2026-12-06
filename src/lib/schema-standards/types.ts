@@ -20,4 +20,12 @@ export interface StandardTemplate {
   version: string;
 }
 
-export type StandardSource = "schema.org" | "financial" | "healthcare-fhir";
+export type StandardSource =
+  | "schema.org"
+  | "financial"
+  | "healthcare-fhir"
+  | "fast"
+  | "icaew-fmc"
+  | "smart"
+  | "wso-formatting"
+  | "fibo";

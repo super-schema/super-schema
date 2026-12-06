@@ -1,0 +1,384 @@
+[
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboLegalEntity",
+    "description": "LegalEntity from FIBO FND/Organizations (LegalPersons); FIB-DM naming: LegalEntity. Identified by a Legal Entity Identifier (LEI, ISO 17442)",
+    "fields": [
+      {
+        "name": "legalEntityId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Internal unique identifier"
+      },
+      {
+        "name": "legalName",
+        "type": "string",
+        "description": "Registered legal name"
+      },
+      {
+        "name": "lei",
+        "type": "string",
+        "description": "Legal Entity Identifier (ISO 17442, 20 characters)"
+      },
+      {
+        "name": "legalForm",
+        "type": "string",
+        "description": "Entity legal form (ISO 20275 ELF code)"
+      },
+      {
+        "name": "jurisdiction",
+        "type": "string",
+        "description": "Jurisdiction of formation (ISO 3166)"
+      },
+      {
+        "name": "entityStatus",
+        "type": "enum",
+        "description": "Status (active, inactive, dissolved)"
+      },
+      {
+        "name": "formationDate",
+        "type": "date",
+        "description": "Date of formation"
+      },
+      {
+        "name": "registeredAddress",
+        "type": "string",
+        "description": "Registered address"
+      },
+      {
+        "name": "parentEntityId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Parent legal entity reference"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboRegistrationIdentifier",
+    "description": "RegistrationIdentifier from FIBO FND/Relations and BE/LegalEntities: an identifier issued by a registration authority",
+    "fields": [
+      {
+        "name": "identifierId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Internal unique identifier"
+      },
+      {
+        "name": "identifierValue",
+        "type": "string",
+        "description": "Identifier value (e.g. LEI, company number)"
+      },
+      {
+        "name": "identifierScheme",
+        "type": "string",
+        "description": "Identifier scheme (LEI, company registration number, tax id)"
+      },
+      {
+        "name": "registrationAuthority",
+        "type": "string",
+        "description": "Issuing registration authority"
+      },
+      {
+        "name": "registrationStatus",
+        "type": "enum",
+        "description": "Status (issued, lapsed, pending-transfer, annulled)"
+      },
+      {
+        "name": "registeredEntityId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Entity the identifier identifies"
+      },
+      {
+        "name": "initialRegistrationDate",
+        "type": "date",
+        "description": "Initial registration date"
+      },
+      {
+        "name": "nextRenewalDate",
+        "type": "date",
+        "description": "Next renewal date"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboFinancialInstrument",
+    "description": "FinancialInstrument from FIBO FBC/FinancialInstruments: a tradable or contractual financial asset",
+    "fields": [
+      {
+        "name": "instrumentId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Internal unique identifier"
+      },
+      {
+        "name": "instrumentName",
+        "type": "string",
+        "description": "Instrument name"
+      },
+      {
+        "name": "isin",
+        "type": "string",
+        "description": "ISIN (ISO 6166)"
+      },
+      {
+        "name": "cfiCode",
+        "type": "string",
+        "description": "CFI code (ISO 10962)"
+      },
+      {
+        "name": "instrumentType",
+        "type": "enum",
+        "description": "Instrument class (equity, debt, derivative, fund-unit, currency)"
+      },
+      {
+        "name": "issuerId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Issuer legal entity"
+      },
+      {
+        "name": "issueDate",
+        "type": "date",
+        "description": "Issue date"
+      },
+      {
+        "name": "denominationCurrency",
+        "type": "string",
+        "description": "Currency of denomination (ISO 4217)"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboEquity",
+    "description": "Equity/Share from FIBO SEC/Equities: a security representing ownership in an issuer",
+    "fields": [
+      {
+        "name": "instrumentId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Underlying financial instrument"
+      },
+      {
+        "name": "shareClass",
+        "type": "string",
+        "description": "Share class"
+      },
+      {
+        "name": "votingRights",
+        "type": "boolean",
+        "description": "Whether the share carries voting rights"
+      },
+      {
+        "name": "parValue",
+        "type": "decimal",
+        "description": "Par (nominal) value"
+      },
+      {
+        "name": "sharesOutstanding",
+        "type": "integer",
+        "description": "Shares outstanding"
+      },
+      {
+        "name": "dividendPolicy",
+        "type": "enum",
+        "description": "Dividend policy (cumulative, non-cumulative, none)"
+      },
+      {
+        "name": "listingVenueMic",
+        "type": "string",
+        "description": "Listing venue (ISO 10383 MIC)"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboDebtInstrument",
+    "description": "DebtInstrument from FIBO SEC/Debt and LOAN: a debt obligation with principal, interest and maturity",
+    "fields": [
+      {
+        "name": "instrumentId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Underlying financial instrument"
+      },
+      {
+        "name": "principalAmount",
+        "type": "decimal",
+        "classification": "SENSITIVE",
+        "description": "Principal amount"
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "description": "Currency (ISO 4217)"
+      },
+      {
+        "name": "couponRate",
+        "type": "decimal",
+        "description": "Interest rate (percent)"
+      },
+      {
+        "name": "interestBasis",
+        "type": "enum",
+        "description": "Interest type (fixed, floating, zero-coupon)"
+      },
+      {
+        "name": "maturityDate",
+        "type": "date",
+        "description": "Maturity date"
+      },
+      {
+        "name": "dayCountConvention",
+        "type": "string",
+        "description": "Day count convention"
+      },
+      {
+        "name": "seniority",
+        "type": "enum",
+        "description": "Ranking (senior-secured, senior-unsecured, subordinated)"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboContract",
+    "description": "Contract from FIBO FND/Agreements/Contracts: an agreement between parties",
+    "fields": [
+      {
+        "name": "contractId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Internal unique identifier"
+      },
+      {
+        "name": "contractType",
+        "type": "string",
+        "description": "Contract type (e.g. loan, ISDA master agreement)"
+      },
+      {
+        "name": "effectiveDate",
+        "type": "date",
+        "description": "Effective date"
+      },
+      {
+        "name": "terminationDate",
+        "type": "date",
+        "description": "Termination date"
+      },
+      {
+        "name": "governingLaw",
+        "type": "string",
+        "description": "Governing law jurisdiction"
+      },
+      {
+        "name": "contractStatus",
+        "type": "enum",
+        "description": "Status (draft, executed, in-force, terminated)"
+      },
+      {
+        "name": "partyIds",
+        "type": "array",
+        "description": "Party role references to the contract"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboCounterpartyRole",
+    "description": "Counterparty party role from FIBO FND/Parties/Roles: the role an entity plays in a contract",
+    "fields": [
+      {
+        "name": "roleId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Internal unique identifier"
+      },
+      {
+        "name": "partyId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Party playing the role"
+      },
+      {
+        "name": "contractId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Contract in which the role is played"
+      },
+      {
+        "name": "roleType",
+        "type": "enum",
+        "description": "Role (counterparty, borrower, lender, issuer, guarantor)"
+      },
+      {
+        "name": "roleStart",
+        "type": "date",
+        "description": "Role start date"
+      },
+      {
+        "name": "roleEnd",
+        "type": "date",
+        "description": "Role end date"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  },
+  {
+    "standardName": "FIBO (Financial Industry Business Ontology) / FIB-DM",
+    "entityName": "FiboMonetaryAmount",
+    "description": "MonetaryAmount from FIBO FND/Accounting/CurrencyAmount: a quantity of money in a currency",
+    "fields": [
+      {
+        "name": "amountValue",
+        "type": "decimal",
+        "classification": "SENSITIVE",
+        "description": "Numeric amount"
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "description": "Currency (ISO 4217)"
+      },
+      {
+        "name": "valueDate",
+        "type": "date",
+        "description": "Date the amount is valid"
+      },
+      {
+        "name": "amountType",
+        "type": "enum",
+        "description": "Kind (principal, interest, fee, notional, market-value)"
+      },
+      {
+        "name": "contractId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Related contract"
+      },
+      {
+        "name": "exchangeRate",
+        "type": "decimal",
+        "description": "Rate used to convert to a reporting currency, if applicable"
+      }
+    ],
+    "source": "fibo",
+    "version": "2024Q4"
+  }
+]

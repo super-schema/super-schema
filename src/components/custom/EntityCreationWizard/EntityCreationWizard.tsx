@@ -78,8 +78,9 @@ const TENANT_HIDDEN_METHODS: readonly CreationMethod[] = ["natural-language"];
 
 interface EntityCreationWizardProps {
   target: EntityWizardTarget;
-  isAiConfigured?: boolean;
-  /** The person may set the AI provider (Admin > AI): the "AI not configured" notice then says where. */
+  /** Where AI runs (Admin > AI): a configured server, or `builtin`, Chrome's on-device model in this browser (the default). */
+  aiEngine?: "server" | "builtin";
+  /** The person may set the AI provider (Admin > AI): the "AI not available" notice then says where. */
   canManageAi?: boolean;
   /** Existing entities in the domain, offered as $ref targets in the visual builder. */
   referenceTargets?: { id?: string; name: string }[];
@@ -124,7 +125,7 @@ function withMaxLength(decorators: Record<string, unknown>, maxLength: number): 
 
 export function EntityCreationWizard({
   target,
-  isAiConfigured = false,
+  aiEngine = "builtin",
   canManageAi = false,
   referenceTargets = [],
 }: EntityCreationWizardProps) {
@@ -200,6 +201,30 @@ export function EntityCreationWizard({
     setError(null);
 
     try {
+      if (aiEngine === "builtin") {
+        // Loaded on demand: the on-device pipeline and the embedder stay out of the wizard's initial chunk.
+        const { generateEntityOnDevice } = await import("./on-device-generate");
+        const outcome = await generateEntityOnDevice(description, product.domainId);
+        if (outcome.kind === "error") {
+          setError(outcome.message);
+          return;
+        }
+        if (outcome.kind === "draft") {
+          const { draft } = outcome;
+          const fields: PreviewField[] = draft.fields.map((f) => ({
+            tempId: makeTempId(),
+            name: f.name,
+            type: f.type,
+            classification: f.classification ?? null,
+            description: f.description ?? "",
+            ...(f.dictionaryEntryName ? { dictionaryEntryName: f.dictionaryEntryName } : {}),
+          }));
+          goToPreview(draft.name ?? "", draft.description ?? description, fields);
+          return;
+        }
+        // The server engine was configured since the page loaded: the server generates.
+      }
+
       const res = await fetch("/api/ai/generate-entity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -579,7 +604,7 @@ export function EntityCreationWizard({
             onSubmit={handleNaturalLanguageSubmit}
             onBack={goToSelectMethod}
             isLoading={isLoading}
-            isAiConfigured={isAiConfigured}
+            aiEngine={aiEngine}
             canManageAi={canManageAi}
             error={error}
           />

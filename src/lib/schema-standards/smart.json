@@ -1,0 +1,226 @@
+[
+  {
+    "standardName": "SMART (Corality)",
+    "entityName": "SmartModelOverview",
+    "description": "Model overview/cover record for a model built to Corality's SMART modelling standard",
+    "fields": [
+      {
+        "name": "modelId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique model identifier"
+      },
+      {
+        "name": "modelName",
+        "type": "string",
+        "description": "Model name"
+      },
+      {
+        "name": "purpose",
+        "type": "string",
+        "description": "Purpose of the model"
+      },
+      {
+        "name": "version",
+        "type": "string",
+        "description": "Model version"
+      },
+      {
+        "name": "author",
+        "type": "string",
+        "description": "Model builder"
+      },
+      {
+        "name": "reviewer",
+        "type": "string",
+        "description": "Model reviewer"
+      },
+      {
+        "name": "lastUpdatedDate",
+        "type": "date",
+        "description": "Date last updated"
+      },
+      {
+        "name": "status",
+        "type": "enum",
+        "description": "Status (draft, in-review, approved, retired)"
+      }
+    ],
+    "source": "smart",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "SMART (Corality)",
+    "entityName": "SmartInputItem",
+    "description": "Input item: SMART keeps inputs separate from calculations, with units and sources",
+    "fields": [
+      {
+        "name": "inputId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique input identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "description": "Input label"
+      },
+      {
+        "name": "value",
+        "type": "decimal",
+        "description": "Input value"
+      },
+      {
+        "name": "unit",
+        "type": "string",
+        "description": "Unit of measure"
+      },
+      {
+        "name": "source",
+        "type": "string",
+        "description": "Source of the input"
+      },
+      {
+        "name": "isTimeSeries",
+        "type": "boolean",
+        "description": "True if the input varies by period"
+      }
+    ],
+    "source": "smart",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "SMART (Corality)",
+    "entityName": "SmartCalculationBlock",
+    "description": "Calculation block: modular, self-contained calculation section with consistent formulas across the timeline",
+    "fields": [
+      {
+        "name": "blockId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique block identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "description": "Block name"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "What the block calculates"
+      },
+      {
+        "name": "inputIds",
+        "type": "array",
+        "description": "Inputs consumed by the block"
+      },
+      {
+        "name": "outputIds",
+        "type": "array",
+        "description": "Outputs produced by the block"
+      },
+      {
+        "name": "hasConsistentFormulas",
+        "type": "boolean",
+        "description": "True if each row uses one formula across all periods"
+      }
+    ],
+    "source": "smart",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "SMART (Corality)",
+    "entityName": "SmartCheck",
+    "description": "Check record: model checks aggregated so that errors are visible to users",
+    "fields": [
+      {
+        "name": "checkId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique check identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "What the check tests"
+      },
+      {
+        "name": "result",
+        "type": "boolean",
+        "description": "True if the check passes"
+      },
+      {
+        "name": "difference",
+        "type": "decimal",
+        "description": "Measured difference"
+      },
+      {
+        "name": "severity",
+        "type": "enum",
+        "description": "Severity (warning, error, critical)"
+      }
+    ],
+    "source": "smart",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "SMART (Corality)",
+    "entityName": "SmartScenario",
+    "description": "Scenario/sensitivity definition with selectable input sets",
+    "fields": [
+      {
+        "name": "scenarioId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique scenario identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "description": "Scenario name"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Scenario description"
+      },
+      {
+        "name": "isBase",
+        "type": "boolean",
+        "description": "True if base case"
+      },
+      {
+        "name": "overrides",
+        "type": "map",
+        "description": "Map of input id to overridden value"
+      }
+    ],
+    "source": "smart",
+    "version": "unversioned"
+  }
+]

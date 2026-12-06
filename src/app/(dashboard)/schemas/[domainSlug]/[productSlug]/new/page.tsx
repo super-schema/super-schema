@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { EntityCreationWizard } from "@/components/custom/EntityCreationWizard";
-import { isAiConfigured } from "@/services/ai.service";
+import { resolveAiEngine } from "@/services/ai-config.service";
 import { can, readableWhere } from "@/lib/access";
 import { requirePageAccess } from "@/lib/access/page-access";
 import { assetHref } from "@/lib/navigation/asset-href";
@@ -42,7 +42,8 @@ export default async function NewEntityPage({ params }: Props) {
     orderBy: { name: "asc" },
   });
 
-  const aiConfigured = await isAiConfigured();
+  // Where AI runs: a configured server, or Chrome's on-device model (the default), which the wizard checks in the browser.
+  const aiEngine = (await resolveAiEngine()).kind;
   // Whether the banner may point at Admin > AI: setting the provider is a platform administrator's act (`ai.manage`), a place-less one.
   const canManageAi = can(assignments, "ai.manage", { tenantId: "-" });
 
@@ -81,7 +82,7 @@ export default async function NewEntityPage({ params }: Props) {
           domainSlug,
           productSlug,
         }}
-        isAiConfigured={aiConfigured}
+        aiEngine={aiEngine}
         canManageAi={canManageAi}
         referenceTargets={referenceTargets}
       />

@@ -1,0 +1,317 @@
+[
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastTimeline",
+    "description": "Model timeline (time-base) per the FAST Standard: a single consistent timeline in the same columns on every sheet, with period flags driving all time-dependent calculations",
+    "fields": [
+      {
+        "name": "timelineId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique timeline identifier"
+      },
+      {
+        "name": "periodStartDate",
+        "type": "date",
+        "description": "Period start date; FAST requires the same column to represent the same period on every sheet"
+      },
+      {
+        "name": "periodEndDate",
+        "type": "date",
+        "description": "Period end date"
+      },
+      {
+        "name": "periodNumber",
+        "type": "integer",
+        "description": "Sequential period counter used by flags and counters"
+      },
+      {
+        "name": "periodLengthMonths",
+        "type": "integer",
+        "description": "Number of months in the period (supports consistent time-base handling)"
+      },
+      {
+        "name": "periodType",
+        "type": "enum",
+        "description": "Period granularity (monthly, quarterly, semi-annual, annual)"
+      },
+      {
+        "name": "isForecastFlag",
+        "type": "boolean",
+        "description": "Period flag: 1 for forecast period, 0 for historic; flags drive calculations rather than hard-coded column logic"
+      },
+      {
+        "name": "isFirstPeriodFlag",
+        "type": "boolean",
+        "description": "Period flag marking the first model period (used for opening balances)"
+      },
+      {
+        "name": "isLastPeriodFlag",
+        "type": "boolean",
+        "description": "Period flag marking the final model period"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  },
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastInputRow",
+    "description": "Row on an Input (assumption) sheet: FAST separates inputs from calculations, and every input carries units and a source",
+    "fields": [
+      {
+        "name": "inputId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique input identifier"
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "description": "Input label; one input per row"
+      },
+      {
+        "name": "value",
+        "type": "decimal",
+        "description": "Hard-coded input value; inputs are the only place constants live, never inside calculation formulas"
+      },
+      {
+        "name": "valueType",
+        "type": "enum",
+        "description": "Value type (constant, time-series, switch, text)"
+      },
+      {
+        "name": "unit",
+        "type": "string",
+        "description": "Unit of measure; FAST requires a units column for every row"
+      },
+      {
+        "name": "source",
+        "type": "string",
+        "description": "Source or rationale for the assumption (document, owner, date) for transparency"
+      },
+      {
+        "name": "scenarioId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Scenario this input value belongs to"
+      },
+      {
+        "name": "sheetId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Input sheet holding this row"
+      },
+      {
+        "name": "lastReviewedDate",
+        "type": "date",
+        "description": "Date the input was last reviewed"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  },
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastCalculationLineItem",
+    "description": "Row on a Calculation sheet: FAST prescribes one formula per row, copied consistently across all time-series columns, with units shown",
+    "fields": [
+      {
+        "name": "lineItemId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique line item identifier"
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "description": "Line item label; one calculation per row"
+      },
+      {
+        "name": "formulaR1C1",
+        "type": "string",
+        "description": "Single row formula in consistent (R1C1) form; FAST rule: one formula per row across the timeline"
+      },
+      {
+        "name": "unit",
+        "type": "string",
+        "description": "Unit of measure for the row; FAST requires units on every calculation row"
+      },
+      {
+        "name": "signConvention",
+        "type": "enum",
+        "description": "Sign convention applied (natural, cash-flow-positive-inflow); FAST asks for one consistent convention"
+      },
+      {
+        "name": "containsHardCodedNumber",
+        "type": "boolean",
+        "description": "True if a constant is embedded in the formula; FAST forbids this, values belong on the Input sheet"
+      },
+      {
+        "name": "referencesInputIds",
+        "type": "array",
+        "description": "Input rows this line item depends on"
+      },
+      {
+        "name": "sheetId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Calculation sheet containing this row"
+      },
+      {
+        "name": "hasTotalColumn",
+        "type": "boolean",
+        "description": "Whether a row total/constant column exists; totals kept in a consistent column separate from the timeline"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  },
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastModelSheet",
+    "description": "A worksheet in a FAST-structured model with a single, declared purpose",
+    "fields": [
+      {
+        "name": "sheetId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique sheet identifier"
+      },
+      {
+        "name": "sheetName",
+        "type": "string",
+        "description": "Sheet name"
+      },
+      {
+        "name": "sheetType",
+        "type": "enum",
+        "description": "Sheet purpose (input, calculation, output, check, cover)"
+      },
+      {
+        "name": "sortOrder",
+        "type": "integer",
+        "description": "Position in workbook; FAST orders flow left to right: inputs, calculations, outputs"
+      },
+      {
+        "name": "timelineId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Timeline used by the sheet; identical column alignment to other sheets"
+      },
+      {
+        "name": "hasMergedCells",
+        "type": "boolean",
+        "description": "True if merged cells are used; FAST discourages merged cells"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Purpose of the sheet (documentation)"
+      },
+      {
+        "name": "owner",
+        "type": "string",
+        "description": "Person responsible for the sheet"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  },
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastCheck",
+    "description": "Integrity check (error flag) per FAST: checks are built into the model and rolled up to a master check",
+    "fields": [
+      {
+        "name": "checkId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique check identifier"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "What the check verifies (e.g. balance sheet balances, cash reconciles)"
+      },
+      {
+        "name": "checkType",
+        "type": "enum",
+        "description": "Check type (balance, reconciliation, range, consistency, timing)"
+      },
+      {
+        "name": "tolerance",
+        "type": "decimal",
+        "description": "Tolerance below which the difference is treated as zero"
+      },
+      {
+        "name": "errorFlag",
+        "type": "boolean",
+        "description": "1 if the check fails (error flag), 0 if it passes"
+      },
+      {
+        "name": "difference",
+        "type": "decimal",
+        "description": "Measured difference"
+      },
+      {
+        "name": "sheetId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Sheet where the check is calculated"
+      },
+      {
+        "name": "feedsMasterCheck",
+        "type": "boolean",
+        "description": "True if rolled up into the model-wide master check"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  },
+  {
+    "standardName": "FAST Standard",
+    "entityName": "FastScenario",
+    "description": "Scenario definition: a selectable set of input values chosen via a scenario switch",
+    "fields": [
+      {
+        "name": "scenarioId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique scenario identifier"
+      },
+      {
+        "name": "scenarioName",
+        "type": "string",
+        "description": "Scenario name (e.g. base, upside, downside)"
+      },
+      {
+        "name": "scenarioNumber",
+        "type": "integer",
+        "description": "Number used by the scenario switch to select this scenario"
+      },
+      {
+        "name": "isActive",
+        "type": "boolean",
+        "description": "True if this is the currently selected scenario"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Narrative of what the scenario represents"
+      },
+      {
+        "name": "createdDate",
+        "type": "date",
+        "description": "Date the scenario was created"
+      },
+      {
+        "name": "approvedBy",
+        "type": "string",
+        "description": "Approver of the scenario assumptions"
+      }
+    ],
+    "source": "fast",
+    "version": "02c"
+  }
+]

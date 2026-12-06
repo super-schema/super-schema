@@ -36,7 +36,7 @@ const mappedKey = (t: MappedType): string => `${t.type}|${t.precision ?? ""}|${t
 // ─── Constants ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The sources the built-in libraries come from. A tenant library never takes one of their slugs. */
-export const BUILT_IN_LIBRARY_SOURCES = ["schema.org", "financial", "healthcare-fhir"] as const;
+export const BUILT_IN_LIBRARY_SOURCES = ["schema.org", "financial", "healthcare-fhir", "fast", "icaew-fmc", "smart", "wso-formatting", "fibo"] as const;
 export const DEFAULT_LIBRARY_NAME = "Enterprise Schema";
 
 const MAX_LIBRARY_NAME = 64;

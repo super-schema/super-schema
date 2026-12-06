@@ -1,0 +1,292 @@
+[
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcModelDocumentation",
+    "description": "Model documentation and purpose record, reflecting the Code's emphasis on documenting a model's purpose, structure and limitations",
+    "fields": [
+      {
+        "name": "modelId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique model identifier"
+      },
+      {
+        "name": "modelName",
+        "type": "string",
+        "description": "Model name"
+      },
+      {
+        "name": "purpose",
+        "type": "string",
+        "description": "Stated purpose and intended use of the model"
+      },
+      {
+        "name": "intendedUsers",
+        "type": "string",
+        "description": "Intended audience and users"
+      },
+      {
+        "name": "version",
+        "type": "string",
+        "description": "Model version identifier (version control)"
+      },
+      {
+        "name": "limitations",
+        "type": "string",
+        "description": "Known limitations and out-of-scope items"
+      },
+      {
+        "name": "owner",
+        "type": "string",
+        "description": "Model owner"
+      },
+      {
+        "name": "lastUpdatedDate",
+        "type": "date",
+        "description": "Date of last update"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  },
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcAssumption",
+    "description": "Assumption record: the Code asks that assumptions are identified, separated from calculations and documented",
+    "fields": [
+      {
+        "name": "assumptionId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique assumption identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Assumption description"
+      },
+      {
+        "name": "value",
+        "type": "decimal",
+        "description": "Assumption value"
+      },
+      {
+        "name": "unit",
+        "type": "string",
+        "description": "Unit of measure"
+      },
+      {
+        "name": "source",
+        "type": "string",
+        "description": "Source or basis of the assumption"
+      },
+      {
+        "name": "owner",
+        "type": "string",
+        "description": "Person who owns the assumption"
+      },
+      {
+        "name": "validFromDate",
+        "type": "date",
+        "description": "Date from which the assumption applies"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  },
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcModelStructure",
+    "description": "Worksheet/module structure entry: consistent structure and layout with clear separation of inputs, calculations and outputs",
+    "fields": [
+      {
+        "name": "sheetId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique sheet identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "sheetName",
+        "type": "string",
+        "description": "Sheet name"
+      },
+      {
+        "name": "role",
+        "type": "enum",
+        "description": "Role (input, calculation, output, documentation, check)"
+      },
+      {
+        "name": "flowOrder",
+        "type": "integer",
+        "description": "Order in the model flow"
+      },
+      {
+        "name": "usesConsistentLayout",
+        "type": "boolean",
+        "description": "True if layout and column use are consistent with other sheets"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Purpose of the sheet"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  },
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcIntegrityCheck",
+    "description": "Integrity check built into the model, supporting the Code's expectation of checks and error trapping",
+    "fields": [
+      {
+        "name": "checkId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique check identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Owning model"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "What is checked"
+      },
+      {
+        "name": "checkType",
+        "type": "enum",
+        "description": "Check type (arithmetic, reconciliation, sense, boundary)"
+      },
+      {
+        "name": "passed",
+        "type": "boolean",
+        "description": "Result of the latest run"
+      },
+      {
+        "name": "difference",
+        "type": "decimal",
+        "description": "Measured difference"
+      },
+      {
+        "name": "lastRunDate",
+        "type": "date",
+        "description": "Date last evaluated"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  },
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcReviewRecord",
+    "description": "Review and testing record: the Code expects models to be reviewed and tested before reliance",
+    "fields": [
+      {
+        "name": "reviewId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique review identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Model reviewed"
+      },
+      {
+        "name": "reviewType",
+        "type": "enum",
+        "description": "Review type (self-review, peer-review, independent-audit, test)"
+      },
+      {
+        "name": "reviewer",
+        "type": "string",
+        "description": "Reviewer name"
+      },
+      {
+        "name": "reviewDate",
+        "type": "date",
+        "description": "Date of the review"
+      },
+      {
+        "name": "scope",
+        "type": "string",
+        "description": "Scope of the review"
+      },
+      {
+        "name": "findings",
+        "type": "string",
+        "description": "Findings and recommendations"
+      },
+      {
+        "name": "status",
+        "type": "enum",
+        "description": "Outcome (open, resolved, accepted-risk)"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  },
+  {
+    "standardName": "ICAEW Financial Modelling Code",
+    "entityName": "FmcChangeLogEntry",
+    "description": "Change log entry supporting version control and traceability of model changes",
+    "fields": [
+      {
+        "name": "changeId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique change identifier"
+      },
+      {
+        "name": "modelId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Model changed"
+      },
+      {
+        "name": "fromVersion",
+        "type": "string",
+        "description": "Version before change"
+      },
+      {
+        "name": "toVersion",
+        "type": "string",
+        "description": "Version after change"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Description of the change"
+      },
+      {
+        "name": "changedBy",
+        "type": "string",
+        "description": "Author of the change"
+      },
+      {
+        "name": "changedAt",
+        "type": "timestamp",
+        "description": "Time of the change"
+      }
+    ],
+    "source": "icaew-fmc",
+    "version": "2018"
+  }
+]

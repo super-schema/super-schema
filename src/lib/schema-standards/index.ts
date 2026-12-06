@@ -9,6 +9,11 @@ import commonPatternsData from "./common-patterns.json";
 import schemaOrgData from "./schema-org.json";
 import financialData from "./financial.json";
 import healthcareFhirData from "./healthcare-fhir.json";
+import fastData from "./fast.json";
+import icaewFmcData from "./icaew-fmc.json";
+import smartData from "./smart.json";
+import wsoFormattingData from "./wso-formatting.json";
+import fiboData from "./fibo.json";
 import type {
   StandardTemplate,
   StandardSource,
@@ -35,6 +40,11 @@ const allStandards: StandardTemplate[] = [
   ...(schemaOrgData as StandardTemplate[]),
   ...(financialData as StandardTemplate[]),
   ...(healthcareFhirData as StandardTemplate[]),
+  ...(fastData as StandardTemplate[]),
+  ...(icaewFmcData as StandardTemplate[]),
+  ...(smartData as StandardTemplate[]),
+  ...(wsoFormattingData as StandardTemplate[]),
+  ...(fiboData as StandardTemplate[]),
 ];
 
 /**

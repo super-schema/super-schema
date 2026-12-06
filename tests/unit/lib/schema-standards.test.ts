@@ -11,6 +11,11 @@ import {
 import schemaOrgData from "@/lib/schema-standards/schema-org.json";
 import financialData from "@/lib/schema-standards/financial.json";
 import healthcareFhirData from "@/lib/schema-standards/healthcare-fhir.json";
+import fastData from "@/lib/schema-standards/fast.json";
+import icaewFmcData from "@/lib/schema-standards/icaew-fmc.json";
+import smartData from "@/lib/schema-standards/smart.json";
+import wsoFormattingData from "@/lib/schema-standards/wso-formatting.json";
+import fiboData from "@/lib/schema-standards/fibo.json";
 import { StandardTemplateSchema } from "@/types/schemas/standards";
 
 const SUPPORTED_TYPES = [
@@ -34,6 +39,11 @@ describe("Schema Standards Library", () => {
       { name: "schema-org", data: schemaOrgData },
       { name: "financial", data: financialData },
       { name: "healthcare-fhir", data: healthcareFhirData },
+      { name: "fast", data: fastData },
+      { name: "icaew-fmc", data: icaewFmcData },
+      { name: "smart", data: smartData },
+      { name: "wso-formatting", data: wsoFormattingData },
+      { name: "fibo", data: fiboData },
     ];
 
     for (const { name, data } of allJsonData) {
@@ -74,7 +84,8 @@ describe("Schema Standards Library", () => {
     it("returns all templates from all sources", () => {
       const all = getAllStandards();
       const totalExpected =
-        schemaOrgData.length + financialData.length + healthcareFhirData.length;
+        schemaOrgData.length + financialData.length + healthcareFhirData.length +
+        fastData.length + icaewFmcData.length + smartData.length + wsoFormattingData.length + fiboData.length;
       expect(all.length).toBe(totalExpected);
     });
 
@@ -84,6 +95,7 @@ describe("Schema Standards Library", () => {
       expect(sources).toContain("schema.org");
       expect(sources).toContain("financial");
       expect(sources).toContain("healthcare-fhir");
+      for (const source of ["fast", "icaew-fmc", "smart", "wso-formatting", "fibo"]) expect(sources).toContain(source);
     });
   });
 

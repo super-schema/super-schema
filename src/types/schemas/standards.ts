@@ -2,6 +2,9 @@ import { z } from "zod";
 
 // --- Story 11.2: Schema Standard Reference Library ---
 
+/** The built-in standard libraries, by source id. */
+export const STANDARD_SOURCES = ["schema.org", "financial", "healthcare-fhir", "fast", "icaew-fmc", "smart", "wso-formatting", "fibo"] as const;
+
 export const StandardFieldSchema = z.object({
   name: z.string().min(1),
   type: z.string().min(1),
@@ -26,16 +29,16 @@ export const StandardTemplateSchema = z.object({
   entityName: z.string().min(1),
   description: z.string(),
   fields: z.array(StandardFieldSchema),
-  source: z.enum(["schema.org", "financial", "healthcare-fhir"]),
+  source: z.enum(STANDARD_SOURCES),
   version: z.string(),
 });
 
 export type StandardTemplate = z.infer<typeof StandardTemplateSchema>;
 
-export type StandardSource = "schema.org" | "financial" | "healthcare-fhir";
+export type StandardSource = (typeof STANDARD_SOURCES)[number];
 
 export const GetStandardsInputSchema = z.object({
-  source: z.enum(["schema.org", "financial", "healthcare-fhir"]).optional(),
+  source: z.enum(STANDARD_SOURCES).optional(),
   query: z.string().optional(),
 });
 

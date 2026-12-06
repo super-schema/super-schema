@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Wand2, AlertCircle } from "lucide-react";
+import { ArrowLeft, Wand2, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useNanoStatus } from "@/components/custom/admin/NanoStatusPanel";
+import type { NanoStatus } from "@/lib/ai/engine/types";
 
 interface NaturalLanguageInputProps {
   onSubmit: (description: string) => void;
   onBack: () => void;
   isLoading?: boolean;
-  isAiConfigured?: boolean;
+  /** Where AI runs: a configured server, or `builtin`, Chrome's on-device model, which this browser must be able to run. */
+  aiEngine?: "server" | "builtin";
   /** The person may set the AI provider: the notice points them at Admin > AI instead of at their administrator. */
   canManageAi?: boolean;
   error?: string | null;
@@ -19,11 +22,15 @@ export function NaturalLanguageInput({
   onSubmit,
   onBack,
   isLoading = false,
-  isAiConfigured = false,
+  aiEngine = "builtin",
   canManageAi = false,
   error,
 }: NaturalLanguageInputProps) {
   const [description, setDescription] = useState("");
+  const nano = useNanoStatus();
+  const onDevice = aiEngine === "builtin";
+  const isAiReady = !onDevice || nano.status?.state === "available";
+  const unavailable = onDevice ? unavailableReason(nano.status, nano.error) : null;
 
   return (
     <div className="space-y-space-4">
@@ -57,25 +64,43 @@ export function NaturalLanguageInput({
         <p className="mt-space-3 text-caption text-muted-foreground">This step suggests one entity for review. To build an event, create or select its payload entity, then use New Event to define the event specification.</p>
       </details>
 
-      {!isAiConfigured && (
+      {onDevice && (nano.status?.state === "downloadable" || nano.status?.state === "downloading") && (
+        <div data-testid="nl-ai-download" role="status" className="flex flex-wrap items-center gap-space-3 p-space-4 rounded-lg border border-border bg-muted/30 text-body-small text-foreground">
+          {nano.status.state === "downloading" ? (
+            <span className="inline-flex items-center gap-space-2">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Downloading the on-device model… {Math.round((nano.progress ?? 0) * 100)}%
+            </span>
+          ) : (
+            <>
+              <span className="text-muted-foreground">AI runs on-device in this browser. Chrome needs a one-time download of its model first.</span>
+              <Button type="button" variant="outline" size="sm" data-testid="nl-ai-download-button" onClick={() => void nano.download()}>
+                Download on-device model
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {unavailable && (
         <div data-testid="nl-ai-not-configured" role="status" className="flex items-start gap-space-3 p-space-4 rounded-lg border border-amber-500/30 bg-amber-500/5">
           <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div>
             <p className="text-body-small text-foreground font-medium">
-              AI not configured
+              On-device AI not available
             </p>
             <p className="text-caption text-muted-foreground mt-1">
-              Natural language entity generation requires a configured AI provider.
+              {unavailable}
               {canManageAi ? (
                 <>
-                  {" "}Set a provider in{" "}
+                  {" "}Or choose a server provider in{" "}
                   <Link href="/admin/ai" data-testid="nl-ai-settings-link" className="text-primary underline-offset-4 hover:underline">
                     Admin &gt; AI
                   </Link>
-                  , or set the AI_PROVIDER and AI_BASE_URL environment variables on the server.
+                  .
                 </>
               ) : (
-                <> Ask your administrator to enable it.</>
+                <> Or ask your administrator to set up a server provider.</>
               )}{" "}
               You can still use other creation methods.
             </p>
@@ -89,8 +114,8 @@ export function NaturalLanguageInput({
         onChange={(e) => setDescription(e.target.value)}
         placeholder={`Example: "A customer entity for an e-commerce platform with name, email, shipping address, phone number, account creation date, and loyalty tier (bronze, silver, gold, platinum)"`}
         className="w-full h-32 bg-muted rounded-lg p-space-4 text-body text-foreground placeholder:text-muted-foreground/50 outline-none resize-none border border-border/50 focus:border-primary/40 transition-colors"
-        disabled={!isAiConfigured || isLoading}
-        autoFocus={isAiConfigured}
+        disabled={!isAiReady || isLoading}
+        autoFocus={isAiReady}
       />
 
       {error && (
@@ -100,7 +125,7 @@ export function NaturalLanguageInput({
       <Button
         data-testid="nl-generate"
         onClick={() => onSubmit(description)}
-        disabled={!description.trim() || !isAiConfigured || isLoading || description.trim().length < 10}
+        disabled={!description.trim() || !isAiReady || isLoading || description.trim().length < 10}
         className="gap-2"
       >
         <Wand2 className="w-4 h-4" />
@@ -108,4 +133,13 @@ export function NaturalLanguageInput({
       </Button>
     </div>
   );
+}
+
+/** Why this browser cannot run the on-device model, or null when it can (or is still checking, or only needs the download). */
+function unavailableReason(status: NanoStatus | null, error: string | null): string | null {
+  if (error && !status) return "This browser's on-device AI could not be checked.";
+  if (status?.state !== "unavailable") return null;
+  if (status.reason === "unsupported-browser") return "AI is set to run on-device, which needs Chrome's built-in AI (Chrome 148 or later on desktop).";
+  if (status.reason === "device-ineligible") return "AI is set to run on-device, but this device can't run Chrome's built-in model.";
+  return "AI is set to run on-device, but this browser's model could not be checked.";
 }

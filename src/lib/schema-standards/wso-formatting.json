@@ -1,0 +1,229 @@
+[
+  {
+    "standardName": "WSO Financial Model Formatting Guide",
+    "entityName": "FormattingColorCode",
+    "description": "Colour-coding convention: blue for hard-coded inputs, black for formulas, green for links to other sheets (the Guide's core convention; red commonly marks links to other files or warnings)",
+    "fields": [
+      {
+        "name": "codeId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique identifier"
+      },
+      {
+        "name": "cellContentType",
+        "type": "enum",
+        "description": "Cell content (hard-coded-input, formula, link-to-other-sheet, link-to-other-file, warning)"
+      },
+      {
+        "name": "fontColorName",
+        "type": "string",
+        "description": "Font colour name (e.g. blue, black, green, red)"
+      },
+      {
+        "name": "fontColorHex",
+        "type": "string",
+        "description": "Font colour as hex RGB"
+      },
+      {
+        "name": "fillColorHex",
+        "type": "string",
+        "description": "Optional fill colour as hex RGB"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "When the colour applies"
+      }
+    ],
+    "source": "wso-formatting",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "WSO Financial Model Formatting Guide",
+    "entityName": "FormattingNumberFormat",
+    "description": "Number format convention: consistent formats by value type, negatives shown in parentheses",
+    "fields": [
+      {
+        "name": "formatId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique identifier"
+      },
+      {
+        "name": "valueType",
+        "type": "enum",
+        "description": "Value type (currency, number, percentage, multiple, date, year)"
+      },
+      {
+        "name": "formatCode",
+        "type": "string",
+        "description": "Excel number format code"
+      },
+      {
+        "name": "decimalPlaces",
+        "type": "integer",
+        "description": "Decimal places displayed"
+      },
+      {
+        "name": "negativeStyle",
+        "type": "enum",
+        "description": "Negative display (parentheses, minus-sign)"
+      },
+      {
+        "name": "showThousandsSeparator",
+        "type": "boolean",
+        "description": "Thousands separator displayed"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "description": "Usage notes"
+      }
+    ],
+    "source": "wso-formatting",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "WSO Financial Model Formatting Guide",
+    "entityName": "WsoModelSheet",
+    "description": "Worksheet in a model formatted per the Guide, with consistent headers and layout",
+    "fields": [
+      {
+        "name": "sheetId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique sheet identifier"
+      },
+      {
+        "name": "sheetName",
+        "type": "string",
+        "description": "Sheet name"
+      },
+      {
+        "name": "sheetType",
+        "type": "enum",
+        "description": "Sheet type (assumptions, income-statement, balance-sheet, cash-flow, schedule, output)"
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "description": "Currency of the sheet (ISO 4217)"
+      },
+      {
+        "name": "unitScale",
+        "type": "enum",
+        "description": "Unit scale shown (units, thousands, millions, billions)"
+      },
+      {
+        "name": "hasUnitsHeader",
+        "type": "boolean",
+        "description": "True if currency and unit scale are stated in the sheet header"
+      },
+      {
+        "name": "columnsAlignedWithOtherSheets",
+        "type": "boolean",
+        "description": "True if time columns line up across sheets"
+      }
+    ],
+    "source": "wso-formatting",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "WSO Financial Model Formatting Guide",
+    "entityName": "WsoLineItem",
+    "description": "Financial statement line item with its formatting attributes",
+    "fields": [
+      {
+        "name": "lineItemId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique identifier"
+      },
+      {
+        "name": "sheetId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Containing sheet"
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "description": "Line item label"
+      },
+      {
+        "name": "cellContentType",
+        "type": "enum",
+        "description": "Content type (hard-coded-input, formula, link-to-other-sheet)"
+      },
+      {
+        "name": "formatId",
+        "type": "reference",
+        "classification": "INTERNAL",
+        "description": "Number format applied"
+      },
+      {
+        "name": "indentLevel",
+        "type": "integer",
+        "description": "Indentation level reflecting hierarchy"
+      },
+      {
+        "name": "isSubtotal",
+        "type": "boolean",
+        "description": "True if subtotal/total row (typically bold with border)"
+      },
+      {
+        "name": "signConvention",
+        "type": "enum",
+        "description": "Sign convention (expenses-positive, expenses-negative)"
+      }
+    ],
+    "source": "wso-formatting",
+    "version": "unversioned"
+  },
+  {
+    "standardName": "WSO Financial Model Formatting Guide",
+    "entityName": "WsoUnitsAndSignConvention",
+    "description": "Model-wide units and sign convention declaration",
+    "fields": [
+      {
+        "name": "modelId",
+        "type": "string",
+        "classification": "INTERNAL",
+        "description": "Unique model identifier"
+      },
+      {
+        "name": "reportingCurrency",
+        "type": "string",
+        "description": "Reporting currency (ISO 4217)"
+      },
+      {
+        "name": "unitScale",
+        "type": "enum",
+        "description": "Unit scale (units, thousands, millions, billions)"
+      },
+      {
+        "name": "costSignConvention",
+        "type": "enum",
+        "description": "Costs shown as (positive, negative)"
+      },
+      {
+        "name": "cashFlowSignConvention",
+        "type": "enum",
+        "description": "Cash flow convention (outflows-negative, outflows-positive)"
+      },
+      {
+        "name": "fiscalYearEndMonth",
+        "type": "integer",
+        "description": "Fiscal year end month (1-12)"
+      },
+      {
+        "name": "notes",
+        "type": "string",
+        "description": "Additional notes"
+      }
+    ],
+    "source": "wso-formatting",
+    "version": "unversioned"
+  }
+]

@@ -18,15 +18,15 @@ const METHODS = [
   {
     id: "standards" as const,
     icon: BookOpen,
-    title: "Standards Library",
-    description: "Start from industry standards like Schema.org, Financial, or Healthcare templates",
+    title: "Industry Standards Library",
+    description: "Start from industry standards: Schema.org, Financial, Healthcare (FHIR), FIBO, and financial modelling standards like FAST",
     color: "text-blue-400",
     borderColor: "hover:border-blue-400/40",
   },
   {
     id: "natural-language" as const,
     icon: Wand2,
-    title: "Describe in Natural Language",
+    title: "AI and Natural Language",
     description: "Describe your entity and let AI generate the schema for you",
     color: "text-purple-400",
     borderColor: "hover:border-purple-400/40",

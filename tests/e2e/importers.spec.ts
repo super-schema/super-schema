@@ -447,7 +447,7 @@ test.describe("importers", () => {
     expect(spanner.code).toContain("Unique payment identifier");
   });
 
-  test("Natural Language: AI is not configured on this server, so the page says so and nothing can be sent", { tag: ["@regression"] }, async ({
+  test("AI and Natural Language: AI runs on-device by default and this browser cannot run it, so the page says so and nothing can be sent", { tag: ["@regression"] }, async ({
     authedPage: page,
     workspace,
   }) => {
@@ -458,8 +458,8 @@ test.describe("importers", () => {
 
     const notice = main.getByTestId(ID.nlNotConfigured);
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText("AI not configured");
-    await expect(notice).toContainText("AI_PROVIDER and AI_BASE_URL");
+    await expect(notice).toContainText("On-device AI not available");
+    await expect(notice).toContainText("Chrome");
     await expect(notice).toContainText("You can still use other creation methods.");
     await expect(main.getByTestId(ID.nlDescription)).toBeDisabled();
     await expect(main.getByTestId(ID.nlGenerate)).toBeDisabled();

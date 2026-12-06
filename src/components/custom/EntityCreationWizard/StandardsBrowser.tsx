@@ -37,6 +37,11 @@ const BUILT_IN_TABS: { id: string; label: string; source: string | null }[] = [
   { id: "schema.org", label: "Schema.org", source: "schema.org" },
   { id: "financial", label: "Financial", source: "financial" },
   { id: "healthcare-fhir", label: "Healthcare", source: "healthcare-fhir" },
+  { id: "fast", label: "FAST", source: "fast" },
+  { id: "icaew-fmc", label: "ICAEW", source: "icaew-fmc" },
+  { id: "smart", label: "SMART", source: "smart" },
+  { id: "wso-formatting", label: "WSO Formatting", source: "wso-formatting" },
+  { id: "fibo", label: "FIBO / FIB-DM", source: "fibo" },
 ];
 
 const LIBRARY_TAB_PREFIX = "library:";

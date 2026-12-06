@@ -32,8 +32,8 @@ vi.mock("@/lib/active-tenant", () => ({
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/access/principal", async () => (await import("../../helpers/access-mocks")).principalModule);
 
-vi.mock("@/services/ai.service", () => ({
-  isAiConfigured: vi.fn(async () => false),
+vi.mock("@/services/ai-config.service", () => ({
+  resolveAiEngine: vi.fn(async () => ({ kind: "builtin", source: "default" })),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -133,6 +133,8 @@ describe("NewEntityPage", () => {
       domainSlug: "cascade-test-1782425718902",
       productSlug: "default",
     });
+    // The on-device engine is configured AI: the wizard checks this browser can run it.
+    expect((wizard?.props as { aiEngine?: string } | undefined)?.aiEngine).toBe("builtin");
   });
 
   const params = Promise.resolve({ domainSlug: "cascade-test-1782425718902", productSlug: "default" });

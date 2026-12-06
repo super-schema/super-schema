@@ -97,8 +97,8 @@ describe("EntityCreationWizard with a TENANT target", () => {
   it("addresses the Enterprise and does not offer AI generation, which needs a domain", () => {
     render(<EntityCreationWizard target={{ level: "TENANT", tenantId: "tenant-1" }} />);
     expect(screen.getByText("Enterprise")).toBeDefined();
-    expect(screen.queryByText("Describe in Natural Language")).toBeNull();
-    expect(screen.getByText("Standards Library")).toBeDefined();
+    expect(screen.queryByText("AI and Natural Language")).toBeNull();
+    expect(screen.getByText("Industry Standards Library")).toBeDefined();
   });
 });
 
@@ -132,6 +132,6 @@ describe("EntityCreationWizard with a PRODUCT target", () => {
 
   it("offers every creation method", () => {
     render(<EntityCreationWizard target={PRODUCT_TARGET} />);
-    expect(screen.getByText("Describe in Natural Language")).toBeDefined();
+    expect(screen.getByText("AI and Natural Language")).toBeDefined();
   });
 });
