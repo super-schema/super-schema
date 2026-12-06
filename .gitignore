@@ -80,3 +80,6 @@ __pycache__/
 
 # scripts/make-patches.sh output
 /patches/
+
+# Downloaded AI embedding models (auto-downloaded on demand or via `npm run ai:download-embedder`)
+/.cache/ai-models/

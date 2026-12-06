@@ -1,4 +1,5 @@
 import { AiSettingsForm } from "@/components/custom/admin/AiSettingsForm";
+import { EmbedderStatusPanel } from "@/components/custom/admin/EmbedderStatusPanel";
 
 /**
  * Admin Panel — AI tab.
@@ -15,6 +16,7 @@ export default function AdminAiPage() {
         </p>
       </div>
       <AiSettingsForm />
+      <EmbedderStatusPanel />
     </div>
   );
 }

@@ -21,6 +21,8 @@ import {
 } from "@/services/emitter-config.service";
 import type { UpdateEmitterConfigInput } from "@/types/schemas/emitter-config";
 import { getAiSettings, testAiConnection, updateAiSettings } from "@/services/ai-config.service";
+import { clearEmbedderCache, downloadEmbedderAssets, getEmbedderCacheStatus } from "@/lib/ai/embed/downloader";
+import { clearLoadedEmbedder } from "@/lib/ai/embed/load-node";
 import {
   getDomainsAdmin,
   createDomainAdmin,
@@ -246,6 +248,37 @@ export async function testAiConnectionAction(input: AiSettingsFormInput) {
   const result = await testAiConnection(input, access.ctx);
   if (!result.success) return { error: result.error.message };
   return { success: true as const, data: result.data };
+}
+
+export async function getEmbedderStatusAction() {
+  const access = await gate("ai.manage");
+  if (!access.ok) return { error: access.error };
+  return { success: true as const, data: await getEmbedderCacheStatus() };
+}
+
+export async function downloadEmbedderAction(input?: { repo?: string; revision?: string; sourceUrl?: string; force?: boolean }) {
+  const access = await gate("ai.manage");
+  if (!access.ok) return { error: access.error };
+  try {
+    await downloadEmbedderAssets({
+      repo: input?.repo,
+      revision: input?.revision,
+      sourceUrl: input?.sourceUrl || undefined,
+      force: input?.force ?? true,
+    });
+    clearLoadedEmbedder();
+    return { success: true as const, data: await getEmbedderCacheStatus() };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to download embedding model." };
+  }
+}
+
+export async function clearEmbedderCacheAction() {
+  const access = await gate("ai.manage");
+  if (!access.ok) return { error: access.error };
+  await clearEmbedderCache();
+  clearLoadedEmbedder();
+  return { success: true as const, data: await getEmbedderCacheStatus() };
 }
 
 export async function getDomainsAdminAction() {

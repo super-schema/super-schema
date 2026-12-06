@@ -17,7 +17,7 @@ export interface EmbedderAssets {
   dim: number;
 }
 
-export const EMBEDDER_ASSET_BASE = "/ai/potion-base-8M";
+export const EMBEDDER_ASSET_BASE = "/api/ai/embedder";
 
 export function createEmbedder({ vocab, vectors, scales, dim }: EmbedderAssets): Embedder {
   if (vectors.length !== vocab.length * dim || scales.length !== vocab.length) throw new Error("Embedding assets do not match the vocabulary");
