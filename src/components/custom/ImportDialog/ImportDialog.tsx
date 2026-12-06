@@ -36,6 +36,9 @@ import {
   parsedFieldToCreateFieldInput,
 } from "@/lib/importers/import-payload";
 import { ImportReviewScreen } from "./ImportReviewScreen";
+import { ReadableFieldNamesNotice } from "./ReadableFieldNamesNotice";
+import { convertReadableFieldNames, convertReadableFieldNamesIn, countReadableFieldNames } from "@/lib/importers/readable-field-names";
+import type { FieldNameStyle } from "@/lib/field-name-style";
 import { BulkImportReviewScreen } from "./BulkImportReviewScreen";
 import { VisualSchemaBuilder } from "@/components/custom/VisualSchemaBuilder/VisualSchemaBuilder";
 import {
@@ -111,6 +114,7 @@ export function ImportDialog({
   const [parsedEntity, setParsedEntity] = useState<ParsedEntity | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [typeSpecResult, setTypeSpecResult] = useState<TypeSpecImportResult | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
   const [bulkParsed, setBulkParsed] = useState<ParsedEntity[]>([]);
   const [bulkErrors, setBulkErrors] = useState<
     { filename: string; error: string }[]
@@ -572,6 +576,20 @@ export function ImportDialog({
     }
   }
 
+  // Readable field names ("Payment Status Code") in what is under review: offered for conversion above the review screen. Converting
+  // replaces the parsed result and remounts the screen (its rows are seeded from the result once), so edits made before are reset.
+  const readableNameCount =
+    phase === "review" && parsedEntity
+      ? countReadableFieldNames([parsedEntity])
+      : phase === "typespec-review" && typeSpecResult
+        ? countReadableFieldNames(typeSpecResult.models)
+        : 0;
+  function convertReadableNames(style: FieldNameStyle) {
+    if (phase === "review" && parsedEntity) setParsedEntity({ ...parsedEntity, fields: convertReadableFieldNames(parsedEntity.fields, style) });
+    else if (phase === "typespec-review" && typeSpecResult) setTypeSpecResult(convertReadableFieldNamesIn(typeSpecResult, style));
+    setReviewRevision((n) => n + 1);
+  }
+
   const hasErrors = diagnostics.some((d) => d.type === "error");
   const hasWarnings = diagnostics.some((d) => d.type === "warning");
   const hasDiagnostics = diagnostics.length > 0;
@@ -596,8 +614,15 @@ export function ImportDialog({
         <div className="flex-1 overflow-y-auto flex">
           {/* Main content area */}
           <div className={`flex-1 p-space-4 ${showSidePanel ? "border-r border-border" : ""}`}>
+            {(phase === "review" || phase === "typespec-review") && (
+              <div className="mb-space-4">
+                <ReadableFieldNamesNotice count={readableNameCount} onConvert={convertReadableNames} />
+              </div>
+            )}
+
             {phase === "review" && parsedEntity && (
               <ImportReviewScreen
+                key={`review-${reviewRevision}`}
                 parsedEntity={parsedEntity}
                 warnings={warnings}
                 onConfirm={handleConfirmSingle}
@@ -619,6 +644,7 @@ export function ImportDialog({
 
             {phase === "typespec-review" && typeSpecResult && (
               <TypeSpecImportReviewScreen
+                key={`typespec-review-${reviewRevision}`}
                 importResult={typeSpecResult}
                 domains={domains}
                 suggestedDomainName={typeSpecResult.namespace}

@@ -193,3 +193,37 @@ describe("FieldPreview", () => {
     });
   });
 });
+
+describe("FieldPreview: readable field names", () => {
+  function Harness({ initial }: { initial: PreviewField[] }) {
+    const [fields, setFields] = useState<PreviewField[]>(initial);
+    return (
+      <FieldPreview
+        entityName="Customer"
+        entityDescription=""
+        fields={fields}
+        onFieldsChange={setFields}
+        onEntityNameChange={vi.fn()}
+        onEntityDescriptionChange={vi.fn()}
+        onBack={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+  }
+
+  it("offers to convert imported names written for people and keeps the original as the display name", () => {
+    render(
+      <Harness
+        initial={[
+          { tempId: "a", name: "First Name", type: "string", classification: null, description: "" },
+          { tempId: "b", name: "id", type: "string", classification: null, description: "" },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId("readable-field-names-notice").textContent).toContain("1 field name is written for people");
+    fireEvent.click(screen.getByTestId("readable-field-names-convert"));
+    expect((screen.getAllByTestId("wizard-field-name") as HTMLInputElement[]).map((i) => i.value)).toEqual(["firstName", "id"]);
+    expect(screen.getByTestId("wizard-field-display-name").textContent).toBe("First Name");
+    expect(screen.queryByTestId("readable-field-names-notice")).toBeNull();
+  });
+});

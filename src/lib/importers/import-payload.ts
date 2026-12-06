@@ -42,6 +42,7 @@ export function parsedFieldToCreateFieldInput(field: ParsedField): CreateFieldIn
   const documentation = normalizeFieldDocumentation({ description: sanitizeImportedText(field.description ?? ""), decorators: buildDecoratorsFromParsedField(field) });
   return {
     name: field.name,
+    ...(field.displayName ? { displayName: field.displayName } : {}),
     type: field.type,
     nullable: field.nullable,
     isKey: field.isKey ?? false,

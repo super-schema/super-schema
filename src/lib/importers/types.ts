@@ -35,6 +35,8 @@ export interface ParsedFieldConstraint {
 export interface ParsedField {
   /** Field name as it appears in the source schema */
   name: string;
+  /** The readable name a converted field name came from ("Payment Status Code"), kept as the field's display name. */
+  displayName?: string;
   /** Mapped logical type (from SuperSchemaModel LogicalType) */
   type: string;
   /** Whether the field is nullable: its column may be NULL / the property may be absent (optional) or hold null (see `nullableType`) */

@@ -24,6 +24,8 @@ import {
   TypeSpecImportReviewScreen,
   type TypeSpecImportSelection,
 } from "@/components/custom/ImportDialog/TypeSpecImportReviewScreen";
+import { ReadableFieldNamesNotice } from "@/components/custom/ImportDialog/ReadableFieldNamesNotice";
+import { convertReadableFieldNamesIn, countReadableFieldNames } from "@/lib/importers/readable-field-names";
 import { toast } from "sonner";
 import { useInvalidateDomainsTree } from "@/hooks/useDomainsTree";
 import { isReservedRenameNote } from "@/lib/reserved-field-names";
@@ -142,6 +144,7 @@ export function EntityCreationWizard({
   const [detectedFormat, setDetectedFormat] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [typeSpecResult, setTypeSpecResult] = useState<TypeSpecImportResult | null>(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
 
   // ── Step transitions ──────────────────────────────────────────────
 
@@ -652,7 +655,20 @@ export function EntityCreationWizard({
         )}
 
         {state.step === "typespec-review" && typeSpecResult && product && (
+          <div className="mb-space-4">
+            <ReadableFieldNamesNotice
+              count={countReadableFieldNames(typeSpecResult.models)}
+              onConvert={(style) => {
+                // The review seeds its rows from the result once: converting remounts it with the converted result.
+                setTypeSpecResult(convertReadableFieldNamesIn(typeSpecResult, style));
+                setReviewRevision((n) => n + 1);
+              }}
+            />
+          </div>
+        )}
+        {state.step === "typespec-review" && typeSpecResult && product && (
           <TypeSpecImportReviewScreen
+            key={`typespec-review-${reviewRevision}`}
             importResult={typeSpecResult}
             domains={[{ id: product.domainId, name: product.domainName }]}
             suggestedDomainName={typeSpecResult.namespace}

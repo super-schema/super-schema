@@ -320,6 +320,7 @@ export const ParsedFieldDetails = memo(function ParsedFieldDetails({ field, enti
       <Group kind="used" testId="parsed-field-used">
         <dl className="space-y-0.5">
           <Row label="Name">{field.name}</Row>
+          {field.displayName && <Row label="Display name">{field.displayName}</Row>}
           <Row label="Type">{field.type}</Row>
           {typeDiffers && <Row label="Original type">{field.originalType}</Row>}
           <Row label="Required">{field.nullable && !field.requiredNullable ? "No (nullable)" : "Yes (required)"}</Row>

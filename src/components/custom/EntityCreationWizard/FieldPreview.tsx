@@ -22,6 +22,8 @@ import {
   ParsedFieldSummaryBadges,
 } from "@/components/custom/ImportDialog/ParsedFieldDetails";
 import type { ParsedEntity, ParsedField } from "@/lib/importers/types";
+import { convertReadableFieldNames, countReadableFieldNames } from "@/lib/importers/readable-field-names";
+import { ReadableFieldNamesNotice } from "@/components/custom/ImportDialog/ReadableFieldNamesNotice";
 
 export interface PreviewField {
   tempId: string;
@@ -273,6 +275,11 @@ export function FieldPreview({
           <ParsedEntityDetails entity={importedEntity} warnings={warnings} />
         </div>
       )}
+      {/* Field names written for people ("Payment Status Code"): offered for conversion, the original kept as the display name. */}
+      <ReadableFieldNamesNotice
+        count={countReadableFieldNames([{ fields }])}
+        onConvert={(style) => onFieldsChange(convertReadableFieldNames(fields, style))}
+      />
       {!importedEntity && warnings.length > 0 && (
         <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 space-y-1" data-testid="import-warnings">
           {warnings.map((warning, index) => (

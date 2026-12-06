@@ -22,6 +22,7 @@ afterEach(cleanup);
 
 const FULL: ParsedField = {
   name: "amount",
+  displayName: "Amount Due",
   type: "int32",
   nullable: false,
   nullableType: true,
@@ -205,6 +206,7 @@ describe("ParsedEntityDetails", () => {
 /** label rendered in the field details, or "internal: <reason>" for properties that are deliberately not shown. */
 const FIELD_DISPLAY: Record<keyof ParsedField, string> = {
   name: "Name",
+  displayName: "Display name",
   type: "Type",
   nullable: "Required",
   nullableType: "Nullable type",
